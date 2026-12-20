@@ -379,6 +379,12 @@ impl SongStore {
     /// the matches. Returns groups of songs, each in the order OpenLP would add them.
     /// Runs on the calling thread plus helper threads; meant for `spawn_blocking`.
     pub fn find_duplicates(&self, progress: &DuplicateProgress) -> Result<Vec<Vec<DuplicateSong>>> {
+        // Like OpenLP (cpu_count - 1): leave a core for the console and the projector.
+        let workers = std::thread::available_parallelism().map(|n| n.get().saturating_sub(1)).unwrap_or(1).clamp(1, 4);
+        self.find_duplicates_with(progress, workers)
+    }
+
+    fn find_duplicates_with(&self, progress: &DuplicateProgress, workers: usize) -> Result<Vec<Vec<DuplicateSong>>> {
         if !self.db_path.exists() {
             return Ok(Vec::new());
         }
@@ -408,8 +414,6 @@ impl SongStore {
         // Rows of the pair triangle are handed out one outer song at a time; each worker keeps
         // its own scratch buffers. Results are merged in pair order afterwards, so grouping is
         // the same as a sequential run of OpenLP's generator.
-        // Like OpenLP (cpu_count - 1): leave a core for the console and the projector.
-        let workers = std::thread::available_parallelism().map(|n| n.get().saturating_sub(1)).unwrap_or(1).clamp(1, 4);
         let next_row = AtomicUsize::new(0);
         let mut hits: Vec<(usize, usize)> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..workers)
@@ -792,6 +796,17 @@ mod tests {
         assert!(matches!(store.maintenance_delete(Kind::Books, 3).unwrap(), EditOutcome::Deleted));
         assert_eq!(q(&db, "SELECT COUNT(*) || '' FROM song_books"), vec!["2"]);
         assert!(store.maintenance_delete(Kind::Books, 3).is_err());
+    }
+
+    /// Timing on a real library, one thread: OW_SONGS_DB=/path/songs.sqlite cargo test --release -- --ignored bench
+    #[test]
+    #[ignore]
+    fn bench_find_duplicates_single_thread() {
+        let Ok(db) = std::env::var("OW_SONGS_DB") else { return };
+        let store = SongStore::open(std::path::Path::new(&db)).unwrap();
+        let t = std::time::Instant::now();
+        let groups = store.find_duplicates_with(&DuplicateProgress::default(), 1).unwrap();
+        eprintln!("{} groups in {:.2?} (1 thread)", groups.len(), t.elapsed());
     }
 
     #[test]
