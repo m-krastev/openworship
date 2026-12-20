@@ -119,6 +119,7 @@ impl CustomStore {
                     verse_ref: None,
                     bible_meta: None,
                     second_text: None,
+                    image: None,
                 }
             })
             .collect();
@@ -138,6 +139,7 @@ impl CustomStore {
             media_path: None,
             macro_id: None,
             background_audio: Vec::new(),
+            auto_play: Default::default(),
         }))
     }
 

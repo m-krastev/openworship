@@ -1,3 +1,5 @@
+import { PICTURE_STRINGS } from './i18n_pictures.js';
+
 const STRINGS = {
   en: {
     // Menus
@@ -915,6 +917,10 @@ const STRINGS = {
     url_obs: 'OBS субтитри'
   }
 };
+
+// Images / Presentations strings live in their own file.
+Object.assign(STRINGS.en, PICTURE_STRINGS.en);
+Object.assign(STRINGS.bg, PICTURE_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

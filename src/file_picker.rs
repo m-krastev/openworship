@@ -13,6 +13,11 @@ pub const MEDIA_EXTENSIONS: &[&str] = &[
 
 /// Show the dialog and return the chosen files; an empty list when it was cancelled.
 pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>> {
+    pick_files_labeled(title, "Media", extensions).await
+}
+
+/// `pick_files` with the name Windows shows for the file type filter (e.g. "Images").
+pub async fn pick_files_labeled(title: &str, label: &str, extensions: &[&str]) -> Result<Vec<String>> {
     let output = if cfg!(target_os = "macos") {
         let types = extensions.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(", ");
         let script = format!(
@@ -34,10 +39,11 @@ pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>>
              $owner = New-Object System.Windows.Forms.Form -Property @{{TopMost = $true}}\n\
              $d = New-Object System.Windows.Forms.OpenFileDialog\n\
              $d.Title = '{}'\n\
-             $d.Filter = 'Media|{filter}|All files|*.*'\n\
+             $d.Filter = '{}|{filter}|All files|*.*'\n\
              $d.Multiselect = $true\n\
              if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ $d.FileNames -join \"`n\" }}",
-            title.replace('\'', "''")
+            title.replace('\'', "''"),
+            label.replace(['\'', '|'], "")
         );
         let mut cmd = Command::new("powershell");
         cmd.args(["-NoProfile", "-STA", "-NonInteractive", "-Command", &script]);

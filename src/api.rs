@@ -116,6 +116,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/display/launch", get(display_launch_info).post(display_launch))
         .route("/api/quit", post(quit_app))
         .route("/api/settings", get(get_settings).put(put_settings))
+        // Images and Presentations libraries (api_pictures.rs)
+        .merge(crate::api_pictures::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
@@ -848,6 +850,9 @@ struct LoopReqApi {
     enabled: bool,
     #[serde(default = "default_loop_secs")]
     interval_secs: u64,
+    /// Stop at the last slide instead of looping.
+    #[serde(default)]
+    once: bool,
 }
 fn default_loop_secs() -> u64 {
     8
@@ -857,7 +862,7 @@ async fn set_auto_loop(
     State(state): State<Arc<AppState>>,
     Json(req): Json<LoopReqApi>,
 ) -> Json<AppSnapshot> {
-    Json(state.set_auto_loop(req.enabled, req.interval_secs))
+    Json(state.set_auto_loop(req.enabled, req.interval_secs, req.once))
 }
 
 #[derive(Deserialize)]
@@ -1447,7 +1452,7 @@ fn is_still_image(p: &std::path::Path) -> bool {
     )
 }
 
-async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {
+pub(crate) async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(p) = path else {
         return StatusCode::NOT_FOUND.into_response();

@@ -67,12 +67,26 @@ Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt hel
   (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the
   Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
   text) or turn downloading off.
-- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
+- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides, images; songs re-link to the local library like OpenLP does). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
 - **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
 - **Alerts**: OpenLP's saved alerts (`alerts.sqlite`), `<>` parameter, location, colours and auto-hide timeout.
 - **Song audio**: a song's linked audio in OpenLP (e.g. an instrumental track) plays when the song goes live and stops when another item does; play/pause/stop in the Live panel and on the phone; Settings → General → start it paused, like OpenLP.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
   adds to the same library; media service items play when sent live, fullscreen on the video screen.
+- **Images**: the Images tab lists OpenLP's own image library (`images/images.sqlite`, folders and all) with small
+  thumbnails. Add new image(s) opens the system file dialog and writes rows exactly as OpenLP 3.1 does, so OpenLP sees
+  them too; folders can be added, renamed, removed (with everything in them, after asking) and pictures dragged into
+  them. Select several pictures (Ctrl/Shift-click) or a folder and Preview / Go Live / Add to Service: they become
+  one item with a slide per picture. Pictures are shown whole on the image background colour (Settings → Images;
+  OpenLP's "blank theme" is black) or on a chosen theme's background. The projector and previews get a copy scaled
+  to their size once and cached (`OpenWorship/pictures` in the user's cache folder); the original is never sent.
+  Images items go into `.osz` files the way OpenLP packs them (picture + OpenLP thumbnail), and pictures from someone
+  else's service are kept in the user's app-data folder (`OpenWorship/service-files`). The phone's Search tab finds
+  pictures and folders too.
+- **Auto play slides**: Live has OpenLP's Play Slides in Loop / Play Slides to End and the delay between slides
+  (1–180 s). Like OpenLP, a service item can carry its own auto play (right-click → Auto play slides: Loop / Once /
+  Delay); it starts when the item goes live, any other item going live stops it, and it is saved in `.osz` files.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 
-Not yet: Images and Presentations tabs, OpenLP 2.x XML themes, OpenLP 2 (`.osd`) service files.
+Not yet: Presentations tab, OpenLP's "Replace live background" with a picture, OpenLP 2.x XML themes, OpenLP 2 (`.osd`)
+service files.

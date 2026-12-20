@@ -271,6 +271,7 @@ pub fn build_song_slides(
                 verse_ref: None,
                 bible_meta: None,
                 second_text: None,
+                image: None,
             }
         })
         .collect()

@@ -412,6 +412,7 @@ pub fn map_pco_items_to_service(
                     verse_ref: None,
                     bible_meta: None,
                     second_text: None,
+                    image: None,
                 }]
             };
 
@@ -430,6 +431,7 @@ pub fn map_pco_items_to_service(
                 media_path: None,
                 macro_id: None,
                 background_audio: Vec::new(),
+                auto_play: Default::default(),
             });
             imported_from_pco += 1;
             continue;
@@ -478,6 +480,7 @@ pub fn map_pco_items_to_service(
                 verse_ref: None,
                 bible_meta: None,
                 second_text: None,
+                image: None,
             }],
             notes,
             theme_name: None,
@@ -488,6 +491,7 @@ pub fn map_pco_items_to_service(
             media_path: None,
             macro_id: None,
             background_audio: Vec::new(),
+            auto_play: Default::default(),
         });
         imported_from_pco += 1;
     }
@@ -534,6 +538,7 @@ fn split_plain_lyrics_to_slides(lyrics: &str) -> Vec<Slide> {
                 verse_ref: None,
                 bible_meta: None,
                 second_text: None,
+                image: None,
             }
         })
         .collect()

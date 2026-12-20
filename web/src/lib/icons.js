@@ -36,5 +36,12 @@ export {
   mdiSkipNext,
   mdiBullhornOutline,
   mdiPlaylistEdit,
-  mdiCheck
+  mdiCheck,
+  mdiImageMultipleOutline,
+  mdiPresentation,
+  mdiFolderOutline,
+  mdiFolderPlusOutline,
+  mdiImageOffOutline,
+  mdiImagePlusOutline,
+  mdiRepeatOnce
 } from '@mdi/js';

@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
-  import { api } from '../lib/api.js';
+  import { api, pictureUrl } from '../lib/api.js';
   import { mediaItem } from '../lib/items.js';
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
@@ -10,6 +10,7 @@
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
+  import FolderLibrary from '../components/FolderLibrary.svelte';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -23,6 +24,7 @@
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
+  const LOOP_DELAYS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180];
   let selectedServiceIdx = $state(null);
   let selectedSongId = $state(null);
   let selectedCustomId = $state(null);
@@ -584,6 +586,24 @@
     themes = await api.listThemes();
   }
 
+  /** OpenLP "Auto play slides Loop/Once": toggles; the delay defaults to the Live delay. */
+  function setItemAutoPlay(idx, item, mode) {
+    const cur = item.auto_play?.mode || 'off';
+    const next = cur === mode ? 'off' : mode;
+    api.serviceAutoPlay(idx, next, item.auto_play?.interval_secs || loopInterval);
+  }
+  function setItemAutoPlayDelay(idx, item) {
+    const v = prompt(t('auto_play_delay_prompt'), String(item.auto_play?.interval_secs || loopInterval));
+    if (v == null) return;
+    const secs = Math.max(0, Math.min(180, Math.round(Number(v) || 0)));
+    // As OpenLP: a delay turns Loop on, a delay of 0 turns auto play off.
+    const mode = secs === 0 ? 'off' : item.auto_play?.mode && item.auto_play.mode !== 'off' ? item.auto_play.mode : 'loop';
+    api.serviceAutoPlay(idx, mode, secs);
+  }
+  function item_delay_label(item) {
+    return item.auto_play?.mode && item.auto_play.mode !== 'off' ? ` (${item.auto_play.interval_secs}s)` : '';
+  }
+
   function openContextMenu(e, kind, target) {
     e.preventDefault();
     e.stopPropagation();
@@ -635,6 +655,8 @@
       return await api.biblePassage(m.bible_id, [[m.book_id, m.chapter, m.verse]], secondBible);
     }
     if (payload.type === 'service') return service[payload.index] || null;
+    // Images/Presentations library rows build their item on drop.
+    if (payload.type === 'built') return await payload.build();
     return null;
   }
 
@@ -1314,6 +1336,9 @@
         <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title={t('media')}>
           <Icon path={icons.mdiFilmstrip} size={18} />
         </button>
+        <button class:active={tab === 'images'} onclick={() => (tab = 'images')} title={t('images')}>
+          <Icon path={icons.mdiImageMultipleOutline} size={18} />
+        </button>
       </div>
 
       {#if tab === 'songs'}
@@ -1550,6 +1575,8 @@
             </div>
           {/each}
         </div>
+      {:else if tab === 'images'}
+        <FolderLibrary kind="images" {t} {startDrag} {endDrag} />
       {:else if tab === 'media'}
         <div class="panel-pad col-gap">
           <div class="hint" title={mpv?.path || ''}>
@@ -1665,6 +1692,7 @@
               title={preview.item.kind === 'song' ? t('slide_row_hint') : ''}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
             </button>
           {/each}
@@ -1737,6 +1765,7 @@
             {customFormatTags}
             animate={false}
             showProps={false}
+            imageBackground={settings?.image_background_color}
           />
         </div>
       </div>
@@ -1806,6 +1835,7 @@
               onclick={() => api.liveSelectSlide(idx)}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
             </button>
           {/each}
@@ -1827,26 +1857,35 @@
           </button>
         </div>
         <div class="row-gap">
+          <!-- OpenLP's "Play Slides in Loop" / "Play Slides to End" and "Delay between slides" -->
           <button
             class="icon-btn"
-            class:active-ico={autoLoop.enabled}
+            class:active-ico={autoLoop.enabled && !autoLoop.once}
             title={t('auto_loop_hint')}
-            onclick={() => api.setAutoLoop(!autoLoop.enabled, loopInterval)}
+            onclick={() => api.setAutoLoop(!(autoLoop.enabled && !autoLoop.once), loopInterval, false)}
           >
             <Icon path={icons.mdiRepeat} size={16} />
           </button>
+          <button
+            class="icon-btn"
+            class:active-ico={autoLoop.enabled && autoLoop.once}
+            title={t('play_to_end_hint')}
+            onclick={() => api.setAutoLoop(!(autoLoop.enabled && autoLoop.once), loopInterval, true)}
+          >
+            <Icon path={icons.mdiRepeatOnce} size={16} />
+          </button>
           <select
             class="loop-sel"
-            value={loopInterval}
+            title={t('slide_delay')}
+            value={autoLoop.enabled ? autoLoop.interval_secs : loopInterval}
             onchange={(e) => {
               loopInterval = Number(e.target.value);
-              if (autoLoop.enabled) api.setAutoLoop(true, loopInterval);
+              if (autoLoop.enabled) api.setAutoLoop(true, loopInterval, autoLoop.once);
             }}
           >
-            <option value={5}>5s</option>
-            <option value={8}>8s</option>
-            <option value={10}>10s</option>
-            <option value={15}>15s</option>
+            {#each LOOP_DELAYS.includes(autoLoop.interval_secs) ? LOOP_DELAYS : [...LOOP_DELAYS, autoLoop.interval_secs].sort((a, b) => a - b) as s}
+              <option value={s}>{s}s</option>
+            {/each}
           </select>
           <button class="icon-btn" class:active-ico={mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
             <Icon path={icons.mdiMonitor} size={16} />
@@ -1876,6 +1915,7 @@
             {customFormatTags}
             animate={false}
             showProps={true}
+            imageBackground={settings?.image_background_color}
           />
         </div>
       </div>
@@ -2389,6 +2429,11 @@
         <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; editCustom(item.source_id); }}>{t('edit_custom')}…</button>
       {/if}
       <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; toggleServiceExpand(item); }}>{expandedService[ctxMenu.target.item.id] ? t('collapse') : t('expand')}</button>
+      <!-- OpenLP's "Auto play slides" submenu, flattened -->
+      <div class="sep"></div>
+      <button class:checked={ctxMenu.target.item.auto_play?.mode === 'loop'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'loop'); }}>{ctxMenu.target.item.auto_play?.mode === 'loop' ? '✓ ' : ''}{t('auto_play_loop')}</button>
+      <button class:checked={ctxMenu.target.item.auto_play?.mode === 'once'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'once'); }}>{ctxMenu.target.item.auto_play?.mode === 'once' ? '✓ ' : ''}{t('auto_play_once')}</button>
+      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlayDelay(idx, item); }}>{t('auto_play_delay')}{item_delay_label(ctxMenu.target.item)}…</button>
       <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>{t('move_up')}</button>
       <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</button>
       <div class="sep"></div>
@@ -2875,7 +2920,9 @@
 
   .tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    /* One row however many library tabs there are. */
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     border-bottom: 1px solid var(--border);
   }
   .tabs button {
@@ -3322,6 +3369,18 @@
   }
   /* Zebra stripes like OpenLP's lists. :where() keeps them at the base class's specificity,
      so the hover/selected/live rules below still win. */
+  .slide-thumb {
+    width: 96px;
+    height: 54px;
+    object-fit: contain;
+    background: #000;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  .kind-dot.image,
+  .kind-dot.presentation {
+    background: #14b8a6;
+  }
   .slide-card:where(:nth-of-type(even)) {
     background: #212125;
   }

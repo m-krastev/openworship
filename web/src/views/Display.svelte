@@ -36,6 +36,7 @@
     animate={slideTransitions}
     showProps={true}
     isOutput={true}
+    imageBackground={settings?.image_background_color}
   />
 
   {#if nextPreload}

@@ -918,6 +918,7 @@ fn build_item(
         media_path: None,
         macro_id: None,
         background_audio: Vec::new(),
+        auto_play: Default::default(),
     })
 }
 
@@ -1025,6 +1026,7 @@ fn build_run_slides(
                         second_bible_id: None,
                     }),
                     second_text: None,
+                    image: None,
                 });
                 buf.clear();
                 *idx += 1;
@@ -1118,6 +1120,7 @@ fn build_run_slides(
                         second_bible_id: None,
                     }),
                     second_text: None,
+                    image: None,
                 });
             }
         }
@@ -1265,6 +1268,7 @@ fn make_verse_slide(
             second_bible_id: None,
         }),
         second_text: None,
+        image: None,
     }
 }
 
@@ -1703,6 +1707,7 @@ mod tests {
             verse_ref: None,
             bible_meta: Some(m),
             second_text: None,
+            image: None,
         };
         let item = ServiceItem {
             id: "i".into(),
@@ -1719,6 +1724,7 @@ mod tests {
             media_path: None,
             macro_id: None,
             background_audio: Vec::new(),
+            auto_play: Default::default(),
         };
         assert_eq!(item_verse_keys(&item), vec![[43, 3, 16], [43, 3, 17], [43, 3, 18], [43, 3, 20]]);
         assert_eq!(item_passage_title(&item).unwrap(), "Йоан 3:16-18, 20");

@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
+mod api_pictures;
 mod bgcache;
 mod db;
 mod display_launch;
@@ -11,6 +12,8 @@ mod file_picker;
 mod model;
 mod mpv;
 mod osz;
+mod osz_pictures;
+mod pictures;
 mod pco;
 mod state;
 mod web;
