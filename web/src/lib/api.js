@@ -127,5 +127,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ service_type_id, plan_id, plan_title, plan_dates, replace })
     }),
-  pcoResync: () => req('/api/pco/resync', { method: 'POST' })
+  pcoResync: () => req('/api/pco/resync', { method: 'POST' }),
+
+  // OpenLP Themes
+  listThemes: () => req('/api/themes'),
+  setDefaultTheme: (theme_name) =>
+    req('/api/themes/default', { method: 'POST', body: JSON.stringify({ theme_name }) })
 };

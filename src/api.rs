@@ -84,6 +84,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/pco/service-types/{id}/plans", get(pco_plans))
         .route("/api/pco/sync", post(pco_sync))
         .route("/api/pco/resync", post(pco_resync))
+        // OpenLP Themes
+        .route("/api/themes", get(list_themes))
+        .route("/api/themes/default", post(set_default_theme))
+        .route("/api/themes/{name}/thumb", get(get_theme_thumb))
+        .route("/api/themes/{name}/bg", get(get_theme_bg))
         // Embedded Svelte SPA
         .fallback(serve_spa)
         .layer(CorsLayer::permissive())
@@ -149,6 +154,7 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
         "data_dir": state.db.data_dir.display().to_string(),
         "song_count": state.db.songs.count(),
         "bible_count": state.db.bibles.list().len(),
+        "theme_count": state.db.themes.count(),
         "local_ip": ip,
         "port": state.port,
         "urls": {
@@ -762,4 +768,58 @@ async fn pco_resync(
         "status": state.pco.status(),
         "snapshot": snapshot,
     })))
+}
+
+// --- OpenLP Themes ---
+
+async fn list_themes(State(state): State<Arc<AppState>>) -> Json<Vec<ThemeSummary>> {
+    Json(state.db.themes.list())
+}
+
+#[derive(Deserialize)]
+struct DefaultThemeReq {
+    theme_name: Option<String>,
+}
+
+async fn set_default_theme(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<DefaultThemeReq>,
+) -> Json<AppSnapshot> {
+    Json(state.set_default_theme(req.theme_name))
+}
+
+async fn get_theme_thumb(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> impl IntoResponse {
+    serve_file_asset(state.db.themes.thumb_path(&name)).await
+}
+
+async fn get_theme_bg(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> impl IntoResponse {
+    serve_file_asset(state.db.themes.bg_path(&name)).await
+}
+
+async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(p) = path else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::fs::read(&p).await {
+        Ok(bytes) => {
+            let mime = mime_guess::from_path(&p).first_or_octet_stream();
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                    (header::CACHE_CONTROL, "public, max-age=86400".to_string()),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
 }

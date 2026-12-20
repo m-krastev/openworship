@@ -3,10 +3,15 @@
   import { snapshot, connected } from '../lib/ws.js';
   import { api } from '../lib/api.js';
   import { sectionColor } from '../lib/chords.js';
+  import SlideCanvas from '../components/SlideCanvas.svelte';
 
   // Library state
+  let libraryOpen = $state(true);
   let tab = $state('songs'); // songs | bibles | custom | media
   let info = $state(null);
+
+  let themes = $state([]);
+  let themeQuery = $state('');
 
   let songQuery = $state('');
   let songs = $state([]);
@@ -69,6 +74,16 @@
   let canUndo = $derived($snapshot?.can_undo || false);
   let usageTracking = $derived($snapshot?.song_usage_tracking ?? true);
   let stage = $derived($snapshot?.stage);
+  let defaultTheme = $derived($snapshot?.default_theme ?? null);
+  let liveTheme = $derived($snapshot?.live_theme ?? null);
+  let previewTheme = $derived($snapshot?.preview_theme ?? null);
+  let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
+  let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
+  let filteredThemes = $derived.by(() => {
+    const q = themeQuery.trim().toLowerCase();
+    if (!q) return themes;
+    return themes.filter((t) => t.name.toLowerCase().includes(q));
+  });
 
   const bgPresets = [
     {
@@ -95,12 +110,13 @@
 
   onMount(async () => {
     try {
-      const [inf, sList, bList, cList, pStatus] = await Promise.all([
+      const [inf, sList, bList, cList, pStatus, tList] = await Promise.all([
         api.info(),
         api.searchSongs('', 100),
         api.listBibles(),
         api.listCustom(''),
-        api.pcoStatus().catch(() => null)
+        api.pcoStatus().catch(() => null),
+        api.listThemes().catch(() => [])
       ]);
       info = inf;
       songs = sList;
@@ -108,6 +124,7 @@
       if (bList.length > 0) selectedBible = bList[0].id;
       customList = cList;
       pcoStatus = pStatus;
+      themes = tList;
     } catch (e) {
       console.error(e);
     }
@@ -473,10 +490,13 @@
   <!-- Top Bar -->
   <header class="topbar">
     <div class="brand">
+      <button class="btn subtle" onclick={() => (libraryOpen = !libraryOpen)} title="Покажи/скрий библиотеката">
+        {libraryOpen ? '◧' : '☰'}
+      </button>
       <span class="status-dot" class:online={$connected}></span>
       <strong>OpenWorship</strong>
       {#if info}
-        <span class="meta-badge">{info.song_count} песни · {info.bible_count} Библии</span>
+        <span class="meta-badge">{info.song_count} песни · {info.bible_count} Библии · {info.theme_count ?? themes.length} теми</span>
       {/if}
     </div>
 
@@ -544,9 +564,10 @@
     {/each}
   </div>
 
-  <!-- Main 3-Column Workspace -->
-  <div class="workspace">
-    <!-- LEFT: Library -->
+  <!-- Main OpenLP-Style 4-Pane Studio Workspace -->
+  <div class="workspace" class:lib-hidden={!libraryOpen}>
+    <!-- LEFT: Dockable Library -->
+    {#if libraryOpen}
     <section class="panel library-panel">
       <div class="tabs">
         <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')}>Песни</button>
@@ -705,98 +726,153 @@
         </div>
       {/if}
     </section>
+    {/if}
 
-    <!-- CENTER: Preview & Live -->
-    <section class="center-col">
-      <!-- PREVIEW -->
-      <div class="panel deck-panel">
-        <div class="deck-head preview-head">
-          <div>
-            <span class="deck-badge amber">ПРЕГЛЕД</span>
-            <strong>{preview?.item?.title || 'Няма избран елемент'}</strong>
-          </div>
-          <div class="row-gap">
-            {#if preview?.item}
-              <button class="btn subtle" onclick={() => api.serviceAdd(preview.item)}>+ Служба</button>
-              <button class="btn primary" onclick={() => api.previewToLive()}>На живо →</button>
-            {/if}
-          </div>
+    <!-- CENTER-LEFT: Preview (OpenLP style: slides top, toolbar mid, 16:9 visual canvas bottom) -->
+    <section class="panel deck-panel">
+      <div class="deck-head preview-head">
+        <div>
+          <span class="deck-badge amber">ПРЕГЛЕД</span>
+          <strong>{preview?.item?.title || 'Няма избран елемент'}</strong>
         </div>
-        <div class="slides-grid">
+        {#if previewTheme}
+          <span class="theme-chip">{previewTheme.name}</span>
+        {/if}
+      </div>
+
+      <div class="slides-grid">
+        {#if preview?.item}
+          {#each preview.item.slides as sl, idx}
+            <button
+              class="slide-card"
+              class:selected={preview.slide_index === idx}
+              onclick={() => api.setPreviewSlide(idx)}
+              ondblclick={() => api.setLive(preview.item, idx)}
+            >
+              <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              <span class="slide-preview-text">{sl.text}</span>
+            </button>
+          {/each}
+        {:else}
+          <div class="empty-hint">Кликни върху песен, пасаж или слайд за преглед.</div>
+        {/if}
+      </div>
+
+      <div class="deck-toolbar">
+        <div class="row-gap">
+          <button
+            class="btn"
+            disabled={!preview?.item || (preview?.slide_index ?? 0) <= 0}
+            onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) - 1)}
+          >↑</button>
+          <button
+            class="btn"
+            disabled={!preview?.item || (preview?.slide_index ?? 0) >= (preview?.item?.slides?.length ?? 1) - 1}
+            onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) + 1)}
+          >↓</button>
+        </div>
+        <div class="row-gap">
           {#if preview?.item}
-            {#each preview.item.slides as sl, idx}
-              <button
-                class="slide-card"
-                class:selected={preview.slide_index === idx}
-                onclick={() => api.setPreviewSlide(idx)}
-                ondblclick={() => api.setLive(preview.item, idx)}
-              >
-                <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
-                <span class="slide-preview-text">{sl.text}</span>
-              </button>
-            {/each}
-          {:else}
-            <div class="empty-hint">Кликни върху песен, пасаж или слайд за преглед.</div>
+            <button class="btn subtle" onclick={() => api.serviceAdd(preview.item)}>+ Служба</button>
+            <button class="btn primary" onclick={() => api.previewToLive()}>На живо →</button>
           {/if}
         </div>
       </div>
 
-      <!-- LIVE -->
-      <div class="panel deck-panel live-panel">
-        <div class="deck-head live-head">
-          <div>
-            <span class="deck-badge red">НА ЖИВО</span>
-            <strong>{live?.item?.title || 'Празен екран'}</strong>
-          </div>
-          <div class="row-gap">
-            <button class="btn" onclick={() => api.livePrev()}>← Предишен</button>
-            <button class="btn primary" onclick={() => api.liveNext()}>Следващ →</button>
-          </div>
-        </div>
-
-        <!-- Section Hotkey Pills -->
-        {#if live?.item?.slides?.length}
-          <div class="pills-bar">
-            {#each live.item.slides as sl, idx}
-              <button
-                class="hotkey-pill"
-                class:active={live.slide_index === idx}
-                style="--pc: {sectionColor(sl.section_type)};"
-                onclick={() => api.liveSelectSlide(idx)}
-              >
-                {sl.tag}
-              </button>
-            {/each}
-          </div>
-        {/if}
-
-        <div class="slides-grid">
-          {#if live?.item}
-            {#each live.item.slides as sl, idx}
-              <div class="slide-card live-card" class:selected={live.slide_index === idx}>
-                <button class="slide-card-btn" onclick={() => api.liveSelectSlide(idx)}>
-                  <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
-                  <span class="slide-preview-text">{sl.text}</span>
-                </button>
-                {#if live.item.kind === 'song' && sl.openlp_key}
-                  <button
-                    class="edit-mini"
-                    title="Бърза редакция (записва в songs.sqlite)"
-                    onclick={() => openQuickEdit(live.item, sl)}
-                  >
-                    ✎
-                  </button>
-                {/if}
-              </div>
-            {/each}
-          {:else}
-            <div class="empty-hint">Използвай ← / → (при Библия преминава автоматично към следващ стих).</div>
-          {/if}
+      <div class="monitor-wrap">
+        <div class="monitor-box">
+          <SlideCanvas
+            slide={previewSlide}
+            theme={previewTheme}
+            media={layers?.media}
+            propsLayer={null}
+            mask="normal"
+            animate={false}
+            showProps={false}
+          />
         </div>
       </div>
     </section>
 
-    <!-- RIGHT: Service Order + Stage/Props -->
+    <!-- CENTER-RIGHT: Live (OpenLP style: pills + slides top, toolbar mid, 16:9 live mirror bottom) -->
+    <section class="panel deck-panel live-panel">
+      <div class="deck-head live-head">
+        <div>
+          <span class="deck-badge red">НА ЖИВО</span>
+          <strong>{live?.item?.title || 'Празен екран'}</strong>
+        </div>
+        {#if liveTheme}
+          <span class="theme-chip">{liveTheme.name}</span>
+        {/if}
+      </div>
+
+      {#if live?.item?.slides?.length}
+        <div class="pills-bar">
+          {#each live.item.slides as sl, idx}
+            <button
+              class="hotkey-pill"
+              class:active={live.slide_index === idx}
+              style="--pc: {sectionColor(sl.section_type)};"
+              onclick={() => api.liveSelectSlide(idx)}
+            >
+              {sl.tag}
+            </button>
+          {/each}
+        </div>
+      {/if}
+
+      <div class="slides-grid">
+        {#if live?.item}
+          {#each live.item.slides as sl, idx}
+            <div class="slide-card live-card" class:selected={live.slide_index === idx}>
+              <button class="slide-card-btn" onclick={() => api.liveSelectSlide(idx)}>
+                <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+                <span class="slide-preview-text">{sl.text}</span>
+              </button>
+              {#if live.item.kind === 'song' && sl.openlp_key}
+                <button
+                  class="edit-mini"
+                  title="Бърза редакция (записва в songs.sqlite)"
+                  onclick={() => openQuickEdit(live.item, sl)}
+                >
+                  ✎
+                </button>
+              {/if}
+            </div>
+          {/each}
+        {:else}
+          <div class="empty-hint">Използвай ← / → (при Библия преминава автоматично към следващ стих).</div>
+        {/if}
+      </div>
+
+      <div class="deck-toolbar">
+        <div class="row-gap">
+          <button class="btn" onclick={() => api.livePrev()}>↑</button>
+          <button class="btn primary" onclick={() => api.liveNext()}>↓</button>
+        </div>
+        <div class="row-gap">
+          <button class="btn" class:active={mask === 'normal'} onclick={() => api.setMask('normal')}>Live</button>
+          <button class="btn" class:active={mask === 'theme'} onclick={() => api.setMask('theme')}>Тема</button>
+          <button class="btn danger" class:active={mask === 'black'} onclick={() => api.setMask('black')}>Черно</button>
+        </div>
+      </div>
+
+      <div class="monitor-wrap">
+        <div class="monitor-box live-monitor">
+          <SlideCanvas
+            slide={liveSlide}
+            theme={liveTheme}
+            media={layers?.media}
+            propsLayer={layers?.props}
+            mask={mask}
+            animate={false}
+            showProps={true}
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Service + OpenLP Themes + Stage/Props -->
     <section class="right-col">
       <div class="panel service-panel">
         <div class="deck-head">
@@ -850,6 +926,43 @@
           {/each}
           {#if service.length === 0}
             <div class="empty-hint">Добави песни и пасажи с бутона „+“.</div>
+          {/if}
+        </div>
+      </div>
+
+      <!-- OpenLP Themes Panel (with real .png thumbnails!) -->
+      <div class="panel themes-panel">
+        <div class="deck-head">
+          <strong>Теми ({themes.length})</strong>
+          {#if defaultTheme}
+            <button class="btn subtle" onclick={() => api.setDefaultTheme(null)} title="Изчисти темата по подразбиране">×</button>
+          {/if}
+        </div>
+        <div class="panel-pad" style="padding-bottom: 4px;">
+          <input
+            class="input"
+            type="search"
+            placeholder="Филтрирай теми…"
+            bind:value={themeQuery}
+          />
+        </div>
+        <div class="list themes-list">
+          {#each filteredThemes as t (t.name)}
+            <button
+              class="theme-row"
+              class:selected={defaultTheme === t.name}
+              onclick={() => api.setDefaultTheme(t.name)}
+            >
+              {#if t.thumb_url}
+                <img class="theme-thumb" src={t.thumb_url} alt={t.name} loading="lazy" />
+              {:else}
+                <div class="theme-thumb swatch" style="background: {t.background_color};"></div>
+              {/if}
+              <span class="theme-name">{t.name}</span>
+            </button>
+          {/each}
+          {#if filteredThemes.length === 0}
+            <div class="empty-hint">Няма теми в Data/themes/.</div>
           {/if}
         </div>
       </div>
@@ -915,6 +1028,11 @@
       </div>
     </section>
   </div>
+
+  <footer class="statusbar">
+    <span>OpenWorship</span>
+    <span>Default Theme: <strong>{defaultTheme || 'None (Built-in)'}</strong></span>
+  </footer>
 </div>
 
 <!-- Omni-Search Command Palette (Ctrl+K) -->
@@ -1232,19 +1350,23 @@
   .workspace {
     flex: 1;
     display: grid;
-    grid-template-columns: 320px 1fr 330px;
-    gap: 10px;
-    padding: 10px;
+    grid-template-columns: 280px 1fr 1fr 310px;
+    gap: 8px;
+    padding: 8px;
     min-height: 0;
   }
+  .workspace.lib-hidden {
+    grid-template-columns: 1fr 1fr 310px;
+  }
 
-  @media (max-width: 1020px) {
+  @media (max-width: 1120px) {
     .control-shell {
       height: auto;
       min-height: 100vh;
       overflow: auto;
     }
-    .workspace {
+    .workspace,
+    .workspace.lib-hidden {
       grid-template-columns: 1fr;
     }
   }
@@ -1374,18 +1496,100 @@
     color: #fff;
   }
 
-  .center-col {
+  .right-col {
     display: grid;
-    grid-template-rows: 1fr 1.25fr;
-    gap: 10px;
+    grid-template-rows: 1fr 1.1fr auto;
+    gap: 8px;
     min-height: 0;
   }
 
-  .right-col {
-    display: grid;
-    grid-template-rows: 1fr auto;
-    gap: 10px;
-    min-height: 0;
+  .deck-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    background: var(--panel-2);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .monitor-wrap {
+    padding: 8px;
+    background: #080b10;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .monitor-box {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 4px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #000;
+  }
+
+  .live-monitor {
+    border-color: rgba(239, 68, 68, 0.55);
+  }
+
+  .theme-chip {
+    font-size: 0.72rem;
+    color: var(--muted);
+    background: var(--bg);
+    padding: 2px 7px;
+    border-radius: 5px;
+    max-width: 160px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .theme-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 6px;
+    text-align: left;
+  }
+  .theme-row:hover {
+    background: var(--panel-2);
+  }
+  .theme-row.selected {
+    background: rgba(59, 130, 246, 0.16);
+    border-color: var(--accent);
+  }
+  .theme-thumb {
+    width: 56px;
+    height: 36px;
+    object-fit: cover;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .theme-name {
+    font-size: 0.82rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .statusbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 12px;
+    font-size: 0.75rem;
+    color: var(--muted);
+    background: var(--panel);
+    border-top: 1px solid var(--border);
   }
 
   .deck-head {

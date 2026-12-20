@@ -311,6 +311,42 @@ pub struct SongUsageRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenLpTheme {
+    pub name: String,
+    pub background_type: String,
+    pub background_color: String,
+    pub background_start_color: String,
+    pub background_end_color: String,
+    pub background_direction: String,
+    pub bg_url: Option<String>,
+    pub font_main_name: String,
+    pub font_main_size: u16,
+    pub font_main_color: String,
+    pub font_main_bold: bool,
+    pub font_main_italics: bool,
+    pub font_main_outline: bool,
+    pub font_main_outline_color: String,
+    pub font_main_outline_size: u16,
+    pub font_main_shadow: bool,
+    pub font_main_shadow_color: String,
+    pub font_main_shadow_size: u16,
+    pub font_footer_name: String,
+    pub font_footer_size: u16,
+    pub font_footer_color: String,
+    pub horizontal_align: u8,
+    pub vertical_align: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThemeSummary {
+    pub name: String,
+    pub background_type: String,
+    pub thumb_url: Option<String>,
+    pub bg_url: Option<String>,
+    pub background_color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSnapshot {
     pub version: u64,
     pub layers: LayersState,
@@ -324,4 +360,7 @@ pub struct AppSnapshot {
     pub song_usage_tracking: bool,
     pub can_undo: bool,
     pub next_preload_media: Option<String>,
+    pub default_theme: Option<String>,
+    pub live_theme: Option<OpenLpTheme>,
+    pub preview_theme: Option<OpenLpTheme>,
 }

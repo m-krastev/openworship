@@ -17,6 +17,8 @@ struct PersistedState {
     macros: Vec<MacroDef>,
     recent_passages: Vec<RecentPassage>,
     song_usage_tracking: bool,
+    #[serde(default)]
+    default_theme: Option<String>,
 }
 
 struct InnerState {
@@ -29,6 +31,7 @@ struct InnerState {
     macros: Vec<MacroDef>,
     recent_passages: Vec<RecentPassage>,
     song_usage_tracking: bool,
+    default_theme: Option<String>,
     undo_stack: Vec<SlideLayer>,
 }
 
@@ -67,6 +70,7 @@ impl AppState {
                 },
                 recent_passages: p.recent_passages,
                 song_usage_tracking: p.song_usage_tracking,
+                default_theme: p.default_theme,
                 undo_stack: Vec::new(),
             }
         } else {
@@ -80,6 +84,7 @@ impl AppState {
                 macros: default_macros(),
                 recent_passages: Vec::new(),
                 song_usage_tracking: true,
+                default_theme: None,
                 undo_stack: Vec::new(),
             }
         };
@@ -104,11 +109,28 @@ impl AppState {
         self.build_snapshot(&guard)
     }
 
+    fn resolve_theme(&self, item: Option<&ServiceItem>, default_theme: Option<&str>) -> Option<OpenLpTheme> {
+        if let Some(name) = item.and_then(|i| i.theme_name.as_deref()) {
+            if let Some(t) = self.db.themes.get(name) {
+                return Some(t);
+            }
+        }
+        if let Some(name) = default_theme {
+            if let Some(t) = self.db.themes.get(name) {
+                return Some(t);
+            }
+        }
+        None
+    }
+
     fn build_snapshot(&self, st: &InnerState) -> AppSnapshot {
         let next_preload_media = st
             .active_service_index
             .and_then(|idx| st.service.get(idx + 1))
             .and_then(|item| item.media_path.clone());
+
+        let live_theme = self.resolve_theme(st.layers.slide.item.as_ref(), st.default_theme.as_deref());
+        let preview_theme = self.resolve_theme(st.preview.item.as_ref(), st.default_theme.as_deref());
 
         AppSnapshot {
             version: st.version,
@@ -123,6 +145,9 @@ impl AppState {
             song_usage_tracking: st.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
             next_preload_media,
+            default_theme: st.default_theme.clone(),
+            live_theme,
+            preview_theme,
         }
     }
 
@@ -137,6 +162,7 @@ impl AppState {
             macros: st.macros.clone(),
             recent_passages: st.recent_passages.clone(),
             song_usage_tracking: st.song_usage_tracking,
+            default_theme: st.default_theme.clone(),
         };
         if let Ok(json) = serde_json::to_string_pretty(&persisted) {
             let tmp = self.state_file.with_extension("json.tmp");
@@ -427,6 +453,12 @@ impl AppState {
     pub fn set_song_usage_tracking(&self, enabled: bool) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.song_usage_tracking = enabled;
+        self.commit(&mut st)
+    }
+
+    pub fn set_default_theme(&self, theme_name: Option<String>) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.default_theme = theme_name.filter(|s| !s.trim().is_empty());
         self.commit(&mut st)
     }
 
