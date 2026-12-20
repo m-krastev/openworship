@@ -12,6 +12,7 @@ mod model;
 mod mpv;
 mod osz;
 mod pco;
+mod songimport;
 mod state;
 mod web;
 mod webbible;

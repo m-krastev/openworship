@@ -9,6 +9,7 @@
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import SongEditorModal from '../components/SongEditorModal.svelte';
+  import SongImportWizard from '../components/SongImportWizard.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
@@ -20,6 +21,7 @@
   let aboutOpen = $state(false);
   let songEditorOpen = $state(false);
   let songEditorId = $state(null);
+  let songImportOpen = $state(false);
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
@@ -516,6 +518,7 @@
       !!itemThemeModal ||
       aboutOpen ||
       songEditorOpen ||
+      songImportOpen ||
       themeEditorOpen
     );
   }
@@ -1176,6 +1179,7 @@
           await api.serviceMarkSaved();
         } else {
           const res = await api.importOsz(file);
+          if (res.added_songs?.length) refreshSongs();
           if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
         }
         selectedServiceIdx = null;
@@ -1216,6 +1220,12 @@
             <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">Ctrl+S</span></button>
             <button onclick={exportServiceJson}>{t('save_service_json')}</button>
             <div class="sep"></div>
+            <div class="sub-host">
+              <button class="sub-trigger" aria-haspopup="true">{t('menu_import')} <span class="kbd">▸</span></button>
+              <div class="dropdown submenu">
+                <button onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</button>
+              </div>
+            </div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
             {#if isLocalConsole}
@@ -2351,6 +2361,14 @@
   onSaved={onSongSaved}
 />
 
+<SongImportWizard
+  open={songImportOpen}
+  {lang}
+  local={isLocalConsole}
+  onClose={() => (songImportOpen = false)}
+  onImported={refreshSongs}
+/>
+
 <!-- Visual Theme Editor Modal -->
 <ThemeEditorModal
   open={themeEditorOpen}
@@ -2655,6 +2673,21 @@
   .dropdown a:hover {
     background: #2563eb;
     color: #fff;
+  }
+  .sub-host {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .dropdown .submenu {
+    display: none;
+    top: -5px;
+    left: 100%;
+    min-width: 160px;
+  }
+  .sub-host:hover > .submenu,
+  .sub-host:focus-within > .submenu {
+    display: flex;
   }
   .dropdown .sep {
     height: 1px;

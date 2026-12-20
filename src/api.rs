@@ -116,6 +116,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/display/launch", get(display_launch_info).post(display_launch))
         .route("/api/quit", post(quit_app))
         .route("/api/settings", get(get_settings).put(put_settings))
+        // File > Import > Songs
+        .merge(crate::songimport::api::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
@@ -477,7 +479,8 @@ async fn service_import_osz(
     Ok(Json(json!({
         "imported": count,
         "skipped": imported.skipped,
-        "service_theme": imported.service_theme
+        "service_theme": imported.service_theme,
+        "added_songs": imported.added_songs
     })))
 }
 

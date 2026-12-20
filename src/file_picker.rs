@@ -72,3 +72,100 @@ pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>>
         .filter(|l| !l.is_empty())
         .collect())
 }
+
+/// Show the system dialog for one import source: files of the given types (several allowed),
+/// or one folder. Returns the chosen paths; empty when cancelled.
+pub async fn pick_paths(title: &str, filter_label: &str, extensions: &[&str], folder: bool) -> Result<Vec<String>> {
+    let output = if cfg!(target_os = "macos") {
+        let prompt = title.replace('"', "'");
+        let script = if folder {
+            format!("activate\nreturn POSIX path of (choose folder with prompt \"{prompt}\")")
+        } else {
+            let of_type = if extensions.is_empty() {
+                String::new()
+            } else {
+                format!(" of type {{{}}}", extensions.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(", "))
+            };
+            format!(
+                "activate\n\
+                 set picked to choose file with prompt \"{prompt}\"{of_type} with multiple selections allowed\n\
+                 set out to \"\"\n\
+                 repeat with f in picked\n\
+                   set out to out & POSIX path of f & linefeed\n\
+                 end repeat\n\
+                 return out"
+            )
+        };
+        Command::new("osascript").arg("-e").arg(script).output().await?
+    } else if cfg!(windows) {
+        let title = title.replace('\'', "''");
+        let body = if folder {
+            format!(
+                "$d = New-Object System.Windows.Forms.FolderBrowserDialog\n\
+                 $d.Description = '{title}'\n\
+                 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ $d.SelectedPath }}"
+            )
+        } else {
+            let label = filter_label.replace(['\'', '|'], " ");
+            let filter = if extensions.is_empty() {
+                "All files|*.*".to_string()
+            } else {
+                let pats = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+                format!("{label}|{pats}|All files|*.*")
+            };
+            format!(
+                "$d = New-Object System.Windows.Forms.OpenFileDialog\n\
+                 $d.Title = '{title}'\n\
+                 $d.Filter = '{filter}'\n\
+                 $d.Multiselect = $true\n\
+                 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ $d.FileNames -join \"`n\" }}"
+            )
+        };
+        let script = format!(
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n\
+             Add-Type -AssemblyName System.Windows.Forms\n\
+             $owner = New-Object System.Windows.Forms.Form -Property @{{TopMost = $true}}\n\
+             {body}"
+        );
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-STA", "-NonInteractive", "-Command", &script]);
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        cmd.output().await?
+    } else {
+        let mut args = vec!["--file-selection".to_string(), format!("--title={title}")];
+        if folder {
+            args.push("--directory".into());
+        } else {
+            args.extend(["--multiple".into(), "--separator=\n".into()]);
+            if !extensions.is_empty() {
+                let pats = extensions.iter().flat_map(|e| [format!("*.{e}"), format!("*.{}", e.to_uppercase())]).collect::<Vec<_>>().join(" ");
+                args.push(format!("--file-filter={filter_label} | {pats}"));
+            }
+        }
+        match Command::new("zenity").args(&args).output().await {
+            Ok(o) => o,
+            Err(_) => {
+                let mut k = Command::new("kdialog");
+                if folder {
+                    k.args(["--getexistingdirectory", ".", "--title", title]);
+                } else {
+                    k.args(["--getopenfilename", "--multiple", "--separate-output", ".", "--title", title]);
+                }
+                k.output().await.map_err(|_| anyhow!("no file dialog found (install zenity or kdialog)"))?
+            }
+        }
+    };
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        if err.contains("-128") || output.status.code() == Some(1) {
+            return Ok(Vec::new());
+        }
+        return Err(anyhow!("file dialog failed: {}", err.trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
+}
