@@ -668,7 +668,15 @@ mod tests {
         CREATE TABLE songs_topics (song_id INTEGER NOT NULL, topic_id INTEGER NOT NULL, PRIMARY KEY (song_id, topic_id));
     ";
 
-    fn fixture(name: &str) -> (SongStore, PathBuf) {
+    /// Removes a test's scratch folder when the test ends.
+    struct DirGuard(PathBuf);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn fixture(name: &str) -> (SongStore, PathBuf, DirGuard) {
         let dir = std::env::temp_dir().join(format!("ow-maint-{}-{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("songs")).unwrap();
@@ -705,7 +713,7 @@ mod tests {
         )
         .unwrap();
         drop(c);
-        (SongStore::open(&db).unwrap(), db)
+        (SongStore::open(&db).unwrap(), db, DirGuard(dir))
     }
 
     fn q(db: &PathBuf, sql: &str) -> Vec<String> {
@@ -716,7 +724,7 @@ mod tests {
 
     #[test]
     fn lists_with_usage_counts() {
-        let (store, _) = fixture("lists");
+        let (store, _, _guard) = fixture("lists");
         let l = store.maintenance_lists().unwrap();
         let names: Vec<_> = l.authors.iter().map(|a| (a.display_name.as_str(), a.songs)).collect();
         assert_eq!(names, vec![("Author Unknown", 1), ("Гина Ч.", 2), ("Гина Чипилска", 1)]);
@@ -726,7 +734,7 @@ mod tests {
 
     #[test]
     fn edit_to_existing_author_merges_and_keeps_roles() {
-        let (store, db) = fixture("merge-author");
+        let (store, db, _guard) = fixture("merge-author");
         let input = EntryInput { first_name: "Гина".into(), last_name: "Чипилска".into(), display_name: "Гина Чипилска".into(), ..Default::default() };
         // Without merge: nothing changes.
         match store.maintenance_update(Kind::Authors, 3, &input, false).unwrap() {
@@ -749,7 +757,7 @@ mod tests {
 
     #[test]
     fn plain_edit_and_add_refuses_duplicates() {
-        let (store, db) = fixture("edit");
+        let (store, db, _guard) = fixture("edit");
         let input = EntryInput { display_name: "Неизвестен автор".into(), ..Default::default() };
         assert!(matches!(store.maintenance_update(Kind::Authors, 1, &input, false).unwrap(), EditOutcome::Saved { id: 1 }));
         assert_eq!(q(&db, "SELECT display_name FROM authors WHERE id = 1"), vec!["Неизвестен автор"]);
@@ -763,7 +771,7 @@ mod tests {
 
     #[test]
     fn merge_topics_without_duplicate_links() {
-        let (store, db) = fixture("topics");
+        let (store, db, _guard) = fixture("topics");
         let input = EntryInput { name: "Хваление".into(), ..Default::default() };
         let EditOutcome::Merged { id, songs } = store.maintenance_update(Kind::Topics, 2, &input, true).unwrap() else { panic!() };
         assert_eq!((id, songs), (1, 2));
@@ -773,7 +781,7 @@ mod tests {
 
     #[test]
     fn merge_books_moves_numbers_like_openlp() {
-        let (store, db) = fixture("books");
+        let (store, db, _guard) = fixture("books");
         // Rename "Песнарка 2" to "Песнарка": song 1 is in both (no number in the kept book, so it
         // takes #12); song 2 only in the old one (moves with #7).
         let input = EntryInput { name: "Песнарка".into(), ..Default::default() };
@@ -788,7 +796,7 @@ mod tests {
 
     #[test]
     fn delete_only_unused() {
-        let (store, db) = fixture("delete");
+        let (store, db, _guard) = fixture("delete");
         match store.maintenance_delete(Kind::Books, 1).unwrap() {
             EditOutcome::InUse { songs } => assert_eq!(songs, vec!["Песен А"]),
             o => panic!("{o:?}"),
@@ -811,7 +819,7 @@ mod tests {
 
     #[test]
     fn duplicates_and_review() {
-        let (store, _) = fixture("dups");
+        let (store, _, _guard) = fixture("dups");
         let p = DuplicateProgress::default();
         // All three songs have the same (short) lyrics: one group, in OpenLP's order.
         let ids: Vec<Vec<i64>> = store.find_duplicates(&p).unwrap().iter().map(|g| g.iter().map(|s| s.id).collect()).collect();

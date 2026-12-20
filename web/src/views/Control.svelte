@@ -2615,7 +2615,8 @@
 {/if}
 
 <!-- Display screen picker (OpenLP Settings > Screens) -->
-{#if displayNotice}
+<!-- Hidden while a dialog is open, so it never covers the dialog's buttons; it comes back after. -->
+{#if displayNotice && !anyModalOpen() && !openMenu && !ctxMenu}
   <div class="display-notice" role="status">
     <span>{displayNotice.text}</span>
     {#if displayNotice.open}
