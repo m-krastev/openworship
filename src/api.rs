@@ -105,6 +105,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/pco/service-types/{id}/plans", get(pco_plans))
         .route("/api/pco/sync", post(pco_sync))
         .route("/api/pco/resync", post(pco_resync))
+        .merge(crate::pco_api::routes())
         // OpenLP Themes & Persistent Settings
         .route("/api/themes", get(list_themes).post(create_theme))
         .route("/api/themes/default", post(set_default_theme))
@@ -1231,6 +1232,9 @@ struct PcoSyncReq {
     plan_dates: String,
     #[serde(default = "default_true")]
     replace: bool,
+    /// Use library songs that match Planning Center songs (CCLI number, then title).
+    #[serde(default = "default_true")]
+    use_local: bool,
 }
 fn default_true() -> bool {
     true
@@ -1247,7 +1251,7 @@ async fn pco_sync(
     };
     let (items, report) = state
         .pco
-        .fetch_plan_items(&state.db, &req.service_type_id, &req.plan_id, &title, &req.plan_dates)
+        .fetch_plan_items(&state.db, &req.service_type_id, &req.plan_id, &title, &req.plan_dates, req.use_local)
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
 
@@ -1274,6 +1278,7 @@ async fn pco_resync(
             &linked.plan_id,
             &linked.title,
             &linked.dates,
+            true,
         )
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;

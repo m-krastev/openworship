@@ -73,6 +73,16 @@ Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt hel
 - **Song audio**: a song's linked audio in OpenLP (e.g. an instrumental track) plays when the song goes live and stops when another item does; play/pause/stop in the Live panel and on the phone; Settings → General → start it paused, like OpenLP.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
   adds to the same library; media service items play when sent live, fullscreen on the video screen.
+- **Planning Center**: File → Import from Planning Center… imports a whole plan like OpenLP's plugin. Once connected
+  (Tools → Planning Center Services…, Application ID + Secret of a Personal Access Token), a Planning Center tab
+  appears in the library: pick a service type and plan (upcoming first, then the last 10 past ones), see its songs
+  (arrangement, key), headers, media and other items with lengths and notes, and preview, send live, add or drag
+  any one of them, or add/replace the whole plan. Its Song library side searches Planning Center songs by title,
+  author or CCLI number and opens any arrangement's lyrics directly, in the arrangement's section order (or the
+  plan's own order for that song). A Planning Center song that matches a library song (same CCLI number, else same
+  title) uses the library song, with its theme, audio and formatting, unless you untick it; songs can be imported
+  into `songs.sqlite` as ordinary OpenLP songs. Responses are cached for a minute; offline, a wrong secret and
+  Planning Center's rate limit (Retry-After) are explained in the panel.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 
 Not yet: Images and Presentations tabs, OpenLP 2.x XML themes, OpenLP 2 (`.osd`) service files.

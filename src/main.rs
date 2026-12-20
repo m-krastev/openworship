@@ -12,6 +12,8 @@ mod model;
 mod mpv;
 mod osz;
 mod pco;
+mod pco_api;
+mod pco_lyrics;
 mod state;
 mod web;
 mod webbible;

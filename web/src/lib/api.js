@@ -170,10 +170,10 @@ export const api = {
   pcoServiceTypes: () => req('/api/pco/service-types'),
   pcoPlans: (serviceTypeId) =>
     req(`/api/pco/service-types/${encodeURIComponent(serviceTypeId)}/plans`),
-  pcoSync: (service_type_id, plan_id, plan_title, plan_dates, replace = true) =>
+  pcoSync: (service_type_id, plan_id, plan_title, plan_dates, replace = true, use_local = true) =>
     req('/api/pco/sync', {
       method: 'POST',
-      body: JSON.stringify({ service_type_id, plan_id, plan_title, plan_dates, replace })
+      body: JSON.stringify({ service_type_id, plan_id, plan_title, plan_dates, replace, use_local })
     }),
   pcoResync: () => req('/api/pco/resync', { method: 'POST' }),
 
