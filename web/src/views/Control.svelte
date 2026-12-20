@@ -8,6 +8,8 @@
   import { tr } from '../lib/i18n.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SettingsDialog from '../components/SettingsDialog.svelte';
+  import ShortcutsDialog from '../components/ShortcutsDialog.svelte';
+  import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, worksWhileTyping } from '../lib/shortcuts.js';
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
   import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
@@ -18,6 +20,7 @@
   let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
   let settingsOpen = $state(false);
   let settingsTab = $state('general');
+  let shortcutsOpen = $state(false);
   let aboutOpen = $state(false);
   let songEditorOpen = $state(false);
   let songEditorId = $state(null);
@@ -407,107 +410,96 @@
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
   }
 
-  function onKeyDown(e) {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
+  // Keyboard shortcuts: a table of named actions (lib/shortcuts.js) whose keys the operator can
+  // change in Settings → Configure Shortcuts. These are what each action does.
+  const shortcutHandlers = {
+    open_service: () => triggerImportService(),
+    save_service: () => saveServiceOsz(),
+    print_service: () => openPrint(),
+    quick_search: () => {
       omniOpen = !omniOpen;
       if (omniOpen) {
         omniQuery = '';
         omniSongs = songs.slice(0, 8);
         setTimeout(() => omniInputEl?.focus(), 20);
       }
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !isTypingTarget(e.target)) {
-      e.preventDefault();
-      api.liveUndo();
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !anyModalOpen()) {
-      e.preventDefault();
-      saveServiceOsz();
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o' && !anyModalOpen()) {
-      e.preventDefault();
-      triggerImportService();
-      return;
-    }
-    // Ctrl+P is OpenLP's Print Service shortcut; printing the console itself is never useful.
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
-      e.preventDefault();
-      if (!anyModalOpen()) openPrint();
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key === ',') {
-      e.preventDefault();
-      openSettings('general');
-      return;
-    }
+    },
+    alerts: () => openAlerts(),
+    configure: () => openSettings('general'),
+    go_live: (e) => {
+      // On a focused button the key presses that button instead.
+      if (e.target?.closest?.('button, a, [role="button"], summary') || !preview?.item) return false;
+      api.previewToLive();
+    },
+    next_slide: () => api.liveNext(),
+    next_slide_more: () => api.liveNext(),
+    prev_slide: () => api.livePrev(),
+    prev_slide_more: () => api.livePrev(),
+    next_item: () => stepServiceItem(1),
+    next_item_more: () => stepServiceItem(1),
+    prev_item: () => stepServiceItem(-1),
+    prev_item_more: () => stepServiceItem(-1),
+    // "." is the blank-screen key on most presentation clickers.
+    blank: () => api.setMask(mask === 'black' ? 'normal' : 'black'),
+    theme: () => api.setMask(mask === 'theme' ? 'normal' : 'theme'),
+    desktop: () => api.setMask(mask === 'desktop' ? 'normal' : 'desktop'),
+    undo_live: () => api.liveUndo(),
+    delete_item: () => {
+      if (selectedServiceIdx == null || !document.activeElement?.closest?.('.service-panel')) return false;
+      api.serviceRemove(selectedServiceIdx);
+      selectedServiceIdx = null;
+    },
+    tag_c: () => api.liveJumpTag('C'),
+    tag_b: () => api.liveJumpTag('B'),
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`tag_v${n}`, () => api.liveJumpTag(`V${n}`)]))
+  };
+
+  let shortcutBindings = $derived(effectiveBindings(settings?.shortcuts));
+  let keymap = $derived(buildKeymap(shortcutBindings));
+
+  /** The keys of an action as shown in menus and tooltips ("Ctrl+S", ". / X"), or ''. */
+  function keysOf(id, all = false) {
+    const keys = (shortcutBindings[id] || []).filter(Boolean).map((k) => formatCombo(k));
+    return all ? keys.join(' / ') : (keys[0] ?? '');
+  }
+  /** "Label (key)" for a button tooltip, or just the label when the action has no key. */
+  function withKeys(label, id) {
+    const k = keysOf(id, true);
+    return k ? `${label} (${k})` : label;
+  }
+
+  function onKeyDown(e) {
     if (e.key === 'Escape') {
-      // Escape only dismisses menus and viewers. Editors (song, theme, settings, quick edit,
-      // notes, PCO, stage) keep their content and close with their own Cancel/Save buttons.
+      // Escape dismisses menus and viewers. Editors (song, theme, settings, quick edit, notes,
+      // PCO, stage) keep their content and close with their own Cancel/Save buttons.
+      const dismissed = !!(openMenu || ctxMenu || omniOpen || qrOpen || aboutOpen);
       openMenu = null;
       ctxMenu = null;
       omniOpen = false;
       qrOpen = false;
       aboutOpen = false;
-      return;
+      // Only when nothing was open can Escape be a shortcut (OpenLP's Show Desktop alternate).
+      if (dismissed || !keymap.has(comboFromEvent(e))) return;
     }
+    if (runShortcut(e)) return;
+    // Printing the console page itself is never useful (Ctrl+P may be rebound or blocked by a dialog).
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyP') e.preventDefault();
     // F5 / Shift+F5 come from presentation clickers ("start slideshow"): never reload the console.
-    if (e.key === 'F7') {
-      e.preventDefault();
-      openAlerts();
-      return;
-    }
-    if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      return;
-    }
-    if (isTypingTarget(e.target) || anyModalOpen()) return;
-    // Single-key live shortcuts never fire with Cmd/Ctrl/Alt held, so copy, paste, bookmark etc.
-    // can't change what is on the projector.
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) e.preventDefault();
+  }
 
-    const k = e.key.toLowerCase();
-    const onButton = e.target?.closest?.('button, a, [role="button"], summary');
-    if ((e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'ArrowDown') && e.shiftKey) {
-      e.preventDefault();
-      stepServiceItem(1);
-    } else if ((e.key === 'ArrowLeft' || e.key === 'PageUp' || e.key === 'ArrowUp') && e.shiftKey) {
-      e.preventDefault();
-      stepServiceItem(-1);
-    } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'ArrowDown' || e.key === ' ') {
-      e.preventDefault();
-      api.liveNext();
-    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      api.livePrev();
-    } else if (e.key === 'Enter' && !onButton) {
-      if (preview?.item) {
-        e.preventDefault();
-        api.previewToLive();
-      }
-    } else if (e.key === 'Delete' && selectedServiceIdx != null && document.activeElement?.closest?.('.service-panel')) {
-      e.preventDefault();
-      api.serviceRemove(selectedServiceIdx);
-      selectedServiceIdx = null;
-    } else if (e.key === '.' || e.key === 'x' || e.key === 'X') {
-      // "." is the blank-screen key on most presentation clickers.
-      api.setMask(mask === 'black' ? 'normal' : 'black');
-    } else if (e.shiftKey) {
-      return;
-    } else if (k >= '1' && k <= '9') {
-      api.liveJumpTag(`V${k}`);
-    } else if (k === 'c') {
-      api.liveJumpTag('C');
-    } else if (k === 'b') {
-      api.liveJumpTag('B');
-    } else if (k === 'l') {
-      api.setMask(mask === 'theme' ? 'normal' : 'theme');
-    } else if (k === 'd') {
-      api.setMask(mask === 'desktop' ? 'normal' : 'desktop');
-    }
+  /** Run the action bound to this key, if it may run here. True when the key belongs to one. */
+  function runShortcut(e) {
+    const hit = actionForEvent(keymap, e);
+    if (!hit) return false;
+    const { action, combo } = hit;
+    // Typing in a field never triggers a shortcut, except Ctrl/Alt/F-key ones meant to (Ctrl+S…).
+    if (isTypingTarget(e.target) && !(action.fields && worksWhileTyping(combo))) return false;
+    if (!action.modals && anyModalOpen()) return false;
+    const run = shortcutHandlers[action.id];
+    if (!run) return false;
+    if (run(e) !== false) e.preventDefault();
+    return true;
   }
 
   function anyModalOpen() {
@@ -519,6 +511,7 @@
       pcoOpen ||
       stageModalOpen ||
       settingsOpen ||
+      shortcutsOpen ||
       alertsOpen ||
       !!screenPicker ||
       !!itemThemeModal ||
@@ -1226,14 +1219,14 @@
         {#if openMenu === 'file'}
           <div class="dropdown">
             <button onclick={newService}>{t('new_service')}</button>
-            <button onclick={triggerImportService}>{t('open_service')} <span class="kbd">Ctrl+O</span></button>
-            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">Ctrl+S</span></button>
+            <button onclick={triggerImportService}>{t('open_service')} <span class="kbd">{keysOf('open_service')}</span></button>
+            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">{keysOf('save_service')}</span></button>
             <button onclick={exportServiceJson}>{t('save_service_json')}</button>
             <div class="sep"></div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
             <div class="sep"></div>
-            <button onclick={openPrint}>{t('print_service')} <span class="kbd">Ctrl+P</span></button>
+            <button onclick={openPrint}>{t('print_service')} {#if keysOf('print_service')}<span class="kbd">{keysOf('print_service')}</span>{/if}</button>
             {#if isLocalConsole}
               <div class="sep"></div>
               <button onclick={quitApp}>{t('quit_app')}</button>
@@ -1264,9 +1257,9 @@
         <button class="menu-trigger" class:open={openMenu === 'tools'} onclick={() => (openMenu = openMenu === 'tools' ? null : 'tools')}>{t('menu_tools')}</button>
         {#if openMenu === 'tools'}
           <div class="dropdown">
-            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')}</button>
+            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <span class="kbd">{keysOf('quick_search')}</span></button>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('pco_services')}</button>
-            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">F7</span></button>
+            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">{keysOf('alerts')}</span></button>
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
             <div class="sep"></div>
@@ -1279,8 +1272,9 @@
         <button class="menu-trigger" class:open={openMenu === 'settings'} onclick={() => (openMenu = openMenu === 'settings' ? null : 'settings')}>{t('menu_settings')}</button>
         {#if openMenu === 'settings'}
           <div class="dropdown">
-            <button onclick={() => openSettings('general')}>{t('configure_app')}</button>
+            <button onclick={() => openSettings('general')}>{t('configure_app')} <span class="kbd">{keysOf('configure')}</span></button>
             <button onclick={() => openSettings('tags')}>{t('configure_tags')}</button>
+            <button onclick={() => { openMenu = null; shortcutsOpen = true; }}>{t('sc_menu')}</button>
             <button onclick={() => openSettings('themes')}>{t('theme_settings')}</button>
             <div class="sep"></div>
             <button onclick={() => setLanguage('en')}>{lang === 'en' ? '✓ ' : '   '}English</button>
@@ -1832,13 +1826,13 @@
 
       <div class="deck-toolbar">
         <div class="row-gap">
-          <button class="icon-btn" title={`${t('prev_slide')} (←)`} onclick={() => api.livePrev()}>
+          <button class="icon-btn" title={withKeys(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
             <Icon path={icons.mdiArrowUp} size={16} />
           </button>
-          <button class="icon-btn" title={`${t('next_slide')} (→)`} onclick={() => api.liveNext()}>
+          <button class="icon-btn" title={withKeys(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
             <Icon path={icons.mdiArrowDown} size={16} />
           </button>
-          <button class="icon-btn" title={t('live_undo')} disabled={!canUndo} onclick={() => api.liveUndo()}>
+          <button class="icon-btn" title={withKeys(t('live_undo'), 'undo_live')} disabled={!canUndo} onclick={() => api.liveUndo()}>
             <Icon path={icons.mdiUndo} size={16} />
           </button>
         </div>
@@ -1867,13 +1861,13 @@
           <button class="icon-btn" class:active-ico={mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
             <Icon path={icons.mdiMonitor} size={16} />
           </button>
-          <button class="icon-btn" class:active-ico={mask === 'theme'} title={t('blank_theme')} onclick={() => api.setMask('theme')}>
+          <button class="icon-btn" class:active-ico={mask === 'theme'} title={withKeys(t('blank_theme'), 'theme')} onclick={() => api.setMask('theme')}>
             <Icon path={icons.mdiImageOutline} size={16} />
           </button>
-          <button class="icon-btn" class:active-ico={mask === 'desktop'} title={t('show_desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
+          <button class="icon-btn" class:active-ico={mask === 'desktop'} title={withKeys(t('show_desktop'), 'desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
             <Icon path={icons.mdiLaptop} size={16} />
           </button>
-          <button class="icon-btn" class:danger-ico={mask === 'black'} title={t('blank_screen')} onclick={() => api.setMask('black')}>
+          <button class="icon-btn" class:danger-ico={mask === 'black'} title={withKeys(t('blank_screen'), 'blank')} onclick={() => api.setMask('black')}>
             <Icon path={icons.mdiMonitorOff} size={16} />
           </button>
         </div>
@@ -1925,7 +1919,7 @@
             <button class="icon-btn" title={`${t('save_service')} (.osz)`} onclick={saveServiceOsz}>
               <Icon path={icons.mdiContentSaveOutline} size={15} />
             </button>
-            <button class="icon-btn" title={`${t('print_service')} (Ctrl+P)`} onclick={openPrint}>
+            <button class="icon-btn" title={withKeys(t('print_service'), 'print_service')} onclick={openPrint}>
               <Icon path={icons.mdiPrinterOutline} size={15} />
             </button>
             {#if pcoStatus?.linked_plan}
@@ -2364,6 +2358,9 @@
   onClose={() => (settingsOpen = false)}
   onPcoUpdated={(st) => (pcoStatus = st)}
 />
+
+<!-- Settings → Configure Shortcuts… (OpenLP's shortcut dialog) -->
+<ShortcutsDialog open={shortcutsOpen} currentSettings={settings} {lang} onClose={() => (shortcutsOpen = false)} />
 
 <!-- Full Song Editor Modal -->
 <SongEditorModal

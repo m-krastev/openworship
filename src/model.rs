@@ -535,6 +535,11 @@ pub struct AppSettings {
     /// File → Print Service options (OpenLP's Print Service dialog).
     #[serde(default)]
     pub print: crate::print::PrintSettings,
+    /// Settings → Configure Shortcuts: the console actions whose keys the operator changed,
+    /// as action id → [primary, alternate] ("" = no key). Missing actions keep their defaults,
+    /// which live with the action list in web/src/lib/shortcuts.js.
+    #[serde(default)]
+    pub shortcuts: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 fn default_lang() -> String {
@@ -600,6 +605,7 @@ impl Default for AppSettings {
             alert_font_color: default_alert_fg(),
             alert_font_size: default_alert_size(),
             print: Default::default(),
+            shortcuts: Default::default(),
         }
     }
 }
@@ -711,5 +717,17 @@ mod tests {
         assert_eq!(s.effective_video_screen(), 3);
         s.video_screen = 1;
         assert_eq!(s.effective_video_screen(), 1, "an explicit choice wins");
+    }
+
+    #[test]
+    fn custom_shortcuts_survive_a_save_and_old_files_still_load() {
+        // A settings file from before shortcuts were configurable has no "shortcuts" key.
+        let old: AppSettings = serde_json::from_str(r#"{"language":"bg"}"#).unwrap();
+        assert!(old.shortcuts.is_empty());
+        let mut s = AppSettings::default();
+        s.shortcuts.insert("blank".into(), vec!["B".into(), String::new()]);
+        s.shortcuts.insert("next_slide".into(), vec!["Ctrl+Shift+ArrowDown".into(), "PageDown".into()]);
+        let back: AppSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.shortcuts, s.shortcuts);
     }
 }
