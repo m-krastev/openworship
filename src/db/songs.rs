@@ -4,16 +4,23 @@ use rusqlite::{Connection, OpenFlags, params};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::model::{ServiceItem, ServiceItemKind, SongSummary};
-use crate::xml::{build_song_slides, parse_openlp_xml, strip_chords, update_verse_in_xml};
+use crate::model::{EditableSong, EditableVerse, ServiceItem, ServiceItemKind, SongArrangement, SongSummary};
+use crate::xml::{ParsedVerse, build_song_slides, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
+use std::collections::HashMap;
 
 pub struct SongStore {
     db_path: PathBuf,
+    arrangements_path: PathBuf,
     fts: Mutex<Connection>,
 }
 
 impl SongStore {
     pub fn open(db_path: &Path) -> Result<Self> {
+        let arrangements_path = db_path
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or_else(|| Path::new("."))
+            .join("openworship_arrangements.json");
         let fts = Connection::open_in_memory()?;
         fts.execute_batch(
             "CREATE VIRTUAL TABLE songs_fts USING fts5(
@@ -38,6 +45,7 @@ impl SongStore {
 
         let store = Self {
             db_path: db_path.to_path_buf(),
+            arrangements_path,
             fts: Mutex::new(fts),
         };
         if db_path.exists() {
@@ -325,6 +333,258 @@ impl SongStore {
         }
         self.rebuild_index()?;
         self.get_service_item(song_id)
+    }
+
+    fn load_all_arrangements(&self) -> HashMap<i64, Vec<SongArrangement>> {
+        std::fs::read_to_string(&self.arrangements_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_arrangements(&self, song_id: i64, arrangements: Vec<SongArrangement>) -> Result<()> {
+        let mut all = self.load_all_arrangements();
+        if arrangements.is_empty() {
+            all.remove(&song_id);
+        } else {
+            all.insert(song_id, arrangements);
+        }
+        if let Some(parent) = self.arrangements_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&self.arrangements_path, serde_json::to_string_pretty(&all)?)?;
+        Ok(())
+    }
+
+    pub fn get_editable(&self, song_id: i64) -> Result<Option<EditableSong>> {
+        if !self.db_path.exists() {
+            return Ok(None);
+        }
+        let disk = self.open_disk(true)?;
+        let mut stmt = disk.prepare(
+            "SELECT id, title, alternate_title, lyrics, COALESCE(verse_order, ''),
+                    copyright, ccli_number, theme_name, comments
+             FROM songs WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query(params![song_id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let id: i64 = row.get(0)?;
+        let title: String = row.get(1)?;
+        let alternate_title: Option<String> = row.get(2)?;
+        let lyrics_xml: String = row.get(3)?;
+        let verse_order: String = row.get(4)?;
+        let copyright: Option<String> = row.get(5)?;
+        let ccli_number: Option<String> = row.get(6)?;
+        let theme_name: Option<String> = row.get(7)?;
+        let comments: Option<String> = row.get(8)?;
+
+        let mut a_stmt = disk.prepare(
+            "SELECT a.display_name FROM authors a
+             JOIN authors_songs asg ON a.id = asg.author_id
+             WHERE asg.song_id = ?1 ORDER BY a.display_name",
+        )?;
+        let authors: Vec<String> = a_stmt
+            .query_map(params![song_id], |r| r.get(0))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let verses = parse_openlp_xml(&lyrics_xml)
+            .into_iter()
+            .map(|v| EditableVerse {
+                verse_type: v.verse_type,
+                label: v.label,
+                raw_text: v.raw_text,
+            })
+            .collect();
+
+        let arrangements = self
+            .load_all_arrangements()
+            .remove(&song_id)
+            .unwrap_or_default();
+
+        Ok(Some(EditableSong {
+            id: Some(id),
+            title,
+            alternate_title,
+            authors,
+            verse_order,
+            copyright,
+            ccli_number,
+            theme_name,
+            comments,
+            verses,
+            arrangements,
+        }))
+    }
+
+    pub fn save_song(&self, song: &EditableSong) -> Result<i64> {
+        let parsed_verses: Vec<ParsedVerse> = song
+            .verses
+            .iter()
+            .enumerate()
+            .map(|(i, v)| ParsedVerse {
+                verse_type: if v.verse_type.trim().is_empty() {
+                    "v".to_string()
+                } else {
+                    v.verse_type.trim().to_ascii_lowercase()
+                },
+                label: if v.label.trim().is_empty() {
+                    (i + 1).to_string()
+                } else {
+                    v.label.trim().to_string()
+                },
+                raw_text: v.raw_text.trim().to_string(),
+            })
+            .collect();
+
+        let xml = serialize_openlp_xml(&parsed_verses);
+        let search_title = format!(
+            "{}@{}",
+            song.title.trim().to_lowercase(),
+            song.alternate_title
+                .as_deref()
+                .unwrap_or("")
+                .trim()
+                .to_lowercase()
+        );
+        let search_lyrics: String = parsed_verses
+            .iter()
+            .map(|v| strip_chords(&v.raw_text).to_lowercase())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let now = Local::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+
+        let song_id = {
+            let mut disk = self.open_disk(false)?;
+            let tx = disk.transaction()?;
+            let id = if let Some(existing_id) = song.id {
+                tx.execute(
+                    "UPDATE songs SET title=?1, alternate_title=?2, lyrics=?3, verse_order=?4,
+                            copyright=?5, comments=?6, ccli_number=?7, theme_name=?8,
+                            search_title=?9, search_lyrics=?10, last_modified=?11
+                     WHERE id=?12",
+                    params![
+                        song.title.trim(),
+                        song.alternate_title.as_deref().unwrap_or(""),
+                        xml,
+                        song.verse_order.trim(),
+                        song.copyright.as_deref().unwrap_or(""),
+                        song.comments.as_deref().unwrap_or(""),
+                        song.ccli_number.as_deref().unwrap_or(""),
+                        song.theme_name.as_deref().unwrap_or(""),
+                        search_title,
+                        search_lyrics,
+                        now,
+                        existing_id
+                    ],
+                )?;
+                tx.execute("DELETE FROM authors_songs WHERE song_id=?1", params![existing_id])?;
+                existing_id
+            } else {
+                tx.execute(
+                    "INSERT INTO songs (title, alternate_title, lyrics, verse_order, copyright,
+                            comments, ccli_number, theme_name, search_title, search_lyrics,
+                            create_date, last_modified, \"temporary\")
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, 0)",
+                    params![
+                        song.title.trim(),
+                        song.alternate_title.as_deref().unwrap_or(""),
+                        xml,
+                        song.verse_order.trim(),
+                        song.copyright.as_deref().unwrap_or(""),
+                        song.comments.as_deref().unwrap_or(""),
+                        song.ccli_number.as_deref().unwrap_or(""),
+                        song.theme_name.as_deref().unwrap_or(""),
+                        search_title,
+                        search_lyrics,
+                        now
+                    ],
+                )?;
+                tx.last_insert_rowid()
+            };
+
+            // Link authors
+            for raw_author in &song.authors {
+                let name = raw_author.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                let author_id: i64 = match tx.query_row(
+                    "SELECT id FROM authors WHERE display_name = ?1 LIMIT 1",
+                    params![name],
+                    |r| r.get(0),
+                ) {
+                    Ok(aid) => aid,
+                    Err(_) => {
+                        let (first, last) = name.rsplit_once(' ').unwrap_or(("", name));
+                        tx.execute(
+                            "INSERT INTO authors (first_name, last_name, display_name) VALUES (?1, ?2, ?3)",
+                            params![first, last, name],
+                        )?;
+                        tx.last_insert_rowid()
+                    }
+                };
+                tx.execute(
+                    "INSERT OR IGNORE INTO authors_songs (author_id, song_id, author_type) VALUES (?1, ?2, '')",
+                    params![author_id, id],
+                )?;
+            }
+            tx.commit()?;
+            id
+        };
+
+        self.save_arrangements(song_id, song.arrangements.clone())?;
+        self.rebuild_index()?;
+        Ok(song_id)
+    }
+
+    pub fn delete_song(&self, song_id: i64) -> Result<()> {
+        if !self.db_path.exists() {
+            return Ok(());
+        }
+        {
+            let mut disk = self.open_disk(false)?;
+            let tx = disk.transaction()?;
+            tx.execute("DELETE FROM authors_songs WHERE song_id=?1", params![song_id])?;
+            tx.execute("DELETE FROM songs_songbooks WHERE song_id=?1", params![song_id])?;
+            tx.execute("DELETE FROM songs_topics WHERE song_id=?1", params![song_id])?;
+            tx.execute("DELETE FROM songs WHERE id=?1", params![song_id])?;
+            tx.commit()?;
+        }
+        let _ = self.save_arrangements(song_id, Vec::new());
+        self.rebuild_index()?;
+        Ok(())
+    }
+
+    pub fn get_service_item_with_order(
+        &self,
+        song_id: i64,
+        override_verse_order: Option<&str>,
+    ) -> Result<Option<ServiceItem>> {
+        let Some(mut item) = self.get_service_item(song_id)? else {
+            return Ok(None);
+        };
+        if let Some(order) = override_verse_order {
+            if !order.trim().is_empty() {
+                if let Some(ed) = self.get_editable(song_id)? {
+                    let parsed: Vec<ParsedVerse> = ed
+                        .verses
+                        .into_iter()
+                        .map(|v| ParsedVerse {
+                            verse_type: v.verse_type,
+                            label: v.label,
+                            raw_text: v.raw_text,
+                        })
+                        .collect();
+                    let xml = serialize_openlp_xml(&parsed);
+                    let footer = item.slides.first().and_then(|s| s.footer.clone());
+                    item.slides = build_song_slides(song_id, &xml, order, footer);
+                }
+            }
+        }
+        Ok(Some(item))
     }
 }
 

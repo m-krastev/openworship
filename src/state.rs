@@ -35,6 +35,7 @@ struct InnerState {
     macros: Vec<MacroDef>,
     recent_passages: Vec<RecentPassage>,
     settings: AppSettings,
+    auto_loop: LoopState,
     undo_stack: Vec<SlideLayer>,
 }
 
@@ -45,6 +46,7 @@ pub struct AppState {
     pub port: u16,
     state_file: PathBuf,
     inner: Mutex<InnerState>,
+    loop_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     tx: broadcast::Sender<AppSnapshot>,
 }
 
@@ -84,6 +86,7 @@ impl AppState {
                 },
                 recent_passages: p.recent_passages,
                 settings,
+                auto_loop: LoopState::default(),
                 undo_stack: Vec::new(),
             }
         } else {
@@ -100,6 +103,7 @@ impl AppState {
                 macros: default_macros(),
                 recent_passages: Vec::new(),
                 settings,
+                auto_loop: LoopState::default(),
                 undo_stack: Vec::new(),
             }
         };
@@ -111,6 +115,7 @@ impl AppState {
             port,
             state_file,
             inner: Mutex::new(inner),
+            loop_task: Mutex::new(None),
             tx,
         })
     }
@@ -173,6 +178,7 @@ impl AppState {
             preview_theme,
             all_caps: st.settings.all_caps,
             settings: st.settings.clone(),
+            auto_loop: st.auto_loop.clone(),
         }
     }
 
@@ -514,6 +520,74 @@ impl AppState {
         st.stage.show_chords = settings.stage_show_chords;
         st.settings = settings;
         self.commit(&mut st)
+    }
+
+    pub fn refresh_song_everywhere(&self, song_id: i64) -> AppSnapshot {
+        let fresh = self.db.songs.get_service_item(song_id).ok().flatten();
+        let mut st = self.inner.lock().unwrap();
+        if let Some(ref f) = fresh {
+            if let Some(ref mut live_item) = st.layers.slide.item {
+                if live_item.kind == ServiceItemKind::Song && live_item.source_id == Some(song_id) {
+                    live_item.title = f.title.clone();
+                    live_item.theme_name = f.theme_name.clone();
+                    live_item.slides = f.slides.clone();
+                }
+            }
+            if let Some(ref mut prev_item) = st.preview.item {
+                if prev_item.kind == ServiceItemKind::Song && prev_item.source_id == Some(song_id) {
+                    prev_item.title = f.title.clone();
+                    prev_item.theme_name = f.theme_name.clone();
+                    prev_item.slides = f.slides.clone();
+                }
+            }
+            for item in &mut st.service {
+                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
+                    item.title = f.title.clone();
+                    item.theme_name = f.theme_name.clone();
+                    item.slides = f.slides.clone();
+                }
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    /// Start or stop auto-advancing Live slides (loops smoothly back to slide 0 for announcements).
+    pub fn set_auto_loop(self: &Arc<Self>, enabled: bool, interval_secs: u64) -> AppSnapshot {
+        let secs = interval_secs.clamp(2, 300);
+        {
+            let mut task_guard = self.loop_task.lock().unwrap();
+            if let Some(handle) = task_guard.take() {
+                handle.abort();
+            }
+            if enabled {
+                let state = Arc::clone(self);
+                let handle = tokio::spawn(async move {
+                    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(secs));
+                    ticker.tick().await; // skip immediate first tick
+                    loop {
+                        ticker.tick().await;
+                        state.live_advance_wrap();
+                    }
+                });
+                *task_guard = Some(handle);
+            }
+        }
+        let mut st = self.inner.lock().unwrap();
+        st.auto_loop = LoopState {
+            enabled,
+            interval_secs: secs,
+        };
+        self.commit(&mut st)
+    }
+
+    fn live_advance_wrap(&self) {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(ref item) = st.layers.slide.item {
+            if !item.slides.is_empty() {
+                st.layers.slide.slide_index = (st.layers.slide.slide_index + 1) % item.slides.len();
+                self.commit(&mut st);
+            }
+        }
     }
 
     // --- Service Playlist ---

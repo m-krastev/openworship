@@ -447,6 +447,50 @@ impl Default for AppSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EditableVerse {
+    pub verse_type: String,
+    pub label: String,
+    pub raw_text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SongArrangement {
+    pub name: String,
+    pub verse_order: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EditableSong {
+    pub id: Option<i64>,
+    pub title: String,
+    pub alternate_title: Option<String>,
+    pub authors: Vec<String>,
+    pub verse_order: String,
+    pub copyright: Option<String>,
+    pub ccli_number: Option<String>,
+    pub theme_name: Option<String>,
+    pub comments: Option<String>,
+    pub verses: Vec<EditableVerse>,
+    #[serde(default)]
+    pub arrangements: Vec<SongArrangement>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoopState {
+    pub enabled: bool,
+    pub interval_secs: u64,
+}
+
+impl Default for LoopState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_secs: 8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSnapshot {
     pub version: u64,
     pub layers: LayersState,
@@ -465,4 +509,5 @@ pub struct AppSnapshot {
     pub preview_theme: Option<OpenLpTheme>,
     pub all_caps: bool,
     pub settings: AppSettings,
+    pub auto_loop: LoopState,
 }

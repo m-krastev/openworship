@@ -6,12 +6,21 @@
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SettingsDialog from '../components/SettingsDialog.svelte';
+  import SongEditorModal from '../components/SongEditorModal.svelte';
+  import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
+  import Icon from '../components/Icon.svelte';
+  import * as icons from '../lib/icons.js';
 
   // Menu bar & modals
   let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
   let settingsOpen = $state(false);
   let settingsTab = $state('general');
   let aboutOpen = $state(false);
+  let songEditorOpen = $state(false);
+  let songEditorId = $state(null);
+  let themeEditorOpen = $state(false);
+  let themeEditorName = $state(null);
+  let loopInterval = $state(8);
 
   // Library state
   let tab = $state('songs'); // songs | bibles | custom | media
@@ -94,6 +103,7 @@
   let showLive = $derived(settings?.show_live ?? true);
   let showService = $derived(settings?.show_service ?? true);
   let showThemes = $derived(settings?.show_themes ?? true);
+  let autoLoop = $derived($snapshot?.auto_loop ?? { enabled: false, interval_secs: 8 });
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
   let filteredThemes = $derived.by(() => {
@@ -186,6 +196,8 @@
       stageModalOpen = false;
       settingsOpen = false;
       aboutOpen = false;
+      songEditorOpen = false;
+      themeEditorOpen = false;
       return;
     }
     if (isTypingTarget(e.target) || omniOpen || editModal) return;
@@ -227,6 +239,40 @@
   async function addSongToService(id) {
     const item = await api.getSong(id);
     await api.serviceAdd(item);
+  }
+
+  function openSongEditor(id = null) {
+    songEditorId = id;
+    songEditorOpen = true;
+  }
+
+  async function onSongSaved(res) {
+    songs = await api.searchSongs(songQuery, 100);
+    if (res?.item) {
+      await api.setPreview(res.item, 0);
+    }
+  }
+
+  async function removeSong(s) {
+    if (!confirm(`Изтриване на песента „${s.title}“?`)) return;
+    await api.deleteSong(s.id);
+    songs = await api.searchSongs(songQuery, 100);
+  }
+
+  function openThemeEditor(name = null) {
+    themeEditorName = name;
+    themeEditorOpen = true;
+  }
+
+  async function onThemeSaved() {
+    themes = await api.listThemes();
+  }
+
+  async function duplicateSelectedTheme(name) {
+    const newName = prompt('Име за копието на темата:', `${name} (Copy)`);
+    if (!newName || !newName.trim()) return;
+    await api.duplicateTheme(name, newName.trim());
+    themes = await api.listThemes();
   }
 
   async function lookupBible(goLive = false) {
@@ -653,14 +699,17 @@
       </div>
 
       {#if tab === 'songs'}
-        <div class="panel-pad">
+        <div class="panel-pad row-gap">
           <input
             class="input"
             type="search"
-            placeholder="Търси песен по заглавие или текст…"
+            placeholder="Търси песен…"
             bind:value={songQuery}
             oninput={onSongSearchInput}
           />
+          <button class="icon-btn" title="Нова песен" onclick={() => openSongEditor(null)}>
+            <Icon path={icons.mdiPlusCircleOutline} size={17} />
+          </button>
         </div>
         <div class="list">
           {#each songs as s (s.id)}
@@ -673,7 +722,15 @@
                 <div class="row-title">{s.title}</div>
                 <div class="row-sub">{s.snippet || s.authors}</div>
               </button>
-              <button class="icon-btn" title="Добави в службата" onclick={() => addSongToService(s.id)}>+</button>
+              <button class="icon-btn" title="Редактирай песен" onclick={() => openSongEditor(s.id)}>
+                <Icon path={icons.mdiPencilOutline} size={15} />
+              </button>
+              <button class="icon-btn" title="Добави в службата" onclick={() => addSongToService(s.id)}>
+                <Icon path={icons.mdiPlusCircleOutline} size={15} />
+              </button>
+              <button class="icon-btn" title="Изтрий песен" onclick={() => removeSong(s)}>
+                <Icon path={icons.mdiDeleteOutline} size={15} />
+              </button>
             </div>
           {/each}
         </div>
@@ -838,20 +895,24 @@
       <div class="deck-toolbar">
         <div class="row-gap">
           <button
-            class="btn"
+            class="icon-btn"
+            title="Предишен слайд"
             disabled={!preview?.item || (preview?.slide_index ?? 0) <= 0}
             onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) - 1)}
-          >↑</button>
+          ><Icon path={icons.mdiArrowUp} size={16} /></button>
           <button
-            class="btn"
+            class="icon-btn"
+            title="Следващ слайд"
             disabled={!preview?.item || (preview?.slide_index ?? 0) >= (preview?.item?.slides?.length ?? 1) - 1}
             onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) + 1)}
-          >↓</button>
-        </div>
-        <div class="row-gap">
+          ><Icon path={icons.mdiArrowDown} size={16} /></button>
           {#if preview?.item}
-            <button class="btn subtle" onclick={() => api.serviceAdd(preview.item)}>+ Служба</button>
-            <button class="btn primary" onclick={() => api.previewToLive()}>На живо →</button>
+            <button class="icon-btn" title="На живо" onclick={() => api.previewToLive()}>
+              <Icon path={icons.mdiMonitor} size={16} />
+            </button>
+            <button class="icon-btn" title="Добави в службата" onclick={() => api.serviceAdd(preview.item)}>
+              <Icon path={icons.mdiPlusCircleOutline} size={16} />
+            </button>
           {/if}
         </div>
       </div>
@@ -929,13 +990,47 @@
 
       <div class="deck-toolbar">
         <div class="row-gap">
-          <button class="btn" onclick={() => api.livePrev()}>↑</button>
-          <button class="btn primary" onclick={() => api.liveNext()}>↓</button>
+          <button class="icon-btn" title="Предишен слайд (←)" onclick={() => api.livePrev()}>
+            <Icon path={icons.mdiArrowUp} size={16} />
+          </button>
+          <button class="icon-btn" title="Следващ слайд (→)" onclick={() => api.liveNext()}>
+            <Icon path={icons.mdiArrowDown} size={16} />
+          </button>
+          <button class="icon-btn" title="Live Undo (⌘Z)" disabled={!canUndo} onclick={() => api.liveUndo()}>
+            <Icon path={icons.mdiUndo} size={16} />
+          </button>
         </div>
         <div class="row-gap">
-          <button class="btn" class:active={mask === 'normal'} onclick={() => api.setMask('normal')}>Live</button>
-          <button class="btn" class:active={mask === 'theme'} onclick={() => api.setMask('theme')}>Тема</button>
-          <button class="btn danger" class:active={mask === 'black'} onclick={() => api.setMask('black')}>Черно</button>
+          <button
+            class="icon-btn"
+            class:active-ico={autoLoop.enabled}
+            title="Автоматичен цикъл (преди служба)"
+            onclick={() => api.setAutoLoop(!autoLoop.enabled, loopInterval)}
+          >
+            <Icon path={icons.mdiRepeat} size={16} />
+          </button>
+          <select
+            class="loop-sel"
+            value={loopInterval}
+            onchange={(e) => {
+              loopInterval = Number(e.target.value);
+              if (autoLoop.enabled) api.setAutoLoop(true, loopInterval);
+            }}
+          >
+            <option value={5}>5s</option>
+            <option value={8}>8s</option>
+            <option value={10}>10s</option>
+            <option value={15}>15s</option>
+          </select>
+          <button class="icon-btn" class:active-ico={mask === 'normal'} title="Покажи слайда" onclick={() => api.setMask('normal')}>
+            <Icon path={icons.mdiMonitor} size={16} />
+          </button>
+          <button class="icon-btn" class:active-ico={mask === 'theme'} title="Само тема (L)" onclick={() => api.setMask('theme')}>
+            <Icon path={icons.mdiImageOutline} size={16} />
+          </button>
+          <button class="icon-btn" class:danger-ico={mask === 'black'} title="Черен екран (X)" onclick={() => api.setMask('black')}>
+            <Icon path={icons.mdiMonitorOff} size={16} />
+          </button>
         </div>
       </div>
 
@@ -1022,14 +1117,24 @@
       </div>
       {/if}
 
-      <!-- OpenLP Themes Panel (with real .png thumbnails!) -->
+      <!-- OpenLP Themes Panel (with real .png thumbnails + Create/Edit/Duplicate!) -->
       {#if showThemes}
       <div class="panel themes-panel">
         <div class="deck-head">
           <strong>Теми ({themes.length})</strong>
-          {#if defaultTheme}
-            <button class="btn subtle" onclick={() => api.setDefaultTheme(null)} title="Изчисти темата по подразбиране">×</button>
-          {/if}
+          <div class="row-gap">
+            <button class="icon-btn" title="Нова тема" onclick={() => openThemeEditor(null)}>
+              <Icon path={icons.mdiPlusCircleOutline} size={15} />
+            </button>
+            {#if defaultTheme}
+              <button class="icon-btn" title="Редактирай избраната тема" onclick={() => openThemeEditor(defaultTheme)}>
+                <Icon path={icons.mdiPencilOutline} size={15} />
+              </button>
+              <button class="icon-btn" title="Дублирай избраната тема" onclick={() => duplicateSelectedTheme(defaultTheme)}>
+                <Icon path={icons.mdiContentCopy} size={15} />
+              </button>
+            {/if}
+          </div>
         </div>
         <div class="panel-pad" style="padding-bottom: 4px;">
           <input
@@ -1307,6 +1412,23 @@
   {pcoStatus}
   onClose={() => (settingsOpen = false)}
   onPcoUpdated={(st) => (pcoStatus = st)}
+/>
+
+<!-- Full Song Editor Modal -->
+<SongEditorModal
+  open={songEditorOpen}
+  songId={songEditorId}
+  {themes}
+  onClose={() => (songEditorOpen = false)}
+  onSaved={onSongSaved}
+/>
+
+<!-- Visual Theme Editor Modal -->
+<ThemeEditorModal
+  open={themeEditorOpen}
+  themeName={themeEditorName}
+  onClose={() => (themeEditorOpen = false)}
+  onSaved={onThemeSaved}
 />
 
 <!-- About Modal -->
@@ -1695,17 +1817,43 @@
   .icon-btn {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 5px;
     width: 28px;
     height: 28px;
     color: var(--muted);
     font-weight: 700;
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
   }
   .icon-btn:hover:not(:disabled) {
     background: var(--bg);
     border-color: var(--border);
     color: #fff;
+  }
+  .icon-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .icon-btn.active-ico {
+    background: rgba(59, 130, 246, 0.25);
+    border-color: var(--accent);
+    color: #93c5fd;
+  }
+  .icon-btn.danger-ico {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: var(--live);
+    color: #fca5a5;
+  }
+  .loop-sel {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-size: 0.75rem;
+    padding: 2px 4px;
+    color: var(--muted);
   }
 
   .right-col {

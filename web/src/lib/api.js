@@ -19,7 +19,12 @@ export const api = {
   // Songs
   searchSongs: (q = '', limit = 80) =>
     req(`/api/songs?q=${encodeURIComponent(q)}&limit=${limit}`),
-  getSong: (id) => req(`/api/songs/${id}`),
+  getSong: (id, verse_order = '') =>
+    req(`/api/songs/${id}${verse_order ? `?verse_order=${encodeURIComponent(verse_order)}` : ''}`),
+  getEditableSong: (id) => req(`/api/songs/${id}/edit`),
+  createSong: (song) => req('/api/songs', { method: 'POST', body: JSON.stringify(song) }),
+  updateSong: (id, song) => req(`/api/songs/${id}`, { method: 'PUT', body: JSON.stringify(song) }),
+  deleteSong: (id) => fetch(`/api/songs/${id}`, { method: 'DELETE' }),
   quickEditSong: (id, openlp_key, raw_text) =>
     req(`/api/songs/${id}/quick-edit`, {
       method: 'POST',
@@ -43,11 +48,17 @@ export const api = {
   // Custom
   listCustom: (q = '') => req(`/api/custom?q=${encodeURIComponent(q)}`),
   getCustom: (id) => req(`/api/custom/${id}`),
-  createCustom: (title, slides, credits = '') =>
+  createCustom: (title, slides, credits = '', theme_name = '') =>
     req('/api/custom', {
       method: 'POST',
-      body: JSON.stringify({ title, slides, credits })
+      body: JSON.stringify({ title, slides, credits, theme_name })
     }),
+  updateCustom: (id, title, slides, credits = '', theme_name = '') =>
+    req(`/api/custom/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ title, slides, credits, theme_name })
+    }),
+  deleteCustom: (id) => fetch(`/api/custom/${id}`, { method: 'DELETE' }),
 
   // Preview / Live / Layers
   setPreview: (item, slide_index = 0) =>
@@ -64,6 +75,8 @@ export const api = {
   liveNext: () => req('/api/live/next', { method: 'POST' }),
   livePrev: () => req('/api/live/prev', { method: 'POST' }),
   liveUndo: () => req('/api/live/undo', { method: 'POST' }),
+  setAutoLoop: (enabled, interval_secs = 8) =>
+    req('/api/live/loop', { method: 'POST', body: JSON.stringify({ enabled, interval_secs }) }),
 
   setMask: (mode) => req('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode }) }),
   clearLayer: (layer) => req(`/api/layers/clear/${layer}`, { method: 'POST' }),
@@ -131,6 +144,13 @@ export const api = {
 
   // OpenLP Themes & Persistent Settings
   listThemes: () => req('/api/themes'),
+  getTheme: (name) => req(`/api/themes/${encodeURIComponent(name)}`),
+  saveTheme: (theme) => req('/api/themes', { method: 'POST', body: JSON.stringify(theme) }),
+  duplicateTheme: (name, new_name) =>
+    req(`/api/themes/${encodeURIComponent(name)}/duplicate`, {
+      method: 'POST',
+      body: JSON.stringify({ new_name })
+    }),
   setDefaultTheme: (theme_name) =>
     req('/api/themes/default', { method: 'POST', body: JSON.stringify({ theme_name }) }),
   setAllCaps: (all_caps) =>

@@ -28,19 +28,21 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/state", get(get_state))
         .route("/api/info", get(get_info))
         .route("/api/qr.svg", get(get_qr_svg))
-        // Songs
-        .route("/api/songs", get(search_songs))
-        .route("/api/songs/{id}", get(get_song))
+        // Songs (Full CRUD + Quick Edit + Arrangements)
+        .route("/api/songs", get(search_songs).post(create_song))
+        .route("/api/songs/reindex", post(reindex_songs))
+        .route("/api/songs/{id}", get(get_song).put(update_song).delete(delete_song))
+        .route("/api/songs/{id}/edit", get(get_editable_song))
         .route("/api/songs/{id}/quick-edit", post(quick_edit_song))
         // Bibles
         .route("/api/bibles", get(list_bibles))
         .route("/api/bibles/{id}/books", get(list_bible_books))
         .route("/api/bibles/{id}/lookup", get(lookup_bible))
         .route("/api/bibles/{id}/search", get(search_bible_text))
-        // Custom slides
+        // Custom slides (Full CRUD)
         .route("/api/custom", get(list_custom).post(create_custom))
-        .route("/api/custom/{id}", get(get_custom))
-        // Live / Preview / Layers / Undo
+        .route("/api/custom/{id}", get(get_custom).put(update_custom).delete(delete_custom))
+        // Live / Preview / Layers / Undo / Auto-Loop
         .route("/api/preview", post(set_preview))
         .route("/api/preview/slide/{index}", post(set_preview_slide))
         .route("/api/live", post(set_live))
@@ -50,6 +52,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/live/next", post(live_next))
         .route("/api/live/prev", post(live_prev))
         .route("/api/live/undo", post(live_undo))
+        .route("/api/live/loop", post(set_auto_loop))
         .route("/api/layers/mask", post(set_mask))
         .route("/api/layers/clear/{layer}", post(clear_layer))
         .route("/api/layers/media", put(update_media_layer))
@@ -85,13 +88,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/pco/sync", post(pco_sync))
         .route("/api/pco/resync", post(pco_resync))
         // OpenLP Themes & Persistent Settings
-        .route("/api/themes", get(list_themes))
+        .route("/api/themes", get(list_themes).post(save_theme))
         .route("/api/themes/default", post(set_default_theme))
+        .route("/api/themes/{name}", get(get_theme).put(save_theme_named))
+        .route("/api/themes/{name}/duplicate", post(duplicate_theme))
         .route("/api/themes/{name}/thumb", get(get_theme_thumb))
         .route("/api/themes/{name}/bg", get(get_theme_bg))
         .route("/api/display/all-caps", post(set_all_caps))
         .route("/api/settings", get(get_settings).put(put_settings))
-        .route("/api/songs/reindex", post(reindex_songs))
         // Embedded Svelte SPA
         .fallback(serve_spa)
         .layer(CorsLayer::permissive())
@@ -206,18 +210,88 @@ async fn search_songs(
     Json(list)
 }
 
+#[derive(Deserialize)]
+struct SongGetQuery {
+    verse_order: Option<String>,
+}
+
 async fn get_song(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
+    Query(q): Query<SongGetQuery>,
 ) -> Result<Json<ServiceItem>, StatusCode> {
     state
         .db
         .songs
-        .get_service_item(id)
+        .get_service_item_with_order(id, q.verse_order.as_deref())
         .ok()
         .flatten()
         .map(Json)
         .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn get_editable_song(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<EditableSong>, StatusCode> {
+    state
+        .db
+        .songs
+        .get_editable(id)
+        .ok()
+        .flatten()
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn create_song(
+    State(state): State<Arc<AppState>>,
+    Json(mut song): Json<EditableSong>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    song.id = None;
+    let id = state
+        .db
+        .songs
+        .save_song(&song)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let item = state
+        .db
+        .songs
+        .get_service_item(id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "id": id, "item": item })))
+}
+
+async fn update_song(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Json(mut song): Json<EditableSong>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    song.id = Some(id);
+    state
+        .db
+        .songs
+        .save_song(&song)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let snapshot = state.refresh_song_everywhere(id);
+    let item = state
+        .db
+        .songs
+        .get_service_item(id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "id": id, "item": item, "snapshot": snapshot })))
+}
+
+async fn delete_song(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .db
+        .songs
+        .delete_song(id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -315,6 +389,7 @@ struct CreateCustomReq {
     title: String,
     slides: Vec<String>,
     credits: Option<String>,
+    theme_name: Option<String>,
 }
 
 async fn create_custom(
@@ -333,6 +408,37 @@ async fn create_custom(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "Created custom slide not found".into()))
+}
+
+async fn update_custom(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Json(req): Json<CreateCustomReq>,
+) -> Result<Json<ServiceItem>, (StatusCode, String)> {
+    state
+        .db
+        .custom
+        .update(id, &req.title, &req.slides, req.credits.as_deref(), req.theme_name.as_deref())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .custom
+        .get_service_item(id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, "Updated custom slide not found".into()))
+}
+
+async fn delete_custom(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .db
+        .custom
+        .delete(id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -392,6 +498,23 @@ async fn live_prev(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
 
 async fn live_undo(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
     Json(state.live_undo())
+}
+
+#[derive(Deserialize)]
+struct LoopReqApi {
+    enabled: bool,
+    #[serde(default = "default_loop_secs")]
+    interval_secs: u64,
+}
+fn default_loop_secs() -> u64 {
+    8
+}
+
+async fn set_auto_loop(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<LoopReqApi>,
+) -> Json<AppSnapshot> {
+    Json(state.set_auto_loop(req.enabled, req.interval_secs))
 }
 
 #[derive(Deserialize)]
@@ -777,6 +900,57 @@ async fn pco_resync(
 
 async fn list_themes(State(state): State<Arc<AppState>>) -> Json<Vec<ThemeSummary>> {
     Json(state.db.themes.list())
+}
+
+async fn get_theme(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<OpenLpTheme>, StatusCode> {
+    state
+        .db
+        .themes
+        .get(&name)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn save_theme(
+    State(state): State<Arc<AppState>>,
+    Json(theme): Json<OpenLpTheme>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let saved = state
+        .db
+        .themes
+        .save_theme(&theme)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let snapshot = state.broadcast_now();
+    Ok(Json(json!({ "theme": saved, "snapshot": snapshot })))
+}
+
+async fn save_theme_named(
+    State(state): State<Arc<AppState>>,
+    Path(_name): Path<String>,
+    Json(theme): Json<OpenLpTheme>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    save_theme(State(state), Json(theme)).await
+}
+
+#[derive(Deserialize)]
+struct DupThemeReq {
+    new_name: String,
+}
+
+async fn duplicate_theme(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    Json(req): Json<DupThemeReq>,
+) -> Result<Json<OpenLpTheme>, (StatusCode, String)> {
+    state
+        .db
+        .themes
+        .duplicate_theme(&name, &req.new_name)
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
 
 #[derive(Deserialize)]

@@ -157,4 +157,38 @@ impl CustomStore {
         )?;
         Ok(conn.last_insert_rowid())
     }
+
+    pub fn update(&self, id: i64, title: &str, slide_texts: &[String], credits: Option<&str>, theme_name: Option<&str>) -> Result<()> {
+        let conn = self.open_conn(false)?;
+        let verses: Vec<ParsedVerse> = slide_texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ParsedVerse {
+                verse_type: "custom".to_string(),
+                label: (i + 1).to_string(),
+                raw_text: t.trim().to_string(),
+            })
+            .collect();
+        let xml = serialize_openlp_xml(&verses);
+        conn.execute(
+            "UPDATE custom_slide SET title=?1, text=?2, credits=?3, theme_name=?4 WHERE id=?5",
+            params![
+                title.trim(),
+                xml,
+                credits.unwrap_or(""),
+                theme_name.unwrap_or(""),
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete(&self, id: i64) -> Result<()> {
+        if !self.db_path.exists() {
+            return Ok(());
+        }
+        let conn = self.open_conn(false)?;
+        conn.execute("DELETE FROM custom_slide WHERE id=?1", params![id])?;
+        Ok(())
+    }
 }

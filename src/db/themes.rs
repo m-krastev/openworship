@@ -1,7 +1,8 @@
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use crate::model::{OpenLpTheme, ThemeSummary};
 
@@ -12,25 +13,42 @@ struct LoadedTheme {
     thumb_path: Option<PathBuf>,
 }
 
-pub struct ThemeStore {
+struct ThemeCache {
     themes: Vec<LoadedTheme>,
     by_name: HashMap<String, usize>,
 }
 
+pub struct ThemeStore {
+    themes_dir: PathBuf,
+    cache: RwLock<ThemeCache>,
+}
+
 impl ThemeStore {
     pub fn open(themes_dir: &Path) -> Result<Self> {
+        let store = Self {
+            themes_dir: themes_dir.to_path_buf(),
+            cache: RwLock::new(ThemeCache {
+                themes: Vec::new(),
+                by_name: HashMap::new(),
+            }),
+        };
+        store.reload()?;
+        Ok(store)
+    }
+
+    pub fn reload(&self) -> Result<()> {
         let mut themes = Vec::new();
         let mut by_name = HashMap::new();
 
-        if themes_dir.exists() {
-            let mut entries: Vec<PathBuf> = std::fs::read_dir(themes_dir)?
+        if self.themes_dir.exists() {
+            let mut entries: Vec<PathBuf> = std::fs::read_dir(&self.themes_dir)?
                 .filter_map(|e| e.ok().map(|e| e.path()))
                 .filter(|p| p.is_dir())
                 .collect();
             entries.sort();
 
             for dir in entries {
-                if let Some(loaded) = load_theme_dir(themes_dir, &dir) {
+                if let Some(loaded) = load_theme_dir(&self.themes_dir, &dir) {
                     let key = loaded.theme.name.to_lowercase();
                     let idx = themes.len();
                     by_name.insert(key, idx);
@@ -39,15 +57,20 @@ impl ThemeStore {
             }
         }
 
-        Ok(Self { themes, by_name })
+        let mut guard = self.cache.write().unwrap();
+        guard.themes = themes;
+        guard.by_name = by_name;
+        Ok(())
     }
 
     pub fn count(&self) -> usize {
-        self.themes.len()
+        self.cache.read().unwrap().themes.len()
     }
 
     pub fn list(&self) -> Vec<ThemeSummary> {
-        self.themes
+        let guard = self.cache.read().unwrap();
+        guard
+            .themes
             .iter()
             .map(|t| ThemeSummary {
                 name: t.theme.name.clone(),
@@ -62,21 +85,136 @@ impl ThemeStore {
     }
 
     pub fn get(&self, name: &str) -> Option<OpenLpTheme> {
-        self.by_name
+        let guard = self.cache.read().unwrap();
+        guard
+            .by_name
             .get(&name.trim().to_lowercase())
-            .map(|&idx| self.themes[idx].theme.clone())
+            .map(|&idx| guard.themes[idx].theme.clone())
     }
 
     pub fn thumb_path(&self, name: &str) -> Option<PathBuf> {
-        self.by_name
+        let guard = self.cache.read().unwrap();
+        guard
+            .by_name
             .get(&name.trim().to_lowercase())
-            .and_then(|&idx| self.themes[idx].thumb_path.clone())
+            .and_then(|&idx| guard.themes[idx].thumb_path.clone())
     }
 
     pub fn bg_path(&self, name: &str) -> Option<PathBuf> {
-        self.by_name
+        let guard = self.cache.read().unwrap();
+        guard
+            .by_name
             .get(&name.trim().to_lowercase())
-            .and_then(|&idx| self.themes[idx].bg_path.clone())
+            .and_then(|&idx| guard.themes[idx].bg_path.clone())
+    }
+
+    /// Save (create or update) an OpenLP-compatible theme JSON in `Data/themes/<name>/<name>.json`.
+    pub fn save_theme(&self, theme: &OpenLpTheme) -> Result<OpenLpTheme> {
+        let safe_name = theme
+            .name
+            .trim()
+            .replace('/', "_")
+            .replace('\\', "_");
+        if safe_name.is_empty() {
+            anyhow::bail!("Theme name cannot be empty");
+        }
+        let dir = self.themes_dir.join(&safe_name);
+        std::fs::create_dir_all(&dir)?;
+
+        // Preserve existing background_filename if keeping image/video background
+        let existing_bg = self.bg_path(&safe_name);
+        let bg_filename_val = if let Some(ref bgp) = existing_bg {
+            if let Some(fname) = bgp.file_name().and_then(|s| s.to_str()) {
+                json!({
+                    "parts": [safe_name, fname],
+                    "json_meta": { "class": "Path", "version": 1 }
+                })
+            } else {
+                Value::Null
+            }
+        } else {
+            Value::Null
+        };
+
+        let payload = json!({
+            "version": 2,
+            "theme_name": safe_name,
+            "background_type": theme.background_type,
+            "background_color": theme.background_color,
+            "background_start_color": theme.background_start_color,
+            "background_end_color": theme.background_end_color,
+            "background_direction": theme.background_direction,
+            "background_border_color": "#000000",
+            "background_filename": bg_filename_val,
+            "background_source": bg_filename_val,
+            "display_horizontal_align": theme.horizontal_align,
+            "display_vertical_align": theme.vertical_align,
+            "display_slide_transition": true,
+            "font_main_name": theme.font_main_name,
+            "font_main_size": theme.font_main_size,
+            "font_main_color": theme.font_main_color,
+            "font_main_bold": theme.font_main_bold,
+            "font_main_italics": theme.font_main_italics,
+            "font_main_line_adjustment": theme.font_main_line_adjustment,
+            "font_main_letter_adjustment": theme.font_main_letter_adjustment,
+            "font_main_override": theme.font_main_override,
+            "font_main_x": theme.font_main_x,
+            "font_main_y": theme.font_main_y,
+            "font_main_width": theme.font_main_width,
+            "font_main_height": theme.font_main_height,
+            "font_main_outline": theme.font_main_outline,
+            "font_main_outline_color": theme.font_main_outline_color,
+            "font_main_outline_size": theme.font_main_outline_size,
+            "font_main_shadow": theme.font_main_shadow,
+            "font_main_shadow_color": theme.font_main_shadow_color,
+            "font_main_shadow_size": theme.font_main_shadow_size,
+            "font_footer_name": theme.font_footer_name,
+            "font_footer_size": theme.font_footer_size,
+            "font_footer_color": theme.font_footer_color,
+            "font_footer_bold": theme.font_footer_bold,
+            "font_footer_italics": theme.font_footer_italics,
+            "font_footer_override": theme.font_footer_override,
+            "font_footer_x": theme.font_footer_x,
+            "font_footer_y": theme.font_footer_y,
+            "font_footer_width": theme.font_footer_width,
+            "font_footer_height": theme.font_footer_height,
+            "font_footer_outline": theme.font_footer_outline,
+            "font_footer_outline_color": theme.font_footer_outline_color,
+            "font_footer_outline_size": theme.font_footer_outline_size,
+            "font_footer_shadow": theme.font_footer_shadow,
+            "font_footer_shadow_color": theme.font_footer_shadow_color,
+            "font_footer_shadow_size": theme.font_footer_shadow_size
+        });
+
+        let json_path = dir.join(format!("{}.json", safe_name));
+        std::fs::write(&json_path, serde_json::to_string_pretty(&payload)?)?;
+        self.reload()?;
+        self.get(&safe_name)
+            .ok_or_else(|| anyhow::anyhow!("Failed to reload saved theme"))
+    }
+
+    pub fn duplicate_theme(&self, source_name: &str, new_name: &str) -> Result<OpenLpTheme> {
+        let Some(mut theme) = self.get(source_name) else {
+            anyhow::bail!("Source theme not found");
+        };
+        let safe_new = new_name.trim().replace('/', "_").replace('\\', "_");
+        if safe_new.is_empty() {
+            anyhow::bail!("New theme name cannot be empty");
+        }
+        let dest_dir = self.themes_dir.join(&safe_new);
+        std::fs::create_dir_all(&dest_dir)?;
+
+        // Copy background image/video & thumbnail if present
+        if let Some(src_bg) = self.bg_path(source_name) {
+            if let Some(fname) = src_bg.file_name() {
+                let _ = std::fs::copy(&src_bg, dest_dir.join(fname));
+            }
+        }
+        if let Some(src_thumb) = self.thumb_path(source_name) {
+            let _ = std::fs::copy(&src_thumb, self.themes_dir.join(format!("{}.png", safe_new)));
+        }
+        theme.name = safe_new.clone();
+        self.save_theme(&theme)
     }
 }
 
