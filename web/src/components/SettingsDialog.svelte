@@ -225,6 +225,25 @@
               {/each}
             </select>
 
+            <h4>Layout Style (OpenLP)</h4>
+            <label class="field-radio">
+              <input type="radio" name="bible_layout" value="verse_per_slide" bind:group={draft.bible_layout_style} />
+              <span><strong>Verse per Slide</strong> (1 стих на слайд, авто-разделяне на дълги стихове)</span>
+            </label>
+            <label class="field-radio">
+              <input type="radio" name="bible_layout" value="verse_per_line" bind:group={draft.bible_layout_style} />
+              <span><strong>Verse per Line</strong> (нов ред за всеки стих с надписан номер)</span>
+            </label>
+            <label class="field-radio">
+              <input type="radio" name="bible_layout" value="continuous" bind:group={draft.bible_layout_style} />
+              <span><strong>Continuous</strong> (непрекъснат текст, авто-разделяне по слайдове)</span>
+            </label>
+
+            <label class="field" style="margin-top: 6px; max-width: 240px;">
+              <span>Max characters per slide (auto-split)</span>
+              <input class="dlg-input" type="number" min="80" max="600" bind:value={draft.bible_max_chars_per_slide} />
+            </label>
+
             <label class="field-check" style="margin-top: 12px;">
               <input type="checkbox" bind:checked={draft.seamless_verse_stepping} />
               <span>Seamless verse stepping (pressing Next past last verse loads the next verse automatically)</span>

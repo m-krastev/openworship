@@ -386,6 +386,15 @@ pub struct CustomFormatTag {
     pub end_html: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BibleLayoutStyle {
+    #[default]
+    VersePerSlide,
+    VersePerLine,
+    Continuous,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
@@ -404,6 +413,10 @@ pub struct AppSettings {
     pub default_bible_id: Option<String>,
     #[serde(default)]
     pub bible_theme: Option<String>,
+    #[serde(default)]
+    pub bible_layout_style: BibleLayoutStyle,
+    #[serde(default = "default_bible_max_chars")]
+    pub bible_max_chars_per_slide: usize,
     #[serde(default = "default_true")]
     pub song_usage_tracking: bool,
     #[serde(default)]
@@ -427,6 +440,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_bible_max_chars() -> usize {
+    220
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -438,6 +455,8 @@ impl Default for AppSettings {
             seamless_verse_stepping: true,
             default_bible_id: None,
             bible_theme: None,
+            bible_layout_style: BibleLayoutStyle::VersePerSlide,
+            bible_max_chars_per_slide: 220,
             song_usage_tracking: true,
             stage_show_chords: false,
             custom_format_tags: Vec::new(),

@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::model::{BibleInfo, BibleVerseRef, BookInfo, SectionType, ServiceItem, ServiceItemKind, Slide};
+use crate::model::{BibleInfo, BibleLayoutStyle, BibleVerseRef, BookInfo, SectionType, ServiceItem, ServiceItemKind, Slide};
 
 #[derive(Debug, Clone)]
 struct LoadedBible {
@@ -90,6 +90,16 @@ impl BibleStore {
 
     /// Lookup a passage by reference string (e.g. "Йоан 3:16-18", "1 Кор 13:4-7", "John 3:16").
     pub fn lookup_reference(&self, bible_id: &str, reference: &str) -> Result<Option<ServiceItem>> {
+        self.lookup_reference_styled(bible_id, reference, BibleLayoutStyle::VersePerSlide, 220)
+    }
+
+    pub fn lookup_reference_styled(
+        &self,
+        bible_id: &str,
+        reference: &str,
+        layout: BibleLayoutStyle,
+        max_chars: usize,
+    ) -> Result<Option<ServiceItem>> {
         let Some(&idx) = self.by_id.get(bible_id) else {
             return Ok(None);
         };
@@ -106,6 +116,8 @@ impl BibleStore {
             parsed.chapter,
             parsed.start_verse,
             parsed.end_verse,
+            layout,
+            max_chars,
         )
     }
 
@@ -117,6 +129,8 @@ impl BibleStore {
         chapter: i64,
         start_verse: Option<i64>,
         end_verse: Option<i64>,
+        layout: BibleLayoutStyle,
+        max_chars: usize,
     ) -> Result<Option<ServiceItem>> {
         let Some(&idx) = self.by_id.get(bible_id) else {
             return Ok(None);
@@ -125,7 +139,7 @@ impl BibleStore {
         let Some(book) = bible.books.iter().find(|b| b.id == book_id) else {
             return Ok(None);
         };
-        self.fetch_verses(bible, book, chapter, start_verse, end_verse)
+        self.fetch_verses(bible, book, chapter, start_verse, end_verse, layout, max_chars)
     }
 
     /// Seamless verse stepping: fetch the verse immediately after (`delta = 1`) or before (`delta = -1`).
@@ -257,6 +271,8 @@ impl BibleStore {
         chapter: i64,
         start_verse: Option<i64>,
         end_verse: Option<i64>,
+        layout: BibleLayoutStyle,
+        max_chars: usize,
     ) -> Result<Option<ServiceItem>> {
         let conn = open_ro(&bible.path)?;
         let rows: Vec<(i64, String)> = match (start_verse, end_verse) {
@@ -313,10 +329,8 @@ impl BibleStore {
             format!("{} {}:{}-{}", book.name, chapter, first_v, last_v)
         };
 
-        let slides: Vec<Slide> = rows
-            .into_iter()
-            .map(|(v, text)| make_verse_slide(&bible.info, book.id, &book.name, chapter, v, text))
-            .collect();
+        let limit = max_chars.clamp(80, 600);
+        let slides = build_bible_slides(&bible.info, book, chapter, &rows, layout, limit);
 
         Ok(Some(ServiceItem {
             id: uuid::Uuid::new_v4().to_string(),
@@ -334,6 +348,153 @@ impl BibleStore {
             macro_id: None,
         }))
     }
+}
+
+fn build_bible_slides(
+    bible: &BibleInfo,
+    book: &BookInfo,
+    chapter: i64,
+    rows: &[(i64, String)],
+    layout: BibleLayoutStyle,
+    max_chars: usize,
+) -> Vec<Slide> {
+    let mut slides = Vec::new();
+    match layout {
+        BibleLayoutStyle::VersePerSlide => {
+            for (v, raw_text) in rows {
+                let chunks = split_text_cleanly(raw_text.trim(), max_chars);
+                let total = chunks.len();
+                for (ci, chunk) in chunks.into_iter().enumerate() {
+                    let mut sl = make_verse_slide(bible, book.id, &book.name, chapter, *v, chunk);
+                    if total > 1 {
+                        sl.id = format!("{}-p{}", sl.id, ci + 1);
+                        sl.tag = format!("{}:{} ({}/{})", chapter, v, ci + 1, total);
+                    }
+                    slides.push(sl);
+                }
+            }
+        }
+        BibleLayoutStyle::VersePerLine | BibleLayoutStyle::Continuous => {
+            let sep = if layout == BibleLayoutStyle::VersePerLine { "\n" } else { " " };
+            let mut buf = String::new();
+            let mut buf_plain_len = 0usize;
+            let mut start_v = rows[0].0;
+            let mut last_v = rows[0].0;
+            let mut slide_idx = 0usize;
+
+            let flush = |slides: &mut Vec<Slide>,
+                         buf: &mut String,
+                         buf_plain_len: &mut usize,
+                         s_v: i64,
+                         e_v: i64,
+                         idx: &mut usize| {
+                if buf.trim().is_empty() {
+                    return;
+                }
+                let reference = if s_v == e_v {
+                    format!("{} {}:{}", book.name, chapter, s_v)
+                } else {
+                    format!("{} {}:{}-{}", book.name, chapter, s_v, e_v)
+                };
+                let tag = if s_v == e_v {
+                    format!("{}:{}", chapter, s_v)
+                } else {
+                    format!("{}:{}-{}", chapter, s_v, e_v)
+                };
+                let text = buf.trim().to_string();
+                slides.push(Slide {
+                    id: format!("bible-{}-{}-{}-{}-{}", bible.id, book.id, chapter, s_v, *idx),
+                    tag,
+                    openlp_key: None,
+                    section_type: SectionType::Bible,
+                    text: text.clone(),
+                    raw_text: text,
+                    footer: Some(format!("{} ({})", reference, bible.name)),
+                    verse_ref: Some(reference),
+                    bible_meta: Some(BibleVerseRef {
+                        bible_id: bible.id.clone(),
+                        bible_name: bible.name.clone(),
+                        book_id: book.id,
+                        book_name: book.name.clone(),
+                        chapter,
+                        verse: e_v,
+                    }),
+                });
+                buf.clear();
+                *buf_plain_len = 0;
+                *idx += 1;
+            };
+
+            for (v, raw_text) in rows {
+                let chunks = split_text_cleanly(raw_text.trim(), max_chars);
+                for (ci, chunk) in chunks.into_iter().enumerate() {
+                    let prefix = if ci == 0 {
+                        format!("{{su}}{}{{/su}} ", v)
+                    } else {
+                        String::new()
+                    };
+                    let chunk_len = chunk.chars().count() + if ci == 0 { 3 } else { 0 };
+                    if !buf.is_empty() && buf_plain_len + chunk_len > max_chars {
+                        flush(&mut slides, &mut buf, &mut buf_plain_len, start_v, last_v, &mut slide_idx);
+                        start_v = *v;
+                    }
+                    if !buf.is_empty() {
+                        buf.push_str(sep);
+                    } else {
+                        start_v = *v;
+                    }
+                    buf.push_str(&prefix);
+                    buf.push_str(&chunk);
+                    buf_plain_len += chunk_len;
+                    last_v = *v;
+                }
+            }
+            flush(&mut slides, &mut buf, &mut buf_plain_len, start_v, last_v, &mut slide_idx);
+        }
+    }
+    slides
+}
+
+/// Split long verse text cleanly into chunks of at most `max_chars` at sentence/clause/word boundaries.
+fn split_text_cleanly(text: &str, max_chars: usize) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars {
+        return vec![text.to_string()];
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let remaining = chars.len() - start;
+        if remaining <= max_chars {
+            out.push(chars[start..].iter().collect::<String>().trim().to_string());
+            break;
+        }
+        let end_limit = start + max_chars;
+        // Prefer splitting on sentence punctuation, then clause punctuation, then space
+        let min_split = start + (max_chars / 2);
+        let split_at = (min_split..end_limit)
+            .rev()
+            .find(|&i| matches!(chars[i], '.' | '!' | '?' | ';'))
+            .map(|i| i + 1)
+            .or_else(|| {
+                (min_split..end_limit)
+                    .rev()
+                    .find(|&i| matches!(chars[i], ',' | ':' | '—' | '–'))
+                    .map(|i| i + 1)
+            })
+            .or_else(|| (min_split..end_limit).rev().find(|&i| chars[i].is_whitespace()))
+            .unwrap_or(end_limit);
+
+        let piece: String = chars[start..split_at].iter().collect::<String>().trim().to_string();
+        if !piece.is_empty() {
+            out.push(piece);
+        }
+        start = split_at;
+        while start < chars.len() && chars[start].is_whitespace() {
+            start += 1;
+        }
+    }
+    out
 }
 
 fn make_verse_slide(
