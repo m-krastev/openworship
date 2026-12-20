@@ -32,6 +32,8 @@ pub struct ImportedService {
     /// Human-readable notes about items that couldn't be brought over.
     pub skipped: Vec<String>,
     pub service_theme: Option<String>,
+    /// Songs that weren't in the library and were added from the service's OpenLyrics copy.
+    pub added_songs: Vec<String>,
 }
 
 /// Write the service as an OpenLP 3 `.osz`. Returns the zip bytes and the titles of items that
@@ -374,7 +376,7 @@ pub fn import(
     };
     let list: Vec<Value> = serde_json::from_str(&json_text).context("service_data.osj is not valid JSON")?;
 
-    let mut out = ImportedService { items: Vec::new(), skipped: Vec::new(), service_theme: None };
+    let mut out = ImportedService { items: Vec::new(), skipped: Vec::new(), service_theme: None, added_songs: Vec::new() };
     for entry in list {
         if let Some(core) = entry.get("openlp_core") {
             out.service_theme = core.get("service-theme").and_then(|v| v.as_str()).map(String::from);
@@ -401,8 +403,16 @@ pub fn import(
             "songs" if is_text => {
                 let st = h["data"]["title"].as_str().unwrap_or("");
                 let authors = h["data"]["authors"].as_str().unwrap_or("");
-                let local = db.songs.find_for_service(st, authors).ok().flatten()
+                let mut local = db.songs.find_for_service(st, authors).ok().flatten()
                     .and_then(|id| db.songs.get_service_item(id).ok().flatten());
+                if local.is_none() {
+                    // Not in the library: add it from the OpenLyrics copy, as OpenLP's
+                    // SongMediaItem.service_load does (setting "add song from service", on by default).
+                    local = add_song_from_service(db, h["xml_version"].as_str().unwrap_or(""), &title);
+                    if local.is_some() {
+                        out.added_songs.push(title.clone());
+                    }
+                }
                 match local {
                     Some(mut it) => {
                         // Keep the slide order the service was built with (verse order / arrangement).
@@ -483,6 +493,36 @@ pub fn import(
         out.items.push(item);
     }
     Ok(out)
+}
+
+/// Save a service song that isn't in the library to `songs.sqlite` (OpenLP's
+/// `OpenLyrics.xml_to_song`) and return it as a service item.
+fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Option<ServiceItem> {
+    let song = match crate::songimport::openlyrics::parse_service_xml(xml_version) {
+        Ok(Some(s)) => s,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::warn!("Service song \"{title}\" not added to the library: {e}");
+            return None;
+        }
+    };
+    match db.songs.import_songs(std::slice::from_ref(&song)) {
+        Ok(results) => match results.into_iter().next() {
+            Some(Ok(id)) => {
+                tracing::info!("Added song \"{}\" (id {id}) to the library from the service file", song.title);
+                db.songs.get_service_item(id).ok().flatten()
+            }
+            Some(Err(e)) => {
+                tracing::warn!("Service song \"{title}\" not added to the library: {e}");
+                None
+            }
+            None => None,
+        },
+        Err(e) => {
+            tracing::warn!("Service song \"{title}\" not added to the library: {e}");
+            None
+        }
+    }
 }
 
 /// Where song audio from service files is kept: OpenWorship's own folder (never OpenLP's Data

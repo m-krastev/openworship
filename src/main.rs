@@ -18,6 +18,7 @@ mod pco;
 mod print;
 mod pco_api;
 mod pco_lyrics;
+mod songimport;
 mod state;
 mod web;
 mod webbible;

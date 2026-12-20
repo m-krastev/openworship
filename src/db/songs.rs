@@ -13,6 +13,8 @@ use std::collections::HashMap;
 
 mod compare;
 pub mod maintenance;
+mod import_write;
+pub use import_write::song_lyrics_and_search;
 
 pub struct SongStore {
     db_path: PathBuf,

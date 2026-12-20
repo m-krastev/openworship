@@ -84,7 +84,17 @@ can't change the projector. Letter keys are matched by position when the layout 
   (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the
   Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
   text) or turn downloading off.
-- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
+- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does, and a song that isn't in the library is added to it from the OpenLyrics copy inside the service, as OpenLP's default "add song from service" setting does). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
+- **Song import** (File → Import → Songs…): OpenLP's Song Import Wizard. Pick a format, choose files or a folder
+  (the system dialog on the OpenWorship computer, or upload from a phone/tablet), check the preview, import. Formats:
+  OpenLyrics / OpenLP-exported `.xml`, another OpenLP `songs.sqlite`, CCLI SongSelect (`.usr`, `.txt`), ChordPro,
+  plain text / Word `.docx` / LibreOffice `.odt`, OpenSong, EasyWorship 6/7 (song data folder and `.ewsx` schedules)
+  and ProPresenter 4–6. Songs that are probably already in the library (same title and nearly the same lyrics) are
+  flagged and skipped unless you choose "Import anyway"; files that can't be read are listed with the reason.
+  Songs are written to `songs.sqlite` the way OpenLP's importers write them (lyrics XML, verse order, authors with
+  roles, topics, songbooks, search fields, "Author Unknown" when there's no author), so OpenLP shows them as its own.
+  Older non-Unicode files are read as Cyrillic (CP-1251) by default in the Bulgarian interface; the wizard lets you pick
+  another code page.
 - **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
   **Import / Export Theme** (Themes panel toolbar, right-click menu, File menu) reads and writes OpenLP `.otz` files.
   Export writes the zip OpenLP 3 writes (the theme folder, stored, as `<name>/<file>`); Ctrl/Shift-click selects

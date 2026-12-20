@@ -11,6 +11,7 @@
   import ShortcutsDialog from '../components/ShortcutsDialog.svelte';
   import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, worksWhileTyping } from '../lib/shortcuts.js';
   import SongEditorModal from '../components/SongEditorModal.svelte';
+  import SongImportWizard from '../components/SongImportWizard.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
   import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
   import SongMaintenanceDialog from '../components/SongMaintenanceDialog.svelte';
@@ -32,6 +33,7 @@
   let songMaintOpen = $state(false); // Song Maintenance (authors / topics / song books)
   let duplicatesOpen = $state(false); // Find Duplicate Songs
   let songEditorId = $state(null);
+  let songImportOpen = $state(false);
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
@@ -534,7 +536,8 @@
       songEditorOpen ||
       themeEditorOpen ||
       songMaintOpen ||
-      duplicatesOpen
+      duplicatesOpen ||
+      songImportOpen
     );
   }
 
@@ -1247,6 +1250,7 @@
           await api.serviceMarkSaved();
         } else {
           const res = await api.importOsz(file);
+          if (res.added_songs?.length) refreshSongs();
           if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
         }
         selectedServiceIdx = null;
@@ -1287,6 +1291,12 @@
             <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">{keysOf('save_service')}</span></button>
             <button onclick={exportServiceJson}>{t('save_service_json')}</button>
             <div class="sep"></div>
+            <div class="sub-host">
+              <button class="sub-trigger" aria-haspopup="true">{t('menu_import')} <span class="kbd">▸</span></button>
+              <div class="dropdown submenu">
+                <button onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</button>
+              </div>
+            </div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
             <button onclick={importThemeFiles}>{t('import_theme')}</button>
             <button onclick={() => exportSelectedThemes()}>{t('export_theme')}</button>
@@ -2787,6 +2797,21 @@
   .dropdown a:hover {
     background: #2563eb;
     color: #fff;
+  }
+  .sub-host {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .dropdown .submenu {
+    display: none;
+    top: -5px;
+    left: 100%;
+    min-width: 160px;
+  }
+  .sub-host:hover > .submenu,
+  .sub-host:focus-within > .submenu {
+    display: flex;
   }
   .dropdown .sep {
     height: 1px;
