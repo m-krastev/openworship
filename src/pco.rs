@@ -429,6 +429,7 @@ pub fn map_pco_items_to_service(
                 ccli_number: pco_ccli,
                 media_path: None,
                 macro_id: None,
+                background_audio: Vec::new(),
             });
             imported_from_pco += 1;
             continue;
@@ -486,6 +487,7 @@ pub fn map_pco_items_to_service(
             ccli_number: None,
             media_path: None,
             macro_id: None,
+            background_audio: Vec::new(),
         });
         imported_from_pco += 1;
     }

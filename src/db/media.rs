@@ -139,7 +139,7 @@ fn decode_openlp_path(raw: &str) -> String {
 }
 
 /// OpenLP's `sha256_file_hash`: SHA-256 of the file contents, read in blocks.
-fn sha256_file(path: &Path) -> Result<String> {
+pub fn sha256_file(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut f = std::fs::File::open(path)?;

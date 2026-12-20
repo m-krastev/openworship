@@ -355,6 +355,32 @@ impl SongStore {
             .unwrap_or(0) as usize
     }
 
+    /// OpenLP's linked audio for a song (`media_files`, type "audio"), in play order, as paths
+    /// on this computer. Files that aren't here (a library copied without them) are left out.
+    fn song_audio(&self, disk: &Connection, song_id: i64) -> Vec<String> {
+        let Ok(mut stmt) = disk.prepare(
+            "SELECT file_path FROM media_files WHERE song_id = ?1 AND type = 'audio' ORDER BY weight, id",
+        ) else {
+            return Vec::new(); // older databases without the table
+        };
+        let data_dir = self.db_path.parent().and_then(|p| p.parent()).map(Path::to_path_buf);
+        let rows: Vec<String> = stmt
+            .query_map(params![song_id], |r| r.get::<_, String>(0))
+            .map(|it| it.flatten().collect())
+            .unwrap_or_default();
+        rows.iter()
+            .filter_map(|raw| resolve_openlp_path(raw, data_dir.as_deref()))
+            .filter(|p| {
+                let ok = p.exists();
+                if !ok {
+                    tracing::debug!("Song {song_id}: audio file missing: {}", p.display());
+                }
+                ok
+            })
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
     pub fn get_service_item(&self, song_id: i64) -> Result<Option<ServiceItem>> {
         if !self.db_path.exists() {
             return Ok(None);
@@ -415,6 +441,8 @@ impl SongStore {
             alternate_title.filter(|a| !a.trim().is_empty())
         };
 
+        let background_audio = self.song_audio(&disk, id);
+
         Ok(Some(ServiceItem {
             id: uuid::Uuid::new_v4().to_string(),
             kind: ServiceItemKind::Song,
@@ -433,6 +461,7 @@ impl SongStore {
             ccli_number: ccli_number.filter(|c| !c.trim().is_empty()),
             media_path: None,
             macro_id: None,
+            background_audio,
         }))
     }
 
@@ -1010,4 +1039,52 @@ fn table_exists(conn: &Connection, name: &str) -> bool {
     )
     .map(|n| n > 0)
     .unwrap_or(false)
+}
+
+/// OpenLP 3 stores paths as JSON (`{"parts": ["songs", "audio", "449", "x.mp3"], ...}`), relative
+/// to its Data folder unless the first part is a root; OpenLP 2 stored a plain path string.
+pub fn resolve_openlp_path(raw: &str, data_dir: Option<&Path>) -> Option<PathBuf> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(v) if v.get("parts").is_some() => {
+            let parts: Vec<String> = v["parts"]
+                .as_array()?
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect();
+            let mut p = PathBuf::new();
+            for part in &parts {
+                p.push(part);
+            }
+            p
+        }
+        _ => PathBuf::from(raw),
+    };
+    let windows_abs = raw.len() > 2 && raw.as_bytes()[1] == b':'
+        || path.to_string_lossy().chars().nth(1) == Some(':');
+    if path.is_absolute() || windows_abs {
+        Some(path)
+    } else {
+        data_dir.map(|d| d.join(path))
+    }
+}
+
+#[cfg(test)]
+mod audio_path_tests {
+    use super::*;
+
+    #[test]
+    fn resolves_openlp_paths() {
+        let d = Path::new("/data");
+        let rel = r#"{"parts": ["songs", "audio", "449", "\u0426.mp3"], "json_meta": {"class": "Path", "version": 1}}"#;
+        assert_eq!(resolve_openlp_path(rel, Some(d)), Some(PathBuf::from("/data/songs/audio/449/Ц.mp3")));
+        let abs = r#"{"parts": ["/", "music", "a.mp3"], "json_meta": {"class": "Path", "version": 1}}"#;
+        assert_eq!(resolve_openlp_path(abs, Some(d)), Some(PathBuf::from("/music/a.mp3")));
+        assert_eq!(resolve_openlp_path("songs/audio/1/b.mp3", Some(d)), Some(PathBuf::from("/data/songs/audio/1/b.mp3")));
+        let win = r#"{"parts": ["C:\\", "Users", "x.mp3"], "json_meta": {"class": "Path", "version": 1}}"#;
+        assert!(resolve_openlp_path(win, Some(d)).unwrap().to_string_lossy().starts_with("C:"));
+    }
 }

@@ -8,6 +8,10 @@ use std::process::{Command, Stdio};
 
 fn candidates() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
+    // A specific browser for the projector window, e.g. Edge when Chrome is also installed.
+    if let Some(p) = std::env::var_os("OPENWORSHIP_DISPLAY_BROWSER") {
+        v.push(PathBuf::from(p));
+    }
     if cfg!(target_os = "windows") {
         for base in [
             std::env::var("ProgramFiles(x86)").ok(),
@@ -55,7 +59,7 @@ pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32) -> Result
     // A separate profile makes the browser honour the window flags even if it's already open.
     let profile = std::env::temp_dir().join("openworship-display-profile");
     let url = format!("http://127.0.0.1:{}/display", port);
-    Command::new(exe)
+    let child = Command::new(exe)
         .arg(format!("--app={}", url))
         .arg("--kiosk")
         .arg(format!("--window-position={},{}", left, top))
@@ -83,5 +87,61 @@ pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32) -> Result
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
+    LAUNCHED.lock().unwrap().push(child);
     Ok(())
+}
+
+/// Projector windows this OpenWorship opened, closed again when it quits.
+static LAUNCHED: std::sync::Mutex<Vec<std::process::Child>> = std::sync::Mutex::new(Vec::new());
+
+/// Close the projector windows we opened (on quit), so no frozen slide stays on the projector.
+pub fn close_launched() {
+    for mut child in LAUNCHED.lock().unwrap().drain(..) {
+        // Still running means it is the browser itself (not a hand-off to one already open).
+        if matches!(child.try_wait(), Ok(None)) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// Open a web address in the user's default browser (the console at startup).
+pub fn open_url(url: &str) {
+    let mut cmd = if cfg!(target_os = "windows") {
+        // rundll32 hands the URL to the default browser without flashing a console window.
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler").arg(url);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(url);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Err(e) = cmd.spawn() {
+        tracing::warn!("Could not open {url} in the browser: {e}");
+    }
+}
+
+/// Tell the user about a startup failure when there is no console window to print it in.
+pub fn show_error(message: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // Message goes in through an environment variable: no quoting problems.
+        let script = "Add-Type -AssemblyName System.Windows.Forms; \
+            [System.Windows.Forms.MessageBox]::Show($env:OW_MESSAGE, 'OpenWorship', 'OK', 'Error') | Out-Null";
+        let _ = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("OW_MESSAGE", message)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    #[cfg(not(windows))]
+    eprintln!("{message}");
 }

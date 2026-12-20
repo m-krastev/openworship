@@ -27,5 +27,14 @@ export {
   mdiFilePlusOutline,
   mdiFolderOpenOutline,
   mdiContentSaveOutline,
-  mdiLaptop
+  mdiLaptop,
+  mdiPageFirst,
+  mdiPageLast,
+  mdiChevronLeft,
+  mdiChevronRight,
+  mdiSkipPrevious,
+  mdiSkipNext,
+  mdiBullhornOutline,
+  mdiPlaylistEdit,
+  mdiCheck
 } from '@mdi/js';

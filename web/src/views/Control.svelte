@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import { api } from '../lib/api.js';
+  import { mediaItem } from '../lib/items.js';
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
@@ -65,6 +66,7 @@
       if ('getScreenDetails' in window) {
         const details = await window.getScreenDetails();
         screens = details.screens.map((sc, i) => ({
+          index: i,
           label: sc.label || `${t('screen')} ${i + 1}`,
           left: sc.left,
           top: sc.top,
@@ -81,8 +83,8 @@
       const w = window.screen.width;
       const h = window.screen.height;
       screens = [
-        { label: `${t('screen')} 1 (${t('screen_this')})`, left: 0, top: 0, width: w, height: h, primary: true },
-        { label: `${t('screen')} 2 (${t('screen_right')})`, left: w, top: 0, width: w, height: h, primary: false }
+        { index: 0, label: `${t('screen')} 1 (${t('screen_this')})`, left: 0, top: 0, width: w, height: h, primary: true },
+        { index: 1, label: `${t('screen')} 2 (${t('screen_right')})`, left: w, top: 0, width: w, height: h, primary: false }
       ];
       if (!note) note = t('screen_guess');
     }
@@ -90,20 +92,94 @@
     screenPicker = { screens, chosen, note, error: '' };
   }
 
-  async function launchDisplayOn(sc) {
+  async function launchDisplayOn(sc, auto = false) {
     try {
       const res = await fetch('/api/display/launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ left: sc.left, top: sc.top, width: sc.width, height: sc.height })
+        body: JSON.stringify({
+          left: sc.left,
+          top: sc.top,
+          width: sc.width,
+          height: sc.height,
+          index: sc.index ?? null,
+          label: sc.label ?? null,
+          auto
+        })
       });
       if (!res.ok) throw new Error(await res.text());
       screenPicker = null;
+      displayNotice = null;
     } catch (e) {
+      if (auto) {
+        displayNotice = { text: `${t('screen_launch_failed')}: ${e.message}`, pick: true };
+        return;
+      }
       // Fall back to a positioned browser window (double-click it for fullscreen).
       const w = window.open('/display', 'openworship-display', `left=${sc.left},top=${sc.top},width=${sc.width},height=${sc.height}`);
       screenPicker = w ? null : { ...screenPicker, error: `${t('screen_launch_failed')}: ${e.message}` };
     }
+  }
+
+  // Projector window at startup, like OpenLP: reopen it on the monitor chosen last time, but only
+  // from the computer running OpenWorship, only if that monitor is connected, and never twice.
+  let displayNotice = $state(null); // { text, pick } shown when it couldn't open by itself
+  const isLocalConsole = ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(location.hostname);
+
+  async function autoOpenDisplay(saved) {
+    if (!isLocalConsole || !saved?.open_on_start || !saved?.display_screen) return;
+    const want = saved.display_screen;
+    const status = await fetch('/api/display/launch').then((r) => r.json()).catch(() => null);
+    if (!status || status.display_open) return;
+    if (!status.browser_available) {
+      displayNotice = { text: t('display_auto_no_browser'), pick: true };
+      return;
+    }
+    let perm = 'unsupported';
+    try {
+      perm = (await navigator.permissions.query({ name: 'window-management' })).state;
+    } catch {}
+    if (perm !== 'granted' || !('getScreenDetails' in window)) {
+      // Asking for permission needs a click; offer the one-click button instead.
+      displayNotice = { text: t('display_auto_click').replace('{screen}', want.label || `${t('screen')} ${want.index + 1}`), open: want };
+      return;
+    }
+    let screens = [];
+    try {
+      screens = (await window.getScreenDetails()).screens;
+    } catch {}
+    const same = (sc) => sc.width === want.width && sc.height === want.height;
+    const match =
+      screens.find((sc) => sc.label && sc.label === want.label && same(sc)) ||
+      screens.find((sc) => sc.left === want.left && sc.top === want.top && same(sc));
+    if (!match) {
+      displayNotice = { text: t('display_auto_missing').replace('{screen}', want.label || `${t('screen')} ${want.index + 1}`), pick: true };
+      return;
+    }
+    await launchDisplayOn(
+      { index: screens.indexOf(match), label: match.label, left: match.left, top: match.top, width: match.width, height: match.height },
+      true
+    );
+  }
+
+  /** The one-click version, for when the browser needs a click before it lists screens. */
+  async function openRememberedDisplay(want) {
+    displayNotice = null;
+    await openScreenPicker();
+    const list = screenPicker?.screens || [];
+    const match =
+      list.find((sc) => sc.label && sc.label === want.label && sc.width === want.width) ||
+      list.find((sc) => sc.left === want.left && sc.top === want.top && sc.width === want.width);
+    if (match) await launchDisplayOn(match);
+    // Otherwise the screen picker stays open to choose.
+  }
+
+  let stopped = $state(false);
+  async function quitApp() {
+    openMenu = null;
+    if (!confirm(t('quit_confirm'))) return;
+    await fetch('/api/quit', { method: 'POST' }).catch(() => {});
+    stopped = true;
   }
 
   let alertsOpen = $state(false);
@@ -202,27 +278,6 @@
     api.mpvPlay(path.trim(), mpvLoop, mpvAudioOnly || audio);
   }
 
-  /** A service item for a media file: it plays in mpv when it goes live. */
-  function mediaItem(path) {
-    const name = path.split(/[\\/]/).pop();
-    return {
-      id: crypto.randomUUID(),
-      kind: 'media',
-      title: name,
-      subtitle: path,
-      slides: [
-        { id: `media-${crypto.randomUUID()}`, tag: '▶', openlp_key: null, section_type: 'other', text: '', raw_text: '', footer: null, verse_ref: null, bible_meta: null }
-      ],
-      notes: '',
-      theme_name: null,
-      source_id: null,
-      authors: null,
-      copyright: null,
-      ccli_number: null,
-      media_path: path.trim(),
-      macro_id: null
-    };
-  }
   let mpvLoop = $state(false);
   let mpvAudioOnly = $state(false);
 
@@ -335,6 +390,7 @@
       customList = cList;
       pcoStatus = pStatus;
       themes = tList;
+      autoOpenDisplay(savedSettings);
     } catch (e) {
       console.error(e);
     }
@@ -1162,6 +1218,10 @@
             <div class="sep"></div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
+            {#if isLocalConsole}
+              <div class="sep"></div>
+              <button onclick={quitApp}>{t('quit_app')}</button>
+            {/if}
           </div>
         {/if}
       </div>
@@ -1700,6 +1760,28 @@
         </div>
       </div>
 
+      {#if live?.item?.background_audio?.length}
+        <div class="bg-audio-bar">
+          <Icon path={icons.mdiMusicNote} size={15} />
+          <span class="bg-audio-name" title={live.item.background_audio.join('\n')}>
+            {(mpv?.playing && mpv?.file ? mpv.file : live.item.background_audio[0]).split(/[\\/]/).pop()}
+            {#if live.item.background_audio.length > 1}<span class="muted"> (+{live.item.background_audio.length - 1})</span>{/if}
+          </span>
+          {#if mpv?.playing}
+            <button class="icon-btn" title={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => api.mpvTogglePause()}>
+              <Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={16} />
+            </button>
+            <button class="icon-btn" title={t('remote_stop')} onclick={() => api.mpvStop()}>
+              <Icon path={icons.mdiStop} size={16} />
+            </button>
+          {:else}
+            <button class="icon-btn" title={t('remote_play')} onclick={() => api.replayBackgroundAudio()}>
+              <Icon path={icons.mdiPlay} size={16} />
+            </button>
+          {/if}
+        </div>
+      {/if}
+
       {#if live?.item?.slides?.length}
         <div class="pills-bar">
           {#each live.item.slides as sl, idx}
@@ -2070,8 +2152,9 @@
     <div class="modal qr-modal" onclick={(e) => e.stopPropagation()}>
       <h3>{t('qr_title')}</h3>
       <img src="/api/qr.svg" alt={t('qr_code')} class="qr-img" />
-      {#if info?.urls?.control}
-        <code class="qr-url">{info.urls.control}</code>
+      <p class="dlg-hint">{t('qr_hint')}</p>
+      {#if info?.urls?.remote}
+        <code class="qr-url">{info.urls.remote}</code>
       {/if}
       <button class="btn" onclick={() => (qrOpen = false)}>{t('close')}</button>
     </div>
@@ -2336,6 +2419,27 @@
 {/if}
 
 <!-- Display screen picker (OpenLP Settings > Screens) -->
+{#if displayNotice}
+  <div class="display-notice" role="status">
+    <span>{displayNotice.text}</span>
+    {#if displayNotice.open}
+      <button class="btn primary" onclick={() => openRememberedDisplay(displayNotice.open)}>{t('display_open_now')}</button>
+    {:else if displayNotice.pick}
+      <button class="btn primary" onclick={() => { displayNotice = null; openScreenPicker(); }}>{t('show_display_on')}…</button>
+    {/if}
+    <button class="btn subtle" onclick={() => (displayNotice = null)} aria-label={t('close')}>×</button>
+  </div>
+{/if}
+
+{#if stopped}
+  <div class="stopped-overlay">
+    <div>
+      <h2>{t('quit_done_title')}</h2>
+      <p>{t('quit_done_text')}</p>
+    </div>
+  </div>
+{/if}
+
 {#if screenPicker}
   <div class="modal-backdrop">
     <div class="modal" role="dialog" aria-modal="true">
@@ -2717,6 +2821,34 @@
   }
   .workspace.lib-hidden {
     grid-template-columns: 1fr 1fr 310px;
+  }
+
+  .display-notice {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 900;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 560px;
+    padding: 10px 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .display-notice span {
+    flex: 1;
+  }
+  .stopped-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.85);
+    text-align: center;
   }
 
   @media (max-width: 1120px) {
@@ -3119,6 +3251,23 @@
     color: #f87171;
   }
 
+  .bg-audio-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    margin: 0 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .bg-audio-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .live-panel {
     border-color: rgba(239, 68, 68, 0.45);
   }

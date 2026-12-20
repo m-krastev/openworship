@@ -917,6 +917,7 @@ fn build_item(
         ccli_number: None,
         media_path: None,
         macro_id: None,
+        background_audio: Vec::new(),
     })
 }
 
@@ -1717,6 +1718,7 @@ mod tests {
             ccli_number: None,
             media_path: None,
             macro_id: None,
+            background_audio: Vec::new(),
         };
         assert_eq!(item_verse_keys(&item), vec![[43, 3, 16], [43, 3, 17], [43, 3, 18], [43, 3, 20]]);
         assert_eq!(item_passage_title(&item).unwrap(), "Йоан 3:16-18, 20");

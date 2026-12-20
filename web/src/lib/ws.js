@@ -24,7 +24,9 @@ export function connectWs() {
 
 function openSocket() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const url = `${proto}//${location.host}/ws`;
+  // Say which page this is, so the server knows whether a projector window is open.
+  const role = location.pathname.replace(/\/+$/, '').split('/').pop() || 'control';
+  const url = `${proto}//${location.host}/ws?role=${encodeURIComponent(role)}`;
   try {
     ws = new WebSocket(url);
   } catch {

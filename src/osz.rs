@@ -45,9 +45,30 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
         }
     })];
     let mut skipped = Vec::new();
+    // Song audio travels inside the zip, as OpenLP 3 does it: each file at the zip root named
+    // "<sha256><.ext>", and the song's header lists those names.
+    let mut audio_files: Vec<(String, std::path::PathBuf)> = Vec::new();
     for item in items {
         match item_to_openlp(db, item) {
-            Some(v) => service.push(json!({ "serviceitem": v })),
+            Some(mut v) => {
+                if item.kind == ServiceItemKind::Song && !item.background_audio.is_empty() {
+                    let mut names = Vec::new();
+                    for path in item.background_audio.iter().map(std::path::PathBuf::from) {
+                        let Ok(hash) = crate::db::media::sha256_file(&path) else {
+                            tracing::warn!("Song audio not packed (unreadable): {}", path.display());
+                            continue;
+                        };
+                        let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+                        let name = format!("{hash}{ext}");
+                        if !audio_files.iter().any(|(n, _)| *n == name) {
+                            audio_files.push((name.clone(), path));
+                        }
+                        names.push(Value::String(name));
+                    }
+                    v["header"]["background_audio"] = Value::Array(names);
+                }
+                service.push(json!({ "serviceitem": v }));
+            }
             None => skipped.push(item.title.clone()),
         }
     }
@@ -58,6 +79,12 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         zip.start_file("service_data.osj", opts)?;
         zip.write_all(content.as_bytes())?;
+        // Audio is already compressed: store it as it is.
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, path) in &audio_files {
+            zip.start_file(name.as_str(), stored)?;
+            std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
+        }
         zip.finish()?;
     }
     Ok((buf.into_inner(), skipped))
@@ -320,8 +347,12 @@ pub fn import(
     layout: crate::model::BibleLayoutStyle,
     metrics: &crate::db::bibles::SlideBoxMetrics,
 ) -> Result<ImportedService> {
-    let json_text = if bytes.starts_with(b"PK") {
-        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?;
+    let mut archive = if bytes.starts_with(b"PK") {
+        Some(zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?)
+    } else {
+        None
+    };
+    let json_text = if let Some(zip) = archive.as_mut() {
         let mut found = None;
         for i in 0..zip.len() {
             let mut f = zip.by_index(i)?;
@@ -351,6 +382,10 @@ pub fn import(
         }
         let Some(si) = entry.get("serviceitem") else { continue };
         let h = &si["header"];
+        let service_audio: Vec<String> = h["background_audio"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str()).filter_map(|n| service_audio_file(archive.as_mut(), n)).collect())
+            .unwrap_or_default();
         let name = h["name"].as_str().unwrap_or("").to_ascii_lowercase();
         let title = h["title"].as_str().unwrap_or("").to_string();
         let theme = h["theme"].as_str().filter(|t| !t.is_empty()).map(String::from);
@@ -435,6 +470,10 @@ pub fn import(
                 continue;
             }
         };
+        // A song that has its own audio here keeps it; otherwise use what the service brought.
+        if item.kind == ServiceItemKind::Song && item.background_audio.is_empty() {
+            item.background_audio = service_audio;
+        }
         item.id = uuid::Uuid::new_v4().to_string();
         item.title = if title.is_empty() { item.title } else { title };
         if theme.is_some() {
@@ -444,6 +483,50 @@ pub fn import(
         out.items.push(item);
     }
     Ok(out)
+}
+
+/// Where song audio from service files is kept: OpenWorship's own folder (never OpenLP's Data
+/// folder), named by content hash like OpenLP does, so a saved service still finds it later.
+fn service_audio_dir() -> std::path::PathBuf {
+    dirs::data_local_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("OpenWorship")
+        .join("service-audio")
+}
+
+/// One `background_audio` entry as a file on this computer. OpenLP 3 packs the file in the zip as
+/// "<sha256><.ext>"; a "lite" service (.oszl) lists the original full path instead; OpenLP 2
+/// stored a path whose file name is the zip member.
+fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<R>>, entry: &str) -> Option<String> {
+    let entry = entry.trim();
+    if entry.is_empty() {
+        return None;
+    }
+    let as_path = std::path::Path::new(entry);
+    if let Some(zip) = zip {
+        let base = entry.rsplit(['/', '\\']).next().unwrap_or(entry);
+        if let Ok(mut f) = zip.by_name(base) {
+            // Only plain file names: never let a zip entry write outside our folder.
+            if base.is_empty() || base.contains("..") {
+                return None;
+            }
+            let dir = service_audio_dir();
+            let dest = dir.join(base);
+            if !dest.exists() {
+                std::fs::create_dir_all(&dir).ok()?;
+                let tmp = dir.join(format!("{base}.{}.part", std::process::id()));
+                let mut out = std::fs::File::create(&tmp).ok()?;
+                if std::io::copy(&mut f, &mut out).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
+                    return None;
+                }
+                std::fs::rename(&tmp, &dest).ok()?;
+            }
+            return Some(dest.to_string_lossy().into_owned());
+        }
+    }
+    // Lite service: the original file, if it's on this computer.
+    as_path.is_absolute().then(|| as_path).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Re-order a local song's slides to follow the verse tags stored in the service file.
@@ -509,5 +592,6 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
         ccli_number: None,
         media_path: None,
         macro_id: None,
+        background_audio: Vec::new(),
     }
 }

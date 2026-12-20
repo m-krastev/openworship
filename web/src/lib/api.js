@@ -140,6 +140,8 @@ export const api = {
       body: JSON.stringify({ path, loop_file, audio_only })
     }),
   mpvTogglePause: () => req('/api/mpv/toggle-pause', { method: 'POST' }),
+  /** Start the live song's background audio again (after Stop). */
+  replayBackgroundAudio: () => req('/api/live/background-audio', { method: 'POST' }),
   mpvStop: () => req('/api/mpv/stop', { method: 'POST' }),
   mpvVolume: (volume) =>
     req('/api/mpv/volume', { method: 'POST', body: JSON.stringify({ volume }) }),

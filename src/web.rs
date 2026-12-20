@@ -9,7 +9,7 @@ struct Assets;
 pub async fn serve_spa(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let candidate = if path.is_empty()
-        || matches!(path, "control" | "display" | "stage" | "obs")
+        || matches!(path, "control" | "display" | "stage" | "obs" | "remote")
         || !path.contains('.')
     {
         "index.html"

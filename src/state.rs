@@ -54,6 +54,16 @@ pub struct AppState {
     /// Bumped by every alert so an older alert's timer never clears a newer one.
     alert_seq: std::sync::atomic::AtomicU64,
     tx: broadcast::Sender<AppSnapshot>,
+    /// Projector windows (`/display` pages) currently connected.
+    pub display_clients: std::sync::atomic::AtomicUsize,
+    /// When the projector window was last opened, so a reloaded console doesn't open a second.
+    pub display_launched_at: Mutex<Option<std::time::Instant>>,
+    /// Signalled by "Quit OpenWorship" in the console.
+    pub quit: tokio::sync::Notify,
+    /// This state itself, for background tasks that report back (e.g. mpv started playing).
+    me: std::sync::Weak<AppState>,
+    /// The live item whose background audio mpv is playing, if any.
+    background_audio_for: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -117,7 +127,9 @@ impl AppState {
         };
 
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            background_audio_for: Mutex::new(None),
             db,
             mpv,
             pco,
@@ -126,6 +138,9 @@ impl AppState {
             inner: Mutex::new(inner),
             loop_task: Mutex::new(None),
             alert_seq: std::sync::atomic::AtomicU64::new(0),
+            display_clients: std::sync::atomic::AtomicUsize::new(0),
+            display_launched_at: Mutex::new(None),
+            quit: tokio::sync::Notify::new(),
             tx,
         })
     }
@@ -317,7 +332,8 @@ impl AppState {
         let idx = slide_index.min(item.slides.len().saturating_sub(1));
         Self::record_recent_passage(&mut st, &item);
         self.maybe_log_song_usage(&st, &item);
-        self.start_media_if_needed(&item, st.settings.video_screen);
+        self.start_media_if_needed(&item, st.settings.effective_video_screen());
+        self.background_audio_on_live(&item, &st.settings);
         st.layers.slide = SlideLayer {
             item: Some(item),
             slide_index: idx,
@@ -337,7 +353,8 @@ impl AppState {
             let idx = st.preview.slide_index;
             Self::push_undo(&mut st);
             self.maybe_log_song_usage(&st, &item);
-            self.start_media_if_needed(&item, st.settings.video_screen);
+            self.start_media_if_needed(&item, st.settings.effective_video_screen());
+            self.background_audio_on_live(&item, &st.settings);
             st.layers.slide = SlideLayer {
                 item: Some(item),
                 slide_index: idx,
@@ -598,6 +615,54 @@ impl AppState {
     }
 
     /// A media item going Live starts playing in mpv (OpenLP's media items play when sent live).
+    /// Like OpenLP: a song's linked audio starts when the song goes live and stops when another
+    /// item does. Going live again with the same item (a slide change) leaves it alone.
+    fn background_audio_on_live(&self, item: &ServiceItem, settings: &AppSettings) {
+        let mut playing_for = self.background_audio_for.lock().unwrap();
+        if playing_for.as_deref() == Some(item.id.as_str()) {
+            return;
+        }
+        let was_playing = playing_for.take().is_some();
+        if !item.background_audio.is_empty() {
+            *playing_for = Some(item.id.clone());
+            self.spawn_tracks(item.background_audio.clone(), settings.background_audio_paused, settings.effective_video_screen());
+        } else if was_playing && item.kind != ServiceItemKind::Media {
+            // A media item replaces the playback itself.
+            let mpv = Arc::clone(&self.mpv);
+            let me = self.me.clone();
+            tokio::spawn(async move {
+                let _ = mpv.stop().await;
+                if let Some(state) = me.upgrade() {
+                    state.broadcast_now();
+                }
+            });
+        }
+    }
+
+    fn spawn_tracks(&self, tracks: Vec<String>, paused: bool, screen: u32) {
+        let mpv = Arc::clone(&self.mpv);
+        let me = self.me.clone();
+        tokio::spawn(async move {
+            if let Err(e) = mpv.play_tracks(&tracks, paused, screen).await {
+                tracing::warn!("Could not play the song's audio: {e}");
+            }
+            if let Some(state) = me.upgrade() {
+                state.broadcast_now();
+            }
+        });
+    }
+
+    /// "Play" for the live song's audio after it was stopped: start its tracks again.
+    pub fn replay_background_audio(&self) -> bool {
+        let st = self.inner.lock().unwrap();
+        let Some(item) = st.layers.slide.item.as_ref().filter(|i| !i.background_audio.is_empty()) else {
+            return false;
+        };
+        *self.background_audio_for.lock().unwrap() = Some(item.id.clone());
+        self.spawn_tracks(item.background_audio.clone(), false, st.settings.effective_video_screen());
+        true
+    }
+
     fn start_media_if_needed(&self, item: &ServiceItem, screen: u32) {
         if item.kind != ServiceItemKind::Media {
             return;
@@ -606,9 +671,14 @@ impl AppState {
             let mpv = Arc::clone(&self.mpv);
             let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
             let audio_only = matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "wma" | "opus");
+            let me = self.me.clone();
             tokio::spawn(async move {
                 if let Err(e) = mpv.play(&path, false, audio_only, screen).await {
                     tracing::warn!("Could not play {}: {}", path, e);
+                }
+                // The live change went out before mpv started: tell every console it's playing.
+                if let Some(state) = me.upgrade() {
+                    state.broadcast_now();
                 }
             });
         }

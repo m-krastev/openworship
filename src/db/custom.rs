@@ -137,6 +137,7 @@ impl CustomStore {
             ccli_number: None,
             media_path: None,
             macro_id: None,
+            background_audio: Vec::new(),
         }))
     }
 

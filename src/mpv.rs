@@ -212,6 +212,23 @@ impl MpvController {
         Ok(st.clone())
     }
 
+    /// A song's background audio: the tracks in order, sound only. `start_paused` is OpenLP's
+    /// "Start background audio paused".
+    pub async fn play_tracks(&self, tracks: &[String], start_paused: bool, screen: u32) -> Result<MpvStatus> {
+        let Some((first, rest)) = tracks.split_first() else {
+            return Ok(self.status());
+        };
+        self.play(first, false, true, screen).await?;
+        for t in rest {
+            self.send_ipc(json!({ "command": ["loadfile", t, "append"] })).await.ok();
+        }
+        if start_paused {
+            self.send_ipc(json!({ "command": ["set_property", "pause", true] })).await.ok();
+            self.status.lock().unwrap().paused = true;
+        }
+        Ok(self.status())
+    }
+
     pub async fn toggle_pause(&self) -> Result<MpvStatus> {
         let paused = {
             let mut st = self.status.lock().unwrap();

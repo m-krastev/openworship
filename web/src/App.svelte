@@ -5,6 +5,7 @@
   import Display from './views/Display.svelte';
   import Stage from './views/Stage.svelte';
   import Obs from './views/Obs.svelte';
+  import Remote from './views/Remote.svelte';
 
   let route = $state(normalizePath(location.pathname));
 
@@ -13,6 +14,7 @@
     if (clean === '/display') return 'display';
     if (clean === '/stage') return 'stage';
     if (clean === '/obs') return 'obs';
+    if (clean === '/remote') return 'remote';
     return 'control';
   }
 
@@ -32,6 +34,8 @@
   <Stage />
 {:else if route === 'obs'}
   <Obs />
+{:else if route === 'remote'}
+  <Remote />
 {:else}
   <Control />
 {/if}

@@ -104,6 +104,9 @@ pub struct ServiceItem {
     pub ccli_number: Option<String>,
     pub media_path: Option<String>,
     pub macro_id: Option<String>,
+    /// Songs: OpenLP's linked audio (e.g. an instrumental track), played while the song is live.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background_audio: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -487,10 +490,20 @@ pub struct AppSettings {
     pub bible_layout_style: BibleLayoutStyle,
     #[serde(default)]
     pub web_bible_mode: WebBibleMode,
-    /// Screen number (1 = main screen) where mpv shows videos fullscreen; the projector is
-    /// usually screen 2. mpv uses the main screen when the number doesn't exist.
-    #[serde(default = "default_video_screen")]
+    /// Screen number (1 = main screen) where mpv shows videos fullscreen, or 0 for the same
+    /// screen as the projector window. mpv uses the main screen when the number doesn't exist.
+    #[serde(default)]
     pub video_screen: u32,
+    /// The monitor the projector window was last opened on, so it can open there by itself.
+    #[serde(default)]
+    pub display_screen: Option<SavedScreen>,
+    /// When OpenWorship starts: open the console in the browser, and the projector window on
+    /// the remembered monitor (if it is connected).
+    #[serde(default = "default_true")]
+    pub open_on_start: bool,
+    /// OpenLP's "Start background audio paused": a song's audio waits for Play.
+    #[serde(default)]
+    pub background_audio_paused: bool,
     #[serde(default = "default_true")]
     pub song_usage_tracking: bool,
     #[serde(default)]
@@ -525,8 +538,27 @@ fn default_lang() -> String {
     "en".to_string()
 }
 
-fn default_video_screen() -> u32 {
-    2
+/// A monitor as the browser's Window Management API describes it (CSS pixels, desktop
+/// coordinates), plus its position in that list.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedScreen {
+    pub index: u32,
+    #[serde(default)]
+    pub label: String,
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl AppSettings {
+    /// The 1-based screen mpv should use: the chosen one, or the projector's.
+    pub fn effective_video_screen(&self) -> u32 {
+        match self.video_screen {
+            0 => self.display_screen.as_ref().map(|s| s.index + 1).unwrap_or(2),
+            n => n,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -547,7 +579,10 @@ impl Default for AppSettings {
             bible_theme: None,
             bible_layout_style: BibleLayoutStyle::VersePerSlide,
             web_bible_mode: WebBibleMode::Keep,
-            video_screen: 2,
+            video_screen: 0,
+            display_screen: None,
+            open_on_start: true,
+            background_audio_paused: false,
             song_usage_tracking: true,
             stage_show_chords: false,
             custom_format_tags: Vec::new(),
@@ -658,4 +693,19 @@ pub struct AppSnapshot {
     pub all_caps: bool,
     pub settings: AppSettings,
     pub auto_loop: LoopState,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn videos_follow_the_projector_screen() {
+        let mut s = AppSettings::default();
+        assert_eq!(s.effective_video_screen(), 2, "no projector chosen yet: screen 2");
+        s.display_screen = Some(SavedScreen { index: 2, label: "Epson".into(), left: 1280, top: 0, width: 1024, height: 768 });
+        assert_eq!(s.effective_video_screen(), 3);
+        s.video_screen = 1;
+        assert_eq!(s.effective_video_screen(), 1, "an explicit choice wins");
+    }
 }

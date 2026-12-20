@@ -1,0 +1,848 @@
+<script>
+  // Phone console (/remote): run the service from a phone held in one hand. Tabs like OpenLP's
+  // remote (Live, Service, Search, Alerts); the display and slide controls stay at the bottom on
+  // every tab, so slides can be changed while searching. Things go live directly: a phone has no
+  // room for a separate preview.
+  import { onMount, tick } from 'svelte';
+  import { snapshot, connected } from '../lib/ws.js';
+  import { api } from '../lib/api.js';
+  import { tr } from '../lib/i18n.js';
+  import { stripOpenLpTags } from '../lib/formatTags.js';
+  import { mediaItem } from '../lib/items.js';
+  import SlideCanvas from '../components/SlideCanvas.svelte';
+  import Icon from '../components/Icon.svelte';
+  import * as icons from '../lib/icons.js';
+
+  let settings = $derived($snapshot?.settings);
+  let lang = $derived(settings?.language || 'en');
+  const t = (key) => tr(lang, key);
+
+  let layers = $derived($snapshot?.layers);
+  let liveItem = $derived(layers?.slide?.item ?? null);
+  let liveIdx = $derived(layers?.slide?.slide_index ?? 0);
+  let liveSlide = $derived(liveItem?.slides?.[liveIdx] ?? null);
+  let slideCount = $derived(liveItem?.slides?.length ?? 0);
+  let mask = $derived(layers?.mask || 'normal');
+  let service = $derived($snapshot?.service ?? []);
+  let activeService = $derived($snapshot?.active_service_index ?? null);
+  let mpv = $derived($snapshot?.mpv);
+  let activeAlert = $derived(layers?.props?.alert_text || null);
+  let songAudio = $derived(liveItem?.background_audio ?? []);
+  // Live came from the service (not from a search): only then is "item n of m" true.
+  let liveInService = $derived(activeService != null && !!liveItem && service[activeService]?.id === liveItem.id);
+
+  let tab = $state(sessionStorage.getItem('ow-remote-tab') || 'live');
+  $effect(() => sessionStorage.setItem('ow-remote-tab', tab));
+  let searchKind = $state(sessionStorage.getItem('ow-remote-search') || 'songs');
+  $effect(() => sessionStorage.setItem('ow-remote-search', searchKind));
+
+  // The on-screen keyboard needs the room: hide the control bar while typing.
+  let typing = $state(false);
+  function onFocusIn(e) {
+    typing = e.target?.matches?.('input, textarea') ?? false;
+  }
+  function onFocusOut() {
+    typing = false;
+  }
+
+  let toast = $state('');
+  let toastTimer;
+  function say(msg) {
+    toast = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = ''), 2200);
+  }
+  async function run(fn, okMsg = '') {
+    try {
+      await fn();
+      if (okMsg) say(okMsg);
+    } catch (e) {
+      say(`${t('remote_failed')}: ${e.message}`);
+    }
+  }
+  async function goLive(item, serviceIndex = null) {
+    await api.setLive(item, 0, serviceIndex);
+    tab = 'live';
+  }
+
+  // ---------- Slide and service navigation (always visible) ----------
+  const next = () => run(() => api.liveNext());
+  const prev = () => run(() => api.livePrev());
+  const first = () => run(() => api.liveSelectSlide(0));
+  const last = () => run(() => api.liveSelectSlide(Math.max(0, slideCount - 1)));
+  const setMask = (m) => run(() => api.setMask(mask === m && m !== 'normal' ? 'normal' : m));
+  function serviceStep(delta) {
+    if (service.length === 0) return;
+    const from = activeService ?? (delta > 0 ? -1 : service.length);
+    const to = Math.min(service.length - 1, Math.max(0, from + delta));
+    if (to === activeService) return;
+    run(() => api.serviceSelect(to, true));
+  }
+  let canPrevItem = $derived(service.length > 0 && (activeService ?? 1) > 0);
+  let canNextItem = $derived(service.length > 0 && (activeService ?? -1) < service.length - 1);
+
+  // ---------- Live ----------
+  let slideListEl = $state(null);
+  $effect(() => {
+    liveIdx;
+    liveItem?.id;
+    if (tab !== 'live' || !slideListEl) return;
+    tick().then(() => slideListEl?.querySelector('.slide.current')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  });
+
+  // ---------- Service ----------
+  let editing = $state(false);
+  const kindIcon = (k) =>
+    ({ song: icons.mdiMusicNote, bible: icons.mdiBookOpenPageVariantOutline, media: icons.mdiFilmstrip })[k] ||
+    icons.mdiTextBoxOutline;
+  const move = (from, to) => run(() => api.serviceMove(from, to));
+  function remove(idx) {
+    if (!confirm(t('remote_remove_confirm').replace('{title}', service[idx]?.title ?? ''))) return;
+    run(() => api.serviceRemove(idx));
+  }
+
+  // ---------- Search: songs ----------
+  let songQuery = $state('');
+  let songs = $state([]);
+  let songTimer;
+  async function searchSongs() {
+    songs = await api.searchSongs(songQuery.trim(), 60).catch(() => []);
+  }
+  function onSongInput() {
+    clearTimeout(songTimer);
+    songTimer = setTimeout(searchSongs, 250);
+  }
+  const songLive = (s) => run(async () => goLive(await api.getSong(s.id)));
+  const songAdd = (s) => run(async () => api.serviceAdd(await api.getSong(s.id)), t('remote_added'));
+
+  // ---------- Search: Bible ----------
+  let bibles = $state([]);
+  let bibleId = $state('');
+  let bibleQuery = $state('');
+  let passage = $state(null);
+  let hits = $state([]);
+  let bibleStatus = $state('');
+  let bibleBusy = $state(false);
+  async function bibleSearch() {
+    const q = bibleQuery.trim();
+    if (!bibleId || !q) return;
+    bibleBusy = true;
+    bibleStatus = '';
+    passage = null;
+    hits = [];
+    try {
+      // "Йоан 3:16", "1 Кор 13": a book name and a chapter. Anything else is a word search.
+      const isRef = /\S\s*\d+\s*([:,.]\s*\d+)?/.test(q) && /^\s*\d?\s*\p{L}/u.test(q);
+      const p = isRef ? await api.lookupBibleRef(bibleId, q).catch(() => null) : null;
+      if (p?.slides?.length) passage = p;
+      else {
+        hits = await api.searchBibleText(bibleId, q, 60).catch(() => []);
+        if (hits.length === 0) bibleStatus = t('bible_no_results');
+      }
+    } finally {
+      bibleBusy = false;
+    }
+  }
+  const verseItem = (h) =>
+    api.biblePassage(h.bible_meta.bible_id, [[h.bible_meta.book_id, h.bible_meta.chapter, h.bible_meta.verse]]);
+  const passageLive = (p) => run(() => goLive(p));
+  const passageAdd = (p) => run(() => api.serviceAdd(p), t('remote_added'));
+  const hitLive = (h) => run(async () => goLive(await verseItem(h)));
+  const hitAdd = (h) => run(async () => api.serviceAdd(await verseItem(h)), t('remote_added'));
+
+  // ---------- Search: media ----------
+  let media = $state([]);
+  let mediaLoaded = $state(false);
+  let mediaQuery = $state('');
+  let filteredMedia = $derived.by(() => {
+    const q = mediaQuery.trim().toLowerCase();
+    return q ? media.filter((m) => `${m.folder || ''} ${m.name}`.toLowerCase().includes(q)) : media;
+  });
+  $effect(() => {
+    if (tab === 'search' && searchKind === 'media' && !mediaLoaded) {
+      mediaLoaded = true;
+      api.mediaLibrary().then((l) => (media = l)).catch(() => {});
+    }
+  });
+  const mediaLive = (m) => run(() => goLive(mediaItem(m.path)));
+  const mediaAdd = (m) => run(() => api.serviceAdd(mediaItem(m.path)), t('remote_added'));
+
+  // ---------- Search: custom slides ----------
+  let customQuery = $state('');
+  let customs = $state([]);
+  let customsLoaded = $state(false);
+  let customTimer;
+  async function searchCustom() {
+    customs = await api.listCustom(customQuery.trim()).catch(() => []);
+  }
+  function onCustomInput() {
+    clearTimeout(customTimer);
+    customTimer = setTimeout(searchCustom, 250);
+  }
+  $effect(() => {
+    if (tab === 'search' && searchKind === 'custom' && !customsLoaded) {
+      customsLoaded = true;
+      searchCustom();
+    }
+  });
+  const customLive = (c) => run(async () => goLive(await api.getCustom(c.id)));
+  const customAdd = (c) => run(async () => api.serviceAdd(await api.getCustom(c.id)), t('remote_added'));
+
+  // ---------- Alerts (OpenLP alerts.sqlite) ----------
+  let savedAlerts = $state([]);
+  let alertText = $state('');
+  let alertParam = $state('');
+  let needsParam = $derived(alertText.includes('<>'));
+  $effect(() => {
+    if (tab === 'alerts') api.listAlerts().then((l) => (savedAlerts = l)).catch(() => {});
+  });
+  function showAlert(text = alertText) {
+    const raw = text.trim();
+    if (!raw) return;
+    if (raw.includes('<>') && !alertParam.trim()) {
+      alertText = raw;
+      say(t('alert_param_needed'));
+      return;
+    }
+    run(() => api.showAlert(raw.replaceAll('<>', alertParam.trim())), t('remote_alert_shown'));
+  }
+  function pickAlert(a) {
+    alertText = a.text;
+    alertParam = '';
+    if (!a.text.includes('<>')) showAlert(a.text);
+  }
+
+  onMount(async () => {
+    searchSongs();
+    bibles = await api.listBibles().catch(() => []);
+    const saved = await api.getSettings().catch(() => null);
+    bibleId = bibles.some((b) => b.id === saved?.default_bible_id) ? saved.default_bible_id : (bibles[0]?.id ?? '');
+  });
+
+  const plain = (s) => stripOpenLpTags(s || '');
+</script>
+
+<div class="remote" onfocusin={onFocusIn} onfocusout={onFocusOut}>
+  <header>
+    <span class="dot" class:on={$connected} title={$connected ? t('remote_connected') : t('remote_offline')}></span>
+    <strong class="title">{liveItem?.title || 'OpenWorship'}</strong>
+    {#if activeAlert}<span class="badge alert">{t('remote_alert_on')}</span>{/if}
+    {#if mask !== 'normal'}
+      <span class="badge">{mask === 'black' ? t('remote_black') : mask === 'theme' ? t('remote_theme') : t('remote_desktop')}</span>
+    {/if}
+  </header>
+
+  <nav class="tabs">
+    <button class:on={tab === 'live'} onclick={() => (tab = 'live')}><Icon path={icons.mdiMonitor} size={18} /><span>{t('remote_tab_live')}</span></button>
+    <button class:on={tab === 'service'} onclick={() => (tab = 'service')}><Icon path={icons.mdiPlaylistPlay} size={18} /><span>{t('remote_tab_service')}</span></button>
+    <button class:on={tab === 'search'} onclick={() => (tab = 'search')}><Icon path={icons.mdiMagnify} size={18} /><span>{t('remote_tab_search')}</span></button>
+    <button class:on={tab === 'alerts'} onclick={() => (tab = 'alerts')}><Icon path={icons.mdiBullhornOutline} size={18} /><span>{t('remote_tab_alerts')}</span></button>
+  </nav>
+
+  <main>
+    {#if tab === 'live'}
+      <div class="preview">
+        <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} />
+      </div>
+      {#if liveItem}
+        <div class="slides" bind:this={slideListEl}>
+          {#each liveItem.slides as sl, i (sl.id + i)}
+            <button class="slide" class:current={i === liveIdx} onclick={() => run(() => api.liveSelectSlide(i))}>
+              <span class="tag">{sl.tag}</span>
+              <span class="text">{plain(sl.text) || liveItem.title}</span>
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <p class="empty">{t('remote_nothing_live')}</p>
+      {/if}
+    {:else if tab === 'service'}
+      <div class="bar">
+        <span class="muted">{t('remote_service_count').replace('{n}', String(service.length))}</span>
+        {#if service.length > 0}
+          <button class="pill" class:on={editing} onclick={() => (editing = !editing)}>
+            <Icon path={editing ? icons.mdiCheck : icons.mdiPlaylistEdit} size={18} />
+            {editing ? t('remote_done') : t('remote_edit')}
+          </button>
+        {/if}
+      </div>
+      {#if service.length === 0}
+        <p class="empty">{t('remote_service_empty')}</p>
+      {/if}
+      <div class="list">
+        {#each service as item, idx (item.id)}
+          <div class="row" class:current={idx === activeService}>
+            <button class="row-hit" disabled={editing} onclick={() => run(() => api.serviceSelect(idx, true).then(() => (tab = 'live')))}>
+              <Icon path={kindIcon(item.kind)} size={20} />
+              <span class="row-main">
+                <span class="row-title">{item.title}</span>
+                {#if item.subtitle}<span class="row-sub">{item.subtitle}</span>{/if}
+              </span>
+            </button>
+            {#if editing}
+              <button class="act" aria-label={t('remote_move_up')} disabled={idx === 0} onclick={() => move(idx, idx - 1)}><Icon path={icons.mdiArrowUp} size={20} /></button>
+              <button class="act" aria-label={t('remote_move_down')} disabled={idx === service.length - 1} onclick={() => move(idx, idx + 1)}><Icon path={icons.mdiArrowDown} size={20} /></button>
+              <button class="act danger" aria-label={t('remote_remove')} onclick={() => remove(idx)}><Icon path={icons.mdiDeleteOutline} size={20} /></button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {:else if tab === 'search'}
+      <div class="seg">
+        {#each [['songs', 'remote_kind_songs'], ['bible', 'remote_kind_bible'], ['media', 'remote_kind_media'], ['custom', 'remote_kind_custom']] as [k, label]}
+          <button class:on={searchKind === k} onclick={() => (searchKind = k)}>{t(label)}</button>
+        {/each}
+      </div>
+
+      {#if searchKind === 'songs'}
+        <input class="search" type="search" placeholder={t('remote_search_songs')} bind:value={songQuery} oninput={onSongInput} enterkeyhint="search" />
+        <div class="list">
+          {#each songs as s (s.id)}
+            <div class="row">
+              <span class="row-main pad">
+                <span class="row-title">{s.title}</span>
+                {#if s.snippet}<span class="row-sub">{s.snippet}</span>{/if}
+              </span>
+              <button class="act" aria-label={t('remote_add')} onclick={() => songAdd(s)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act live" onclick={() => songLive(s)}>{t('remote_live')}</button>
+            </div>
+          {/each}
+        </div>
+      {:else if searchKind === 'bible'}
+        <form class="bible-form" onsubmit={(e) => { e.preventDefault(); bibleSearch(); }}>
+          <select bind:value={bibleId}>
+            {#each bibles as b}
+              <option value={b.id}>{b.name}{b.download_source ? ` (${t('bible_web_tag')})` : ''}</option>
+            {/each}
+          </select>
+          <div class="inline">
+            <input class="search" type="search" placeholder={t('remote_bible_placeholder')} bind:value={bibleQuery} enterkeyhint="search" />
+            <button class="act live" type="submit" aria-label={t('remote_search')} disabled={bibleBusy}><Icon path={icons.mdiMagnify} size={20} /></button>
+          </div>
+        </form>
+        {#if bibleStatus}<p class="empty">{bibleStatus}</p>{/if}
+        {#if passage}
+          <div class="card">
+            <div class="card-head">
+              <strong>{passage.title}</strong>
+              <button class="act" aria-label={t('remote_add')} onclick={() => passageAdd(passage)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act live" onclick={() => passageLive(passage)}>{t('remote_live')}</button>
+            </div>
+            {#each passage.slides as sl}<p class="verse">{plain(sl.text)}</p>{/each}
+          </div>
+        {/if}
+        <div class="list">
+          {#each hits as h (h.id)}
+            <div class="row">
+              <span class="row-main pad">
+                <span class="row-title">{h.verse_ref}</span>
+                <span class="row-sub">{plain(h.text)}</span>
+              </span>
+              <button class="act" aria-label={t('remote_add')} onclick={() => hitAdd(h)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act live" onclick={() => hitLive(h)}>{t('remote_live')}</button>
+            </div>
+          {/each}
+        </div>
+      {:else if searchKind === 'media'}
+        <input class="search" type="search" placeholder={t('remote_search_media')} bind:value={mediaQuery} enterkeyhint="search" />
+        {#if mediaLoaded && media.length === 0}<p class="empty">{t('media_empty')}</p>{/if}
+        <div class="list">
+          {#each filteredMedia as m (m.id)}
+            <div class="row" class:missing={!m.exists}>
+              <Icon path={m.kind === 'audio' ? icons.mdiMusicNote : icons.mdiFilmstrip} size={20} />
+              <span class="row-main">
+                <span class="row-title">{m.name}</span>
+                <span class="row-sub">{m.exists ? (m.folder || '') : t('remote_media_missing')}</span>
+              </span>
+              <button class="act" aria-label={t('remote_add')} disabled={!m.exists} onclick={() => mediaAdd(m)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act live" disabled={!m.exists} onclick={() => mediaLive(m)}>{t('remote_live')}</button>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <input class="search" type="search" placeholder={t('remote_search_custom')} bind:value={customQuery} oninput={onCustomInput} enterkeyhint="search" />
+        {#if customsLoaded && customs.length === 0}<p class="empty">{t('remote_custom_empty')}</p>{/if}
+        <div class="list">
+          {#each customs as c (c.id)}
+            <div class="row">
+              <span class="row-main pad"><span class="row-title">{c.title}</span></span>
+              <button class="act" aria-label={t('remote_add')} onclick={() => customAdd(c)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act live" onclick={() => customLive(c)}>{t('remote_live')}</button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {:else if tab === 'alerts'}
+      <form class="alert-form" onsubmit={(e) => { e.preventDefault(); showAlert(); }}>
+        <input class="search" type="text" placeholder={t('remote_alert_placeholder')} bind:value={alertText} enterkeyhint="send" />
+        {#if needsParam}
+          <input class="search" type="text" placeholder={t('remote_alert_param')} bind:value={alertParam} enterkeyhint="send" />
+        {/if}
+        <div class="inline">
+          <button class="wide primary" type="submit" disabled={!alertText.trim()}><Icon path={icons.mdiBullhornOutline} size={20} /> {t('remote_alert_show')}</button>
+          <button class="wide" type="button" disabled={!activeAlert} onclick={() => run(() => api.showAlert(null))}>{t('remote_alert_clear')}</button>
+        </div>
+      </form>
+      {#if activeAlert}<p class="muted">{t('remote_alert_now')}: «{activeAlert}»</p>{/if}
+      {#if savedAlerts.length}
+        <h4 class="muted">{t('remote_alerts_saved')}</h4>
+        <div class="list">
+          {#each savedAlerts as a (a.id)}
+            <button class="row row-hit pad" onclick={() => pickAlert(a)}><span class="row-title">{a.text}</span></button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </main>
+
+  {#if !typing}
+    <div class="controls">
+      {#if mpv?.playing || songAudio.length}
+        <div class="media-row">
+          <Icon path={songAudio.length ? icons.mdiMusicNote : icons.mdiFilmstrip} size={18} />
+          <span class="media-name">{((mpv?.playing && mpv?.file) || songAudio[0] || '').split(/[\\/]/).pop()}</span>
+          {#if mpv?.playing}
+            <button class="ctl" aria-label={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => run(() => api.mpvTogglePause())}><Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={22} /></button>
+            <button class="ctl" aria-label={t('remote_stop')} onclick={() => run(() => api.mpvStop())}><Icon path={icons.mdiStop} size={22} /></button>
+          {:else}
+            <button class="ctl" aria-label={t('remote_play')} onclick={() => run(() => api.replayBackgroundAudio())}><Icon path={icons.mdiPlay} size={22} /></button>
+          {/if}
+        </div>
+      {/if}
+      <div class="masks">
+        <button class:on={mask === 'normal'} onclick={() => setMask('normal')}><Icon path={icons.mdiMonitor} size={20} /><span>{t('remote_show')}</span></button>
+        <button class:on={mask === 'black'} class="warn" onclick={() => setMask('black')}><Icon path={icons.mdiMonitorOff} size={20} /><span>{t('remote_black')}</span></button>
+        <button class:on={mask === 'theme'} class="warn" onclick={() => setMask('theme')}><Icon path={icons.mdiPaletteOutline} size={20} /><span>{t('remote_theme')}</span></button>
+        <button class:on={mask === 'desktop'} class="warn" onclick={() => setMask('desktop')}><Icon path={icons.mdiLaptop} size={20} /><span>{t('remote_desktop')}</span></button>
+      </div>
+      <div class="nav">
+        <button class="ctl" aria-label={t('remote_prev_item')} title={t('remote_prev_item')} disabled={!canPrevItem} onclick={() => serviceStep(-1)}><Icon path={icons.mdiSkipPrevious} size={24} /></button>
+        <button class="ctl" aria-label={t('remote_first')} title={t('remote_first')} disabled={!liveItem || liveIdx === 0} onclick={first}><Icon path={icons.mdiPageFirst} size={24} /></button>
+        <button class="ctl" aria-label={t('remote_prev')} title={t('remote_prev')} disabled={!liveItem} onclick={prev}><Icon path={icons.mdiChevronLeft} size={36} /></button>
+        <button class="ctl primary" aria-label={t('remote_next')} title={t('remote_next')} disabled={!liveItem} onclick={next}><Icon path={icons.mdiChevronRight} size={36} /></button>
+        <button class="ctl" aria-label={t('remote_last')} title={t('remote_last')} disabled={!liveItem || liveIdx >= slideCount - 1} onclick={last}><Icon path={icons.mdiPageLast} size={24} /></button>
+        <button class="ctl" aria-label={t('remote_next_item')} title={t('remote_next_item')} disabled={!canNextItem} onclick={() => serviceStep(1)}><Icon path={icons.mdiSkipNext} size={24} /></button>
+      </div>
+      {#if liveItem}
+        <div class="position">{liveSlide?.tag ?? ''} · {liveIdx + 1}/{slideCount}{liveInService ? ` · ${t('remote_item_n').replace('{n}', String(activeService + 1)).replace('{total}', String(service.length))}` : ''}</div>
+      {/if}
+    </div>
+  {/if}
+
+
+  {#if toast}<div class="toast" role="status">{toast}</div>{/if}
+</div>
+
+<style>
+  .remote {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg, #121214);
+    color: var(--text);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+  }
+  button:disabled {
+    opacity: 0.35;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    border-bottom: 1px solid var(--border);
+  }
+  .title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ef4444;
+    flex-shrink: 0;
+  }
+  .dot.on {
+    background: #22c55e;
+  }
+  .badge {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #b45309;
+    color: #fff;
+  }
+  .badge.alert {
+    background: #7c3aed;
+  }
+  main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+  .preview {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+  }
+  .slides,
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .slide {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    text-align: left;
+    padding: 12px;
+    min-height: 52px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .slide.current {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  }
+  .tag {
+    flex-shrink: 0;
+    min-width: 34px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    padding-top: 2px;
+  }
+  .text {
+    white-space: pre-line;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.35;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .muted {
+    color: var(--muted);
+    margin: 0;
+    font-size: 14px;
+  }
+  h4.muted {
+    margin-top: 6px;
+    font-weight: 600;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+  .pill.on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    min-height: 58px;
+    text-align: left;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .row.current {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  }
+  .row.missing {
+    opacity: 0.55;
+  }
+  .row-hit {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: transparent;
+    border: none;
+    padding: 6px 0;
+    text-align: left;
+  }
+  .row-hit:disabled {
+    opacity: 1;
+  }
+  button.row.row-hit {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .row-main.pad {
+    padding: 4px 0;
+  }
+  .row-title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-sub {
+    font-size: 13px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .act {
+    flex-shrink: 0;
+    min-width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 10px;
+  }
+  .act.live {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 700;
+  }
+  .act.danger {
+    color: #f87171;
+    border-color: color-mix(in srgb, #f87171 50%, var(--border));
+  }
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .seg button {
+    height: 38px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 14px;
+  }
+  .seg button.on {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .search,
+  select {
+    width: 100%;
+    height: 46px;
+    padding: 0 12px;
+    font-size: 16px; /* 16px stops iOS zooming into the field */
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+  .bible-form,
+  .alert-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .inline {
+    display: flex;
+    gap: 8px;
+  }
+  .wide {
+    flex: 1;
+    height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-weight: 600;
+  }
+  .wide.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .card-head strong {
+    flex: 1;
+  }
+  .verse {
+    margin: 6px 0;
+    line-height: 1.4;
+  }
+  .empty {
+    color: var(--muted);
+    text-align: center;
+    padding: 24px 8px;
+    margin: 0;
+  }
+  .controls {
+    padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    background: var(--bg, #121214);
+  }
+  .media-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 2px;
+  }
+  .media-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  .masks {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .masks button {
+    height: 46px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    font-size: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .masks button.on {
+    background: color-mix(in srgb, var(--accent) 28%, var(--panel));
+    border-color: var(--accent);
+  }
+  .masks button.warn.on {
+    background: #b45309;
+    border-color: #b45309;
+    color: #fff;
+  }
+  .nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.7fr 1.7fr 1fr 1fr;
+    gap: 6px;
+  }
+  .ctl {
+    height: 56px;
+    min-width: 44px;
+    display: grid;
+    place-items: center;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .media-row .ctl {
+    height: 40px;
+  }
+  .ctl.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .position {
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .tabs button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 42px;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .tabs button.on {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .toast {
+    position: fixed;
+    left: 50%;
+    top: calc(100px + env(safe-area-inset-top));
+    transform: translateX(-50%);
+    background: #111;
+    border: 1px solid var(--border);
+    padding: 10px 14px;
+    border-radius: 10px;
+    max-width: 90vw;
+    z-index: 10;
+  }
+</style>

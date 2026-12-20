@@ -54,6 +54,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/live/prev", post(live_prev))
         .route("/api/live/undo", post(live_undo))
         .route("/api/live/loop", post(set_auto_loop))
+        .route("/api/live/background-audio", post(replay_background_audio))
         .route("/api/layers/mask", post(set_mask))
         .route("/api/layers/clear/{layer}", post(clear_layer))
         .route("/api/layers/media", put(update_media_layer))
@@ -113,6 +114,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/themes/{name}/bg", get(get_theme_bg))
         .route("/api/display/all-caps", post(set_all_caps))
         .route("/api/display/launch", get(display_launch_info).post(display_launch))
+        .route("/api/quit", post(quit_app))
         .route("/api/settings", get(get_settings).put(put_settings))
         // Embedded Svelte SPA
         .fallback(serve_spa)
@@ -121,11 +123,34 @@ pub fn router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-async fn ws_handler(ws: WebSocketUpgrade, State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws(socket, state))
+#[derive(Deserialize)]
+struct WsQuery {
+    /// Which page is connecting (`display`, `control`, `stage`, ...).
+    role: Option<String>,
 }
 
-async fn handle_ws(socket: WebSocket, state: Arc<AppState>) {
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<WsQuery>,
+) -> impl IntoResponse {
+    let is_display = q.role.as_deref() == Some("display");
+    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display))
+}
+
+/// Counts a connected projector window for as long as its socket lives.
+struct DisplayGuard(Arc<AppState>);
+impl Drop for DisplayGuard {
+    fn drop(&mut self) {
+        self.0.display_clients.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool) {
+    let _display_guard = is_display.then(|| {
+        state.display_clients.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        DisplayGuard(Arc::clone(&state))
+    });
     let (mut sender, mut receiver) = socket.split();
     let mut rx = state.subscribe();
 
@@ -188,6 +213,7 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
             "display": display_url,
             "stage": stage_url,
             "obs": obs_url,
+            "remote": format!("http://{}:{}/remote", ip, state.port),
         }
     }))
 }
@@ -196,7 +222,7 @@ async fn get_qr_svg(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let ip = local_ip_address::local_ip()
         .map(|ip| ip.to_string())
         .unwrap_or_else(|_| "127.0.0.1".to_string());
-    let url = format!("http://{}:{}/control", ip, state.port);
+    let url = format!("http://{}:{}/remote", ip, state.port);
     let svg_str = QrCode::new(url.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()
@@ -232,10 +258,34 @@ struct LaunchReq {
     top: i32,
     width: u32,
     height: u32,
+    /// Position in the browser's screen list and its name: remembered for next time.
+    #[serde(default)]
+    index: Option<u32>,
+    #[serde(default)]
+    label: Option<String>,
+    /// Opened by the console at startup rather than by the operator: skipped when a
+    /// projector window is already there.
+    #[serde(default)]
+    auto: bool,
 }
 
-async fn display_launch_info() -> Json<Value> {
-    Json(json!({ "browser_available": crate::display_launch::browser_available() }))
+/// A projector window opened this recently is assumed to be still starting up.
+const LAUNCH_GRACE: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn display_recently_launched(state: &AppState) -> bool {
+    state
+        .display_launched_at
+        .lock()
+        .unwrap()
+        .is_some_and(|t| t.elapsed() < LAUNCH_GRACE)
+}
+
+async fn display_launch_info(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let open = state.display_clients.load(std::sync::atomic::Ordering::SeqCst) > 0;
+    Json(json!({
+        "browser_available": crate::display_launch::browser_available(),
+        "display_open": open || display_recently_launched(&state),
+    }))
 }
 
 /// Open the projector window fullscreen on a monitor (only from this computer).
@@ -243,13 +293,47 @@ async fn display_launch(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     Json(req): Json<LaunchReq>,
-) -> Result<StatusCode, (StatusCode, String)> {
+) -> Result<Json<Value>, (StatusCode, String)> {
     if !addr.ip().is_loopback() {
         return Err((StatusCode::FORBIDDEN, "The display can only be opened from the computer running OpenWorship".into()));
     }
+    if req.auto
+        && (state.display_clients.load(std::sync::atomic::Ordering::SeqCst) > 0
+            || display_recently_launched(&state))
+    {
+        return Ok(Json(json!({ "launched": false })));
+    }
     crate::display_launch::launch(state.port, req.left, req.top, req.width, req.height)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(StatusCode::NO_CONTENT)
+    *state.display_launched_at.lock().unwrap() = Some(std::time::Instant::now());
+    if let (false, Some(index)) = (req.auto, req.index) {
+        let screen = SavedScreen {
+            index,
+            label: req.label.unwrap_or_default(),
+            left: req.left,
+            top: req.top,
+            width: req.width,
+            height: req.height,
+        };
+        let mut settings = state.get_settings();
+        if settings.display_screen.as_ref() != Some(&screen) {
+            settings.display_screen = Some(screen);
+            state.update_settings(settings);
+        }
+    }
+    Ok(Json(json!({ "launched": true })))
+}
+
+/// "Quit OpenWorship" in the console: stop the server (and mpv) cleanly. Only from this computer.
+async fn quit_app(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+) -> StatusCode {
+    if !addr.ip().is_loopback() {
+        return StatusCode::FORBIDDEN;
+    }
+    state.quit.notify_one();
+    StatusCode::NO_CONTENT
 }
 
 async fn media_library(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -923,7 +1007,7 @@ async fn mpv_play(
 ) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
     state
         .mpv
-        .play(&req.path, req.loop_file, req.audio_only, state.get_settings().video_screen)
+        .play(&req.path, req.loop_file, req.audio_only, state.get_settings().effective_video_screen())
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(state.broadcast_now()))
@@ -942,6 +1026,11 @@ async fn mpv_download(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
     // Let the "downloading" flag land before answering.
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     Json(state.broadcast_now())
+}
+
+/// Start the live song's background audio again (after Stop).
+async fn replay_background_audio(State(state): State<Arc<AppState>>) -> StatusCode {
+    if state.replay_background_audio() { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }
 }
 
 async fn mpv_toggle_pause(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {

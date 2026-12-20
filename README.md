@@ -3,7 +3,8 @@
 Fast, lightweight Rust + Svelte church presentation engine with zero-migration OpenLP SQLite compatibility (`songs.sqlite`, `bibles/*.sqlite`, `custom.sqlite`, `songusage.sqlite`).
 
 ## Views
-- `/control` — Desktop & Mobile Operator Console + Web Remote (with LAN QR code)
+- `/control` — Operator console (desktop or laptop; Tools → Phone remote shows a QR code for `/remote`)
+- `/remote` — Phone console like OpenLP's remote: Live, Service (reorder/remove), Search (songs, Bible, media, custom slides) and Alerts; the Show/Black/Theme/Desktop and slide/item buttons stay at the bottom on every tab
 - `/display` — 4-Layer Projector Output (double-click for fullscreen; Smart Reflow + readability scrim + next-slide preloading)
 - `/stage` — High-contrast Stage Monitor (Current + Next + Clock + Preacher Countdown + Private Messages + ChordPro toggle)
 - `/obs` — Transparent 2-Line Lower-Thirds for OBS Browser Source
@@ -18,6 +19,18 @@ cargo run --release -- --data-dir "/path/to/openlp/Data" --port 4317
 ```
 If `--data-dir` is omitted, OpenWorship auto-detects your local OpenLP `Data` folder.
 
+### Starting like OpenLP
+On start, OpenWorship opens its console in the default browser. Choose **View → Show display on screen** once;
+from then on the projector window opens on that monitor by itself whenever it is connected (Chrome or Edge; the
+browser asks once for permission to see the screens). Videos follow the same screen unless Settings → General →
+Video screen says otherwise. Starting OpenWorship a second time just reopens its console. **File → Quit
+OpenWorship** stops it and closes the projector window and mpv.
+
+- `--no-open` (or `OPENWORSHIP_NO_OPEN=1`): don't open the browser at start.
+- `OPENWORSHIP_DISPLAY_BROWSER=<path>`: the browser for the projector window (e.g. Edge when Chrome is also installed).
+- Windows release builds run without a console window and log to `%LOCALAPPDATA%\OpenWorship\openworship.log`;
+  a start-up error is shown in a message box.
+
 ### Packages with mpv bundled
 Video and audio play through [mpv](https://mpv.io). The packaging scripts build OpenWorship and put the official
 mpv release (checked against its SHA-256) next to it:
@@ -29,8 +42,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # Windows -> dist
 
 OpenWorship looks for mpv next to its own program first, then in the copy it downloads itself (Media tab →
 Download mpv, kept in the user's app-data folder), then the usual install folders and `PATH`; `OPENWORSHIP_MPV`
-overrides all of these. Linux uses the system mpv (`apt install mpv`). Videos open fullscreen on the screen set in
-Settings → General → Video screen.
+overrides all of these. Linux uses the system mpv (`apt install mpv`). Videos open fullscreen on the projector screen (or the one set in
+Settings → General → Video screen).
 
 ## Live Hotkeys (`/control`)
 Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt held, so copy/paste can't change the projector.
@@ -54,9 +67,10 @@ Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt hel
   (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the
   Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
   text) or turn downloading off.
-- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does).
+- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
 - **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
 - **Alerts**: OpenLP's saved alerts (`alerts.sqlite`), `<>` parameter, location, colours and auto-hide timeout.
+- **Song audio**: a song's linked audio in OpenLP (e.g. an instrumental track) plays when the song goes live and stops when another item does; play/pause/stop in the Live panel and on the phone; Settings → General → start it paused, like OpenLP.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
   adds to the same library; media service items play when sent live, fullscreen on the video screen.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).

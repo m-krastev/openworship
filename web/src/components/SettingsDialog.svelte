@@ -151,8 +151,25 @@
               <span>{t('settings_fade')}</span>
             </label>
 
+            <h4>{t('settings_projector')}</h4>
+            <label class="field-check">
+              <input type="checkbox" bind:checked={draft.open_on_start} />
+              <span>{t('settings_open_on_start')}</span>
+            </label>
+            <p class="dlg-hint" style="margin-top: 4px;">
+              {draft.display_screen
+                ? t('settings_projector_saved').replace('{screen}', draft.display_screen.label || `${t('screen')} ${draft.display_screen.index + 1}`)
+                : t('settings_projector_none')}
+            </p>
+
+            <label class="field-check">
+              <input type="checkbox" bind:checked={draft.background_audio_paused} />
+              <span>{t('settings_bg_audio_paused')}</span>
+            </label>
+
             <h4>{t('settings_video_screen')}</h4>
             <select class="dlg-input" style="max-width: 240px;" bind:value={draft.video_screen}>
+              <option value={0}>{t('screen_same_as_projector')}</option>
               {#each [1, 2, 3, 4] as n}
                 <option value={n}>{t('screen_n').replace('{n}', String(n))}{n === 1 ? ` (${t('screen_main')})` : ''}</option>
               {/each}
