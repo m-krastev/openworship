@@ -467,6 +467,7 @@ impl SongStore {
             media_path: None,
             macro_id: None,
             background_audio,
+            auto_play: Default::default(),
         }))
     }
 

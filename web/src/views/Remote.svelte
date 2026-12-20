@@ -167,6 +167,33 @@
   const mediaLive = (m) => run(() => goLive(mediaItem(m.path)));
   const mediaAdd = (m) => run(() => api.serviceAdd(mediaItem(m.path)), t('remote_added'));
 
+  // ---------- Search: images (OpenLP's Images library; a folder goes live as one item) ----------
+  let imgTree = $state({ folders: [], items: [] });
+  let imagesLoaded = $state(false);
+  let imageQuery = $state('');
+  $effect(() => {
+    if (tab === 'search' && searchKind === 'images' && !imagesLoaded) {
+      imagesLoaded = true;
+      api.libTree('images').then((l) => (imgTree = l)).catch(() => {});
+    }
+  });
+  let imageRows = $derived.by(() => {
+    const q = imageQuery.trim().toLowerCase();
+    const folderName = (id) => imgTree.folders.find((f) => f.id === id)?.name || '';
+    const folders = imgTree.folders
+      .filter((f) => !q || f.name.toLowerCase().includes(q))
+      .map((f) => ({ key: `f${f.id}`, folder: true, id: f.id, name: f.name, sub: String(imgTree.items.filter((i) => i.folder_id === f.id).length), exists: true }));
+    const items = imgTree.items
+      .filter((i) => !q || `${folderName(i.folder_id)} ${i.name}`.toLowerCase().includes(q))
+      .map((i) => ({ key: `i${i.id}`, folder: false, id: i.id, name: i.name, sub: folderName(i.folder_id), exists: i.exists }));
+    return [...folders, ...items];
+  });
+  async function imageItem(r) {
+    return (await api.libItem('images', r.folder ? [] : [r.id], r.folder ? [r.id] : [])).item;
+  }
+  const imageLive = (r) => run(async () => goLive(await imageItem(r)));
+  const imageAdd = (r) => run(async () => api.serviceAdd(await imageItem(r)), t('remote_added'));
+
   // ---------- Search: custom slides ----------
   let customQuery = $state('');
   let customs = $state([]);
@@ -242,7 +269,7 @@
   <main>
     {#if tab === 'live'}
       <div class="preview">
-        <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} />
+        <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
       </div>
       {#if liveItem}
         <div class="slides" bind:this={slideListEl}>
@@ -289,7 +316,7 @@
       </div>
     {:else if tab === 'search'}
       <div class="seg">
-        {#each [['songs', 'remote_kind_songs'], ['bible', 'remote_kind_bible'], ['media', 'remote_kind_media'], ['custom', 'remote_kind_custom']] as [k, label]}
+        {#each [['songs', 'remote_kind_songs'], ['bible', 'remote_kind_bible'], ['media', 'remote_kind_media'], ['images', 'remote_kind_images'], ['custom', 'remote_kind_custom']] as [k, label]}
           <button class:on={searchKind === k} onclick={() => (searchKind = k)}>{t(label)}</button>
         {/each}
       </div>
@@ -356,6 +383,28 @@
               </span>
               <button class="act" aria-label={t('remote_add')} disabled={!m.exists} onclick={() => mediaAdd(m)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
               <button class="act live" disabled={!m.exists} onclick={() => mediaLive(m)}>{t('remote_live')}</button>
+            </div>
+          {/each}
+        </div>
+      {:else if searchKind === 'images'}
+        <input class="search" type="search" placeholder={t('remote_search_images')} bind:value={imageQuery} enterkeyhint="search" />
+        {#if imagesLoaded && imageRows.length === 0 && !imageQuery}<p class="empty">{t('remote_images_empty')}</p>{/if}
+        <div class="list">
+          {#each imageRows as r (r.key)}
+            <div class="row" class:missing={!r.exists}>
+              {#if r.folder}
+                <Icon path={icons.mdiFolderOutline} size={22} />
+              {:else if r.exists}
+                <img class="pic-thumb" src={`/api/images/${r.id}/thumb?w=160`} alt="" loading="lazy" />
+              {:else}
+                <Icon path={icons.mdiImageOffOutline} size={22} />
+              {/if}
+              <span class="row-main">
+                <span class="row-title">{r.name}</span>
+                <span class="row-sub">{r.exists ? r.sub : t('remote_media_missing')}</span>
+              </span>
+              <button class="act" aria-label={t('remote_add')} disabled={!r.exists} onclick={() => imageAdd(r)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act live" disabled={!r.exists} onclick={() => imageLive(r)}>{t('remote_live')}</button>
             </div>
           {/each}
         </div>
@@ -650,9 +699,18 @@
     color: #f87171;
     border-color: color-mix(in srgb, #f87171 50%, var(--border));
   }
+  .pic-thumb {
+    width: 64px;
+    height: 36px;
+    object-fit: contain;
+    background: #000;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
   .seg {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;

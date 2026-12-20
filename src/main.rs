@@ -5,6 +5,7 @@
 
 mod api;
 mod api_maintenance;
+mod api_pictures;
 mod bgcache;
 mod db;
 mod display_launch;
@@ -12,12 +13,16 @@ mod file_picker;
 mod model;
 mod mpv;
 mod osz;
+mod osz_pictures;
 mod otz;
 mod otz_api;
 mod pco;
-mod print;
 mod pco_api;
 mod pco_lyrics;
+mod pdf;
+mod pictures;
+mod presentations;
+mod print;
 mod songimport;
 mod state;
 mod web;

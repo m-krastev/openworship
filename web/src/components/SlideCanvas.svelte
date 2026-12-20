@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { renderOpenLpTags } from '../lib/formatTags.js';
+  import { pictureUrl } from '../lib/api.js';
 
   let {
     slide = null,
@@ -15,7 +16,9 @@
     /** True on the real projector output: masks show nothing there, only in operator previews. */
     isOutput = false,
     /** OpenLP alert look: { location: top|middle|bottom, background, color, size } */
-    alertStyle = null
+    alertStyle = null,
+    /** Colour around a picture slide that doesn't fill the screen (OpenLP Images setting). */
+    imageBackground = '#000000'
   } = $props();
 
   let alertCss = $derived.by(() => {
@@ -84,7 +87,12 @@
     slide?.second_text != null ? renderOpenLpTags(slide.second_text, customFormatTags) : null
   );
 
+  // Image and presentation slides: the picture, fitted whole on the image background colour
+  // (or on the Images theme's background when one is set).
+  let isPicture = $derived(!!slide?.image);
+
   let bgKind = $derived.by(() => {
+    if (isPicture && !theme) return 'solid';
     if (theme) {
       if (theme.background_type === 'image' && theme.bg_url) return 'image';
       if (theme.background_type === 'video' && theme.bg_url) return 'video';
@@ -105,6 +113,7 @@
   });
 
   let bgValue = $derived.by(() => {
+    if (isPicture && !theme) return imageBackground || '#000000';
     if (theme) {
       if (theme.background_type === 'image' && theme.bg_url) {
         if (bgWidth === 0) return ''; // not laid out yet: don't fetch the full-size picture
@@ -131,6 +140,32 @@
       return theme.background_color || '#000000';
     }
     return media?.value || 'radial-gradient(ellipse at 30% 20%, #1b2a4a 0%, #0b1020 65%, #05070e 100%)';
+  });
+
+  // The picture comes from the server scaled to one of a few fixed widths and cached there, so
+  // neither the console nor the projector ever decodes a multi-megapixel original.
+  const PIC_WIDTHS = [960, 1280, 1920];
+  let picWidth = $derived.by(() => {
+    if (!measured) return 0;
+    const px = Math.ceil(1920 * scale * (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
+    return PIC_WIDTHS.find((w) => w >= px) ?? 1920;
+  });
+  let wantedPicture = $derived(isPicture && picWidth ? pictureUrl(slide.image, picWidth) : '');
+  // Keep showing the current picture until the next one is loaded and decoded: no black flash
+  // between pictures on the projector.
+  let shownPicture = $state('');
+  $effect(() => {
+    const src = wantedPicture;
+    if (!src) {
+      shownPicture = '';
+      return;
+    }
+    const img = new Image();
+    img.src = src;
+    const done = () => {
+      if (wantedPicture === src) shownPicture = src;
+    };
+    img.decode().then(done, done);
   });
 
   // Exact OpenLP main text box geometry (1920x1080 reference canvas)
@@ -274,12 +309,19 @@
     {/if}
 
     <!-- Optional Scrim (only when no OpenLP theme is active, or explicitly dialed up) -->
-    {#if !theme && media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
+    {#if !theme && !isPicture && media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
       <div class="scrim-layer" style="background: rgba(0, 0, 0, {media.dim});"></div>
     {/if}
 
+    <!-- Layer 2a: Picture slide (Images / Presentations) -->
+    {#if showText && isPicture}
+      {#if shownPicture}
+        {#key shownPicture}
+          <img class="slide-picture" class:animated={animate} src={shownPicture} alt="" />
+        {/key}
+      {/if}
     <!-- Layer 2: Slide Text (exact 1920x1080 OpenLP coordinates) -->
-    {#if showText}
+    {:else if showText}
       {#key `${slide?.id}-${slide?.text}-${allCaps}`}
         <div class="main-box" class:animated={animate} style={mainBoxStyle}>
           {#if renderedSecondHtml != null}
@@ -362,6 +404,18 @@
   .bg-image {
     background-size: cover;
     background-position: center;
+  }
+
+  .slide-picture {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    z-index: 2;
+  }
+  .slide-picture.animated {
+    animation: fadeIn 180ms ease-out;
   }
 
   .bg-video {

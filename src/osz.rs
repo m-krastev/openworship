@@ -50,7 +50,13 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
     // Song audio travels inside the zip, as OpenLP 3 does it: each file at the zip root named
     // "<sha256><.ext>", and the song's header lists those names.
     let mut audio_files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    // Pictures, presentations and their thumbnails (see osz_pictures).
+    let mut picture_files: Vec<(String, crate::osz_pictures::ZipEntry)> = Vec::new();
     for item in items {
+        if let Some(v) = crate::osz_pictures::export_item(item, &mut picture_files) {
+            service.push(json!({ "serviceitem": v }));
+            continue;
+        }
         match item_to_openlp(db, item) {
             Some(mut v) => {
                 if item.kind == ServiceItemKind::Song && !item.background_audio.is_empty() {
@@ -87,6 +93,15 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
             zip.start_file(name.as_str(), stored)?;
             std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
         }
+        for (name, entry) in &picture_files {
+            zip.start_file(name.as_str(), stored)?;
+            match entry {
+                crate::osz_pictures::ZipEntry::File(path) => {
+                    std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
+                }
+                crate::osz_pictures::ZipEntry::Bytes(b) => zip.write_all(b)?,
+            }
+        }
         zip.finish()?;
     }
     Ok((buf.into_inner(), skipped))
@@ -107,9 +122,9 @@ fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i
         "search": "",
         "data": "",
         "xml_version": null,
-        "auto_play_slides_once": false,
-        "auto_play_slides_loop": false,
-        "timed_slide_interval": 0,
+        "auto_play_slides_once": crate::osz_pictures::auto_play_header(&item.auto_play).0,
+        "auto_play_slides_loop": crate::osz_pictures::auto_play_header(&item.auto_play).1,
+        "timed_slide_interval": crate::osz_pictures::auto_play_header(&item.auto_play).2,
         "start_time": 0,
         "end_time": 0,
         "media_length": 0,
@@ -247,7 +262,7 @@ fn item_to_openlp(db: &Database, item: &ServiceItem) -> Option<Value> {
                 .collect();
             Some(json!({ "header": h, "data": text_data(&slides) }))
         }
-        ServiceItemKind::Media => None,
+        ServiceItemKind::Media | ServiceItemKind::Image | ServiceItemKind::Presentation => None,
     }
 }
 
@@ -469,6 +484,15 @@ pub fn import(
                     None => text_item(ServiceItemKind::Custom, &title, &data, Some(credits).filter(|c| !c.is_empty()), SectionType::Custom),
                 }
             }
+            "images" | "presentations" => {
+                match crate::osz_pictures::import_item(&name, h, &data, archive.as_mut()) {
+                    Ok(it) => it,
+                    Err(why) => {
+                        out.skipped.push(format!("{title} ({why})"));
+                        continue;
+                    }
+                }
+            }
             other => {
                 let kind = match other {
                     "images" => "image",
@@ -490,6 +514,7 @@ pub fn import(
             item.theme_name = theme;
         }
         item.notes = notes;
+        item.auto_play = crate::osz_pictures::auto_play_from_header(h);
         out.items.push(item);
     }
     Ok(out)
@@ -615,6 +640,7 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
                 verse_ref: None,
                 bible_meta: None,
                 second_text: None,
+                image: None,
             }
         })
         .collect();
@@ -633,5 +659,6 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
         media_path: None,
         macro_id: None,
         background_audio: Vec::new(),
+        auto_play: Default::default(),
     }
 }

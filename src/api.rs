@@ -126,6 +126,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::otz_api::routes())
         // File > Import > Songs
         .merge(crate::songimport::api::routes())
+        // Images and Presentations libraries (api_pictures.rs)
+        .merge(crate::api_pictures::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
@@ -479,7 +481,11 @@ async fn service_import_osz(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let layout = state.get_settings().bible_layout_style;
     let metrics = state.bible_box_metrics();
-    let imported = crate::osz::import(&state.db, &body, layout, &metrics)
+    // Off the async workers: presentations in the file are drawn (or converted) while importing.
+    let st = Arc::clone(&state);
+    let imported = tokio::task::spawn_blocking(move || crate::osz::import(&st.db, &body, layout, &metrics))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     let count = imported.items.len();
     let replace = p.mode.as_deref() != Some("append");
@@ -859,6 +865,9 @@ struct LoopReqApi {
     enabled: bool,
     #[serde(default = "default_loop_secs")]
     interval_secs: u64,
+    /// Stop at the last slide instead of looping.
+    #[serde(default)]
+    once: bool,
 }
 fn default_loop_secs() -> u64 {
     8
@@ -868,7 +877,7 @@ async fn set_auto_loop(
     State(state): State<Arc<AppState>>,
     Json(req): Json<LoopReqApi>,
 ) -> Json<AppSnapshot> {
-    Json(state.set_auto_loop(req.enabled, req.interval_secs))
+    Json(state.set_auto_loop(req.enabled, req.interval_secs, req.once))
 }
 
 #[derive(Deserialize)]
@@ -1462,7 +1471,7 @@ fn is_still_image(p: &std::path::Path) -> bool {
     )
 }
 
-async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {
+pub(crate) async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(p) = path else {
         return StatusCode::NOT_FOUND.into_response();

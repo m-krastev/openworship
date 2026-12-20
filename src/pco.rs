@@ -1000,6 +1000,7 @@ fn text_slide(text: &str, section_type: SectionType) -> Slide {
         verse_ref: None,
         bible_meta: None,
         second_text: None,
+        image: None,
     }
 }
 
@@ -1022,6 +1023,7 @@ fn custom_item(title: &str, html_details: &str, notes: String) -> ServiceItem {
         media_path: None,
         macro_id: None,
         background_audio: Vec::new(),
+        auto_play: Default::default(),
     }
 }
 
@@ -1082,6 +1084,7 @@ fn pco_song_item(song_attrs: &Value, arr_attrs: Option<&Value>, custom_sequence:
         media_path: None,
         macro_id: None,
         background_audio: Vec::new(),
+        auto_play: Default::default(),
     }
 }
 

@@ -40,5 +40,12 @@ export {
   mdiPrinterOutline,
   mdiLanguageHtml5,
   mdiImport,
-  mdiExport
+  mdiExport,
+  mdiImageMultipleOutline,
+  mdiPresentation,
+  mdiFolderOutline,
+  mdiFolderPlusOutline,
+  mdiImageOffOutline,
+  mdiImagePlusOutline,
+  mdiRepeatOnce
 } from '@mdi/js';

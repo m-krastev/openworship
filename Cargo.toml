@@ -31,6 +31,10 @@ urlencoding = "2"
 sha2 = "0.10"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+# PDFium (PDF pages to pictures) is loaded at run time, so OpenWorship runs without it.
+libloading = "0.8"
+# Unpacks the PDFium download (.tgz); already used by the zip crate.
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = "3"
