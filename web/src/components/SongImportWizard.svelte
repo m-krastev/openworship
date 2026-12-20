@@ -499,8 +499,8 @@
   }
   .fmt-hint {
     padding: 8px 10px;
-    background: #0e121a;
-    border-left: 3px solid #3b82f6;
+    background: color-mix(in srgb, #3b82f6 10%, #0e121a);
+    border: 1px solid color-mix(in srgb, #3b82f6 40%, transparent);
     border-radius: 4px;
     color: #cbd5e1;
   }
