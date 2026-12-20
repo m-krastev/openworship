@@ -6,6 +6,7 @@ use tokio::sync::broadcast;
 use crate::db::Database;
 use crate::model::*;
 use crate::mpv::MpvController;
+use crate::pco::PcoClient;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedState {
@@ -34,6 +35,7 @@ struct InnerState {
 pub struct AppState {
     pub db: Arc<Database>,
     pub mpv: Arc<MpvController>,
+    pub pco: Arc<PcoClient>,
     pub port: u16,
     state_file: PathBuf,
     inner: Mutex<InnerState>,
@@ -42,6 +44,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: Arc<Database>, mpv: Arc<MpvController>, port: u16) -> Arc<Self> {
+        let pco = Arc::new(PcoClient::new(&db.data_dir));
         let state_file = db.data_dir.join("openworship_state.json");
         let (tx, _) = broadcast::channel(64);
 
@@ -84,6 +87,7 @@ impl AppState {
         Arc::new(Self {
             db,
             mpv,
+            pco,
             port,
             state_file,
             inner: Mutex::new(inner),
@@ -466,6 +470,17 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         st.service.clear();
         st.active_service_index = None;
+        self.commit(&mut st)
+    }
+
+    pub fn service_replace_or_append(&self, items: Vec<ServiceItem>, replace: bool) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if replace {
+            st.service = items;
+            st.active_service_index = None;
+        } else {
+            st.service.extend(items);
+        }
         self.commit(&mut st)
     }
 

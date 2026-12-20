@@ -45,6 +45,17 @@
   // QR modal
   let qrOpen = $state(false);
 
+  // Planning Center Services modal
+  let pcoOpen = $state(false);
+  let pcoStatus = $state(null);
+  let pcoAppId = $state('');
+  let pcoSecret = $state('');
+  let pcoTypes = $state([]);
+  let pcoSelectedType = $state('');
+  let pcoPlans = $state([]);
+  let pcoBusy = $state(false);
+  let pcoMsg = $state('');
+
   // Derived snapshot state
   let layers = $derived($snapshot?.layers);
   let preview = $derived($snapshot?.preview);
@@ -84,17 +95,19 @@
 
   onMount(async () => {
     try {
-      const [inf, sList, bList, cList] = await Promise.all([
+      const [inf, sList, bList, cList, pStatus] = await Promise.all([
         api.info(),
         api.searchSongs('', 100),
         api.listBibles(),
-        api.listCustom('')
+        api.listCustom(''),
+        api.pcoStatus().catch(() => null)
       ]);
       info = inf;
       songs = sList;
       bibles = bList;
       if (bList.length > 0) selectedBible = bList[0].id;
       customList = cList;
+      pcoStatus = pStatus;
     } catch (e) {
       console.error(e);
     }
@@ -129,6 +142,7 @@
       omniOpen = false;
       editModal = null;
       qrOpen = false;
+      pcoOpen = false;
       return;
     }
     if (isTypingTarget(e.target) || omniOpen || editModal) return;
@@ -353,6 +367,106 @@
     const dim = Number(e.target.value) / 100;
     await api.updateMediaLayer({ ...layers.media, dim });
   }
+
+  // Planning Center Services helpers
+  async function openPcoModal() {
+    pcoOpen = true;
+    pcoMsg = '';
+    pcoStatus = await api.pcoStatus().catch(() => pcoStatus);
+    if (pcoStatus?.configured) {
+      await loadPcoTypes();
+    }
+  }
+
+  async function savePcoConfig() {
+    pcoBusy = true;
+    pcoMsg = '';
+    try {
+      const res = await api.pcoSaveConfig(pcoAppId, pcoSecret);
+      pcoStatus = res.status;
+      pcoTypes = res.service_types || [];
+      pcoSecret = '';
+      if (pcoTypes.length > 0) {
+        pcoSelectedType = pcoTypes[0].id;
+        await loadPcoPlans(pcoSelectedType);
+      }
+      pcoMsg = `Свързано! Намерени ${pcoTypes.length} типа служби.`;
+    } catch (e) {
+      pcoMsg = `Грешка: ${e.message}`;
+    } finally {
+      pcoBusy = false;
+    }
+  }
+
+  async function disconnectPco() {
+    pcoStatus = await api.pcoDisconnect();
+    pcoTypes = [];
+    pcoPlans = [];
+    pcoSelectedType = '';
+    pcoMsg = 'Връзката с Planning Center е прекъсната.';
+  }
+
+  async function loadPcoTypes() {
+    pcoBusy = true;
+    try {
+      pcoTypes = await api.pcoServiceTypes();
+      if (pcoTypes.length > 0 && !pcoSelectedType) {
+        pcoSelectedType = pcoTypes[0].id;
+      }
+      if (pcoSelectedType) {
+        await loadPcoPlans(pcoSelectedType);
+      }
+    } catch (e) {
+      pcoMsg = `Грешка: ${e.message}`;
+    } finally {
+      pcoBusy = false;
+    }
+  }
+
+  async function loadPcoPlans(typeId) {
+    if (!typeId) return;
+    pcoBusy = true;
+    try {
+      pcoPlans = await api.pcoPlans(typeId);
+    } catch (e) {
+      pcoMsg = `Грешка: ${e.message}`;
+    } finally {
+      pcoBusy = false;
+    }
+  }
+
+  async function syncPcoPlan(plan, replace = true) {
+    pcoBusy = true;
+    pcoMsg = '';
+    try {
+      const res = await api.pcoSync(
+        pcoSelectedType,
+        plan.id,
+        plan.title,
+        plan.dates,
+        replace
+      );
+      pcoStatus = res.status;
+      const r = res.report;
+      pcoMsg = `Синхронизирани ${r.total_items} елемента (${r.matched_local_songs} местни песни, ${r.matched_bibles} Библия, ${r.imported_from_pco} от PCO).`;
+    } catch (e) {
+      pcoMsg = `Грешка при синхронизация: ${e.message}`;
+    } finally {
+      pcoBusy = false;
+    }
+  }
+
+  async function resyncPco() {
+    pcoBusy = true;
+    try {
+      const res = await api.pcoResync();
+      pcoStatus = res.status;
+    } catch (e) {
+      alert(`Planning Center грешка: ${e.message}`);
+    } finally {
+      pcoBusy = false;
+    }
+  }
 </script>
 
 <div class="control-shell">
@@ -396,6 +510,15 @@
         ● Usage
       </button>
       <a class="btn subtle link-btn" href="/api/usage/export.csv" download="songusage.csv">CSV</a>
+
+      <button
+        class="btn subtle"
+        class:ok-active={pcoStatus?.configured}
+        onclick={openPcoModal}
+        title="Синхронизация с Planning Center Services"
+      >
+        PCO
+      </button>
 
       <button class="btn subtle" onclick={() => (qrOpen = true)}>QR Remote</button>
 
@@ -678,9 +801,21 @@
       <div class="panel service-panel">
         <div class="deck-head">
           <strong>Служба ({service.length})</strong>
-          {#if service.length > 0}
-            <button class="btn subtle" onclick={() => api.serviceClear()}>Изчисти</button>
-          {/if}
+          <div class="row-gap">
+            {#if pcoStatus?.linked_plan}
+              <button
+                class="btn subtle"
+                disabled={pcoBusy}
+                onclick={resyncPco}
+                title="Обнови от Planning Center: {pcoStatus.linked_plan.title}"
+              >
+                ↻ PCO
+              </button>
+            {/if}
+            {#if service.length > 0}
+              <button class="btn subtle" onclick={() => api.serviceClear()}>Изчисти</button>
+            {/if}
+          </div>
         </div>
         <div class="list">
           {#each service as item, idx (item.id)}
@@ -838,6 +973,89 @@
         <code class="qr-url">{info.urls.control}</code>
       {/if}
       <button class="btn" onclick={() => (qrOpen = false)}>Затвори</button>
+    </div>
+  </div>
+{/if}
+
+<!-- Planning Center Services Modal -->
+{#if pcoOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop" onclick={() => (pcoOpen = false)}>
+    <div class="modal pco-modal" onclick={(e) => e.stopPropagation()}>
+      <div class="row-gap" style="justify-content: space-between;">
+        <h3>Planning Center Services</h3>
+        {#if pcoStatus?.configured}
+          <button class="btn subtle" onclick={disconnectPco}>Прекъсни</button>
+        {/if}
+      </div>
+
+      {#if !pcoStatus?.configured}
+        <p class="hint">
+          Създай Personal Access Token на
+          <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" style="color: var(--accent-2);">
+            api.planningcenteronline.com/oauth/applications
+          </a>
+          и въведи Application ID + Secret:
+        </p>
+        <input class="input" placeholder="Application ID" bind:value={pcoAppId} />
+        <input class="input" type="password" placeholder="Secret" bind:value={pcoSecret} />
+        <div class="row-gap end">
+          <button class="btn subtle" onclick={() => (pcoOpen = false)}>Отказ</button>
+          <button class="btn primary" disabled={pcoBusy} onclick={savePcoConfig}>
+            {pcoBusy ? 'Свързване…' : 'Свържи'}
+          </button>
+        </div>
+      {:else}
+        <div class="hint">
+          Свързан (App ID: <code>{pcoStatus.app_id_hint}</code>)
+          {#if pcoStatus.linked_plan}
+            · Последен план: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
+          {/if}
+        </div>
+
+        <div class="row-gap">
+          <select
+            class="input"
+            bind:value={pcoSelectedType}
+            onchange={() => loadPcoPlans(pcoSelectedType)}
+          >
+            {#each pcoTypes as st}
+              <option value={st.id}>{st.name}</option>
+            {/each}
+          </select>
+          <button class="btn" disabled={pcoBusy} onclick={loadPcoTypes}>↻</button>
+        </div>
+
+        <div class="pco-plans">
+          {#each pcoPlans as plan (plan.id)}
+            <div class="pco-plan-row">
+              <div class="pco-plan-info">
+                <strong>{plan.dates || plan.title}</strong>
+                <span>{plan.title} · {plan.items_count} елемента</span>
+              </div>
+              <div class="row-gap">
+                <button class="btn primary" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, true)}>
+                  Синхронизирай
+                </button>
+                <button class="btn subtle" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, false)}>
+                  + Добави
+                </button>
+              </div>
+            </div>
+          {/each}
+          {#if pcoPlans.length === 0 && !pcoBusy}
+            <div class="empty-hint">Няма намерени планове.</div>
+          {/if}
+        </div>
+
+        <div class="row-gap end">
+          <button class="btn" onclick={() => (pcoOpen = false)}>Затвори</button>
+        </div>
+      {/if}
+
+      {#if pcoMsg}
+        <div class="hint" style="color: #93c5fd;">{pcoMsg}</div>
+      {/if}
     </div>
   </div>
 {/if}
@@ -1452,5 +1670,36 @@
     font-size: 0.82rem;
     color: var(--accent-2);
     word-break: break-all;
+  }
+
+  .pco-modal {
+    width: min(620px, 100%);
+  }
+  .pco-plans {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+  .pco-plan-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .pco-plan-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .pco-plan-info span {
+    font-size: 0.78rem;
+    color: var(--muted);
   }
 </style>

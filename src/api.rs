@@ -77,6 +77,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/usage", get(list_usage))
         .route("/api/usage/tracking", post(toggle_usage_tracking))
         .route("/api/usage/export.csv", get(export_usage_csv))
+        // Planning Center Services sync
+        .route("/api/pco/status", get(pco_status))
+        .route("/api/pco/config", post(pco_save_config).delete(pco_clear_config))
+        .route("/api/pco/service-types", get(pco_service_types))
+        .route("/api/pco/service-types/{id}/plans", get(pco_plans))
+        .route("/api/pco/sync", post(pco_sync))
+        .route("/api/pco/resync", post(pco_resync))
         // Embedded Svelte SPA
         .fallback(serve_spa)
         .layer(CorsLayer::permissive())
@@ -625,4 +632,134 @@ async fn export_usage_csv(
         ],
         csv,
     )
+}
+
+// --- Planning Center Services ---
+
+async fn pco_status(State(state): State<Arc<AppState>>) -> Json<crate::pco::PcoStatus> {
+    Json(state.pco.status())
+}
+
+#[derive(Deserialize)]
+struct PcoConfigReq {
+    app_id: String,
+    secret: String,
+    base_url: Option<String>,
+}
+
+async fn pco_save_config(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<PcoConfigReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if req.app_id.trim().is_empty() || req.secret.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Въведи Application ID и Secret.".into()));
+    }
+    state
+        .pco
+        .save_config(req.app_id, req.secret, req.base_url)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let types = state
+        .pco
+        .list_service_types()
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+
+    Ok(Json(json!({
+        "status": state.pco.status(),
+        "service_types": types,
+    })))
+}
+
+async fn pco_clear_config(State(state): State<Arc<AppState>>) -> Json<crate::pco::PcoStatus> {
+    state.pco.clear_config();
+    Json(state.pco.status())
+}
+
+async fn pco_service_types(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<crate::pco::PcoServiceType>>, (StatusCode, String)> {
+    state
+        .pco
+        .list_service_types()
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))
+}
+
+async fn pco_plans(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<crate::pco::PcoPlan>>, (StatusCode, String)> {
+    state
+        .pco
+        .list_plans(&id)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct PcoSyncReq {
+    service_type_id: String,
+    plan_id: String,
+    #[serde(default)]
+    plan_title: String,
+    #[serde(default)]
+    plan_dates: String,
+    #[serde(default = "default_true")]
+    replace: bool,
+}
+fn default_true() -> bool {
+    true
+}
+
+async fn pco_sync(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<PcoSyncReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let title = if req.plan_title.trim().is_empty() {
+        format!("Plan {}", req.plan_id)
+    } else {
+        req.plan_title.clone()
+    };
+    let (items, report) = state
+        .pco
+        .fetch_plan_items(&state.db, &req.service_type_id, &req.plan_id, &title, &req.plan_dates)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+
+    let snapshot = state.service_replace_or_append(items, req.replace);
+    Ok(Json(json!({
+        "report": report,
+        "status": state.pco.status(),
+        "snapshot": snapshot,
+    })))
+}
+
+async fn pco_resync(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let linked = state
+        .pco
+        .linked_plan()
+        .ok_or((StatusCode::BAD_REQUEST, "Няма свързан Planning Center план.".into()))?;
+    let (items, report) = state
+        .pco
+        .fetch_plan_items(
+            &state.db,
+            &linked.service_type_id,
+            &linked.plan_id,
+            &linked.title,
+            &linked.dates,
+        )
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+
+    let snapshot = state.service_replace_or_append(items, true);
+    Ok(Json(json!({
+        "report": report,
+        "status": state.pco.status(),
+        "snapshot": snapshot,
+    })))
 }

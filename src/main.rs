@@ -2,6 +2,7 @@ mod api;
 mod db;
 mod model;
 mod mpv;
+mod pco;
 mod state;
 mod web;
 mod xml;

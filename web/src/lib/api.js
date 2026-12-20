@@ -112,5 +112,20 @@ export const api = {
   // Song usage
   listUsage: () => req('/api/usage'),
   setUsageTracking: (enabled) =>
-    req('/api/usage/tracking', { method: 'POST', body: JSON.stringify({ enabled }) })
+    req('/api/usage/tracking', { method: 'POST', body: JSON.stringify({ enabled }) }),
+
+  // Planning Center Services
+  pcoStatus: () => req('/api/pco/status'),
+  pcoSaveConfig: (app_id, secret) =>
+    req('/api/pco/config', { method: 'POST', body: JSON.stringify({ app_id, secret }) }),
+  pcoDisconnect: () => req('/api/pco/config', { method: 'DELETE' }),
+  pcoServiceTypes: () => req('/api/pco/service-types'),
+  pcoPlans: (serviceTypeId) =>
+    req(`/api/pco/service-types/${encodeURIComponent(serviceTypeId)}/plans`),
+  pcoSync: (service_type_id, plan_id, plan_title, plan_dates, replace = true) =>
+    req('/api/pco/sync', {
+      method: 'POST',
+      body: JSON.stringify({ service_type_id, plan_id, plan_title, plan_dates, replace })
+    }),
+  pcoResync: () => req('/api/pco/resync', { method: 'POST' })
 };
