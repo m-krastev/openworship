@@ -45,19 +45,28 @@ Download mpv, kept in the user's app-data folder), then the usual install folder
 overrides all of these. Linux uses the system mpv (`apt install mpv`). Videos open fullscreen on the projector screen (or the one set in
 Settings → General → Video screen).
 
-## Live Hotkeys (`/control`)
-Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt held, so copy/paste can't change the projector.
+## Keyboard shortcuts (`/control`)
+**Settings → Configure Shortcuts…** changes them, like OpenLP's dialog of the same name: actions are grouped by
+category, each has a primary and an alternate key; click a key box and press the new key. A key already in use
+gives a warning naming the other action (with "Use it here instead" to move it). Each changed action has a
+restore button, and **Restore Defaults** resets them all. Changes apply on OK, are saved with the other settings
+(`shortcuts` in `openworship_settings.json`) and reach every open console at once.
 
-- `→` `↓` `PageDown` `Space` — Next slide (with seamless Bible verse stepping) · `←` `↑` `PageUp` — Previous slide
-  (`PageUp`/`PageDown` are what USB presentation clickers send)
-- `Shift` + any of those — Next / previous service item (goes live)
+Shortcuts never fire while typing in a field, and single keys never fire with Cmd/Ctrl/Alt held, so copy/paste
+can't change the projector. Letter keys are matched by position when the layout types a non-Latin letter, so `C`,
+`B`, `L`, `D`, `X` and `Ctrl+S`/`Ctrl+Z`… also work with the Bulgarian (Cyrillic) layouts. The defaults:
+
+- `↓` `PageDown`, `→` `Space` — Next slide (with seamless Bible verse stepping) · `↑` `PageUp`, `←` — Previous slide
+  (`PageUp`/`PageDown` are what USB presentation clickers send; `F5`/`Shift+F5` from a clicker never reload the console)
+- `Shift` + any of those arrows/page keys — Next / previous service item (goes live)
 - `Enter` — Send Preview to Live
 - `1`–`9` — Jump to Verse 1–9 · `C` — Chorus · `B` — Bridge
-- `X` or `.` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (hides the output)
+- `.` or `X` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (each toggles)
 - `Delete` — Remove the selected service item
-- `F7` — Alerts · `Ctrl/Cmd + K` — Omni-search · `Ctrl/Cmd + Z` — Live undo
+- `F7` — Alerts · `Ctrl/Cmd + K` — Quick search · `Ctrl/Cmd + Z` — Live undo
 - `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + ,` — Settings
-- `Esc` closes menus only; editors close with Cancel and ask before discarding changes.
+- `Esc` closes menus; editors close with Cancel and ask before discarding changes. With nothing open, `Esc` can be
+  given to an action (OpenLP uses it for Show Desktop).
 
 ## OpenLP compatibility
 - **Songs**: search by entire song, title, lyrics, author, songbook (`Песнарка 12` or `12`), topic, CCLI, copyright, theme.
