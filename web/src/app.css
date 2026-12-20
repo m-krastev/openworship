@@ -1,10 +1,10 @@
 :root {
-  --bg: #0b0e14;
-  --panel: #131823;
-  --panel-2: #1a2130;
-  --border: #263044;
-  --text: #e8edf5;
-  --muted: #8b98b0;
+  --bg: #161618;
+  --panel: #1e1e21;
+  --panel-2: #26262b;
+  --border: #34343c;
+  --text: #f4f4f5;
+  --muted: #a1a1aa;
   --accent: #3b82f6;
   --accent-2: #60a5fa;
   --live: #ef4444;
@@ -13,7 +13,7 @@
   --verse: #2563eb;
   --chorus: #d97706;
   --bridge: #7c3aed;
-  --other: #475569;
+  --other: #52525b;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 

@@ -130,6 +130,16 @@ impl AppState {
     }
 
     fn resolve_theme(&self, item: Option<&ServiceItem>, settings: &AppSettings) -> Option<OpenLpTheme> {
+        // Dedicated Bible Theme (matching OpenLP Settings -> Bibles -> Bible Theme)
+        if let Some(it) = item {
+            if it.kind == ServiceItemKind::Bible {
+                if let Some(name) = settings.bible_theme.as_deref() {
+                    if let Some(t) = self.db.themes.get(name) {
+                        return Some(t);
+                    }
+                }
+            }
+        }
         match settings.theme_level {
             ThemeLevel::Global => {
                 if let Some(name) = settings.default_theme.as_deref() {

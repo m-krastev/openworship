@@ -1374,7 +1374,8 @@
               ondragend={endDrag}
               onclick={() => api.setDefaultTheme(t.name)}
               ondblclick={() => openThemeEditor(t.name)}
-              title="Клик = Default Theme · Двоен клик = Редакция · Провлачи към Преглед/На живо"
+              oncontextmenu={(e) => openContextMenu(e, 'theme', t)}
+              title="Клик = Default Theme · Двоен клик = Редакция · Десен клик = Меню"
             >
               {#if t.thumb_url}
                 <img class="theme-thumb" src={t.thumb_url} alt={t.name} loading="lazy" />
@@ -1682,6 +1683,14 @@
       <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>Премести надолу</button>
       <div class="sep"></div>
       <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceRemove(idx); selectedServiceIdx = null; }}>Премахни от службата</button>
+    {:else if ctxMenu.kind === 'theme'}
+      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(t.name); }}>Задай като тема по подразбиране</button>
+      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', t.name); }}>Приложи в Преглед</button>
+      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; api.applyItemTheme('live', t.name); }}>Приложи На живо</button>
+      <div class="sep"></div>
+      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; openThemeEditor(t.name); }}>Редактирай тема…</button>
+      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(t.name); }}>Дублирай тема…</button>
+      <button onclick={() => { ctxMenu = null; openThemeEditor(null); }}>Нова тема…</button>
     {/if}
   </div>
 {/if}
@@ -1733,7 +1742,7 @@
     justify-content: space-between;
     padding: 0 8px;
     height: 30px;
-    background: #161b26;
+    background: #222226;
     border-bottom: 1px solid var(--border);
     font-size: 0.82rem;
     user-select: none;
@@ -2258,9 +2267,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
-    padding: 7px 10px;
+    padding: 6px 8px;
     border-bottom: 1px solid var(--border);
-    background: #101520;
+    background: #1a1a1e;
   }
   .hotkey-pill {
     background: color-mix(in srgb, var(--pc) 28%, var(--panel-2));
@@ -2288,32 +2297,39 @@
   .slide-card {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: 10px;
     text-align: left;
-    background: transparent;
+    background: #1a1a1d;
     border: none;
-    border-bottom: 1px solid #1b2232;
+    border-left: 3px solid transparent;
+    border-bottom: 1px solid #2b2b31;
     border-radius: 0;
-    padding: 6px 10px;
+    padding: 7px 10px;
     width: 100%;
+    color: #e4e4e7;
   }
   .slide-card:hover {
-    background: rgba(255, 255, 255, 0.03);
+    background: #242429;
   }
   .slide-card.selected {
-    background: #1e3a5f;
+    background: #2a3a52;
+    border-left-color: #60a5fa;
     color: #ffffff;
   }
   .slide-card.selected .slide-preview-text {
     color: #ffffff;
   }
   .slide-card.live-slide-btn.selected {
-    background: #2563eb;
+    background: #1d4ed8;
+    border-left-color: #93c5fd;
     color: #ffffff;
   }
   .slide-card.live-slide-btn.selected .slide-preview-text {
     color: #ffffff;
     font-weight: 600;
+  }
+  .slide-card.selected .tag-pill {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
   }
 
   .lib-toolbar {

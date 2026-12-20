@@ -16,7 +16,10 @@
   } = $props();
 
   let wrapperEl = $state(null);
+  let mainBoxEl = $state(null);
+  let mainContentEl = $state(null);
   let scale = $state(1);
+  let fitRatio = $state(1);
   let nowMs = $state(Date.now());
 
   onMount(() => {
@@ -66,6 +69,21 @@
 
   let showText = $derived(mask === 'normal' && slide != null);
   let renderedHtml = $derived(renderOpenLpTags(slide?.text || '', customFormatTags));
+
+  // Auto-shrink font size ONLY when text overflows the theme's bounding box (prevents Bible/long verse clipping!)
+  $effect(() => {
+    const _deps = [renderedHtml, theme?.name, theme?.font_main_size, theme?.font_main_height, theme?.font_main_width, allCaps, showBibleRefHeader];
+    fitRatio = 1;
+    requestAnimationFrame(() => {
+      if (!mainBoxEl || !mainContentEl) return;
+      const boxH = mainBoxEl.clientHeight;
+      const contentH = mainContentEl.scrollHeight;
+      if (boxH > 0 && contentH > boxH) {
+        const ratio = Math.max(0.35, Math.min(1, (boxH / contentH) * 0.94));
+        fitRatio = ratio;
+      }
+    });
+  });
 
   let bgKind = $derived.by(() => {
     if (theme) {
@@ -127,7 +145,8 @@
           : 'center';
 
     const fontFamily = theme ? `"${theme.font_main_name}", Arial, sans-serif` : 'Arial, sans-serif';
-    const fontSizePt = theme ? theme.font_main_size : 54;
+    const baseSizePt = theme ? theme.font_main_size : 54;
+    const fontSizePt = Math.max(16, Math.round(baseSizePt * fitRatio * 10) / 10);
     const fontColor = theme ? theme.font_main_color : '#FFFFFF';
     const fontWeight = !theme || theme.font_main_bold ? 700 : 400;
     const fontStyle = theme?.font_main_italics ? 'italic' : 'normal';
@@ -249,11 +268,13 @@
     <!-- Layer 2: Slide Text (exact 1920x1080 OpenLP coordinates) -->
     {#if showText}
       {#key `${slide?.id}-${slide?.text}-${allCaps}`}
-        <div class="main-box" class:animated={animate} style={mainBoxStyle}>
-          {#if showBibleRefHeader && slide.verse_ref}
-            <div class="verse-badge">{slide.verse_ref}</div>
-          {/if}
-          <div class="main-text">{@html renderedHtml}</div>
+        <div class="main-box" class:animated={animate} style={mainBoxStyle} bind:this={mainBoxEl}>
+          <div class="main-inner" bind:this={mainContentEl}>
+            {#if showBibleRefHeader && slide.verse_ref}
+              <div class="verse-badge">{slide.verse_ref}</div>
+            {/if}
+            <div class="main-text">{@html renderedHtml}</div>
+          </div>
         </div>
       {/key}
 
@@ -332,6 +353,11 @@
     overflow: hidden;
     z-index: 2;
     word-wrap: break-word;
+  }
+
+  .main-inner {
+    width: 100%;
+    max-height: 100%;
   }
 
   .main-box.animated {

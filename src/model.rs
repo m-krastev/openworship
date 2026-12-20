@@ -402,6 +402,8 @@ pub struct AppSettings {
     pub seamless_verse_stepping: bool,
     #[serde(default)]
     pub default_bible_id: Option<String>,
+    #[serde(default)]
+    pub bible_theme: Option<String>,
     #[serde(default = "default_true")]
     pub song_usage_tracking: bool,
     #[serde(default)]
@@ -435,6 +437,7 @@ impl Default for AppSettings {
             show_bible_ref_header: true,
             seamless_verse_stepping: true,
             default_bible_id: None,
+            bible_theme: None,
             song_usage_tracking: true,
             stage_show_chords: false,
             custom_format_tags: Vec::new(),

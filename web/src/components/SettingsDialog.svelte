@@ -213,6 +213,18 @@
               {/each}
             </select>
 
+            <h4>Bible Theme (OpenLP)</h4>
+            <select
+              class="dlg-input"
+              value={draft.bible_theme || ''}
+              onchange={(e) => (draft.bible_theme = e.target.value || null)}
+            >
+              <option value="">Use Default Theme</option>
+              {#each themes as t}
+                <option value={t.name}>{t.name}</option>
+              {/each}
+            </select>
+
             <label class="field-check" style="margin-top: 12px;">
               <input type="checkbox" bind:checked={draft.seamless_verse_stepping} />
               <span>Seamless verse stepping (pressing Next past last verse loads the next verse automatically)</span>
