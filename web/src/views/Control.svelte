@@ -5,9 +5,15 @@
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
+  import SettingsDialog from '../components/SettingsDialog.svelte';
+
+  // Menu bar & modals
+  let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
+  let settingsOpen = $state(false);
+  let settingsTab = $state('general');
+  let aboutOpen = $state(false);
 
   // Library state
-  let libraryOpen = $state(true);
   let tab = $state('songs'); // songs | bibles | custom | media
   let info = $state(null);
 
@@ -79,7 +85,15 @@
   let defaultTheme = $derived($snapshot?.default_theme ?? null);
   let liveTheme = $derived($snapshot?.live_theme ?? null);
   let previewTheme = $derived($snapshot?.preview_theme ?? null);
-  let allCaps = $derived($snapshot?.all_caps ?? false);
+  let settings = $derived($snapshot?.settings);
+  let allCaps = $derived(settings?.all_caps ?? false);
+  let showBibleRefHeader = $derived(settings?.show_bible_ref_header ?? true);
+  let customFormatTags = $derived(settings?.custom_format_tags ?? []);
+  let showLibrary = $derived(settings?.show_library ?? true);
+  let showPreview = $derived(settings?.show_preview ?? true);
+  let showLive = $derived(settings?.show_live ?? true);
+  let showService = $derived(settings?.show_service ?? true);
+  let showThemes = $derived(settings?.show_themes ?? true);
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
   let filteredThemes = $derived.by(() => {
@@ -158,12 +172,20 @@
       api.liveUndo();
       return;
     }
+    if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+      e.preventDefault();
+      openSettings('general');
+      return;
+    }
     if (e.key === 'Escape') {
+      openMenu = null;
       omniOpen = false;
       editModal = null;
       qrOpen = false;
       pcoOpen = false;
       stageModalOpen = false;
+      settingsOpen = false;
+      aboutOpen = false;
       return;
     }
     if (isTypingTarget(e.target) || omniOpen || editModal) return;
@@ -488,77 +510,140 @@
       pcoBusy = false;
     }
   }
+
+  function openSettings(tabName = 'general') {
+    openMenu = null;
+    settingsTab = tabName;
+    settingsOpen = true;
+  }
+
+  async function toggleViewSetting(key) {
+    openMenu = null;
+    if (!settings) return;
+    await api.saveSettings({ ...settings, [key]: !settings[key] });
+  }
+
+  function exportServiceJson() {
+    openMenu = null;
+    const blob = new Blob([JSON.stringify(service, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `service-${new Date().toISOString().slice(0, 10)}.openworship.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function triggerImportService() {
+    openMenu = null;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        const items = JSON.parse(await file.text());
+        if (Array.isArray(items)) {
+          await api.serviceClear();
+          for (const it of items) await api.serviceAdd(it);
+        }
+      } catch (e) {
+        alert(`Invalid service file: ${e.message}`);
+      }
+    };
+    input.click();
+  }
 </script>
 
-<div class="control-shell">
-  <!-- Top Bar -->
-  <header class="topbar">
-    <div class="brand">
-      <button class="btn subtle" onclick={() => (libraryOpen = !libraryOpen)} title="Покажи/скрий библиотеката">
-        {libraryOpen ? '◧' : '☰'}
-      </button>
-      <span class="status-dot" class:online={$connected}></span>
-      <strong>OpenWorship</strong>
-      {#if info}
-        <span class="meta-badge">{info.song_count} песни · {info.bible_count} Библии · {info.theme_count ?? themes.length} теми</span>
-      {/if}
+<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+<div class="control-shell" onclick={() => { if (openMenu) openMenu = null; }}>
+  <!-- Classic OpenLP Menu Bar: File | View | Tools | Settings | Help -->
+  <header class="menubar" onclick={(e) => e.stopPropagation()}>
+    <div class="menu-left">
+      <div class="menu-item">
+        <button class="menu-trigger" class:open={openMenu === 'file'} onclick={() => (openMenu = openMenu === 'file' ? null : 'file')}>File</button>
+        {#if openMenu === 'file'}
+          <div class="dropdown">
+            <button onclick={() => { openMenu = null; api.serviceClear(); }}>New Service</button>
+            <button onclick={triggerImportService}>Open Service…</button>
+            <button onclick={exportServiceJson}>Save Service…</button>
+            <div class="sep"></div>
+            <button onclick={() => { openMenu = null; openPcoModal(); }}>Import from Planning Center…</button>
+            <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>Export Song Usage (CSV)…</a>
+          </div>
+        {/if}
+      </div>
+
+      <div class="menu-item">
+        <button class="menu-trigger" class:open={openMenu === 'view'} onclick={() => (openMenu = openMenu === 'view' ? null : 'view')}>View</button>
+        {#if openMenu === 'view'}
+          <div class="dropdown">
+            <button onclick={() => toggleViewSetting('show_library')}>{showLibrary ? '✓ ' : '   '}Library</button>
+            <button onclick={() => toggleViewSetting('show_preview')}>{showPreview ? '✓ ' : '   '}Preview</button>
+            <button onclick={() => toggleViewSetting('show_live')}>{showLive ? '✓ ' : '   '}Live</button>
+            <button onclick={() => toggleViewSetting('show_service')}>{showService ? '✓ ' : '   '}Service Manager</button>
+            <button onclick={() => toggleViewSetting('show_themes')}>{showThemes ? '✓ ' : '   '}Theme Manager</button>
+            <div class="sep"></div>
+            <a href="/display" target="_blank" onclick={() => (openMenu = null)}>Open Display Window (/display)</a>
+            <a href="/stage" target="_blank" onclick={() => (openMenu = null)}>Open Stage Monitor (/stage)</a>
+            <a href="/obs" target="_blank" onclick={() => (openMenu = null)}>Open OBS Lower-Thirds (/obs)</a>
+          </div>
+        {/if}
+      </div>
+
+      <div class="menu-item">
+        <button class="menu-trigger" class:open={openMenu === 'tools'} onclick={() => (openMenu = openMenu === 'tools' ? null : 'tools')}>Tools</button>
+        {#if openMenu === 'tools'}
+          <div class="dropdown">
+            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>Quick Search… (⌘K)</button>
+            <button onclick={() => { openMenu = null; openPcoModal(); }}>Planning Center Services…</button>
+            <button onclick={() => { openMenu = null; stageModalOpen = true; }}>Stage Monitor, Timers & Macros…</button>
+            <button onclick={() => { openMenu = null; qrOpen = true; }}>Web Remote QR Code…</button>
+            <div class="sep"></div>
+            <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, 100); }}>Re-index Song Library</button>
+          </div>
+        {/if}
+      </div>
+
+      <div class="menu-item">
+        <button class="menu-trigger" class:open={openMenu === 'settings'} onclick={() => (openMenu = openMenu === 'settings' ? null : 'settings')}>Settings</button>
+        {#if openMenu === 'settings'}
+          <div class="dropdown">
+            <button onclick={() => openSettings('general')}>Configure OpenWorship… (⌘,)</button>
+            <button onclick={() => openSettings('tags')}>Configure Formatting Tags…</button>
+            <button onclick={() => openSettings('themes')}>Theme Settings…</button>
+            <div class="sep"></div>
+            <button onclick={() => { openMenu = null; api.setUsageTracking(!usageTracking); }}>
+              {usageTracking ? '✓ ' : '   '}Song Usage Tracking
+            </button>
+          </div>
+        {/if}
+      </div>
+
+      <div class="menu-item">
+        <button class="menu-trigger" class:open={openMenu === 'help'} onclick={() => (openMenu = openMenu === 'help' ? null : 'help')}>Help</button>
+        {#if openMenu === 'help'}
+          <div class="dropdown">
+            <button onclick={() => { openMenu = null; aboutOpen = true; }}>About OpenWorship…</button>
+          </div>
+        {/if}
+      </div>
     </div>
 
-    <div class="top-actions">
-      <button class="btn omni-btn" onclick={() => { omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>
-        Търсене… <kbd>⌘K</kbd>
-      </button>
-
-      <button
-        class="btn subtle"
-        class:active={allCaps}
-        onclick={() => api.setAllCaps(!allCaps)}
-        title="Показвай всички текстове с главни букви (ALL CAPS)"
-      >
-        AA
-      </button>
-
-      <button class="btn" disabled={!canUndo} onclick={() => api.liveUndo()} title="Live Undo (Ctrl+Z)">
-        ↶
-      </button>
-
-      <button
-        class="btn subtle"
-        class:ok-active={usageTracking}
-        onclick={() => api.setUsageTracking(!usageTracking)}
-        title="Автоматично записване в songusage.sqlite"
-      >
-        ● Usage
-      </button>
-      <a class="btn subtle link-btn" href="/api/usage/export.csv" download="songusage.csv">CSV</a>
-
-      <button
-        class="btn subtle"
-        class:ok-active={pcoStatus?.configured}
-        onclick={openPcoModal}
-        title="Синхронизация с Planning Center Services"
-      >
-        PCO
-      </button>
-
-      <button class="btn subtle" onclick={() => (stageModalOpen = true)} title="Макроси, сцена, таймери, фон">
-        Сцена / Макроси
-      </button>
-
-      <button class="btn subtle" onclick={() => (qrOpen = true)}>QR</button>
-
-      <div class="output-links">
-        <a href="/display" target="_blank">Display</a>
-        <a href="/stage" target="_blank">Stage</a>
-        <a href="/obs" target="_blank">OBS</a>
-      </div>
+    <div class="menu-right">
+      <span class="status-dot" class:online={$connected} title={$connected ? 'Connected' : 'Reconnecting…'}></span>
+      <span class="menu-meta">OpenWorship</span>
     </div>
   </header>
 
   <!-- Main OpenLP-Style 4-Pane Studio Workspace -->
-  <div class="workspace" class:lib-hidden={!libraryOpen}>
+  <div
+    class="workspace"
+    style="grid-template-columns: {showLibrary ? '275px ' : ''}{showPreview ? '1fr ' : ''}{showLive ? '1fr ' : ''}{showService || showThemes ? '300px' : ''};"
+  >
     <!-- LEFT: Dockable Library -->
-    {#if libraryOpen}
+    {#if showLibrary}
     <section class="panel library-panel">
       <div class="tabs">
         <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')}>Песни</button>
@@ -720,6 +805,7 @@
     {/if}
 
     <!-- CENTER-LEFT: Preview (OpenLP style: slides top, toolbar mid, 16:9 visual canvas bottom) -->
+    {#if showPreview}
     <section class="panel deck-panel">
       <div class="deck-head preview-head">
         <div>
@@ -779,14 +865,18 @@
             propsLayer={null}
             mask="normal"
             {allCaps}
+            {showBibleRefHeader}
+            {customFormatTags}
             animate={false}
             showProps={false}
           />
         </div>
       </div>
     </section>
+    {/if}
 
     <!-- CENTER-RIGHT: Live (OpenLP style: pills + slides top, toolbar mid, 16:9 live mirror bottom) -->
+    {#if showLive}
     <section class="panel deck-panel live-panel">
       <div class="deck-head live-head">
         <div>
@@ -858,15 +948,23 @@
             propsLayer={layers?.props}
             mask={mask}
             {allCaps}
+            {showBibleRefHeader}
+            {customFormatTags}
             animate={false}
             showProps={true}
           />
         </div>
       </div>
     </section>
+    {/if}
 
-    <!-- RIGHT: Service + OpenLP Themes + Stage/Props -->
-    <section class="right-col">
+    <!-- RIGHT: Service + OpenLP Themes -->
+    {#if showService || showThemes}
+    <section
+      class="right-col"
+      style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'};"
+    >
+      {#if showService}
       <div class="panel service-panel">
         <div class="deck-head">
           <strong>Служба ({service.length})</strong>
@@ -917,13 +1015,15 @@
               />
             </div>
           {/each}
-          {#if service.length === 0}
+      {#if service.length === 0}
             <div class="empty-hint">Добави песни и пасажи с бутона „+“.</div>
           {/if}
         </div>
       </div>
+      {/if}
 
       <!-- OpenLP Themes Panel (with real .png thumbnails!) -->
+      {#if showThemes}
       <div class="panel themes-panel">
         <div class="deck-head">
           <strong>Теми ({themes.length})</strong>
@@ -959,7 +1059,9 @@
           {/if}
         </div>
       </div>
+      {/if}
     </section>
+    {/if}
   </div>
 
   <footer class="statusbar">
@@ -1194,6 +1296,37 @@
   </div>
 {/if}
 
+<!-- Persistent Settings Dialog (OpenLP Configure OpenWorship…) -->
+<SettingsDialog
+  open={settingsOpen}
+  initialTab={settingsTab}
+  currentSettings={settings}
+  {themes}
+  {bibles}
+  {info}
+  {pcoStatus}
+  onClose={() => (settingsOpen = false)}
+  onPcoUpdated={(st) => (pcoStatus = st)}
+/>
+
+<!-- About Modal -->
+{#if aboutOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop" onclick={() => (aboutOpen = false)}>
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <h3>OpenWorship</h3>
+      <p class="hint">
+        Fast, OpenLP-compatible presentation engine.<br />
+        Data dir: <code>{info?.data_dir}</code><br />
+        Loaded: {info?.song_count} songs · {info?.bible_count} Bibles · {info?.theme_count ?? themes.length} themes
+      </p>
+      <div class="row-gap end">
+        <button class="btn primary" onclick={() => (aboutOpen = false)}>OK</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .control-shell {
     display: flex;
@@ -1202,27 +1335,90 @@
     overflow: hidden;
   }
 
-  .topbar {
+  .menubar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 8px 14px;
-    background: var(--panel);
+    padding: 0 8px;
+    height: 30px;
+    background: #161b26;
     border-bottom: 1px solid var(--border);
+    font-size: 0.82rem;
+    user-select: none;
+    z-index: 40;
   }
 
-  .brand {
+  .menu-left,
+  .menu-right {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 0.98rem;
+    gap: 4px;
+  }
+
+  .menu-item {
+    position: relative;
+  }
+
+  .menu-trigger {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 0.82rem;
+  }
+  .menu-trigger:hover,
+  .menu-trigger.open {
+    background: #253047;
+  }
+
+  .dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    min-width: 225px;
+    background: #1a2130;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 4px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    z-index: 60;
+  }
+
+  .dropdown button,
+  .dropdown a {
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    text-decoration: none;
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 0.82rem;
+    white-space: pre;
+  }
+  .dropdown button:hover,
+  .dropdown a:hover {
+    background: #2563eb;
+    color: #fff;
+  }
+  .dropdown .sep {
+    height: 1px;
+    background: #2b364d;
+    margin: 4px 2px;
+  }
+
+  .menu-meta {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-left: 4px;
   }
 
   .status-dot {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--live);
   }

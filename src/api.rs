@@ -84,12 +84,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/pco/service-types/{id}/plans", get(pco_plans))
         .route("/api/pco/sync", post(pco_sync))
         .route("/api/pco/resync", post(pco_resync))
-        // OpenLP Themes & Display options
+        // OpenLP Themes & Persistent Settings
         .route("/api/themes", get(list_themes))
         .route("/api/themes/default", post(set_default_theme))
         .route("/api/themes/{name}/thumb", get(get_theme_thumb))
         .route("/api/themes/{name}/bg", get(get_theme_bg))
         .route("/api/display/all-caps", post(set_all_caps))
+        .route("/api/settings", get(get_settings).put(put_settings))
+        .route("/api/songs/reindex", post(reindex_songs))
         // Embedded Svelte SPA
         .fallback(serve_spa)
         .layer(CorsLayer::permissive())
@@ -799,6 +801,28 @@ async fn set_all_caps(
     Json(req): Json<AllCapsReq>,
 ) -> Json<AppSnapshot> {
     Json(state.set_all_caps(req.all_caps))
+}
+
+async fn get_settings(State(state): State<Arc<AppState>>) -> Json<AppSettings> {
+    Json(state.get_settings())
+}
+
+async fn put_settings(
+    State(state): State<Arc<AppState>>,
+    Json(settings): Json<AppSettings>,
+) -> Json<AppSnapshot> {
+    Json(state.update_settings(settings))
+}
+
+async fn reindex_songs(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    state
+        .db
+        .songs
+        .rebuild_index()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "song_count": state.db.songs.count() })))
 }
 
 async fn get_theme_thumb(

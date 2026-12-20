@@ -9,6 +9,8 @@
     propsLayer = null,
     mask = 'normal',
     allCaps = false,
+    showBibleRefHeader = true,
+    customFormatTags = [],
     animate = true,
     showProps = true
   } = $props();
@@ -63,7 +65,7 @@
   }
 
   let showText = $derived(mask === 'normal' && slide != null);
-  let renderedHtml = $derived(renderOpenLpTags(slide?.text || ''));
+  let renderedHtml = $derived(renderOpenLpTags(slide?.text || '', customFormatTags));
 
   let bgKind = $derived.by(() => {
     if (theme) {
@@ -248,7 +250,7 @@
     {#if showText}
       {#key `${slide?.id}-${slide?.text}-${allCaps}`}
         <div class="main-box" class:animated={animate} style={mainBoxStyle}>
-          {#if slide.verse_ref}
+          {#if showBibleRefHeader && slide.verse_ref}
             <div class="verse-badge">{slide.verse_ref}</div>
           {/if}
           <div class="main-text">{@html renderedHtml}</div>

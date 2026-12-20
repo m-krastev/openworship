@@ -366,6 +366,86 @@ pub struct ThemeSummary {
     pub background_color: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeLevel {
+    /// Global theme overrides every song/item theme
+    Global,
+    /// Each song's theme_name overrides the default theme (OpenLP default)
+    #[default]
+    Song,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomFormatTag {
+    pub desc: String,
+    pub start_tag: String,
+    pub end_tag: String,
+    pub start_html: String,
+    pub end_html: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppSettings {
+    #[serde(default)]
+    pub theme_level: ThemeLevel,
+    #[serde(default)]
+    pub default_theme: Option<String>,
+    #[serde(default)]
+    pub all_caps: bool,
+    #[serde(default = "default_true")]
+    pub slide_transitions: bool,
+    #[serde(default = "default_true")]
+    pub show_bible_ref_header: bool,
+    #[serde(default = "default_true")]
+    pub seamless_verse_stepping: bool,
+    #[serde(default)]
+    pub default_bible_id: Option<String>,
+    #[serde(default = "default_true")]
+    pub song_usage_tracking: bool,
+    #[serde(default)]
+    pub stage_show_chords: bool,
+    #[serde(default)]
+    pub custom_format_tags: Vec<CustomFormatTag>,
+    // View dock visibility (persisted just like OpenLP)
+    #[serde(default = "default_true")]
+    pub show_library: bool,
+    #[serde(default = "default_true")]
+    pub show_preview: bool,
+    #[serde(default = "default_true")]
+    pub show_live: bool,
+    #[serde(default = "default_true")]
+    pub show_service: bool,
+    #[serde(default = "default_true")]
+    pub show_themes: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            theme_level: ThemeLevel::Song,
+            default_theme: None,
+            all_caps: false,
+            slide_transitions: true,
+            show_bible_ref_header: true,
+            seamless_verse_stepping: true,
+            default_bible_id: None,
+            song_usage_tracking: true,
+            stage_show_chords: false,
+            custom_format_tags: Vec::new(),
+            show_library: true,
+            show_preview: true,
+            show_live: true,
+            show_service: true,
+            show_themes: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSnapshot {
     pub version: u64,
@@ -384,4 +464,5 @@ pub struct AppSnapshot {
     pub live_theme: Option<OpenLpTheme>,
     pub preview_theme: Option<OpenLpTheme>,
     pub all_caps: bool,
+    pub settings: AppSettings,
 }

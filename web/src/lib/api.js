@@ -129,10 +129,14 @@ export const api = {
     }),
   pcoResync: () => req('/api/pco/resync', { method: 'POST' }),
 
-  // OpenLP Themes & Display options
+  // OpenLP Themes & Persistent Settings
   listThemes: () => req('/api/themes'),
   setDefaultTheme: (theme_name) =>
     req('/api/themes/default', { method: 'POST', body: JSON.stringify({ theme_name }) }),
   setAllCaps: (all_caps) =>
-    req('/api/display/all-caps', { method: 'POST', body: JSON.stringify({ all_caps }) })
+    req('/api/display/all-caps', { method: 'POST', body: JSON.stringify({ all_caps }) }),
+  getSettings: () => req('/api/settings'),
+  saveSettings: (settings) =>
+    req('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  reindexSongs: () => req('/api/songs/reindex', { method: 'POST' })
 };

@@ -21,6 +21,8 @@ struct PersistedState {
     default_theme: Option<String>,
     #[serde(default)]
     all_caps: bool,
+    #[serde(default)]
+    settings: AppSettings,
 }
 
 struct InnerState {
@@ -32,9 +34,7 @@ struct InnerState {
     stage: StageState,
     macros: Vec<MacroDef>,
     recent_passages: Vec<RecentPassage>,
-    song_usage_tracking: bool,
-    default_theme: Option<String>,
-    all_caps: bool,
+    settings: AppSettings,
     undo_stack: Vec<SlideLayer>,
 }
 
@@ -52,44 +52,54 @@ impl AppState {
     pub fn new(db: Arc<Database>, mpv: Arc<MpvController>, port: u16) -> Arc<Self> {
         let pco = Arc::new(PcoClient::new(&db.data_dir));
         let state_file = db.data_dir.join("openworship_state.json");
+        let settings_file = db.data_dir.join("openworship_settings.json");
         let (tx, _) = broadcast::channel(64);
 
         let restored: Option<PersistedState> = std::fs::read_to_string(&state_file)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok());
 
+        let restored_settings: Option<AppSettings> = std::fs::read_to_string(&settings_file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+
         let inner = if let Some(p) = restored {
+            let mut settings = restored_settings.unwrap_or(p.settings);
+            if settings.default_theme.is_none() {
+                settings.default_theme = p.default_theme;
+            }
+            let mut stage = p.stage;
+            stage.show_chords = settings.stage_show_chords;
             InnerState {
                 version: 1,
                 layers: p.layers,
                 preview: SlideLayer::default(),
                 service: p.service,
                 active_service_index: p.active_service_index,
-                stage: p.stage,
+                stage,
                 macros: if p.macros.is_empty() {
                     default_macros()
                 } else {
                     p.macros
                 },
                 recent_passages: p.recent_passages,
-                song_usage_tracking: p.song_usage_tracking,
-                default_theme: p.default_theme,
-                all_caps: p.all_caps,
+                settings,
                 undo_stack: Vec::new(),
             }
         } else {
+            let settings = restored_settings.unwrap_or_default();
+            let mut stage = StageState::default();
+            stage.show_chords = settings.stage_show_chords;
             InnerState {
                 version: 1,
                 layers: LayersState::default(),
                 preview: SlideLayer::default(),
                 service: Vec::new(),
                 active_service_index: None,
-                stage: StageState::default(),
+                stage,
                 macros: default_macros(),
                 recent_passages: Vec::new(),
-                song_usage_tracking: true,
-                default_theme: None,
-                all_caps: false,
+                settings,
                 undo_stack: Vec::new(),
             }
         };
@@ -114,18 +124,26 @@ impl AppState {
         self.build_snapshot(&guard)
     }
 
-    fn resolve_theme(&self, item: Option<&ServiceItem>, default_theme: Option<&str>) -> Option<OpenLpTheme> {
-        if let Some(name) = item.and_then(|i| i.theme_name.as_deref()) {
-            if let Some(t) = self.db.themes.get(name) {
-                return Some(t);
+    fn resolve_theme(&self, item: Option<&ServiceItem>, settings: &AppSettings) -> Option<OpenLpTheme> {
+        match settings.theme_level {
+            ThemeLevel::Global => {
+                if let Some(name) = settings.default_theme.as_deref() {
+                    return self.db.themes.get(name);
+                }
+                None
+            }
+            ThemeLevel::Song => {
+                if let Some(name) = item.and_then(|i| i.theme_name.as_deref()) {
+                    if let Some(t) = self.db.themes.get(name) {
+                        return Some(t);
+                    }
+                }
+                if let Some(name) = settings.default_theme.as_deref() {
+                    return self.db.themes.get(name);
+                }
+                None
             }
         }
-        if let Some(name) = default_theme {
-            if let Some(t) = self.db.themes.get(name) {
-                return Some(t);
-            }
-        }
-        None
     }
 
     fn build_snapshot(&self, st: &InnerState) -> AppSnapshot {
@@ -134,8 +152,8 @@ impl AppState {
             .and_then(|idx| st.service.get(idx + 1))
             .and_then(|item| item.media_path.clone());
 
-        let live_theme = self.resolve_theme(st.layers.slide.item.as_ref(), st.default_theme.as_deref());
-        let preview_theme = self.resolve_theme(st.preview.item.as_ref(), st.default_theme.as_deref());
+        let live_theme = self.resolve_theme(st.layers.slide.item.as_ref(), &st.settings);
+        let preview_theme = self.resolve_theme(st.preview.item.as_ref(), &st.settings);
 
         AppSnapshot {
             version: st.version,
@@ -147,13 +165,14 @@ impl AppState {
             macros: st.macros.clone(),
             recent_passages: st.recent_passages.clone(),
             mpv: self.mpv.status(),
-            song_usage_tracking: st.song_usage_tracking,
+            song_usage_tracking: st.settings.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
             next_preload_media,
-            default_theme: st.default_theme.clone(),
+            default_theme: st.settings.default_theme.clone(),
             live_theme,
             preview_theme,
-            all_caps: st.all_caps,
+            all_caps: st.settings.all_caps,
+            settings: st.settings.clone(),
         }
     }
 
@@ -167,9 +186,10 @@ impl AppState {
             stage: st.stage.clone(),
             macros: st.macros.clone(),
             recent_passages: st.recent_passages.clone(),
-            song_usage_tracking: st.song_usage_tracking,
-            default_theme: st.default_theme.clone(),
-            all_caps: st.all_caps,
+            song_usage_tracking: st.settings.song_usage_tracking,
+            default_theme: st.settings.default_theme.clone(),
+            all_caps: st.settings.all_caps,
+            settings: st.settings.clone(),
         };
         if let Ok(json) = serde_json::to_string_pretty(&persisted) {
             let tmp = self.state_file.with_extension("json.tmp");
@@ -178,6 +198,14 @@ impl AppState {
             }
             if std::fs::write(&tmp, json).is_ok() {
                 let _ = std::fs::rename(&tmp, &self.state_file);
+            }
+        }
+        // Also persist dedicated openworship_settings.json cleanly
+        let settings_file = self.db.data_dir.join("openworship_settings.json");
+        if let Ok(s_json) = serde_json::to_string_pretty(&st.settings) {
+            let tmp = settings_file.with_extension("json.tmp");
+            if std::fs::write(&tmp, s_json).is_ok() {
+                let _ = std::fs::rename(&tmp, &settings_file);
             }
         }
         let _ = self.tx.send(snap.clone());
@@ -194,7 +222,7 @@ impl AppState {
     }
 
     fn maybe_log_song_usage(&self, st: &InnerState, item: &ServiceItem) {
-        if st.song_usage_tracking && item.kind == ServiceItemKind::Song {
+        if st.settings.song_usage_tracking && item.kind == ServiceItemKind::Song {
             let _ = self.db.usage.record_live_song(item);
         }
     }
@@ -329,6 +357,7 @@ impl AppState {
     pub fn live_next(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         let cur_idx = st.layers.slide.slide_index;
+        let seamless = st.settings.seamless_verse_stepping;
         let prev_snap = st.layers.slide.clone();
         let mut stepped = false;
 
@@ -336,7 +365,7 @@ impl AppState {
             if cur_idx + 1 < item.slides.len() {
                 st.layers.slide.slide_index = cur_idx + 1;
                 stepped = true;
-            } else if item.kind == ServiceItemKind::Bible {
+            } else if item.kind == ServiceItemKind::Bible && seamless {
                 if let Some(meta) = item.slides.last().and_then(|s| s.bible_meta.clone()) {
                     if let Ok(Some(next_slide)) = self.db.bibles.step_verse(&meta, 1) {
                         item.slides.push(next_slide);
@@ -372,6 +401,7 @@ impl AppState {
     pub fn live_prev(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         let cur_idx = st.layers.slide.slide_index;
+        let seamless = st.settings.seamless_verse_stepping;
         let prev_snap = st.layers.slide.clone();
         let mut stepped = false;
 
@@ -379,7 +409,7 @@ impl AppState {
             if cur_idx > 0 {
                 st.layers.slide.slide_index = cur_idx - 1;
                 stepped = true;
-            } else if item.kind == ServiceItemKind::Bible {
+            } else if item.kind == ServiceItemKind::Bible && seamless {
                 if let Some(meta) = item.slides.first().and_then(|s| s.bible_meta.clone()) {
                     if let Ok(Some(prev_slide)) = self.db.bibles.step_verse(&meta, -1) {
                         item.slides.insert(0, prev_slide);
@@ -459,19 +489,30 @@ impl AppState {
 
     pub fn set_song_usage_tracking(&self, enabled: bool) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        st.song_usage_tracking = enabled;
+        st.settings.song_usage_tracking = enabled;
         self.commit(&mut st)
     }
 
     pub fn set_default_theme(&self, theme_name: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        st.default_theme = theme_name.filter(|s| !s.trim().is_empty());
+        st.settings.default_theme = theme_name.filter(|s| !s.trim().is_empty());
         self.commit(&mut st)
     }
 
     pub fn set_all_caps(&self, all_caps: bool) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        st.all_caps = all_caps;
+        st.settings.all_caps = all_caps;
+        self.commit(&mut st)
+    }
+
+    pub fn get_settings(&self) -> AppSettings {
+        self.inner.lock().unwrap().settings.clone()
+    }
+
+    pub fn update_settings(&self, settings: AppSettings) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.stage.show_chords = settings.stage_show_chords;
+        st.settings = settings;
         self.commit(&mut st)
     }
 

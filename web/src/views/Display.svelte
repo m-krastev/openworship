@@ -7,7 +7,11 @@
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
   let slide = $derived(item?.slides?.[slideIdx] ?? null);
   let liveTheme = $derived($snapshot?.live_theme ?? null);
-  let allCaps = $derived($snapshot?.all_caps ?? false);
+  let settings = $derived($snapshot?.settings);
+  let allCaps = $derived(settings?.all_caps ?? false);
+  let showBibleRefHeader = $derived(settings?.show_bible_ref_header ?? true);
+  let customFormatTags = $derived(settings?.custom_format_tags ?? []);
+  let slideTransitions = $derived(settings?.slide_transitions ?? true);
   let nextPreload = $derived($snapshot?.next_preload_media);
 
   function toggleFullscreen() {
@@ -28,7 +32,9 @@
     propsLayer={layers?.props}
     mask={layers?.mask || 'normal'}
     {allCaps}
-    animate={true}
+    {showBibleRefHeader}
+    {customFormatTags}
+    animate={slideTransitions}
     showProps={true}
   />
 
