@@ -3,6 +3,7 @@
   import { snapshot, connected } from '../lib/ws.js';
   import { api } from '../lib/api.js';
   import { sectionColor } from '../lib/chords.js';
+  import { stripOpenLpTags } from '../lib/formatTags.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
 
   // Library state
@@ -47,8 +48,9 @@
   // Quick Edit modal
   let editModal = $state(null); // { songId, openlpKey, tag, rawText }
 
-  // QR modal
+  // QR & Stage/Macros drawer modals
   let qrOpen = $state(false);
+  let stageModalOpen = $state(false);
 
   // Planning Center Services modal
   let pcoOpen = $state(false);
@@ -77,6 +79,7 @@
   let defaultTheme = $derived($snapshot?.default_theme ?? null);
   let liveTheme = $derived($snapshot?.live_theme ?? null);
   let previewTheme = $derived($snapshot?.preview_theme ?? null);
+  let allCaps = $derived($snapshot?.all_caps ?? false);
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
   let filteredThemes = $derived.by(() => {
@@ -160,6 +163,7 @@
       editModal = null;
       qrOpen = false;
       pcoOpen = false;
+      stageModalOpen = false;
       return;
     }
     if (isTypingTarget(e.target) || omniOpen || editModal) return;
@@ -505,20 +509,17 @@
         Търсене… <kbd>⌘K</kbd>
       </button>
 
-      <div class="btn-group">
-        <button class="btn" class:active={mask === 'normal'} onclick={() => api.setMask('normal')}>Live</button>
-        <button class="btn" class:active={mask === 'theme'} onclick={() => api.setMask('theme')} title="Hotkey: L">Тема</button>
-        <button class="btn danger" class:active={mask === 'black'} onclick={() => api.setMask('black')} title="Hotkey: X">Черно</button>
-      </div>
-
-      <div class="btn-group">
-        <button class="btn subtle" onclick={() => api.clearLayer('text')}>Clear Text</button>
-        <button class="btn subtle" onclick={() => api.clearLayer('props')}>Clear Props</button>
-        <button class="btn subtle" onclick={() => api.clearLayer('all')}>Clear All</button>
-      </div>
+      <button
+        class="btn subtle"
+        class:active={allCaps}
+        onclick={() => api.setAllCaps(!allCaps)}
+        title="Показвай всички текстове с главни букви (ALL CAPS)"
+      >
+        AA
+      </button>
 
       <button class="btn" disabled={!canUndo} onclick={() => api.liveUndo()} title="Live Undo (Ctrl+Z)">
-        ↶ Undo
+        ↶
       </button>
 
       <button
@@ -540,7 +541,11 @@
         PCO
       </button>
 
-      <button class="btn subtle" onclick={() => (qrOpen = true)}>QR Remote</button>
+      <button class="btn subtle" onclick={() => (stageModalOpen = true)} title="Макроси, сцена, таймери, фон">
+        Сцена / Макроси
+      </button>
+
+      <button class="btn subtle" onclick={() => (qrOpen = true)}>QR</button>
 
       <div class="output-links">
         <a href="/display" target="_blank">Display</a>
@@ -549,20 +554,6 @@
       </div>
     </div>
   </header>
-
-  <!-- Macros Bar -->
-  <div class="macro-bar">
-    <span class="bar-label">МАКРОСИ</span>
-    {#each macros as m}
-      <button
-        class="macro-btn"
-        style="--mc: {m.color};"
-        onclick={() => api.runMacro(m.id)}
-      >
-        {m.name}
-      </button>
-    {/each}
-  </div>
 
   <!-- Main OpenLP-Style 4-Pane Studio Workspace -->
   <div class="workspace" class:lib-hidden={!libraryOpen}>
@@ -750,7 +741,7 @@
               ondblclick={() => api.setLive(preview.item, idx)}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
-              <span class="slide-preview-text">{sl.text}</span>
+              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
             </button>
           {/each}
         {:else}
@@ -787,6 +778,7 @@
             media={layers?.media}
             propsLayer={null}
             mask="normal"
+            {allCaps}
             animate={false}
             showProps={false}
           />
@@ -827,7 +819,7 @@
             <div class="slide-card live-card" class:selected={live.slide_index === idx}>
               <button class="slide-card-btn" onclick={() => api.liveSelectSlide(idx)}>
                 <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
-                <span class="slide-preview-text">{sl.text}</span>
+                <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
               </button>
               {#if live.item.kind === 'song' && sl.openlp_key}
                 <button
@@ -865,6 +857,7 @@
             media={layers?.media}
             propsLayer={layers?.props}
             mask={mask}
+            {allCaps}
             animate={false}
             showProps={true}
           />
@@ -966,72 +959,12 @@
           {/if}
         </div>
       </div>
-
-      <!-- Stage, Props & Background Controls -->
-      <div class="panel stage-controls">
-        <div class="deck-head">
-          <strong>Сцена · Слоеве · Фон</strong>
-        </div>
-        <div class="panel-pad col-gap">
-          <div class="row-gap">
-            <input
-              class="input"
-              placeholder="Съобщение за /stage…"
-              bind:value={stageMsg}
-              onkeydown={(e) => e.key === 'Enter' && sendStageMessage()}
-            />
-            <button class="btn" onclick={sendStageMessage}>Изпрати</button>
-            <button class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</button>
-          </div>
-
-          <div class="row-gap wrap">
-            <input class="input num-in" type="number" min="1" max="180" bind:value={timerMinutes} />
-            <button class="btn" onclick={startStageTimer}>Таймер сцена</button>
-            <button class="btn subtle" onclick={clearStageTimer}>Стоп</button>
-            <button class="btn" class:active={stage?.show_chords} onclick={toggleStageChords}>Акорди</button>
-          </div>
-
-          <div class="row-gap wrap">
-            <input class="input num-in" type="number" min="1" max="90" bind:value={countdownMinutes} />
-            <button class="btn" onclick={startCountdown}>Отброяване</button>
-            <button class="btn subtle" onclick={clearCountdown}>Стоп</button>
-          </div>
-
-          <div class="row-gap">
-            <input
-              class="input"
-              placeholder="Известие на екрана (alert)…"
-              bind:value={alertInput}
-              onkeydown={(e) => e.key === 'Enter' && setAlert()}
-            />
-            <button class="btn" onclick={setAlert}>Покажи</button>
-            <button class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</button>
-          </div>
-
-          <div class="sub-label">ФОН И КОНТРАСТ (SCRIM)</div>
-          <div class="chip-wrap">
-            {#each bgPresets as preset}
-              <button class="chip" onclick={() => applyBgPreset(preset)}>{preset.name}</button>
-            {/each}
-          </div>
-          <label class="row-gap">
-            <span class="sub-label">Затъмняване: {Math.round((layers?.media?.dim ?? 0.25) * 100)}%</span>
-            <input
-              type="range"
-              min="0"
-              max="80"
-              value={Math.round((layers?.media?.dim ?? 0.25) * 100)}
-              oninput={updateDim}
-            />
-          </label>
-        </div>
-      </div>
     </section>
   </div>
 
   <footer class="statusbar">
     <span>OpenWorship</span>
-    <span>Default Theme: <strong>{defaultTheme || 'None (Built-in)'}</strong></span>
+    <span>Default Theme: <strong>{defaultTheme || 'None (Built-in)'}</strong>{allCaps ? ' · ALL CAPS' : ''}</span>
   </footer>
 </div>
 
@@ -1091,6 +1024,89 @@
         <code class="qr-url">{info.urls.control}</code>
       {/if}
       <button class="btn" onclick={() => (qrOpen = false)}>Затвори</button>
+    </div>
+  </div>
+{/if}
+
+<!-- Stage, Props & Macros Modal -->
+{#if stageModalOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop" onclick={() => (stageModalOpen = false)}>
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <div class="row-gap" style="justify-content: space-between;">
+        <h3>Сцена · Слоеве · Макроси</h3>
+        <button class="btn subtle" onclick={() => (stageModalOpen = false)}>×</button>
+      </div>
+
+      <div class="sub-label">МАКРОСИ</div>
+      <div class="row-gap wrap">
+        {#each macros as m}
+          <button class="macro-btn" style="--mc: {m.color};" onclick={() => api.runMacro(m.id)}>
+            {m.name}
+          </button>
+        {/each}
+      </div>
+
+      <div class="sub-label">ИЗЧИСТВАНЕ НА СЛОЕВЕ</div>
+      <div class="row-gap wrap">
+        <button class="btn subtle" onclick={() => api.clearLayer('text')}>Clear Text</button>
+        <button class="btn subtle" onclick={() => api.clearLayer('props')}>Clear Props</button>
+        <button class="btn danger" onclick={() => api.clearLayer('all')}>Clear All</button>
+      </div>
+
+      <div class="sub-label">СЦЕНА (/stage)</div>
+      <div class="row-gap">
+        <input
+          class="input"
+          placeholder="Съобщение за /stage…"
+          bind:value={stageMsg}
+          onkeydown={(e) => e.key === 'Enter' && sendStageMessage()}
+        />
+        <button class="btn" onclick={sendStageMessage}>Изпрати</button>
+        <button class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</button>
+      </div>
+
+      <div class="row-gap wrap">
+        <input class="input num-in" type="number" min="1" max="180" bind:value={timerMinutes} />
+        <button class="btn" onclick={startStageTimer}>Таймер сцена</button>
+        <button class="btn subtle" onclick={clearStageTimer}>Стоп</button>
+        <button class="btn" class:active={stage?.show_chords} onclick={toggleStageChords}>Акорди</button>
+      </div>
+
+      <div class="sub-label">ПРОЖЕКТОР (/display)</div>
+      <div class="row-gap wrap">
+        <input class="input num-in" type="number" min="1" max="90" bind:value={countdownMinutes} />
+        <button class="btn" onclick={startCountdown}>Отброяване</button>
+        <button class="btn subtle" onclick={clearCountdown}>Стоп</button>
+      </div>
+
+      <div class="row-gap">
+        <input
+          class="input"
+          placeholder="Известие на екрана (alert)…"
+          bind:value={alertInput}
+          onkeydown={(e) => e.key === 'Enter' && setAlert()}
+        />
+        <button class="btn" onclick={setAlert}>Покажи</button>
+        <button class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</button>
+      </div>
+
+      <div class="sub-label">ФОН ПО ПОДРАЗБИРАНЕ (КОГАТО НЯМА ТЕМА)</div>
+      <div class="chip-wrap">
+        {#each bgPresets as preset}
+          <button class="chip" onclick={() => applyBgPreset(preset)}>{preset.name}</button>
+        {/each}
+      </div>
+      <label class="row-gap">
+        <span class="sub-label">Затъмняване: {Math.round((layers?.media?.dim ?? 0.25) * 100)}%</span>
+        <input
+          type="range"
+          min="0"
+          max="80"
+          value={Math.round((layers?.media?.dim ?? 0.25) * 100)}
+          oninput={updateDim}
+        />
+      </label>
     </div>
   </div>
 {/if}
@@ -1498,7 +1514,7 @@
 
   .right-col {
     display: grid;
-    grid-template-rows: 1fr 1.1fr auto;
+    grid-template-rows: 1fr 1fr;
     gap: 8px;
     min-height: 0;
   }
@@ -1649,10 +1665,10 @@
   .slides-grid {
     flex: 1;
     overflow-y: auto;
-    padding: 8px;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0;
   }
 
   .slide-card {
@@ -1660,22 +1676,24 @@
     align-items: flex-start;
     gap: 8px;
     text-align: left;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 10px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid #1b2232;
+    border-radius: 0;
+    padding: 6px 10px;
     width: 100%;
   }
+  .slide-card:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
   .slide-card.selected {
-    border-color: var(--accent);
-    background: rgba(59, 130, 246, 0.14);
+    background: rgba(59, 130, 246, 0.18);
   }
   .slide-card.live-card.selected {
-    border-color: var(--live);
-    background: rgba(239, 68, 68, 0.16);
+    background: rgba(239, 68, 68, 0.18);
   }
   .slide-card.live-card {
-    padding: 4px 6px 4px 0;
+    padding: 2px 6px 2px 0;
   }
   .slide-card-btn {
     flex: 1;

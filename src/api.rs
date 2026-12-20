@@ -84,11 +84,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/pco/service-types/{id}/plans", get(pco_plans))
         .route("/api/pco/sync", post(pco_sync))
         .route("/api/pco/resync", post(pco_resync))
-        // OpenLP Themes
+        // OpenLP Themes & Display options
         .route("/api/themes", get(list_themes))
         .route("/api/themes/default", post(set_default_theme))
         .route("/api/themes/{name}/thumb", get(get_theme_thumb))
         .route("/api/themes/{name}/bg", get(get_theme_bg))
+        .route("/api/display/all-caps", post(set_all_caps))
         // Embedded Svelte SPA
         .fallback(serve_spa)
         .layer(CorsLayer::permissive())
@@ -786,6 +787,18 @@ async fn set_default_theme(
     Json(req): Json<DefaultThemeReq>,
 ) -> Json<AppSnapshot> {
     Json(state.set_default_theme(req.theme_name))
+}
+
+#[derive(Deserialize)]
+struct AllCapsReq {
+    all_caps: bool,
+}
+
+async fn set_all_caps(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<AllCapsReq>,
+) -> Json<AppSnapshot> {
+    Json(state.set_all_caps(req.all_caps))
 }
 
 async fn get_theme_thumb(

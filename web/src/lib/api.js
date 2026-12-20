@@ -129,8 +129,10 @@ export const api = {
     }),
   pcoResync: () => req('/api/pco/resync', { method: 'POST' }),
 
-  // OpenLP Themes
+  // OpenLP Themes & Display options
   listThemes: () => req('/api/themes'),
   setDefaultTheme: (theme_name) =>
-    req('/api/themes/default', { method: 'POST', body: JSON.stringify({ theme_name }) })
+    req('/api/themes/default', { method: 'POST', body: JSON.stringify({ theme_name }) }),
+  setAllCaps: (all_caps) =>
+    req('/api/display/all-caps', { method: 'POST', body: JSON.stringify({ all_caps }) })
 };

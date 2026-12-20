@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { computeDisplayFontVw } from '../lib/reflow.js';
+  import { renderOpenLpTags } from '../lib/formatTags.js';
 
   let {
     slide = null,
@@ -8,23 +8,63 @@
     media = null,
     propsLayer = null,
     mask = 'normal',
+    allCaps = false,
     animate = true,
     showProps = true
   } = $props();
 
+  let wrapperEl = $state(null);
+  let scale = $state(1);
   let nowMs = $state(Date.now());
 
   onMount(() => {
+    const updateScale = () => {
+      if (!wrapperEl) return;
+      const rect = wrapperEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        scale = Math.min(rect.width / 1920, rect.height / 1080);
+      }
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    if (wrapperEl) ro.observe(wrapperEl);
     const id = setInterval(() => {
       nowMs = Date.now();
     }, 250);
-    return () => clearInterval(id);
+    return () => {
+      ro.disconnect();
+      clearInterval(id);
+    };
   });
 
-  let showText = $derived(mask === 'normal' && slide != null);
-  let fontCqw = $derived(computeDisplayFontVw(slide?.text || ''));
+  // Exact OpenLP _buildTextOutline + _buildTextShadow from openlp/core/display/html/display.js
+  function buildOpenLpTextShadow(outline, outlineSize, outlineColor, shadow, shadowSize, shadowColor) {
+    const shadows = [];
+    const oSize = outline ? Math.min(Math.max(0, outlineSize || 0), 8) : 0;
+    if (outline && oSize > 0) {
+      for (let i = -oSize; i <= oSize; i++) {
+        for (let j = -oSize; j <= oSize; j++) {
+          if (i === 0 && j === 0) continue;
+          shadows.push(`${outlineColor || '#000000'} ${i}pt ${j}pt 0pt`);
+        }
+      }
+    }
+    if (shadow && (shadowSize || 0) > 0) {
+      const offset = shadowSize;
+      const from = -oSize + offset;
+      const to = oSize + offset;
+      for (let i = from; i <= to; i++) {
+        for (let j = from; j <= to; j++) {
+          shadows.push(`${shadowColor || '#000000'} ${i}pt ${j}pt 0pt`);
+        }
+      }
+    }
+    return shadows.join(', ');
+  }
 
-  // Resolve background from OpenLP theme first, falling back to MediaLayer
+  let showText = $derived(mask === 'normal' && slide != null);
+  let renderedHtml = $derived(renderOpenLpTags(slide?.text || ''));
+
   let bgKind = $derived.by(() => {
     if (theme) {
       if (theme.background_type === 'image' && theme.bg_url) return 'image';
@@ -59,52 +99,112 @@
     return media?.value || 'radial-gradient(ellipse at 30% 20%, #1b2a4a 0%, #0b1020 65%, #05070e 100%)';
   });
 
-  let textAlign = $derived.by(() => {
-    if (!theme) return 'center';
-    if (theme.horizontal_align === 0) return 'left';
-    if (theme.horizontal_align === 1) return 'right';
-    if (theme.horizontal_align === 3) return 'justify';
-    return 'center';
+  // Exact OpenLP main text box geometry (1920x1080 reference canvas)
+  let mainBoxStyle = $derived.by(() => {
+    const x = theme ? theme.font_main_x : 80;
+    const y = theme ? theme.font_main_y : 60;
+    const w = theme && theme.font_main_width > 0 ? theme.font_main_width : 1760;
+    const h = theme && theme.font_main_height > 0 ? theme.font_main_height : 920;
+
+    const hAlign = !theme
+      ? 'center'
+      : theme.horizontal_align === 0
+        ? 'left'
+        : theme.horizontal_align === 1
+          ? 'right'
+          : theme.horizontal_align === 3
+            ? 'justify'
+            : 'center';
+
+    const vJustify = !theme
+      ? 'center'
+      : theme.vertical_align === 0
+        ? 'flex-start'
+        : theme.vertical_align === 2
+          ? 'flex-end'
+          : 'center';
+
+    const fontFamily = theme ? `"${theme.font_main_name}", Arial, sans-serif` : 'Arial, sans-serif';
+    const fontSizePt = theme ? theme.font_main_size : 54;
+    const fontColor = theme ? theme.font_main_color : '#FFFFFF';
+    const fontWeight = !theme || theme.font_main_bold ? 700 : 400;
+    const fontStyle = theme?.font_main_italics ? 'italic' : 'normal';
+    const lineHeightPct = theme ? 100 + (theme.font_main_line_adjustment || 0) : 120;
+    const letterSpacing = theme ? `${theme.font_main_letter_adjustment || 0}px` : '0px';
+
+    const textShadow = theme
+      ? buildOpenLpTextShadow(
+          theme.font_main_outline,
+          theme.font_main_outline_size,
+          theme.font_main_outline_color,
+          theme.font_main_shadow,
+          theme.font_main_shadow_size,
+          theme.font_main_shadow_color
+        )
+      : '0 4px 18px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.95)';
+
+    return [
+      `left: ${x}px`,
+      `top: ${y}px`,
+      `width: ${w}px`,
+      `height: ${h}px`,
+      `justify-content: ${vJustify}`,
+      `text-align: ${hAlign}`,
+      `font-family: ${fontFamily}`,
+      `font-size: ${fontSizePt}pt`,
+      `color: ${fontColor}`,
+      `font-weight: ${fontWeight}`,
+      `font-style: ${fontStyle}`,
+      `line-height: ${lineHeightPct}%`,
+      `letter-spacing: ${letterSpacing}`,
+      textShadow ? `text-shadow: ${textShadow}` : '',
+      allCaps ? 'text-transform: uppercase' : ''
+    ]
+      .filter(Boolean)
+      .join('; ');
   });
 
-  let verticalJustify = $derived.by(() => {
-    if (!theme) return 'center';
-    if (theme.vertical_align === 0) return 'flex-start';
-    if (theme.vertical_align === 2) return 'flex-end';
-    return 'center';
-  });
-
-  let textStyle = $derived.by(() => {
-    const parts = [
-      `font-size: ${fontCqw}cqw`,
-      `text-align: ${textAlign}`
-    ];
-    if (theme) {
-      parts.push(`font-family: "${theme.font_main_name}", Arial, sans-serif`);
-      parts.push(`color: ${theme.font_main_color || '#FFFFFF'}`);
-      parts.push(`font-weight: ${theme.font_main_bold ? 700 : 400}`);
-      parts.push(`font-style: ${theme.font_main_italics ? 'italic' : 'normal'}`);
-      const shadows = [];
-      if (theme.font_main_outline) {
-        const oc = theme.font_main_outline_color || '#000000';
-        const os = Math.max(1, theme.font_main_outline_size || 1);
-        shadows.push(
-          `-${os}px -${os}px 0 ${oc}`,
-          `${os}px -${os}px 0 ${oc}`,
-          `-${os}px ${os}px 0 ${oc}`,
-          `${os}px ${os}px 0 ${oc}`
-        );
-      }
-      if (theme.font_main_shadow) {
-        const sc = theme.font_main_shadow_color || '#000000';
-        const ss = Math.max(2, theme.font_main_shadow_size || 3);
-        shadows.push(`${ss}px ${ss}px ${ss * 2}px ${sc}`);
-      }
-      if (shadows.length > 0) {
-        parts.push(`text-shadow: ${shadows.join(', ')}`);
-      }
+  // Exact OpenLP footer visibility & box geometry:
+  // If theme hides footer via font_footer_size === 0, height === 0, width === 0, or y >= 1080 -> DO NOT SHOW!
+  let showFooter = $derived.by(() => {
+    if (!slide?.footer) return false;
+    if (!theme) return true;
+    if (theme.font_footer_size <= 0) return false;
+    if (theme.font_footer_override && (theme.font_footer_height <= 0 || theme.font_footer_width <= 0)) {
+      return false;
     }
-    return parts.join('; ');
+    if (theme.font_footer_y >= 1080 || theme.font_footer_y + Math.max(theme.font_footer_height, 1) <= 0) {
+      return false;
+    }
+    return true;
+  });
+
+  let footerBoxStyle = $derived.by(() => {
+    if (!theme) {
+      return 'left: 40px; top: 1000px; width: 1840px; height: 60px; font-size: 16pt; color: rgba(255,255,255,0.75); text-align: center;';
+    }
+    const textShadow = buildOpenLpTextShadow(
+      theme.font_footer_outline,
+      theme.font_footer_outline_size,
+      theme.font_footer_outline_color,
+      theme.font_footer_shadow,
+      theme.font_footer_shadow_size,
+      theme.font_footer_shadow_color
+    );
+    return [
+      `left: ${theme.font_footer_x}px`,
+      `top: ${theme.font_footer_y}px`,
+      `width: ${theme.font_footer_width > 0 ? theme.font_footer_width : 1900}px`,
+      `height: ${theme.font_footer_height > 0 ? theme.font_footer_height : 80}px`,
+      `font-family: "${theme.font_footer_name}", Arial, sans-serif`,
+      `font-size: ${theme.font_footer_size}pt`,
+      `color: ${theme.font_footer_color}`,
+      `font-weight: ${theme.font_footer_bold ? 700 : 400}`,
+      `font-style: ${theme.font_footer_italics ? 'italic' : 'normal'}`,
+      textShadow ? `text-shadow: ${textShadow}` : ''
+    ]
+      .filter(Boolean)
+      .join('; ');
   });
 
   let countdownText = $derived.by(() => {
@@ -118,85 +218,88 @@
   });
 </script>
 
-<div class="canvas-root">
-  <!-- Layer 1: Background / Theme -->
-  {#if bgKind === 'image'}
-    <div
-      class="bg-layer bg-image"
-      style="background-image: url('{bgValue}'); filter: blur({media?.blur || 0}px);"
-    ></div>
-  {:else if bgKind === 'video'}
-    <video
-      class="bg-layer bg-video"
-      src={bgValue}
-      autoplay
-      loop
-      muted
-      playsinline
-      style="filter: blur({media?.blur || 0}px);"
-    ></video>
-  {:else}
-    <div class="bg-layer" style="background: {bgValue};"></div>
-  {/if}
+<div class="canvas-wrapper" bind:this={wrapperEl}>
+  <div class="stage-1080p" style="transform: translate(-50%, -50%) scale({scale});">
+    <!-- Layer 1: Background / Theme -->
+    {#if bgKind === 'image'}
+      <div
+        class="bg-layer bg-image"
+        style="background-image: url('{bgValue}');"
+      ></div>
+    {:else if bgKind === 'video'}
+      <video
+        class="bg-layer bg-video"
+        src={bgValue}
+        autoplay
+        loop
+        muted
+        playsinline
+      ></video>
+    {:else}
+      <div class="bg-layer" style="background: {bgValue};"></div>
+    {/if}
 
-  <!-- Automatic Readability Scrim -->
-  {#if media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
-    <div class="scrim-layer" style="background: rgba(0, 0, 0, {media.dim});"></div>
-  {/if}
+    <!-- Optional Scrim (only when no OpenLP theme is active, or explicitly dialed up) -->
+    {#if !theme && media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
+      <div class="scrim-layer" style="background: rgba(0, 0, 0, {media.dim});"></div>
+    {/if}
 
-  <!-- Layer 2: Slide Text -->
-  {#if showText}
-    <div class="slide-layer" style="justify-content: {verticalJustify};">
-      {#key `${slide?.id}-${slide?.text}`}
-        <div class="slide-content" class:animated={animate}>
+    <!-- Layer 2: Slide Text (exact 1920x1080 OpenLP coordinates) -->
+    {#if showText}
+      {#key `${slide?.id}-${slide?.text}-${allCaps}`}
+        <div class="main-box" class:animated={animate} style={mainBoxStyle}>
           {#if slide.verse_ref}
             <div class="verse-badge">{slide.verse_ref}</div>
           {/if}
-          <div class="slide-text" style={textStyle}>
-            {slide.text}
-          </div>
+          <div class="main-text">{@html renderedHtml}</div>
         </div>
       {/key}
-      {#if slide.footer}
-        <div
-          class="slide-footer"
-          style={theme ? `color: ${theme.font_footer_color}; font-family: "${theme.font_footer_name}", Arial, sans-serif;` : ''}
-        >
-          {slide.footer}
+
+      {#if showFooter}
+        <div class="footer-box" style={footerBoxStyle}>{slide.footer}</div>
+      {/if}
+    {/if}
+
+    <!-- Layer 3: Props -->
+    {#if showProps && mask !== 'black'}
+      {#if propsLayer?.logo_visible}
+        <div class="prop-logo">{propsLayer.logo_text || 'OpenWorship'}</div>
+      {/if}
+      {#if countdownText}
+        <div class="prop-countdown">
+          <div class="cd-label">{propsLayer.countdown_label || 'Начало след'}</div>
+          <div class="cd-time">{countdownText}</div>
         </div>
       {/if}
-    </div>
-  {/if}
+      {#if propsLayer?.alert_text}
+        <div class="prop-alert">{propsLayer.alert_text}</div>
+      {/if}
+    {/if}
 
-  <!-- Layer 3: Props -->
-  {#if showProps && mask !== 'black'}
-    {#if propsLayer?.logo_visible}
-      <div class="prop-logo">{propsLayer.logo_text || 'OpenWorship'}</div>
-    {/if}
-    {#if countdownText}
-      <div class="prop-countdown">
-        <div class="cd-label">{propsLayer.countdown_label || 'Начало след'}</div>
-        <div class="cd-time">{countdownText}</div>
-      </div>
-    {/if}
-    {#if propsLayer?.alert_text}
-      <div class="prop-alert">{propsLayer.alert_text}</div>
-    {/if}
-  {/if}
-
-  <!-- Layer 4: Black Mask -->
-  <div class="black-mask" class:active={mask === 'black'}></div>
+    <!-- Layer 4: Black Mask -->
+    <div class="black-mask" class:active={mask === 'black'}></div>
+  </div>
 </div>
 
 <style>
-  .canvas-root {
+  .canvas-wrapper {
     position: relative;
     width: 100%;
     height: 100%;
     overflow: hidden;
     background: #000;
-    container-type: inline-size;
     user-select: none;
+  }
+
+  .stage-1080p {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: center center;
+    overflow: hidden;
+    background: #000;
   }
 
   .bg-layer,
@@ -204,7 +307,6 @@
   .black-mask {
     position: absolute;
     inset: 0;
-    transition: opacity 220ms ease;
   }
 
   .bg-image {
@@ -218,78 +320,54 @@
     object-fit: cover;
   }
 
-  .slide-layer {
+  .main-box {
     position: absolute;
-    inset: 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    padding: 6% 7% 9%;
+    overflow: hidden;
     z-index: 2;
+    word-wrap: break-word;
   }
 
-  .slide-content {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2cqw;
-    max-width: 92%;
-  }
-
-  .slide-content.animated {
+  .main-box.animated {
     animation: fadeIn 180ms ease-out;
   }
 
   @keyframes fadeIn {
     from {
       opacity: 0;
-      transform: translateY(4px);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
     }
   }
 
   .verse-badge {
-    font-size: 2.1cqw;
+    font-size: 36pt;
     font-weight: 700;
-    letter-spacing: 0.03em;
     color: #93c5fd;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+    margin-bottom: 18px;
   }
 
-  .slide-text {
-    white-space: pre-wrap;
-    font-weight: 700;
-    line-height: 1.3;
-    color: #ffffff;
-    text-shadow:
-      0 2px 12px rgba(0, 0, 0, 0.9),
-      0 1px 3px rgba(0, 0, 0, 0.95);
-    word-break: break-word;
+  .main-text {
+    width: 100%;
   }
 
-  .slide-footer {
+  .footer-box {
     position: absolute;
-    bottom: 2.5%;
-    left: 4%;
-    right: 4%;
-    text-align: center;
-    font-size: 1.35cqw;
-    color: rgba(255, 255, 255, 0.78);
-    text-shadow: 0 1px 5px rgba(0, 0, 0, 0.9);
+    z-index: 2;
+    overflow: hidden;
   }
 
   .prop-logo {
     position: absolute;
-    top: 3.5%;
-    right: 3.5%;
+    top: 36px;
+    right: 54px;
     z-index: 3;
-    font-size: 1.8cqw;
+    font-size: 28pt;
     font-weight: 800;
     color: rgba(255, 255, 255, 0.8);
-    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+    text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
   }
 
   .prop-countdown {
@@ -300,38 +378,38 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1.5cqw;
+    gap: 24px;
     pointer-events: none;
   }
 
   .cd-label {
-    font-size: 2.6cqw;
+    font-size: 40pt;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.88);
+    color: rgba(255, 255, 255, 0.9);
     text-transform: uppercase;
     letter-spacing: 0.14em;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+    text-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
   }
 
   .cd-time {
-    font-size: 11cqw;
+    font-size: 160pt;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     color: #ffffff;
-    text-shadow: 0 4px 24px rgba(0, 0, 0, 0.9);
+    text-shadow: 0 8px 36px rgba(0, 0, 0, 0.9);
   }
 
   .prop-alert {
     position: absolute;
-    bottom: 4%;
+    bottom: 48px;
     left: 50%;
     transform: translateX(-50%);
     z-index: 4;
-    background: rgba(220, 38, 38, 0.92);
+    background: rgba(220, 38, 38, 0.94);
     color: #fff;
-    padding: 1.2cqw 2.6cqw;
-    border-radius: 1cqw;
-    font-size: 2.1cqw;
+    padding: 18px 42px;
+    border-radius: 14px;
+    font-size: 32pt;
     font-weight: 700;
   }
 
@@ -340,6 +418,7 @@
     opacity: 0;
     pointer-events: none;
     z-index: 10;
+    transition: opacity 200ms ease;
   }
   .black-mask.active {
     opacity: 1;

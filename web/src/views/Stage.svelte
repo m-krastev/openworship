@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import { parseChordLine } from '../lib/chords.js';
+  import { renderOpenLpTags, stripOpenLpTags } from '../lib/formatTags.js';
 
   let now = $state(new Date());
 
@@ -19,6 +20,7 @@
   let currentSlide = $derived(item?.slides?.[slideIdx] ?? null);
   let nextSlide = $derived(item?.slides?.[slideIdx + 1] ?? null);
   let mask = $derived(layers?.mask || 'normal');
+  let allCaps = $derived($snapshot?.all_caps ?? false);
 
   let clockStr = $derived(
     now.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -88,7 +90,7 @@
             {/each}
           </div>
         {:else}
-          <div class="current-text">{currentSlide.text}</div>
+          <div class="current-text" style={allCaps ? 'text-transform: uppercase;' : ''}>{@html renderOpenLpTags(currentSlide.text)}</div>
         {/if}
       {:else}
         <div class="empty">—</div>
@@ -98,7 +100,7 @@
     <section class="next-box">
       <div class="box-label">СЛЕДВАЩ СЛАЙД {#if nextSlide}({nextSlide.tag}){/if}</div>
       {#if nextSlide}
-        <div class="next-text">{nextSlide.text}</div>
+        <div class="next-text" style={allCaps ? 'text-transform: uppercase;' : ''}>{stripOpenLpTags(nextSlide.text)}</div>
       {:else}
         <div class="empty">Край на елемента</div>
       {/if}

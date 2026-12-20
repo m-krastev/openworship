@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { snapshot } from '../lib/ws.js';
   import { formatLowerThirdLines } from '../lib/reflow.js';
+  import { stripOpenLpTags } from '../lib/formatTags.js';
 
   onMount(() => {
     // Ensure OBS Browser Source gets true alpha transparency
@@ -15,7 +16,8 @@
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
   let slide = $derived(item?.slides?.[slideIdx] ?? null);
   let visible = $derived(mask === 'normal' && slide != null);
-  let lines = $derived(formatLowerThirdLines(slide?.text || ''));
+  let allCaps = $derived($snapshot?.all_caps ?? false);
+  let lines = $derived(formatLowerThirdLines(stripOpenLpTags(slide?.text || '')));
 </script>
 
 <div class="obs-root">
@@ -26,7 +28,7 @@
           <div class="lt-ref">{slide.verse_ref}</div>
         {/if}
         {#each lines as line}
-          <div class="lt-line">{line}</div>
+          <div class="lt-line" style={allCaps ? 'text-transform: uppercase;' : ''}>{line}</div>
         {/each}
       </div>
     {/key}

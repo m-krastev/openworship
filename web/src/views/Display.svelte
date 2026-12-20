@@ -7,6 +7,7 @@
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
   let slide = $derived(item?.slides?.[slideIdx] ?? null);
   let liveTheme = $derived($snapshot?.live_theme ?? null);
+  let allCaps = $derived($snapshot?.all_caps ?? false);
   let nextPreload = $derived($snapshot?.next_preload_media);
 
   function toggleFullscreen() {
@@ -26,6 +27,7 @@
     media={layers?.media}
     propsLayer={layers?.props}
     mask={layers?.mask || 'normal'}
+    {allCaps}
     animate={true}
     showProps={true}
   />
