@@ -362,11 +362,11 @@ async fn search_bible_text(
     Path(id): Path<String>,
     Query(p): Query<SearchParams>,
 ) -> Json<Vec<Slide>> {
-    let limit = p.limit.unwrap_or(40).min(100);
+    let limit = p.limit.unwrap_or(100).min(200);
     let list = state
         .db
         .bibles
-        .search_text(&id, &p.q, limit)
+        .search_verses(&id, &p.q, limit)
         .unwrap_or_default();
     Json(list)
 }

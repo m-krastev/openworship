@@ -407,7 +407,7 @@ pub struct AppSettings {
     pub all_caps: bool,
     #[serde(default = "default_true")]
     pub slide_transitions: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub show_bible_ref_header: bool,
     #[serde(default = "default_true")]
     pub seamless_verse_stepping: bool,
@@ -452,7 +452,7 @@ impl Default for AppSettings {
             default_theme: None,
             all_caps: false,
             slide_transitions: true,
-            show_bible_ref_header: true,
+            show_bible_ref_header: false,
             seamless_verse_stepping: true,
             default_bible_id: None,
             bible_theme: None,

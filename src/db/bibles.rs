@@ -410,6 +410,85 @@ impl BibleStore {
         Ok(None)
     }
 
+    /// Search by reference first (returning each individual verse for the OpenLP selectable list),
+    /// falling back to full-text search if `query` is not a Bible reference.
+    pub fn search_verses(&self, bible_id: &str, query: &str, limit: usize) -> Result<Vec<Slide>> {
+        let Some(&idx) = self.by_id.get(bible_id) else {
+            return Ok(Vec::new());
+        };
+        let bible = &self.bibles[idx];
+        let q = query.trim();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(parsed) = parse_bible_reference(q) {
+            if let Some(book) = resolve_book(&bible.books, &parsed.book_query) {
+                let conn = open_ro(&bible.path)?;
+                let rows: Vec<(i64, String)> = match (parsed.start_verse, parsed.end_verse) {
+                    (Some(s), Some(e)) => {
+                        let (lo, hi) = if s <= e { (s, e) } else { (e, s) };
+                        let mut stmt = conn.prepare(
+                            "SELECT verse, text FROM verse
+                             WHERE book_id = ?1 AND chapter = ?2 AND verse BETWEEN ?3 AND ?4
+                             ORDER BY verse ASC",
+                        )?;
+                        let res: Vec<(i64, String)> = stmt
+                            .query_map(params![book.id, parsed.chapter, lo, hi], |r| {
+                                Ok((r.get(0)?, r.get(1)?))
+                            })?
+                            .filter_map(|r| r.ok())
+                            .collect();
+                        res
+                    }
+                    (Some(s), None) => {
+                        let mut stmt = conn.prepare(
+                            "SELECT verse, text FROM verse
+                             WHERE book_id = ?1 AND chapter = ?2 AND verse = ?3
+                             ORDER BY verse ASC",
+                        )?;
+                        let res: Vec<(i64, String)> = stmt
+                            .query_map(params![book.id, parsed.chapter, s], |r| {
+                                Ok((r.get(0)?, r.get(1)?))
+                            })?
+                            .filter_map(|r| r.ok())
+                            .collect();
+                        res
+                    }
+                    _ => {
+                        let mut stmt = conn.prepare(
+                            "SELECT verse, text FROM verse
+                             WHERE book_id = ?1 AND chapter = ?2
+                             ORDER BY verse ASC",
+                        )?;
+                        let res: Vec<(i64, String)> = stmt
+                            .query_map(params![book.id, parsed.chapter], |r| {
+                                Ok((r.get(0)?, r.get(1)?))
+                            })?
+                            .filter_map(|r| r.ok())
+                            .collect();
+                        res
+                    }
+                };
+                if !rows.is_empty() {
+                    return Ok(rows
+                        .into_iter()
+                        .map(|(v, text)| {
+                            make_verse_slide(
+                                &bible.info,
+                                book.id,
+                                &book.name,
+                                parsed.chapter,
+                                v,
+                                text,
+                            )
+                        })
+                        .collect());
+                }
+            }
+        }
+        self.search_text(bible_id, q, limit)
+    }
+
     /// Full-text search inside a Bible translation.
     pub fn search_text(&self, bible_id: &str, query: &str, limit: usize) -> Result<Vec<Slide>> {
         let Some(&idx) = self.by_id.get(bible_id) else {
@@ -560,8 +639,7 @@ fn build_bible_slides(
                 }
             }
         }
-        BibleLayoutStyle::VersePerLine | BibleLayoutStyle::Continuous => {
-            let sep = if layout == BibleLayoutStyle::VersePerLine { "\n" } else { " " };
+        BibleLayoutStyle::VersePerLine => {
             let mut buf = String::new();
             let mut start_v = rows[0].0;
             let mut last_v = rows[0].0;
@@ -613,7 +691,7 @@ fn build_bible_slides(
                 let candidate = if buf.is_empty() {
                     formatted_verse.clone()
                 } else {
-                    format!("{}{}{}", buf, sep, formatted_verse)
+                    format!("{}\n{}", buf, formatted_verse)
                 };
 
                 if metrics.text_fits(&candidate) {
@@ -625,18 +703,15 @@ fn build_bible_slides(
                     continue;
                 }
 
-                // Flush what we already have on the current slide before adding this verse
                 if !buf.is_empty() {
                     flush(&mut slides, &mut buf, start_v, last_v, &mut slide_idx);
                 }
 
-                // Now check if this single verse fits on an empty slide
                 if metrics.text_fits(&formatted_verse) {
                     start_v = *v;
                     last_v = *v;
                     buf = formatted_verse;
                 } else {
-                    // Single verse overflows the theme box — split dynamically to fit
                     let chunks = split_text_to_fit(&formatted_verse, metrics);
                     let total = chunks.len();
                     for (ci, chunk) in chunks.into_iter().enumerate() {
@@ -644,7 +719,6 @@ fn build_bible_slides(
                             buf = chunk;
                             flush(&mut slides, &mut buf, *v, *v, &mut slide_idx);
                         } else {
-                            // Keep last chunk in buf so following short verses can share the slide
                             start_v = *v;
                             last_v = *v;
                             buf = chunk;
@@ -654,8 +728,130 @@ fn build_bible_slides(
             }
             flush(&mut slides, &mut buf, start_v, last_v, &mut slide_idx);
         }
+        BibleLayoutStyle::Continuous => {
+            // True continuous flow: join the entire passage into one stream of word tokens
+            // (attaching each superscript verse number to its first word so it is never orphaned)
+            // and dynamically break right where text fills the active theme's box.
+            let mut tokens: Vec<(i64, String)> = Vec::new();
+            for (v, raw_text) in rows {
+                let mut words = raw_text.split_whitespace();
+                if let Some(first_word) = words.next() {
+                    tokens.push((*v, format!("{{su}}{}{{/su}}\u{00A0}{}", v, first_word)));
+                    for w in words {
+                        tokens.push((*v, w.to_string()));
+                    }
+                }
+            }
+            let chunks = split_tokens_to_fit(&tokens, metrics);
+            for (idx, (s_v, e_v, text)) in chunks.into_iter().enumerate() {
+                let reference = if s_v == e_v {
+                    format!("{} {}:{}", book.name, chapter, s_v)
+                } else {
+                    format!("{} {}:{}-{}", book.name, chapter, s_v, e_v)
+                };
+                let tag = if s_v == e_v {
+                    format!("{}:{}", chapter, s_v)
+                } else {
+                    format!("{}:{}-{}", chapter, s_v, e_v)
+                };
+                slides.push(Slide {
+                    id: format!("bible-{}-{}-{}-{}-{}", bible.id, book.id, chapter, s_v, idx),
+                    tag,
+                    openlp_key: None,
+                    section_type: SectionType::Bible,
+                    text: text.clone(),
+                    raw_text: text,
+                    footer: Some(format!("{} ({})", reference, bible.name)),
+                    verse_ref: Some(reference),
+                    bible_meta: Some(BibleVerseRef {
+                        bible_id: bible.id.clone(),
+                        bible_name: bible.name.clone(),
+                        book_id: book.id,
+                        book_name: book.name.clone(),
+                        chapter,
+                        verse: e_v,
+                    }),
+                });
+            }
+        }
     }
     slides
+}
+
+/// Flow a continuous stream of `(verse_num, word)` tokens across slides, filling each slide
+/// up to the theme box's actual capacity and breaking cleanly at punctuation or word boundaries.
+fn split_tokens_to_fit(tokens: &[(i64, String)], metrics: &SlideBoxMetrics) -> Vec<(i64, i64, String)> {
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    let join_slice = |slice: &[(i64, String)]| -> String {
+        let mut s = String::new();
+        for (i, (_, w)) in slice.iter().enumerate() {
+            if i > 0 {
+                s.push(' ');
+            }
+            s.push_str(w);
+        }
+        s
+    };
+
+    let mut out = Vec::new();
+    let mut start = 0usize;
+
+    while start < tokens.len() {
+        let rest = join_slice(&tokens[start..]);
+        if metrics.text_fits(&rest) {
+            out.push((tokens[start].0, tokens[tokens.len() - 1].0, rest));
+            break;
+        }
+
+        // Binary search for the largest prefix tokens[start..=best] that fits inside the box
+        let mut lo = start;
+        let mut hi = tokens.len() - 1;
+        let mut best = start;
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            let candidate = join_slice(&tokens[start..=mid]);
+            if metrics.text_fits(&candidate) {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                if mid == 0 {
+                    break;
+                }
+                hi = mid - 1;
+            }
+        }
+
+        // Prefer stepping back slightly (within the last 25% of the slide) to a clean sentence/clause break
+        let min_pref = start + ((best - start) * 3) / 4;
+        let chosen = (min_pref..=best)
+            .rev()
+            .find(|&idx| {
+                tokens[idx]
+                    .1
+                    .trim_end_matches(&['"', '”', '»', ')', ']'][..])
+                    .ends_with(&['.', '!', '?', ';'][..])
+            })
+            .or_else(|| {
+                (min_pref..=best).rev().find(|&idx| {
+                    tokens[idx]
+                        .1
+                        .trim_end_matches(&['"', '”', '»', ')', ']'][..])
+                        .ends_with(&[',', ':', '—', '–'][..])
+                })
+            })
+            .unwrap_or(best);
+
+        out.push((
+            tokens[start].0,
+            tokens[chosen].0,
+            join_slice(&tokens[start..=chosen]),
+        ));
+        start = chosen + 1;
+    }
+
+    out
 }
 
 /// Dynamically split overflowing text into slides that fit inside `metrics`, using OpenLP-style

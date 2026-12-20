@@ -48,6 +48,8 @@
   let selectedBible = $state('');
   let bibleInput = $state('');
   let bibleTextResults = $state([]);
+  let selectedBibleIndices = $state([]);
+  let lastBibleAnchor = $state(null);
   let bibleStatus = $state('');
 
   let customList = $state([]);
@@ -272,7 +274,7 @@
   }
 
   async function removeSong(s) {
-    if (!confirm(`Изтриване на песента „${s.title}“?`)) return;
+    if (!confirm(`Delete song "${s.title}"?`)) return;
     await api.deleteSong(s.id);
     songs = await api.searchSongs(songQuery, 100);
   }
@@ -287,7 +289,7 @@
   }
 
   async function duplicateSelectedTheme(name) {
-    const newName = prompt('Име за копието на темата:', `${name} (Copy)`);
+    const newName = prompt('Name for duplicated theme:', `${name} (Copy)`);
     if (!newName || !newName.trim()) return;
     await api.duplicateTheme(name, newName.trim());
     themes = await api.listThemes();
@@ -399,33 +401,117 @@
     else await api.serviceAdd(item);
   }
 
+  function selectBibleRow(idx, e) {
+    if (e?.shiftKey && lastBibleAnchor != null) {
+      const lo = Math.min(lastBibleAnchor, idx);
+      const hi = Math.max(lastBibleAnchor, idx);
+      const range = [];
+      for (let i = lo; i <= hi; i++) range.push(i);
+      selectedBibleIndices = range;
+    } else if (e?.metaKey || e?.ctrlKey) {
+      if (selectedBibleIndices.includes(idx)) {
+        selectedBibleIndices = selectedBibleIndices.filter((i) => i !== idx);
+      } else {
+        selectedBibleIndices = [...selectedBibleIndices, idx].sort((a, b) => a - b);
+      }
+      lastBibleAnchor = idx;
+    } else {
+      selectedBibleIndices = [idx];
+      lastBibleAnchor = idx;
+    }
+  }
+
+  async function buildItemFromBibleSelection(fallbackIdx = null) {
+    let indices = selectedBibleIndices.length > 0
+      ? [...selectedBibleIndices].sort((a, b) => a - b)
+      : fallbackIdx != null
+        ? [fallbackIdx]
+        : bibleTextResults.map((_, i) => i);
+    const picked = indices.map((i) => bibleTextResults[i]).filter(Boolean);
+    if (picked.length === 0) return null;
+
+    const metas = picked.map((s) => s.bible_meta).filter(Boolean);
+    if (metas.length === picked.length) {
+      const first = metas[0];
+      const sameChapter = metas.every(
+        (m) => m.bible_id === first.bible_id && m.book_id === first.book_id && m.chapter === first.chapter
+      );
+      const contiguous = metas.every((m, idx) => idx === 0 || m.verse === metas[idx - 1].verse + 1);
+      if (sameChapter && contiguous) {
+        return await api.lookupBibleByIds(
+          first.bible_id,
+          first.book_id,
+          first.chapter,
+          first.verse,
+          metas[metas.length - 1].verse
+        );
+      }
+    }
+
+    const title =
+      picked.length === 1
+        ? picked[0].verse_ref || 'Bible'
+        : `${picked[0].verse_ref} (+${picked.length - 1})`;
+    return {
+      id: crypto.randomUUID(),
+      kind: 'bible',
+      title,
+      subtitle: metas[0]?.bible_name || null,
+      slides: picked,
+      notes: '',
+      theme_name: null,
+      source_id: null,
+      authors: null,
+      copyright: null,
+      ccli_number: null,
+      media_path: null,
+      macro_id: null
+    };
+  }
+
+  async function sendSelectedVerses(mode = 'preview', fallbackIdx = null) {
+    const item = await buildItemFromBibleSelection(fallbackIdx);
+    if (!item) return;
+    if (mode === 'live') await api.setLive(item, 0);
+    else if (mode === 'service') await api.serviceAdd(item);
+    else await api.setPreview(item, 0);
+  }
+
   async function lookupBible(goLive = false) {
     if (!selectedBible || !bibleInput.trim()) return;
     bibleStatus = '';
-    bibleTextResults = [];
+    selectedBibleIndices = [];
+    lastBibleAnchor = null;
     try {
-      const item = await api.lookupBibleRef(selectedBible, bibleInput.trim());
-      if (goLive) await api.setLive(item, 0);
-      else await api.setPreview(item, 0);
-      bibleStatus = `Зареден: ${item.title} (${item.slides.length} ст.)`;
-    } catch {
-      // Fallback to text search
-      const hits = await api.searchBibleText(selectedBible, bibleInput.trim(), 40);
+      const hits = await api.searchBibleText(selectedBible, bibleInput.trim(), 200);
       bibleTextResults = hits;
-      bibleStatus = hits.length
-        ? `Намерени ${hits.length} стиха`
-        : 'Няма намерени резултати';
+      if (hits.length === 0) {
+        bibleStatus = 'No matching verses found';
+        return;
+      }
+      bibleStatus = `${hits.length} ${hits.length === 1 ? 'verse' : 'verses'}`;
+      if (goLive) {
+        const item = await buildItemFromBibleSelection(null);
+        if (item) await api.setLive(item, 0);
+      }
+    } catch {
+      bibleTextResults = [];
+      bibleStatus = 'No matching verses found';
     }
   }
 
   async function addBibleToService() {
+    if (bibleTextResults.length > 0) {
+      await sendSelectedVerses('service');
+      return;
+    }
     if (!selectedBible || !bibleInput.trim()) return;
     try {
       const item = await api.lookupBibleRef(selectedBible, bibleInput.trim());
       await api.serviceAdd(item);
-      bibleStatus = `Добавено в службата: ${item.title}`;
+      bibleStatus = `Added: ${item.title}`;
     } catch {
-      bibleStatus = 'Невалидна препратка за добавяне';
+      bibleStatus = 'Invalid reference';
     }
   }
 
@@ -908,14 +994,35 @@
               }}
             />
             <button class="btn primary" onclick={() => lookupBible(false)}>{t('search')}</button>
-            <button class="btn" title={t('send_live')} onclick={() => lookupBible(true)}>{t('live')}</button>
-            <button class="icon-btn" title={t('add_to_service')} onclick={addBibleToService}>+</button>
           </div>
-          {#if bibleStatus}
+          {#if bibleTextResults.length > 0}
+            <div class="lib-toolbar" style="padding: 2px 0; border: none; background: transparent;">
+              <button
+                class="icon-btn"
+                title={t('preview')}
+                onclick={() => sendSelectedVerses('preview')}
+              ><Icon path={ICONS.preview} size={15} /></button>
+              <button
+                class="icon-btn"
+                title={t('send_live')}
+                onclick={() => sendSelectedVerses('live')}
+              ><Icon path={ICONS.live} size={15} /></button>
+              <button
+                class="icon-btn"
+                title={t('add_to_service')}
+                onclick={() => sendSelectedVerses('service')}
+              ><Icon path={ICONS.add} size={15} /></button>
+              <span class="hint" style="margin-left: auto;">
+                {selectedBibleIndices.length > 0
+                  ? `${selectedBibleIndices.length} / ${bibleTextResults.length}`
+                  : bibleStatus}
+              </span>
+            </div>
+          {:else if bibleStatus}
             <div class="hint">{bibleStatus}</div>
           {/if}
 
-          {#if recentPassages.length > 0}
+          {#if recentPassages.length > 0 && bibleTextResults.length === 0}
             <div class="sub-label">{t('recent_passages')}</div>
             <div class="chip-wrap">
               {#each recentPassages as rp}
@@ -935,23 +1042,27 @@
         </div>
 
         {#if bibleTextResults.length > 0}
-          <div class="list">
-            {#each bibleTextResults as hit}
-              <div
-                class="list-row"
+          <div class="list bible-verse-list">
+            {#each bibleTextResults as hit, idx (hit.id)}
+              <button
+                class="verse-list-row"
+                class:selected={selectedBibleIndices.includes(idx)}
                 draggable="true"
                 ondragstart={(e) => startDrag(e, { type: 'bible_hit', meta: hit.bible_meta })}
                 ondragend={endDrag}
+                onclick={(e) => selectBibleRow(idx, e)}
+                ondblclick={() => sendSelectedVerses('preview', idx)}
+                oncontextmenu={(e) => {
+                  if (!selectedBibleIndices.includes(idx)) {
+                    selectedBibleIndices = [idx];
+                    lastBibleAnchor = idx;
+                  }
+                  openContextMenu(e, 'bible_verse', { idx, hit });
+                }}
               >
-                <button
-                  class="row-main"
-                  onclick={() => openBibleHit(hit, false)}
-                  ondblclick={() => openBibleHit(hit, true)}
-                >
-                  <div class="row-title">{hit.verse_ref}</div>
-                  <div class="row-sub">{hit.text}</div>
-                </button>
-              </div>
+                <div class="verse-ref-line">{hit.verse_ref}</div>
+                <div class="verse-preview-line">{hit.text}</div>
+              </button>
             {/each}
           </div>
         {/if}
@@ -987,7 +1098,7 @@
                 ondblclick={() => openCustom(c.id, true)}
               >
                 <div class="row-title">{c.title}</div>
-                <div class="row-sub">{c.slide_count} слайд(а)</div>
+                <div class="row-sub">{c.slide_count} {c.slide_count === 1 ? 'slide' : 'slides'}</div>
               </button>
               <button class="icon-btn" onclick={() => addCustomToService(c.id)}>+</button>
             </div>
@@ -1695,6 +1806,12 @@
       <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</button>
       <div class="sep"></div>
       <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceRemove(idx); selectedServiceIdx = null; }}>{t('remove_from_service')}</button>
+    {:else if ctxMenu.kind === 'bible_verse'}
+      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('preview', idx); }}>{t('preview')}</button>
+      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('live', idx); }}>{t('send_live')}</button>
+      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('service', idx); }}>{t('add_to_service')}</button>
+      <div class="sep"></div>
+      <button onclick={() => { ctxMenu = null; selectedBibleIndices = bibleTextResults.map((_, i) => i); }}>Select All ({bibleTextResults.length})</button>
     {:else if ctxMenu.kind === 'theme'}
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</button>
@@ -1707,16 +1824,16 @@
   </div>
 {/if}
 
-<!-- Service Item Note Modal (via right-click -> Бележка…) -->
+<!-- Service Item Note Modal (via right-click -> Edit Note…) -->
 {#if noteModal}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onclick={() => (noteModal = null)}>
     <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h3>Бележка — {noteModal.title}</h3>
-      <textarea class="input" rows="4" placeholder="Бележка за оператора…" bind:value={noteModal.notes}></textarea>
+      <h3>{t('edit_note')} — {noteModal.title}</h3>
+      <textarea class="input" rows="4" placeholder="Operator note…" bind:value={noteModal.notes}></textarea>
       <div class="row-gap end">
-        <button class="btn subtle" onclick={() => (noteModal = null)}>Отказ</button>
-        <button class="btn primary" onclick={saveServiceNoteModal}>Запази</button>
+        <button class="btn subtle" onclick={() => (noteModal = null)}>{t('cancel')}</button>
+        <button class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</button>
       </div>
     </div>
   </div>
@@ -2675,5 +2792,51 @@
   .pco-plan-info span {
     font-size: 0.78rem;
     color: var(--muted);
+  }
+
+  .bible-verse-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 2px 4px 8px;
+  }
+  .verse-list-row {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+    padding: 6px 8px;
+    color: var(--text);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .verse-list-row:hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .verse-list-row.selected {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+  }
+  .verse-ref-line {
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .verse-preview-line {
+    font-size: 0.75rem;
+    color: var(--muted);
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .verse-list-row.selected .verse-preview-line {
+    color: rgba(255, 255, 255, 0.88);
   }
 </style>
