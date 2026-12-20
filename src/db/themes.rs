@@ -109,47 +109,32 @@ impl ThemeStore {
     }
 
     /// Save (create or update) an OpenLP-compatible theme JSON in `Data/themes/<name>/<name>.json`.
+    ///
+    /// The existing JSON is updated in place: only the fields the editor knows about are
+    /// written, so transitions, border colour, footer/main background colours and anything a
+    /// newer OpenLP adds are kept. The file is replaced atomically.
     pub fn save_theme(&self, theme: &OpenLpTheme) -> Result<OpenLpTheme> {
-        let safe_name = theme
-            .name
-            .trim()
-            .replace('/', "_")
-            .replace('\\', "_");
-        if safe_name.is_empty() {
-            anyhow::bail!("Theme name cannot be empty");
-        }
+        let safe_name = sanitize_theme_name(&theme.name)?;
         let dir = self.themes_dir.join(&safe_name);
         std::fs::create_dir_all(&dir)?;
+        let json_path = dir.join(format!("{}.json", safe_name));
 
-        // Preserve existing background_filename if keeping image/video background
-        let existing_bg = self.bg_path(&safe_name);
-        let bg_filename_val = if let Some(ref bgp) = existing_bg {
-            if let Some(fname) = bgp.file_name().and_then(|s| s.to_str()) {
-                json!({
-                    "parts": [safe_name, fname],
-                    "json_meta": { "class": "Path", "version": 1 }
-                })
-            } else {
-                Value::Null
-            }
-        } else {
-            Value::Null
-        };
+        let existed = json_path.exists();
+        let mut doc: serde_json::Map<String, Value> = std::fs::read_to_string(&json_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_else(new_theme_template);
 
-        let payload = json!({
-            "version": 2,
+        let fields = json!({
             "theme_name": safe_name,
             "background_type": theme.background_type,
             "background_color": theme.background_color,
             "background_start_color": theme.background_start_color,
             "background_end_color": theme.background_end_color,
             "background_direction": theme.background_direction,
-            "background_border_color": "#000000",
-            "background_filename": bg_filename_val,
-            "background_source": bg_filename_val,
             "display_horizontal_align": theme.horizontal_align,
             "display_vertical_align": theme.vertical_align,
-            "display_slide_transition": true,
             "font_main_name": theme.font_main_name,
             "font_main_size": theme.font_main_size,
             "font_main_color": theme.font_main_color,
@@ -185,26 +170,83 @@ impl ThemeStore {
             "font_footer_shadow_color": theme.font_footer_shadow_color,
             "font_footer_shadow_size": theme.font_footer_shadow_size
         });
+        if let Value::Object(map) = fields {
+            for (k, v) in map {
+                // Don't add OpenWorship-only fields to an OpenLP theme unless they're actually used.
+                let is_default = matches!(&v, Value::Null | Value::Bool(false))
+                    || v.as_f64() == Some(0.0);
+                if existed && !doc.contains_key(&k) && is_default {
+                    continue;
+                }
+                doc.insert(k, v);
+            }
+        }
 
-        let json_path = dir.join(format!("{}.json", safe_name));
-        std::fs::write(&json_path, serde_json::to_string_pretty(&payload)?)?;
+        write_atomic(&json_path, serde_json::to_string_pretty(&Value::Object(doc))?.as_bytes())?;
         self.reload()?;
         self.get(&safe_name)
             .ok_or_else(|| anyhow::anyhow!("Failed to reload saved theme"))
     }
 
-    pub fn duplicate_theme(&self, source_name: &str, new_name: &str) -> Result<OpenLpTheme> {
-        let Some(mut theme) = self.get(source_name) else {
-            anyhow::bail!("Source theme not found");
-        };
-        let safe_new = new_name.trim().replace('/', "_").replace('\\', "_");
-        if safe_new.is_empty() {
-            anyhow::bail!("New theme name cannot be empty");
+    /// Rename a theme the way OpenLP does: move its folder, JSON and thumbnail and update the
+    /// name inside the JSON. Callers update references (songs, settings) themselves.
+    pub fn rename_theme(&self, old_name: &str, new_name: &str) -> Result<()> {
+        let old_safe = sanitize_theme_name(old_name)?;
+        let new_safe = sanitize_theme_name(new_name)?;
+        if old_safe == new_safe {
+            return Ok(());
         }
+        let old_dir = self.themes_dir.join(&old_safe);
+        let new_dir = self.themes_dir.join(&new_safe);
+        if !old_dir.is_dir() {
+            anyhow::bail!("Theme \"{}\" not found", old_safe);
+        }
+        if new_dir.exists() {
+            anyhow::bail!("A theme called \"{}\" already exists", new_safe);
+        }
+        std::fs::rename(&old_dir, &new_dir)?;
+        let old_json = new_dir.join(format!("{}.json", old_safe));
+        let new_json = new_dir.join(format!("{}.json", new_safe));
+        if old_json.exists() {
+            std::fs::rename(&old_json, &new_json)?;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&new_json) {
+            if let Ok(Value::Object(mut doc)) = serde_json::from_str::<Value>(&raw) {
+                doc.insert("theme_name".into(), Value::String(new_safe.clone()));
+                // Background paths are stored as ["<theme folder>", "<file>"].
+                for key in ["background_filename", "background_source"] {
+                    if let Some(Value::Object(p)) = doc.get_mut(key) {
+                        if let Some(Value::Array(parts)) = p.get_mut("parts") {
+                            if parts.first().and_then(|v| v.as_str()) == Some(old_safe.as_str()) {
+                                parts[0] = Value::String(new_safe.clone());
+                            }
+                        }
+                    }
+                }
+                write_atomic(&new_json, serde_json::to_string_pretty(&Value::Object(doc))?.as_bytes())?;
+            }
+        }
+        let old_png = self.themes_dir.join(format!("{}.png", old_safe));
+        if old_png.exists() {
+            let _ = std::fs::rename(&old_png, self.themes_dir.join(format!("{}.png", new_safe)));
+        }
+        self.reload()
+    }
+
+    /// Copy a theme under a new name: its whole JSON (every OpenLP field), background file and
+    /// thumbnail, with the name and background path pointed at the new folder.
+    pub fn duplicate_theme(&self, source_name: &str, new_name: &str) -> Result<OpenLpTheme> {
+        if self.get(source_name).is_none() {
+            anyhow::bail!("Source theme not found");
+        }
+        let src_safe = sanitize_theme_name(source_name)?;
+        let safe_new = sanitize_theme_name(new_name)?;
         let dest_dir = self.themes_dir.join(&safe_new);
+        if dest_dir.exists() {
+            anyhow::bail!("A theme called \"{}\" already exists", safe_new);
+        }
         std::fs::create_dir_all(&dest_dir)?;
 
-        // Copy background image/video & thumbnail if present
         if let Some(src_bg) = self.bg_path(source_name) {
             if let Some(fname) = src_bg.file_name() {
                 let _ = std::fs::copy(&src_bg, dest_dir.join(fname));
@@ -213,8 +255,74 @@ impl ThemeStore {
         if let Some(src_thumb) = self.thumb_path(source_name) {
             let _ = std::fs::copy(&src_thumb, self.themes_dir.join(format!("{}.png", safe_new)));
         }
-        theme.name = safe_new.clone();
-        self.save_theme(&theme)
+        let src_json = self.themes_dir.join(&src_safe).join(format!("{}.json", src_safe));
+        let mut doc = std::fs::read_to_string(&src_json)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_else(new_theme_template);
+        doc.insert("theme_name".into(), Value::String(safe_new.clone()));
+        for key in ["background_filename", "background_source"] {
+            if let Some(Value::Object(p)) = doc.get_mut(key) {
+                if let Some(Value::Array(parts)) = p.get_mut("parts") {
+                    if parts.first().and_then(|v| v.as_str()) == Some(src_safe.as_str()) {
+                        parts[0] = Value::String(safe_new.clone());
+                    }
+                }
+            }
+        }
+        write_atomic(
+            &dest_dir.join(format!("{}.json", safe_new)),
+            serde_json::to_string_pretty(&Value::Object(doc))?.as_bytes(),
+        )?;
+        self.reload()?;
+        self.get(&safe_new)
+            .ok_or_else(|| anyhow::anyhow!("Failed to load duplicated theme"))
+    }
+}
+
+/// A theme name that is safe as a folder name inside `Data/themes`.
+fn sanitize_theme_name(name: &str) -> Result<String> {
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c })
+        .collect();
+    let safe = safe.trim_matches('.').trim().to_string();
+    if safe.is_empty() {
+        anyhow::bail!("Theme name cannot be empty");
+    }
+    Ok(safe)
+}
+
+/// Write via a temporary file and rename, so a crash never leaves a half-written theme.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// OpenLP 3 defaults for a brand-new theme (fields the editor doesn't expose).
+fn new_theme_template() -> serde_json::Map<String, Value> {
+    let v = json!({
+        "background_border_color": "#000000",
+        "background_filename": null,
+        "background_source": null,
+        "background_main_color": "#000000",
+        "background_footer_color": "#000000",
+        "background_video_color": "#000000",
+        "display_slide_transition": false,
+        "display_slide_transition_type": "fade",
+        "display_slide_transition_direction": "horizontal",
+        "display_slide_transition_reverse": false,
+        "display_slide_transition_speed": "normal",
+        "font_footer_line_adjustment": 0,
+        "font_footer_letter_adjustment": 0
+    });
+    match v {
+        Value::Object(m) => m,
+        _ => serde_json::Map::new(),
     }
 }
 

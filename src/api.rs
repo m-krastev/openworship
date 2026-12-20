@@ -14,7 +14,6 @@ use qrcode::render::svg;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use tower_http::cors::CorsLayer;
 
 use crate::model::*;
 use crate::state::AppState;
@@ -29,6 +28,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/info", get(get_info))
         .route("/api/qr.svg", get(get_qr_svg))
         // Songs (Full CRUD + Quick Edit + Arrangements)
+        .route("/api/songs/meta", get(song_library_meta))
         .route("/api/songs", get(search_songs).post(create_song))
         .route("/api/songs/reindex", post(reindex_songs))
         .route("/api/songs/{id}", get(get_song).put(update_song).delete(delete_song))
@@ -38,6 +38,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/bibles", get(list_bibles))
         .route("/api/bibles/{id}/books", get(list_bible_books))
         .route("/api/bibles/{id}/lookup", get(lookup_bible))
+        .route("/api/bibles/{id}/passage", post(bible_passage))
         .route("/api/bibles/{id}/search", get(search_bible_text))
         // Custom slides (Full CRUD)
         .route("/api/custom", get(list_custom).post(create_custom))
@@ -64,6 +65,19 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/service/remove/{index}", post(service_remove))
         .route("/api/service/move", post(service_move))
         .route("/api/service/clear", post(service_clear))
+        .route("/api/media/library", get(media_library))
+        .route("/api/media/pick", post(media_pick))
+        .route("/api/media/add", post(media_add))
+        .route("/api/alerts", get(list_alerts).post(save_alert))
+        .route("/api/alerts/{id}", axum::routing::delete(delete_alert))
+        .route("/api/alerts/show", post(show_alert))
+        .route("/api/service/export.osz", get(service_export_osz))
+        .route("/api/service/mark-saved", post(service_mark_saved))
+        .route(
+            "/api/service/import-osz",
+            // Services that embed images/audio can be large.
+            post(service_import_osz).layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
+        )
         .route("/api/service/{index}/select", post(service_select))
         .route("/api/service/{index}/notes", put(service_notes))
         .route("/api/item/theme", post(apply_item_theme))
@@ -71,6 +85,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/macros/{id}/run", post(run_macro))
         // mpv media controller
         .route("/api/mpv/play", post(mpv_play))
+        .route("/api/mpv/download", post(mpv_download))
         .route("/api/mpv/toggle-pause", post(mpv_toggle_pause))
         .route("/api/mpv/stop", post(mpv_stop))
         .route("/api/mpv/volume", post(mpv_volume))
@@ -90,17 +105,19 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/pco/sync", post(pco_sync))
         .route("/api/pco/resync", post(pco_resync))
         // OpenLP Themes & Persistent Settings
-        .route("/api/themes", get(list_themes).post(save_theme))
+        .route("/api/themes", get(list_themes).post(create_theme))
         .route("/api/themes/default", post(set_default_theme))
         .route("/api/themes/{name}", get(get_theme).put(save_theme_named))
         .route("/api/themes/{name}/duplicate", post(duplicate_theme))
         .route("/api/themes/{name}/thumb", get(get_theme_thumb))
         .route("/api/themes/{name}/bg", get(get_theme_bg))
         .route("/api/display/all-caps", post(set_all_caps))
+        .route("/api/display/launch", get(display_launch_info).post(display_launch))
         .route("/api/settings", get(get_settings).put(put_settings))
         // Embedded Svelte SPA
         .fallback(serve_spa)
-        .layer(CorsLayer::permissive())
+        // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
+        // origin, and refusing cross-origin requests stops other websites from changing the library.
         .with_state(state)
 }
 
@@ -201,14 +218,192 @@ struct SearchParams {
     #[serde(default)]
     q: String,
     limit: Option<usize>,
+    /// Song search type (all, title, lyrics, author, topic, songbook, ccli, copyright, theme)
+    mode: Option<String>,
+}
+
+async fn song_library_meta(State(state): State<Arc<AppState>>) -> Json<SongLibraryMeta> {
+    Json(state.db.songs.library_meta().unwrap_or_default())
+}
+
+#[derive(Deserialize)]
+struct LaunchReq {
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+}
+
+async fn display_launch_info() -> Json<Value> {
+    Json(json!({ "browser_available": crate::display_launch::browser_available() }))
+}
+
+/// Open the projector window fullscreen on a monitor (only from this computer).
+async fn display_launch(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    Json(req): Json<LaunchReq>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if !addr.ip().is_loopback() {
+        return Err((StatusCode::FORBIDDEN, "The display can only be opened from the computer running OpenWorship".into()));
+    }
+    crate::display_launch::launch(state.port, req.left, req.top, req.width, req.height)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn media_library(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!(state.db.media.list().unwrap_or_default()))
+}
+
+/// Show the system "open files" dialog on this computer and add the chosen files to OpenLP's
+/// media library. Only for the computer running OpenWorship: the dialog appears on its screen.
+async fn media_pick(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if !addr.ip().is_loopback() {
+        return Err((StatusCode::FORBIDDEN, "Files can only be picked on the computer running OpenWorship".into()));
+    }
+    let title = if state.get_settings().language == "bg" { "Добавяне на медия" } else { "Add media" };
+    let paths = crate::file_picker::pick_files(title, crate::file_picker::MEDIA_EXTENSIONS)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let added = add_media(&state, paths.clone()).await?;
+    Ok(Json(json!({ "paths": paths, "added": added })))
+}
+
+#[derive(Deserialize)]
+struct MediaAddReq {
+    paths: Vec<String>,
+}
+
+/// Add files by path (a typed path, or files dropped from somewhere that knows paths).
+async fn media_add(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<MediaAddReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let added = add_media(&state, req.paths).await?;
+    Ok(Json(json!({ "added": added })))
+}
+
+async fn add_media(state: &Arc<AppState>, paths: Vec<String>) -> Result<usize, (StatusCode, String)> {
+    if paths.is_empty() {
+        return Ok(0);
+    }
+    let st = Arc::clone(state);
+    // Hashing a long video takes a moment: keep it off the async workers.
+    tokio::task::spawn_blocking(move || st.db.media.add_files(&paths))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn list_alerts(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!(state.db.alerts.list().unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+struct SaveAlertReq {
+    id: Option<i64>,
+    text: String,
+}
+
+async fn save_alert(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<SaveAlertReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let text = req.text.trim();
+    if text.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Alert text is empty".into()));
+    }
+    let id = state
+        .db
+        .alerts
+        .save(req.id, text)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "id": id })))
+}
+
+async fn delete_alert(State(state): State<Arc<AppState>>, Path(id): Path<i64>) -> StatusCode {
+    match state.db.alerts.delete(id) {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+#[derive(Deserialize)]
+struct ShowAlertReq {
+    text: Option<String>,
+}
+
+async fn show_alert(State(state): State<Arc<AppState>>, Json(req): Json<ShowAlertReq>) -> Json<AppSnapshot> {
+    Json(state.show_alert(req.text))
+}
+
+async fn service_mark_saved(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.mark_service_saved())
+}
+
+/// Save the current service as an OpenLP 3 `.osz` (download).
+async fn service_export_osz(State(state): State<Arc<AppState>>) -> axum::response::Response {
+    let snap = state.snapshot();
+    // OpenLP's "service theme" is its own setting, not our global default: leave it unset.
+    match crate::osz::export(&state.db, &snap.service, None) {
+        Ok((bytes, skipped)) => {
+            state.mark_service_saved();
+            let name = format!("service-{}.osz", chrono::Local::now().format("%Y-%m-%d"));
+            (
+                [
+                    (header::CONTENT_TYPE, "application/zip".to_string()),
+                    (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", name)),
+                    (
+                        header::HeaderName::from_static("x-openworship-skipped"),
+                        // Titles can be any language; keep the header ASCII-safe.
+                        skipped.len().to_string(),
+                    ),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ImportOszParams {
+    /// "append" adds to the current service; anything else replaces it.
+    mode: Option<String>,
+}
+
+/// Open an OpenLP `.osz` (raw file bytes in the body).
+async fn service_import_osz(
+    State(state): State<Arc<AppState>>,
+    Query(p): Query<ImportOszParams>,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let layout = state.get_settings().bible_layout_style;
+    let metrics = state.bible_box_metrics();
+    let imported = crate::osz::import(&state.db, &body, layout, &metrics)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let count = imported.items.len();
+    let replace = p.mode.as_deref() != Some("append");
+    state.service_replace_or_append(imported.items, replace);
+    Ok(Json(json!({
+        "imported": count,
+        "skipped": imported.skipped,
+        "service_theme": imported.service_theme
+    })))
 }
 
 async fn search_songs(
     State(state): State<Arc<AppState>>,
     Query(params): Query<SearchParams>,
 ) -> Json<Vec<SongSummary>> {
-    let limit = params.limit.unwrap_or(50).min(500);
-    let list = state.db.songs.search(&params.q, limit).unwrap_or_default();
+    let limit = params.limit.unwrap_or(50).min(10_000);
+    let mode = params.mode.as_deref().unwrap_or("all");
+    let list = state.db.songs.search_mode(&params.q, mode, limit).unwrap_or_default();
     Json(list)
 }
 
@@ -331,6 +526,8 @@ struct BibleLookupParams {
     chapter: Option<i64>,
     start_verse: Option<i64>,
     end_verse: Option<i64>,
+    /// Optional second Bible version shown side by side.
+    second: Option<String>,
 }
 
 async fn lookup_bible(
@@ -338,6 +535,12 @@ async fn lookup_bible(
     Path(id): Path<String>,
     Query(p): Query<BibleLookupParams>,
 ) -> Result<Json<ServiceItem>, StatusCode> {
+    let mode = crate::webbible::mode(&state);
+    if let Some(ref reference) = p.r#ref {
+        crate::webbible::ensure(&state, state.db.bibles.web_chapters_for_reference(&id, reference, mode)).await;
+    } else if let (Some(book_id), Some(chapter)) = (p.book_id, p.chapter) {
+        crate::webbible::ensure(&state, state.db.bibles.web_chapters_for_ids(&id, book_id, chapter, mode)).await;
+    }
     let settings = state.get_settings();
     let layout = settings.bible_layout_style;
     let metrics = state.bible_box_metrics();
@@ -354,7 +557,53 @@ async fn lookup_bible(
     } else {
         return Err(StatusCode::BAD_REQUEST);
     };
-    res.ok().flatten().map(Json).ok_or(StatusCode::NOT_FOUND)
+    let item = res.ok().flatten().ok_or(StatusCode::NOT_FOUND)?;
+    if let Some(second) = p.second.as_deref().filter(|s| !s.is_empty() && *s != id) {
+        let keys = crate::db::bibles::item_verse_keys(&item);
+        crate::webbible::ensure(&state, state.db.bibles.web_chapters_parallel(&id, second, &keys, mode)).await;
+        if let Ok(Some(dual)) = state.db.bibles.passage_from_keys_dual(&id, Some(second), &keys, layout, &metrics) {
+            return Ok(Json(dual));
+        }
+    }
+    Ok(Json(item))
+}
+
+#[derive(Deserialize)]
+struct BiblePassageBody {
+    /// `[book_id, chapter, verse]` in display order.
+    verses: Vec<[i64; 3]>,
+    /// Optional second Bible version shown side by side.
+    #[serde(default)]
+    second: Option<String>,
+}
+
+/// Build a passage item from an exact verse list (multi-select, non-contiguous, recent passages),
+/// laid out and split with the current Bible layout style and theme.
+async fn bible_passage(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<BiblePassageBody>,
+) -> Result<Json<ServiceItem>, StatusCode> {
+    if let Some(second) = body.second.as_deref().filter(|s| !s.is_empty()) {
+        let mode = crate::webbible::mode(&state);
+        crate::webbible::ensure(&state, state.db.bibles.web_chapters_parallel(&id, second, &body.verses, mode)).await;
+    }
+    let settings = state.get_settings();
+    let metrics = state.bible_box_metrics();
+    state
+        .db
+        .bibles
+        .passage_from_keys_dual(
+            &id,
+            body.second.as_deref().filter(|s| !s.is_empty()),
+            &body.verses,
+            settings.bible_layout_style,
+            &metrics,
+        )
+        .ok()
+        .flatten()
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn search_bible_text(
@@ -363,6 +612,8 @@ async fn search_bible_text(
     Query(p): Query<SearchParams>,
 ) -> Json<Vec<Slide>> {
     let limit = p.limit.unwrap_or(100).min(200);
+    let mode = crate::webbible::mode(&state);
+    crate::webbible::ensure(&state, state.db.bibles.web_chapters_for_reference(&id, &p.q, mode)).await;
     let list = state
         .db
         .bibles
@@ -407,7 +658,7 @@ async fn create_custom(
     let id = state
         .db
         .custom
-        .create(&req.title, &req.slides, req.credits.as_deref())
+        .create(&req.title, &req.slides, req.credits.as_deref(), req.theme_name.as_deref())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     state
         .db
@@ -672,10 +923,25 @@ async fn mpv_play(
 ) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
     state
         .mpv
-        .play(&req.path, req.loop_file, req.audio_only)
+        .play(&req.path, req.loop_file, req.audio_only, state.get_settings().video_screen)
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(state.broadcast_now()))
+}
+
+/// Download the official mpv build into OpenWorship's folder. The snapshot shows "downloading"
+/// while it runs; the console gets the result from the next broadcast.
+async fn mpv_download(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    let st = Arc::clone(&state);
+    tokio::spawn(async move {
+        if let Err(e) = st.mpv.download().await {
+            tracing::warn!("mpv download failed: {e:#}");
+        }
+        st.broadcast_now();
+    });
+    // Let the "downloading" flag land before answering.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    Json(state.broadcast_now())
 }
 
 async fn mpv_toggle_pause(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
@@ -949,6 +1215,20 @@ async fn get_theme(
         .ok_or(StatusCode::NOT_FOUND)
 }
 
+/// POST /api/themes: create a new theme. Refuses to overwrite an existing one.
+async fn create_theme(
+    State(state): State<Arc<AppState>>,
+    Json(theme): Json<OpenLpTheme>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if state.db.themes.get(theme.name.trim()).is_some() {
+        return Err((
+            StatusCode::CONFLICT,
+            format!("A theme called \"{}\" already exists", theme.name.trim()),
+        ));
+    }
+    save_theme(State(state), Json(theme)).await
+}
+
 async fn save_theme(
     State(state): State<Arc<AppState>>,
     Json(theme): Json<OpenLpTheme>,
@@ -962,11 +1242,21 @@ async fn save_theme(
     Ok(Json(json!({ "theme": saved, "snapshot": snapshot })))
 }
 
+/// PUT /api/themes/{name}: save, renaming first when the theme's name changed (OpenLP's
+/// Rename Theme: songs, custom slides and settings that used the old name follow it).
 async fn save_theme_named(
     State(state): State<Arc<AppState>>,
-    Path(_name): Path<String>,
+    Path(name): Path<String>,
     Json(theme): Json<OpenLpTheme>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    if theme.name.trim() != name.trim() && state.db.themes.get(&name).is_some() {
+        state
+            .db
+            .themes
+            .rename_theme(&name, &theme.name)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        state.theme_renamed(&name, theme.name.trim());
+    }
     save_theme(State(state), Json(theme)).await
 }
 
@@ -1041,11 +1331,31 @@ async fn get_theme_thumb(
     serve_file_asset(state.db.themes.thumb_path(&name)).await
 }
 
+#[derive(Deserialize)]
+struct BgQuery {
+    /// Device pixels the page draws the background across; bigger pictures are scaled down.
+    w: Option<u32>,
+}
+
 async fn get_theme_bg(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
+    Query(q): Query<BgQuery>,
 ) -> impl IntoResponse {
-    serve_file_asset(state.db.themes.bg_path(&name)).await
+    let path = match (state.db.themes.bg_path(&name), q.w) {
+        (Some(p), Some(w)) if is_still_image(&p) => {
+            Some(tokio::task::spawn_blocking(move || crate::bgcache::sized(&p, w)).await.unwrap_or_default())
+        }
+        (p, _) => p,
+    };
+    serve_file_asset(path.filter(|p| !p.as_os_str().is_empty())).await
+}
+
+fn is_still_image(p: &std::path::Path) -> bool {
+    matches!(
+        p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+        Some("jpg" | "jpeg" | "png" | "webp" | "bmp")
+    )
 }
 
 async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {

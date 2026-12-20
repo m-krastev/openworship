@@ -9,6 +9,7 @@ export {
   mdiPlusCircleOutline,
   mdiDeleteOutline,
   mdiPencilOutline,
+  mdiStarOutline,
   mdiContentCopy,
   mdiRefresh,
   mdiUndo,

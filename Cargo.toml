@@ -24,7 +24,12 @@ local-ip-address = "0.6"
 anyhow = "1"
 futures-util = "0.3"
 dirs = "6"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+scraper = "0.22"
+urlencoding = "2"
+sha2 = "0.10"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 
 [dev-dependencies]
 tempfile = "3"
@@ -35,3 +40,14 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
+
+# Picture decoding and scaling run on old church laptops: keep them fast even though the
+# rest of the program is optimised for size.
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3

@@ -40,7 +40,7 @@
     const s = abs % 60;
     const text = `${over ? '-' : ''}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     const level = over ? 'over' : abs < 300 ? 'warn' : 'ok';
-    return { text, level, label: stage.timer_label || 'Таймер' };
+    return { text, level, label: stage.timer_label || t('timer') };
   });
 </script>
 

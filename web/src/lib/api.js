@@ -17,11 +17,12 @@ export const api = {
   state: () => req('/api/state'),
 
   // Songs
-  searchSongs: (q = '', limit = 80) =>
-    req(`/api/songs?q=${encodeURIComponent(q)}&limit=${limit}`),
+  searchSongs: (q = '', limit = 80, mode = 'all') =>
+    req(`/api/songs?q=${encodeURIComponent(q)}&limit=${limit}&mode=${encodeURIComponent(mode)}`),
   getSong: (id, verse_order = '') =>
     req(`/api/songs/${id}${verse_order ? `?verse_order=${encodeURIComponent(verse_order)}` : ''}`),
   getEditableSong: (id) => req(`/api/songs/${id}/edit`),
+  songLibraryMeta: () => req('/api/songs/meta'),
   createSong: (song) => req('/api/songs', { method: 'POST', body: JSON.stringify(song) }),
   updateSong: (id, song) => req(`/api/songs/${id}`, { method: 'PUT', body: JSON.stringify(song) }),
   deleteSong: (id) => fetch(`/api/songs/${id}`, { method: 'DELETE' }),
@@ -34,14 +35,23 @@ export const api = {
   // Bibles
   listBibles: () => req('/api/bibles'),
   listBooks: (bibleId) => req(`/api/bibles/${encodeURIComponent(bibleId)}/books`),
-  lookupBibleRef: (bibleId, ref) =>
-    req(`/api/bibles/${encodeURIComponent(bibleId)}/lookup?ref=${encodeURIComponent(ref)}`),
+  lookupBibleRef: (bibleId, ref, second = '') =>
+    req(
+      `/api/bibles/${encodeURIComponent(bibleId)}/lookup?ref=${encodeURIComponent(ref)}` +
+        (second ? `&second=${encodeURIComponent(second)}` : '')
+    ),
   lookupBibleByIds: (bibleId, book_id, chapter, start_verse, end_verse) => {
     const qs = new URLSearchParams({ book_id: String(book_id), chapter: String(chapter) });
     if (start_verse != null) qs.set('start_verse', String(start_verse));
     if (end_verse != null) qs.set('end_verse', String(end_verse));
     return req(`/api/bibles/${encodeURIComponent(bibleId)}/lookup?${qs.toString()}`);
   },
+  /** Exact verse list `[[book_id, chapter, verse], ...]` -> passage item laid out for the current theme. */
+  biblePassage: (bibleId, verses, second = '') =>
+    req(`/api/bibles/${encodeURIComponent(bibleId)}/passage`, {
+      method: 'POST',
+      body: JSON.stringify({ verses, second: second || null })
+    }),
   searchBibleText: (bibleId, q, limit = 40) =>
     req(`/api/bibles/${encodeURIComponent(bibleId)}/search?q=${encodeURIComponent(q)}&limit=${limit}`),
 
@@ -94,6 +104,22 @@ export const api = {
   serviceMove: (from, to) =>
     req('/api/service/move', { method: 'POST', body: JSON.stringify({ from, to }) }),
   serviceClear: () => req('/api/service/clear', { method: 'POST' }),
+  mediaLibrary: () => req('/api/media/library'),
+  mediaPick: () => req('/api/media/pick', { method: 'POST' }),
+  mediaAdd: (paths) => req('/api/media/add', { method: 'POST', body: JSON.stringify({ paths }) }),
+  mpvDownload: () => req('/api/mpv/download', { method: 'POST' }),
+  // Alerts (OpenLP alerts.sqlite)
+  listAlerts: () => req('/api/alerts'),
+  saveAlert: (id, text) => req('/api/alerts', { method: 'POST', body: JSON.stringify({ id, text }) }),
+  deleteAlert: (id) => fetch(`/api/alerts/${id}`, { method: 'DELETE' }),
+  showAlert: (text) => req('/api/alerts/show', { method: 'POST', body: JSON.stringify({ text }) }),
+  serviceMarkSaved: () => req('/api/service/mark-saved', { method: 'POST' }),
+  /** Open an OpenLP .osz; replaces the service (or appends with mode='append'). */
+  importOsz: async (file, mode = 'replace') => {
+    const res = await fetch(`/api/service/import-osz?mode=${mode}`, { method: 'POST', body: file });
+    if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+    return res.json();
+  },
   serviceSelect: (index, live = false) =>
     req(`/api/service/${index}/select`, { method: 'POST', body: JSON.stringify({ live }) }),
   serviceNotes: (index, notes) =>
@@ -152,7 +178,11 @@ export const api = {
   // OpenLP Themes & Persistent Settings
   listThemes: () => req('/api/themes'),
   getTheme: (name) => req(`/api/themes/${encodeURIComponent(name)}`),
-  saveTheme: (theme) => req('/api/themes', { method: 'POST', body: JSON.stringify(theme) }),
+  /** Create a new theme (fails if one with that name exists). */
+  createTheme: (theme) => req('/api/themes', { method: 'POST', body: JSON.stringify(theme) }),
+  /** Save an existing theme; renames it if `theme.name` differs from `name`. */
+  updateTheme: (name, theme) =>
+    req(`/api/themes/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(theme) }),
   duplicateTheme: (name, new_name) =>
     req(`/api/themes/${encodeURIComponent(name)}/duplicate`, {
       method: 'POST',

@@ -1,0 +1,74 @@
+//! A native "open files" dialog on the computer running OpenWorship. The browser can't give a
+//! web page real file paths, and mpv needs them, so the server shows the system dialog itself:
+//! AppleScript on macOS, Windows Forms through PowerShell on Windows, zenity/kdialog on Linux.
+
+use anyhow::{Result, anyhow};
+use tokio::process::Command;
+
+/// File extensions offered in the media dialog (what OpenLP's media plugin accepts, roughly).
+pub const MEDIA_EXTENSIONS: &[&str] = &[
+    "mp4", "m4v", "mov", "mkv", "avi", "wmv", "webm", "mpg", "mpeg", "ts", "flv", "3gp", "ogv", "mp3", "wav", "ogg",
+    "oga", "flac", "m4a", "aac", "wma", "opus",
+];
+
+/// Show the dialog and return the chosen files; an empty list when it was cancelled.
+pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>> {
+    let output = if cfg!(target_os = "macos") {
+        let types = extensions.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(", ");
+        let script = format!(
+            "activate\n\
+             set picked to choose file with prompt \"{}\" of type {{{types}}} with multiple selections allowed\n\
+             set out to \"\"\n\
+             repeat with f in picked\n\
+               set out to out & POSIX path of f & linefeed\n\
+             end repeat\n\
+             return out",
+            title.replace('"', "'")
+        );
+        Command::new("osascript").arg("-e").arg(script).output().await?
+    } else if cfg!(windows) {
+        let filter = extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+        let script = format!(
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n\
+             Add-Type -AssemblyName System.Windows.Forms\n\
+             $owner = New-Object System.Windows.Forms.Form -Property @{{TopMost = $true}}\n\
+             $d = New-Object System.Windows.Forms.OpenFileDialog\n\
+             $d.Title = '{}'\n\
+             $d.Filter = 'Media|{filter}|All files|*.*'\n\
+             $d.Multiselect = $true\n\
+             if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ $d.FileNames -join \"`n\" }}",
+            title.replace('\'', "''")
+        );
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-STA", "-NonInteractive", "-Command", &script]);
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flashes up
+        cmd.output().await?
+    } else {
+        let zenity = Command::new("zenity")
+            .args(["--file-selection", "--multiple", "--separator=\n", &format!("--title={title}")])
+            .output()
+            .await;
+        match zenity {
+            Ok(o) => o,
+            Err(_) => Command::new("kdialog")
+                .args(["--getopenfilename", "--multiple", "--separate-output", ".", "--title", title])
+                .output()
+                .await
+                .map_err(|_| anyhow!("no file dialog found (install zenity or kdialog)"))?,
+        }
+    };
+    if !output.status.success() {
+        // Cancel: AppleScript error -128, zenity/kdialog exit 1, PowerShell prints nothing.
+        let err = String::from_utf8_lossy(&output.stderr);
+        if err.contains("-128") || output.status.code() == Some(1) {
+            return Ok(Vec::new());
+        }
+        return Err(anyhow!("file dialog failed: {}", err.trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
+}

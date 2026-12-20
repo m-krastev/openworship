@@ -49,7 +49,14 @@ pub struct BibleVerseRef {
     pub book_id: i64,
     pub book_name: String,
     pub chapter: i64,
+    /// Last verse shown on this slide.
     pub verse: i64,
+    /// First verse shown on this slide (same chapter). `None` means the slide holds only `verse`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_verse: Option<i64>,
+    /// Second Bible version shown alongside (OpenLP "Second" Bible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_bible_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +74,9 @@ pub struct Slide {
     pub footer: Option<String>,
     pub verse_ref: Option<String>,
     pub bible_meta: Option<BibleVerseRef>,
+    /// Parallel text from a second Bible version (OpenLP "Second" Bible), shown side by side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +154,22 @@ pub struct PropsLayer {
     pub countdown_target: Option<String>,
     pub countdown_label: String,
     pub alert_text: Option<String>,
+}
+
+fn default_alert_location() -> String {
+    "bottom".to_string()
+}
+fn default_alert_timeout() -> u64 {
+    5
+}
+fn default_alert_bg() -> String {
+    "#660000".to_string()
+}
+fn default_alert_fg() -> String {
+    "#ffffff".to_string()
+}
+fn default_alert_size() -> u32 {
+    40
 }
 
 impl Default for PropsLayer {
@@ -230,6 +256,10 @@ pub struct RecentPassage {
     pub chapter: i64,
     pub start_verse: i64,
     pub end_verse: i64,
+    /// Exact verses of the passage as `[book_id, chapter, verse]`, so non-contiguous and
+    /// multi-chapter passages reopen exactly as they were.
+    #[serde(default)]
+    pub verses: Vec<[i64; 3]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -243,6 +273,18 @@ pub struct MpvStatus {
     pub volume: f64,
     pub loop_file: bool,
     pub muted: bool,
+    /// The mpv program in use (bundled next to OpenWorship, downloaded, or installed).
+    #[serde(default)]
+    pub path: Option<String>,
+    /// mpv can be downloaded from inside OpenWorship on this platform (Windows, macOS).
+    #[serde(default)]
+    pub downloadable: bool,
+    /// A download of mpv is running.
+    #[serde(default)]
+    pub downloading: bool,
+    /// Why the last mpv download failed.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 impl Default for MpvStatus {
@@ -257,6 +299,10 @@ impl Default for MpvStatus {
             volume: 100.0,
             loop_file: false,
             muted: false,
+            path: None,
+            downloadable: false,
+            downloading: false,
+            error: None,
         }
     }
 }
@@ -270,6 +316,9 @@ pub struct SongSummary {
     pub theme_name: Option<String>,
     pub verse_order: String,
     pub snippet: String,
+    /// "Песнарка #12, Песни #4" (OpenLP songbook entries)
+    #[serde(default)]
+    pub songbooks: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -279,6 +328,10 @@ pub struct BibleInfo {
     pub file_name: String,
     pub book_count: usize,
     pub verse_count: usize,
+    /// Set for OpenLP web Bibles (BibleGateway, BibleServer, Crosswalk...). OpenLP downloads
+    /// their chapters on demand, so the database only holds chapters someone already opened.
+    #[serde(default)]
+    pub download_source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -395,6 +448,21 @@ pub enum BibleLayoutStyle {
     Continuous,
 }
 
+/// What to do with OpenLP web Bibles (BibleGateway, BibleServer, Crosswalk), whose databases
+/// only hold the chapters that were already downloaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebBibleMode {
+    /// Download a missing chapter once and keep it in the Bible database (what OpenLP does).
+    #[default]
+    Keep,
+    /// Download each chapter again the first time it is used after start-up, so text revisions
+    /// on the website show up; the saved copy is used when there is no internet.
+    Refresh,
+    /// Never go online; use only what is already in the database.
+    Off,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default = "default_lang")]
@@ -417,6 +485,12 @@ pub struct AppSettings {
     pub bible_theme: Option<String>,
     #[serde(default)]
     pub bible_layout_style: BibleLayoutStyle,
+    #[serde(default)]
+    pub web_bible_mode: WebBibleMode,
+    /// Screen number (1 = main screen) where mpv shows videos fullscreen; the projector is
+    /// usually screen 2. mpv uses the main screen when the number doesn't exist.
+    #[serde(default = "default_video_screen")]
+    pub video_screen: u32,
     #[serde(default = "default_true")]
     pub song_usage_tracking: bool,
     #[serde(default)]
@@ -434,10 +508,25 @@ pub struct AppSettings {
     pub show_service: bool,
     #[serde(default = "default_true")]
     pub show_themes: bool,
+    /// OpenLP Alerts settings: where the alert shows, how long (0 = until cleared) and its look.
+    #[serde(default = "default_alert_location")]
+    pub alert_location: String,
+    #[serde(default = "default_alert_timeout")]
+    pub alert_timeout_secs: u64,
+    #[serde(default = "default_alert_bg")]
+    pub alert_background_color: String,
+    #[serde(default = "default_alert_fg")]
+    pub alert_font_color: String,
+    #[serde(default = "default_alert_size")]
+    pub alert_font_size: u32,
 }
 
 fn default_lang() -> String {
     "en".to_string()
+}
+
+fn default_video_screen() -> u32 {
+    2
 }
 
 fn default_true() -> bool {
@@ -457,6 +546,8 @@ impl Default for AppSettings {
             default_bible_id: None,
             bible_theme: None,
             bible_layout_style: BibleLayoutStyle::VersePerSlide,
+            web_bible_mode: WebBibleMode::Keep,
+            video_screen: 2,
             song_usage_tracking: true,
             stage_show_chords: false,
             custom_format_tags: Vec::new(),
@@ -465,6 +556,11 @@ impl Default for AppSettings {
             show_live: true,
             show_service: true,
             show_themes: true,
+            alert_location: default_alert_location(),
+            alert_timeout_secs: default_alert_timeout(),
+            alert_background_color: default_alert_bg(),
+            alert_font_color: default_alert_fg(),
+            alert_font_size: default_alert_size(),
         }
     }
 }
@@ -474,6 +570,8 @@ pub struct EditableVerse {
     pub verse_type: String,
     pub label: String,
     pub raw_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -496,6 +594,31 @@ pub struct EditableSong {
     pub verses: Vec<EditableVerse>,
     #[serde(default)]
     pub arrangements: Vec<SongArrangement>,
+    /// OpenLP author type per entry of `authors` ("", "words", "music", "words+music",
+    /// "translation"). Missing entries keep whatever role the author already had.
+    #[serde(default)]
+    pub author_types: Vec<String>,
+    /// Songbook entries. `None` (an older client) leaves the song's songbooks untouched.
+    #[serde(default)]
+    pub songbooks: Option<Vec<SongbookEntry>>,
+    /// Topic names. `None` leaves the song's topics untouched.
+    #[serde(default)]
+    pub topics: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SongbookEntry {
+    pub name: String,
+    #[serde(default)]
+    pub entry: String,
+}
+
+/// Existing authors, topics and songbooks, for the song editor's pickers.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SongLibraryMeta {
+    pub authors: Vec<String>,
+    pub topics: Vec<String>,
+    pub songbooks: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -519,6 +642,8 @@ pub struct AppSnapshot {
     pub layers: LayersState,
     pub preview: SlideLayer,
     pub service: Vec<ServiceItem>,
+    #[serde(default)]
+    pub service_modified: bool,
     pub active_service_index: Option<usize>,
     pub stage: StageState,
     pub macros: Vec<MacroDef>,

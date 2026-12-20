@@ -23,9 +23,13 @@ struct PersistedState {
     all_caps: bool,
     #[serde(default)]
     settings: AppSettings,
+    #[serde(default)]
+    service_modified: bool,
 }
 
 struct InnerState {
+    /// The service changed since it was last opened or saved (OpenLP's "*" in the title bar).
+    service_modified: bool,
     version: u64,
     layers: LayersState,
     preview: SlideLayer,
@@ -47,6 +51,8 @@ pub struct AppState {
     state_file: PathBuf,
     inner: Mutex<InnerState>,
     loop_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Bumped by every alert so an older alert's timer never clears a newer one.
+    alert_seq: std::sync::atomic::AtomicU64,
     tx: broadcast::Sender<AppSnapshot>,
 }
 
@@ -73,6 +79,7 @@ impl AppState {
             let mut stage = p.stage;
             stage.show_chords = settings.stage_show_chords;
             InnerState {
+                service_modified: p.service_modified,
                 version: 1,
                 layers: p.layers,
                 preview: SlideLayer::default(),
@@ -94,6 +101,7 @@ impl AppState {
             let mut stage = StageState::default();
             stage.show_chords = settings.stage_show_chords;
             InnerState {
+                service_modified: false,
                 version: 1,
                 layers: LayersState::default(),
                 preview: SlideLayer::default(),
@@ -108,6 +116,7 @@ impl AppState {
             }
         };
 
+        db.bibles.set_preferred(inner.settings.default_bible_id.clone());
         Arc::new(Self {
             db,
             mpv,
@@ -116,6 +125,7 @@ impl AppState {
             state_file,
             inner: Mutex::new(inner),
             loop_task: Mutex::new(None),
+            alert_seq: std::sync::atomic::AtomicU64::new(0),
             tx,
         })
     }
@@ -129,36 +139,22 @@ impl AppState {
         self.build_snapshot(&guard)
     }
 
+    /// Theme for an item, OpenLP order: at Song level an item's own theme wins, then the
+    /// Bible Theme for Bible items, then the global default. At Global level item themes are
+    /// ignored (the Bible Theme still applies to Bible items).
     fn resolve_theme(&self, item: Option<&ServiceItem>, settings: &AppSettings) -> Option<OpenLpTheme> {
-        // Dedicated Bible Theme (matching OpenLP Settings -> Bibles -> Bible Theme)
-        if let Some(it) = item {
-            if it.kind == ServiceItemKind::Bible {
-                if let Some(name) = settings.bible_theme.as_deref() {
-                    if let Some(t) = self.db.themes.get(name) {
-                        return Some(t);
-                    }
-                }
+        let named = |name: Option<&str>| name.and_then(|n| self.db.themes.get(n));
+        if settings.theme_level == ThemeLevel::Song {
+            if let Some(t) = named(item.and_then(|i| i.theme_name.as_deref())) {
+                return Some(t);
             }
         }
-        match settings.theme_level {
-            ThemeLevel::Global => {
-                if let Some(name) = settings.default_theme.as_deref() {
-                    return self.db.themes.get(name);
-                }
-                None
-            }
-            ThemeLevel::Song => {
-                if let Some(name) = item.and_then(|i| i.theme_name.as_deref()) {
-                    if let Some(t) = self.db.themes.get(name) {
-                        return Some(t);
-                    }
-                }
-                if let Some(name) = settings.default_theme.as_deref() {
-                    return self.db.themes.get(name);
-                }
-                None
+        if item.is_some_and(|i| i.kind == ServiceItemKind::Bible) {
+            if let Some(t) = named(settings.bible_theme.as_deref()) {
+                return Some(t);
             }
         }
+        named(settings.default_theme.as_deref())
     }
 
     /// Compute exact 1920×1080 text-box metrics for the currently active Bible theme & settings.
@@ -177,7 +173,6 @@ impl AppState {
         crate::db::bibles::SlideBoxMetrics::from_theme(
             theme.as_ref(),
             settings.all_caps,
-            settings.show_bible_ref_header,
         )
     }
 
@@ -195,6 +190,7 @@ impl AppState {
             layers: st.layers.clone(),
             preview: st.preview.clone(),
             service: st.service.clone(),
+            service_modified: st.service_modified,
             active_service_index: st.active_service_index,
             stage: st.stage.clone(),
             macros: st.macros.clone(),
@@ -226,6 +222,7 @@ impl AppState {
             default_theme: st.settings.default_theme.clone(),
             all_caps: st.settings.all_caps,
             settings: st.settings.clone(),
+            service_modified: st.service_modified,
         };
         if let Ok(json) = serde_json::to_string_pretty(&persisted) {
             let tmp = self.state_file.with_extension("json.tmp");
@@ -276,7 +273,8 @@ impl AppState {
         let rec = RecentPassage {
             bible_id: first.bible_id.clone(),
             bible_name: first.bible_name.clone(),
-            reference: item.title.clone(),
+            reference: crate::db::bibles::item_passage_title(item).unwrap_or_else(|| item.title.clone()),
+            verses: crate::db::bibles::item_verse_keys(item),
             book_id: first.book_id,
             book_name: first.book_name.clone(),
             chapter: first.chapter,
@@ -319,6 +317,7 @@ impl AppState {
         let idx = slide_index.min(item.slides.len().saturating_sub(1));
         Self::record_recent_passage(&mut st, &item);
         self.maybe_log_song_usage(&st, &item);
+        self.start_media_if_needed(&item, st.settings.video_screen);
         st.layers.slide = SlideLayer {
             item: Some(item),
             slide_index: idx,
@@ -338,6 +337,7 @@ impl AppState {
             let idx = st.preview.slide_index;
             Self::push_undo(&mut st);
             self.maybe_log_song_usage(&st, &item);
+            self.start_media_if_needed(&item, st.settings.video_screen);
             st.layers.slide = SlideLayer {
                 item: Some(item),
                 slide_index: idx,
@@ -403,20 +403,11 @@ impl AppState {
                 stepped = true;
             } else if item.kind == ServiceItemKind::Bible && seamless {
                 if let Some(meta) = item.slides.last().and_then(|s| s.bible_meta.clone()) {
-                    if let Ok(Some(next_slide)) = self.db.bibles.step_verse(&meta, 1) {
+                    if let Ok(Some(mut next_slide)) = self.db.bibles.step_verse(&meta, 1) {
+                        self.attach_second_version(&meta, &mut next_slide);
                         item.slides.push(next_slide);
-                        if let (Some(f), Some(l)) = (
-                            item.slides.first().and_then(|s| s.bible_meta.as_ref()),
-                            item.slides.last().and_then(|s| s.bible_meta.as_ref()),
-                        ) {
-                            if f.book_id == l.book_id && f.chapter == l.chapter {
-                                item.title = format!("{} {}:{}-{}", f.book_name, f.chapter, f.verse, l.verse);
-                            } else {
-                                item.title = format!(
-                                    "{} {}:{} – {} {}:{}",
-                                    f.book_name, f.chapter, f.verse, l.book_name, l.chapter, l.verse
-                                );
-                            }
+                        if let Some(t) = crate::db::bibles::item_passage_title(item) {
+                            item.title = t;
                         }
                         st.layers.slide.slide_index = item.slides.len() - 1;
                         stepped = true;
@@ -447,8 +438,12 @@ impl AppState {
                 stepped = true;
             } else if item.kind == ServiceItemKind::Bible && seamless {
                 if let Some(meta) = item.slides.first().and_then(|s| s.bible_meta.clone()) {
-                    if let Ok(Some(prev_slide)) = self.db.bibles.step_verse(&meta, -1) {
+                    if let Ok(Some(mut prev_slide)) = self.db.bibles.step_verse(&meta, -1) {
+                        self.attach_second_version(&meta, &mut prev_slide);
                         item.slides.insert(0, prev_slide);
+                        if let Some(t) = crate::db::bibles::item_passage_title(item) {
+                            item.title = t;
+                        }
                         st.layers.slide.slide_index = 0;
                         stepped = true;
                     }
@@ -530,35 +525,53 @@ impl AppState {
         self.commit(&mut st)
     }
 
+    /// In dual-Bible mode, give a stepped-to verse its second-version text too.
+    fn attach_second_version(&self, from: &crate::model::BibleVerseRef, slide: &mut crate::model::Slide) {
+        let Some(second_id) = from.second_bible_id.clone() else {
+            return;
+        };
+        if let Some(m) = slide.bible_meta.as_mut() {
+            m.second_bible_id = Some(second_id);
+            let m = m.clone();
+            slide.second_text = Some(self.db.bibles.second_text_for(&m).unwrap_or_default());
+        }
+    }
+
+    /// Re-flow a Bible item for the current theme/layout from the exact verses it already
+    /// shows, so a passage never gains or loses verses when settings change.
     fn repaginate_bible_item(&self, item: &mut ServiceItem, settings: &AppSettings) {
         if item.kind != ServiceItemKind::Bible {
             return;
         }
-        let (Some(first), Some(last)) = (
-            item.slides.first().and_then(|s| s.bible_meta.clone()),
-            item.slides.last().and_then(|s| s.bible_meta.clone()),
-        ) else {
+        let Some(bible_id) = item
+            .slides
+            .iter()
+            .find_map(|s| s.bible_meta.as_ref().map(|m| m.bible_id.clone()))
+        else {
             return;
         };
-        if first.book_id != last.book_id || first.chapter != last.chapter {
+        let keys = crate::db::bibles::item_verse_keys(item);
+        if keys.is_empty() {
             return;
         }
+        let second_id = item
+            .slides
+            .iter()
+            .find_map(|s| s.bible_meta.as_ref().and_then(|m| m.second_bible_id.clone()));
         let theme = self.resolve_theme(Some(item), settings);
         let metrics = crate::db::bibles::SlideBoxMetrics::from_theme(
             theme.as_ref(),
             settings.all_caps,
-            settings.show_bible_ref_header,
         );
-        if let Ok(Some(fresh)) = self.db.bibles.lookup_by_ids(
-            &first.bible_id,
-            first.book_id,
-            first.chapter,
-            Some(first.verse),
-            Some(last.verse),
+        if let Ok(Some(fresh)) = self.db.bibles.passage_from_keys_dual(
+            &bible_id,
+            second_id.as_deref(),
+            &keys,
             settings.bible_layout_style,
             &metrics,
         ) {
             item.slides = fresh.slides;
+            item.title = fresh.title;
         }
     }
 
@@ -584,6 +597,78 @@ impl AppState {
         }
     }
 
+    /// A media item going Live starts playing in mpv (OpenLP's media items play when sent live).
+    fn start_media_if_needed(&self, item: &ServiceItem, screen: u32) {
+        if item.kind != ServiceItemKind::Media {
+            return;
+        }
+        if let Some(path) = item.media_path.clone().filter(|p| !p.is_empty()) {
+            let mpv = Arc::clone(&self.mpv);
+            let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            let audio_only = matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "wma" | "opus");
+            tokio::spawn(async move {
+                if let Err(e) = mpv.play(&path, false, audio_only, screen).await {
+                    tracing::warn!("Could not play {}: {}", path, e);
+                }
+            });
+        }
+    }
+
+    /// Show an alert on the projector (OpenLP Alerts). It clears itself after the configured
+    /// timeout; `None` clears it now.
+    pub fn show_alert(self: &Arc<Self>, text: Option<String>) -> AppSnapshot {
+        use std::sync::atomic::Ordering;
+        let seq = self.alert_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let (snap, timeout) = {
+            let mut st = self.inner.lock().unwrap();
+            st.layers.props.alert_text = text.clone().filter(|t| !t.trim().is_empty());
+            (self.commit(&mut st), st.settings.alert_timeout_secs)
+        };
+        if text.is_some() && timeout > 0 {
+            let me = Arc::clone(self);
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(timeout)).await;
+                if me.alert_seq.load(Ordering::SeqCst) == seq {
+                    let mut st = me.inner.lock().unwrap();
+                    st.layers.props.alert_text = None;
+                    me.commit(&mut st);
+                }
+            });
+        }
+        snap
+    }
+
+    /// The service was saved to a file.
+    pub fn mark_service_saved(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.service_modified = false;
+        self.commit(&mut st)
+    }
+
+    /// A theme was renamed: follow it everywhere the old name was used.
+    pub fn theme_renamed(&self, old: &str, new: &str) {
+        let _ = self.db.songs.rename_theme_refs(old, new);
+        let _ = self.db.custom.rename_theme_refs(old, new);
+        let mut st = self.inner.lock().unwrap();
+        let rename = |slot: &mut Option<String>| {
+            if slot.as_deref() == Some(old) {
+                *slot = Some(new.to_string());
+            }
+        };
+        rename(&mut st.settings.default_theme);
+        rename(&mut st.settings.bible_theme);
+        if let Some(item) = st.layers.slide.item.as_mut() {
+            rename(&mut item.theme_name);
+        }
+        if let Some(item) = st.preview.item.as_mut() {
+            rename(&mut item.theme_name);
+        }
+        for item in &mut st.service {
+            rename(&mut item.theme_name);
+        }
+        self.commit(&mut st);
+    }
+
     pub fn set_default_theme(&self, theme_name: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.default_theme = theme_name.filter(|s| !s.trim().is_empty());
@@ -605,6 +690,7 @@ impl AppState {
     pub fn update_settings(&self, settings: AppSettings) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.stage.show_chords = settings.stage_show_chords;
+        self.db.bibles.set_preferred(settings.default_bible_id.clone());
         st.settings = settings;
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
@@ -684,6 +770,7 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         Self::record_recent_passage(&mut st, &item);
         st.service.push(item);
+        st.service_modified = true;
         self.commit(&mut st)
     }
 
@@ -697,6 +784,7 @@ impl AppState {
                 st.active_service_index = Some(active + 1);
             }
         }
+        st.service_modified = true;
         self.commit(&mut st)
     }
 
@@ -728,6 +816,9 @@ impl AppState {
             }
             _ => {}
         }
+        if target == "service" {
+            st.service_modified = true;
+        }
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
@@ -744,6 +835,7 @@ impl AppState {
                 }
             }
         }
+        st.service_modified = true;
         self.commit(&mut st)
     }
 
@@ -756,6 +848,7 @@ impl AppState {
                 st.active_service_index = Some(to);
             }
         }
+        st.service_modified = true;
         self.commit(&mut st)
     }
 
@@ -763,6 +856,7 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         st.service.clear();
         st.active_service_index = None;
+        st.service_modified = false;
         self.commit(&mut st)
     }
 
@@ -774,6 +868,8 @@ impl AppState {
         } else {
             st.service.extend(items);
         }
+        // Opening a file replaces the service (clean); appending to one modifies it.
+        st.service_modified = !replace;
         self.commit(&mut st)
     }
 
@@ -782,6 +878,7 @@ impl AppState {
         if let Some(item) = st.service.get_mut(index) {
             item.notes = notes;
         }
+        st.service_modified = true;
         self.commit(&mut st)
     }
 

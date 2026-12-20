@@ -18,10 +18,47 @@ cargo run --release -- --data-dir "/path/to/openlp/Data" --port 4317
 ```
 If `--data-dir` is omitted, OpenWorship auto-detects your local OpenLP `Data` folder.
 
+### Packages with mpv bundled
+Video and audio play through [mpv](https://mpv.io). The packaging scripts build OpenWorship and put the official
+mpv release (checked against its SHA-256) next to it:
+
+```bash
+scripts/package.sh                                        # macOS -> dist/openworship-darwin-<arch>/
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # Windows -> dist\openworship-windows-<arch>\
+```
+
+OpenWorship looks for mpv next to its own program first, then in the copy it downloads itself (Media tab →
+Download mpv, kept in the user's app-data folder), then the usual install folders and `PATH`; `OPENWORSHIP_MPV`
+overrides all of these. Linux uses the system mpv (`apt install mpv`). Videos open fullscreen on the screen set in
+Settings → General → Video screen.
+
 ## Live Hotkeys (`/control`)
-- `Ctrl/Cmd + K` — Omni-Search Command Palette (`Enter` = Preview, `Shift+Enter` = Live)
-- `←` / `→` or `Space` — Previous / Next slide (with seamless Bible verse stepping)
-- `1`–`9` — Jump to Verse 1–9 (`V1`–`V9`)
-- `C` — Jump to Chorus · `B` — Jump to Bridge
-- `X` — Toggle Black Screen · `L` — Toggle Theme/Logo
-- `Ctrl/Cmd + Z` — Live Undo
+Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt held, so copy/paste can't change the projector.
+
+- `→` `↓` `PageDown` `Space` — Next slide (with seamless Bible verse stepping) · `←` `↑` `PageUp` — Previous slide
+  (`PageUp`/`PageDown` are what USB presentation clickers send)
+- `Shift` + any of those — Next / previous service item (goes live)
+- `Enter` — Send Preview to Live
+- `1`–`9` — Jump to Verse 1–9 · `C` — Chorus · `B` — Bridge
+- `X` or `.` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (hides the output)
+- `Delete` — Remove the selected service item
+- `F7` — Alerts · `Ctrl/Cmd + K` — Omni-search · `Ctrl/Cmd + Z` — Live undo
+- `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + ,` — Settings
+- `Esc` closes menus only; editors close with Cancel and ask before discarding changes.
+
+## OpenLP compatibility
+- **Songs**: search by entire song, title, lyrics, author, songbook (`Песнарка 12` or `12`), topic, CCLI, copyright, theme.
+  Saving keeps author roles, songbooks, topics, verse `lang` and OpenLP's exact lyrics XML (an unchanged save is byte-identical).
+- **Bibles**: OpenLP references (`Йоан 3:16-18,20`, `Йоан 3:36-4:2`, `Псалм 23-24`, `Ис 9:6`) or word search in one box,
+  a Second version shown side by side, and "Keep results" (OpenLP's lock) to build a list from several searches. OpenLP web Bibles
+  (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the
+  Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
+  text) or turn downloading off.
+- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does).
+- **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
+- **Alerts**: OpenLP's saved alerts (`alerts.sqlite`), `<>` parameter, location, colours and auto-hide timeout.
+- **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
+  adds to the same library; media service items play when sent live, fullscreen on the video screen.
+- **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
+
+Not yet: Images and Presentations tabs, OpenLP 2.x XML themes, OpenLP 2 (`.osd`) service files.

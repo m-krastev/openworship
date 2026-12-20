@@ -4,8 +4,11 @@ use rusqlite::{Connection, OpenFlags, params};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::model::{EditableSong, EditableVerse, ServiceItem, ServiceItemKind, SongArrangement, SongSummary};
-use crate::xml::{ParsedVerse, build_song_slides, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
+use crate::model::{
+    EditableSong, EditableVerse, ServiceItem, ServiceItemKind, SongArrangement, SongLibraryMeta, SongSummary,
+    SongbookEntry,
+};
+use crate::xml::{ParsedVerse, build_song_slides, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
 use std::collections::HashMap;
 
 pub struct SongStore {
@@ -39,7 +42,21 @@ impl SongStore {
                 theme_name TEXT,
                 verse_order TEXT NOT NULL,
                 snippet TEXT NOT NULL,
-                search_blob TEXT NOT NULL
+                search_blob TEXT NOT NULL,
+                title_lc TEXT NOT NULL DEFAULT '',
+                lyrics_lc TEXT NOT NULL DEFAULT '',
+                authors_lc TEXT NOT NULL DEFAULT '',
+                topics_lc TEXT NOT NULL DEFAULT '',
+                ccli TEXT NOT NULL DEFAULT '',
+                copyright_lc TEXT NOT NULL DEFAULT '',
+                theme_lc TEXT NOT NULL DEFAULT '',
+                songbooks TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE songs_books_idx (
+                song_id INTEGER NOT NULL,
+                book_lc TEXT NOT NULL,
+                book_name TEXT NOT NULL,
+                entry TEXT NOT NULL
             );",
         )?;
 
@@ -78,15 +95,40 @@ impl SongStore {
                         FROM authors_songs asg
                         JOIN authors a ON a.id = asg.author_id
                         WHERE asg.song_id = s.id
-                    ), '') AS authors
+                    ), '') AS authors,
+                    COALESCE((
+                        SELECT GROUP_CONCAT(t.name, ', ')
+                        FROM songs_topics st
+                        JOIN topics t ON t.id = st.topic_id
+                        WHERE st.song_id = s.id
+                    ), '') AS topics,
+                    COALESCE(s.ccli_number, ''),
+                    COALESCE(s.copyright, '')
              FROM songs s
+             WHERE COALESCE(s.\"temporary\", 0) = 0
              ORDER BY s.title COLLATE NOCASE",
         )?;
+        // Songbook entries (OpenLP 2.4+ schema). Older databases have song_book_id/song_number
+        // on the songs table instead; fall back to that when songs_songbooks is missing.
+        let mut books_by_song: HashMap<i64, Vec<(String, String)>> = HashMap::new();
+        let book_sql = if table_exists(&disk, "songs_songbooks") {
+            "SELECT ss.song_id, b.name, COALESCE(ss.entry, '') FROM songs_songbooks ss JOIN song_books b ON b.id = ss.songbook_id"
+        } else {
+            "SELECT s.id, b.name, COALESCE(s.song_number, '') FROM songs s JOIN song_books b ON b.id = s.song_book_id"
+        };
+        if let Ok(mut bstmt) = disk.prepare(book_sql) {
+            if let Ok(rows) = bstmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))) {
+                for (sid, name, entry) in rows.filter_map(|r| r.ok()) {
+                    books_by_song.entry(sid).or_default().push((name, entry));
+                }
+            }
+        }
 
         let mut fts = self.fts.lock().unwrap();
         let tx = fts.transaction()?;
         tx.execute("DELETE FROM songs_fts", [])?;
         tx.execute("DELETE FROM songs_meta", [])?;
+        tx.execute("DELETE FROM songs_books_idx", [])?;
 
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
@@ -97,6 +139,15 @@ impl SongStore {
             let verse_order: String = row.get(4)?;
             let theme_name: Option<String> = row.get(5)?;
             let authors: String = row.get(6)?;
+            let topics: String = row.get(7)?;
+            let ccli: String = row.get(8)?;
+            let copyright: String = row.get(9)?;
+            let books = books_by_song.remove(&id).unwrap_or_default();
+            let songbooks = books
+                .iter()
+                .map(|(n, e)| if e.trim().is_empty() { n.clone() } else { format!("{} #{}", n, e.trim()) })
+                .collect::<Vec<_>>()
+                .join(", ");
 
             let verses = parse_openlp_xml(&lyrics_xml);
             let plain_lyrics: String = verses
@@ -126,13 +177,98 @@ impl SongStore {
                 params![id, title, alt_str, authors, plain_lyrics],
             )?;
             tx.execute(
-                "INSERT INTO songs_meta (song_id, title, alternate_title, authors, theme_name, verse_order, snippet, search_blob)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![id, title, alternate_title, authors, theme_name, verse_order, snippet, search_blob],
+                "INSERT INTO songs_meta (song_id, title, alternate_title, authors, theme_name, verse_order, snippet, search_blob,
+                                         title_lc, lyrics_lc, authors_lc, topics_lc, ccli, copyright_lc, theme_lc, songbooks)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                params![
+                    id,
+                    title,
+                    alternate_title,
+                    authors,
+                    theme_name,
+                    verse_order,
+                    snippet,
+                    search_blob,
+                    format!("{} {}", title.to_lowercase(), alt_str.to_lowercase()),
+                    plain_lyrics.to_lowercase(),
+                    authors.to_lowercase(),
+                    topics.to_lowercase(),
+                    ccli.trim(),
+                    copyright.to_lowercase(),
+                    theme_name.as_deref().unwrap_or("").to_lowercase(),
+                    songbooks
+                ],
             )?;
+            for (name, entry) in &books {
+                tx.execute(
+                    "INSERT INTO songs_books_idx (song_id, book_lc, book_name, entry) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, name.to_lowercase(), name, entry.trim()],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Search by one OpenLP search type: "all" (entire song), "title", "lyrics", "author",
+    /// "topic", "songbook" ("Песнарка 12" or just "12"), "ccli", "copyright", "theme".
+    pub fn search_mode(&self, query: &str, mode: &str, limit: usize) -> Result<Vec<SongSummary>> {
+        let q = query.trim();
+        if q.is_empty() || mode.is_empty() || mode == "all" {
+            return self.search(q, limit);
+        }
+        let fts = self.fts.lock().unwrap();
+        const COLS: &str = "m.song_id, m.title, m.alternate_title, m.authors, m.theme_name, m.verse_order, m.snippet, m.songbooks";
+        if mode == "songbook" {
+            // Trailing number = entry; the rest narrows the book name.
+            let (name_part, entry_part) = match q.rsplit_once(|c: char| c.is_whitespace() || c == '#') {
+                Some((n, e)) if e.chars().all(|c| c.is_ascii_digit()) && !e.is_empty() => (n.trim(), e),
+                _ if q.chars().all(|c| c.is_ascii_digit()) => ("", q),
+                _ => (q, ""),
+            };
+            let sql = format!(
+                "SELECT DISTINCT {COLS}, b.book_name, b.entry FROM songs_books_idx b JOIN songs_meta m ON m.song_id = b.song_id
+                 WHERE b.book_lc LIKE ?1 AND (?2 = '' OR b.entry = ?2 OR b.entry LIKE ?2 || '%')
+                 ORDER BY CASE WHEN b.entry = ?2 THEN 0 ELSE 1 END, b.book_name, CAST(b.entry AS INTEGER), b.entry, m.title COLLATE NOCASE
+                 LIMIT ?3"
+            );
+            let mut stmt = fts.prepare(&sql)?;
+            let rows = stmt
+                .query_map(params![format!("%{}%", name_part.to_lowercase()), entry_part, limit as i64], |r| {
+                    let mut sm = map_summary(r)?;
+                    let book: String = r.get(8)?;
+                    let entry: String = r.get(9)?;
+                    sm.songbooks = if entry.is_empty() { book } else { format!("{} #{}", book, entry) };
+                    Ok(sm)
+                })?
+                .filter_map(|r| r.ok())
+                .collect();
+            return Ok(rows);
+        }
+        let col = match mode {
+            "title" => "m.title_lc",
+            "lyrics" => "m.lyrics_lc",
+            "author" => "m.authors_lc",
+            "topic" => "m.topics_lc",
+            "ccli" => "m.ccli",
+            "copyright" => "m.copyright_lc",
+            "theme" => "m.theme_lc",
+            _ => return {
+                drop(fts);
+                self.search(q, limit)
+            },
+        };
+        let sql = format!(
+            "SELECT {COLS} FROM songs_meta m WHERE {col} LIKE ?1
+             ORDER BY CASE WHEN {col} LIKE ?2 THEN 0 ELSE 1 END, m.title COLLATE NOCASE LIMIT ?3"
+        );
+        let mut stmt = fts.prepare(&sql)?;
+        let lc = q.to_lowercase();
+        let rows = stmt
+            .query_map(params![format!("%{}%", lc), format!("{}%", lc), limit as i64], map_summary)?
+            .filter_map(|r| r.ok())
+            .collect();
+        Ok(rows)
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SongSummary>> {
@@ -140,7 +276,7 @@ impl SongStore {
         let q = query.trim();
         if q.is_empty() {
             let mut stmt = fts.prepare(
-                "SELECT song_id, title, alternate_title, authors, theme_name, verse_order, snippet
+                "SELECT song_id, title, alternate_title, authors, theme_name, verse_order, snippet, songbooks
                  FROM songs_meta
                  ORDER BY title COLLATE NOCASE
                  LIMIT ?1",
@@ -172,7 +308,7 @@ impl SongStore {
         if !tokens.is_empty() {
             let fts_query = tokens.join(" ");
             if let Ok(mut stmt) = fts.prepare(
-                "SELECT m.song_id, m.title, m.alternate_title, m.authors, m.theme_name, m.verse_order, m.snippet
+                "SELECT m.song_id, m.title, m.alternate_title, m.authors, m.theme_name, m.verse_order, m.snippet, m.songbooks
                  FROM songs_fts f
                  JOIN songs_meta m ON m.song_id = f.song_id
                  WHERE songs_fts MATCH ?1
@@ -189,7 +325,7 @@ impl SongStore {
         if results.len() < limit {
             let needle = format!("%{}%", q.to_lowercase());
             let mut stmt = fts.prepare(
-                "SELECT song_id, title, alternate_title, authors, theme_name, verse_order, snippet
+                "SELECT song_id, title, alternate_title, authors, theme_name, verse_order, snippet, songbooks
                  FROM songs_meta
                  WHERE search_blob LIKE ?1
                  ORDER BY CASE WHEN LOWER(title) LIKE ?2 THEN 0 ELSE 1 END, title COLLATE NOCASE
@@ -319,11 +455,7 @@ impl SongStore {
             )?;
             let new_xml = update_verse_in_xml(&current_xml, openlp_key, new_raw_text);
             let verses = parse_openlp_xml(&new_xml);
-            let search_lyrics: String = verses
-                .iter()
-                .map(|v| strip_chords(&v.raw_text).to_lowercase())
-                .collect::<Vec<_>>()
-                .join(" ");
+            let search_lyrics = openlp_search_lyrics(&verses);
             let now = Local::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string();
 
             disk.execute(
@@ -381,14 +513,37 @@ impl SongStore {
         let comments: Option<String> = row.get(8)?;
 
         let mut a_stmt = disk.prepare(
-            "SELECT a.display_name FROM authors a
+            "SELECT a.display_name, COALESCE(asg.author_type, '') FROM authors a
              JOIN authors_songs asg ON a.id = asg.author_id
              WHERE asg.song_id = ?1 ORDER BY a.display_name",
         )?;
-        let authors: Vec<String> = a_stmt
-            .query_map(params![song_id], |r| r.get(0))?
+        let author_rows: Vec<(String, String)> = a_stmt
+            .query_map(params![song_id], |r| Ok((r.get(0)?, r.get(1)?)))?
             .filter_map(|r| r.ok())
             .collect();
+        let authors: Vec<String> = author_rows.iter().map(|a| a.0.clone()).collect();
+        let author_types: Vec<String> = author_rows.iter().map(|a| a.1.clone()).collect();
+
+        let songbooks: Vec<SongbookEntry> = if table_exists(&disk, "songs_songbooks") {
+            let mut st = disk.prepare(
+                "SELECT b.name, COALESCE(ss.entry, '') FROM songs_songbooks ss
+                 JOIN song_books b ON b.id = ss.songbook_id WHERE ss.song_id = ?1 ORDER BY b.name",
+            )?;
+            st.query_map(params![song_id], |r| Ok(SongbookEntry { name: r.get(0)?, entry: r.get(1)? }))?
+                .filter_map(|r| r.ok())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let topics: Vec<String> = if table_exists(&disk, "songs_topics") {
+            let mut st = disk.prepare(
+                "SELECT t.name FROM songs_topics st JOIN topics t ON t.id = st.topic_id
+                 WHERE st.song_id = ?1 ORDER BY t.name",
+            )?;
+            st.query_map(params![song_id], |r| r.get(0))?.filter_map(|r| r.ok()).collect()
+        } else {
+            Vec::new()
+        };
 
         let verses = parse_openlp_xml(&lyrics_xml)
             .into_iter()
@@ -396,6 +551,7 @@ impl SongStore {
                 verse_type: v.verse_type,
                 label: v.label,
                 raw_text: v.raw_text,
+                lang: v.lang,
             })
             .collect();
 
@@ -416,7 +572,31 @@ impl SongStore {
             comments,
             verses,
             arrangements,
+            author_types,
+            songbooks: Some(songbooks),
+            topics: Some(topics),
         }))
+    }
+
+    /// All authors, topics and songbooks in the library (for the editor's pickers).
+    pub fn library_meta(&self) -> Result<SongLibraryMeta> {
+        if !self.db_path.exists() {
+            return Ok(SongLibraryMeta::default());
+        }
+        let disk = self.open_disk(true)?;
+        let list = |sql: &str| -> Vec<String> {
+            disk.prepare(sql)
+                .and_then(|mut st| {
+                    st.query_map([], |r| r.get::<_, String>(0))
+                        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                })
+                .unwrap_or_default()
+        };
+        Ok(SongLibraryMeta {
+            authors: list("SELECT display_name FROM authors ORDER BY display_name COLLATE NOCASE"),
+            topics: list("SELECT name FROM topics ORDER BY name COLLATE NOCASE"),
+            songbooks: list("SELECT name FROM song_books ORDER BY name COLLATE NOCASE"),
+        })
     }
 
     pub fn save_song(&self, song: &EditableSong) -> Result<i64> {
@@ -435,34 +615,32 @@ impl SongStore {
                 } else {
                     v.label.trim().to_string()
                 },
-                raw_text: v.raw_text.trim().to_string(),
+                // Only trim text the editor actually changed; unchanged verses keep OpenLP's exact text.
+                raw_text: v.raw_text.clone(),
+                lang: v.lang.clone(),
             })
             .collect();
 
         let xml = serialize_openlp_xml(&parsed_verses);
-        let search_title = format!(
-            "{}@{}",
-            song.title.trim().to_lowercase(),
-            song.alternate_title
-                .as_deref()
-                .unwrap_or("")
-                .trim()
-                .to_lowercase()
-        );
-        let search_lyrics: String = parsed_verses
-            .iter()
-            .map(|v| strip_chords(&v.raw_text).to_lowercase())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let search_title = openlp_search_title(&song.title, song.alternate_title.as_deref().unwrap_or(""));
+        let search_lyrics = openlp_search_lyrics(&parsed_verses);
         let now = Local::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string();
 
+        let mut previous_roles: HashMap<i64, Vec<String>> = HashMap::new();
         let song_id = {
             let mut disk = self.open_disk(false)?;
             let tx = disk.transaction()?;
             let id = if let Some(existing_id) = song.id {
                 tx.execute(
-                    "UPDATE songs SET title=?1, alternate_title=?2, lyrics=?3, verse_order=?4,
-                            copyright=?5, comments=?6, ccli_number=?7, theme_name=?8,
+                    // Empty optional fields that were NULL stay NULL, like OpenLP leaves them.
+                    "UPDATE songs SET title=?1,
+                            alternate_title = CASE WHEN ?2 = '' AND alternate_title IS NULL THEN NULL ELSE ?2 END,
+                            lyrics=?3,
+                            verse_order = CASE WHEN ?4 = '' AND verse_order IS NULL THEN NULL ELSE ?4 END,
+                            copyright = CASE WHEN ?5 = '' AND copyright IS NULL THEN NULL ELSE ?5 END,
+                            comments = CASE WHEN ?6 = '' AND comments IS NULL THEN NULL ELSE ?6 END,
+                            ccli_number = CASE WHEN ?7 = '' AND ccli_number IS NULL THEN NULL ELSE ?7 END,
+                            theme_name = CASE WHEN ?8 = '' AND theme_name IS NULL THEN NULL ELSE ?8 END,
                             search_title=?9, search_lyrics=?10, last_modified=?11
                      WHERE id=?12",
                     params![
@@ -480,6 +658,17 @@ impl SongStore {
                         existing_id
                     ],
                 )?;
+                // Remember each author's existing role(s) so a client that doesn't send roles
+                // doesn't wipe OpenLP's Words/Music/Translation information.
+                {
+                    let mut st = tx.prepare(
+                        "SELECT author_id, COALESCE(author_type, '') FROM authors_songs WHERE song_id=?1",
+                    )?;
+                    let rows = st.query_map(params![existing_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+                    for (aid, ty) in rows.filter_map(|r| r.ok()) {
+                        previous_roles.entry(aid).or_default().push(ty);
+                    }
+                }
                 tx.execute("DELETE FROM authors_songs WHERE song_id=?1", params![existing_id])?;
                 existing_id
             } else {
@@ -506,7 +695,7 @@ impl SongStore {
             };
 
             // Link authors
-            for raw_author in &song.authors {
+            for (ai, raw_author) in song.authors.iter().enumerate() {
                 let name = raw_author.trim();
                 if name.is_empty() {
                     continue;
@@ -526,10 +715,73 @@ impl SongStore {
                         tx.last_insert_rowid()
                     }
                 };
-                tx.execute(
-                    "INSERT OR IGNORE INTO authors_songs (author_id, song_id, author_type) VALUES (?1, ?2, '')",
-                    params![author_id, id],
-                )?;
+                let roles: Vec<String> = match song.author_types.get(ai) {
+                    Some(t) => vec![normalize_author_type(t)],
+                    None => previous_roles.get(&author_id).cloned().unwrap_or_else(|| vec![String::new()]),
+                };
+                for role in roles {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO authors_songs (author_id, song_id, author_type) VALUES (?1, ?2, ?3)",
+                        params![author_id, id, role],
+                    )?;
+                }
+            }
+
+            if let Some(books) = &song.songbooks {
+                if table_exists(&tx, "songs_songbooks") {
+                    tx.execute("DELETE FROM songs_songbooks WHERE song_id=?1", params![id])?;
+                    for b in books {
+                        let name = b.name.trim();
+                        if name.is_empty() {
+                            continue;
+                        }
+                        let book_id: i64 = match tx.query_row(
+                            "SELECT id FROM song_books WHERE name = ?1 LIMIT 1",
+                            params![name],
+                            |r| r.get(0),
+                        ) {
+                            Ok(bid) => bid,
+                            Err(_) => {
+                                tx.execute(
+                                    "INSERT INTO song_books (name, publisher) VALUES (?1, '')",
+                                    params![name],
+                                )?;
+                                tx.last_insert_rowid()
+                            }
+                        };
+                        tx.execute(
+                            "INSERT OR IGNORE INTO songs_songbooks (songbook_id, song_id, entry) VALUES (?1, ?2, ?3)",
+                            params![book_id, id, b.entry.trim()],
+                        )?;
+                    }
+                }
+            }
+
+            if let Some(topics) = &song.topics {
+                if table_exists(&tx, "songs_topics") {
+                    tx.execute("DELETE FROM songs_topics WHERE song_id=?1", params![id])?;
+                    for t in topics {
+                        let name = t.trim();
+                        if name.is_empty() {
+                            continue;
+                        }
+                        let topic_id: i64 = match tx.query_row(
+                            "SELECT id FROM topics WHERE name = ?1 LIMIT 1",
+                            params![name],
+                            |r| r.get(0),
+                        ) {
+                            Ok(tid) => tid,
+                            Err(_) => {
+                                tx.execute("INSERT INTO topics (name) VALUES (?1)", params![name])?;
+                                tx.last_insert_rowid()
+                            }
+                        };
+                        tx.execute(
+                            "INSERT OR IGNORE INTO songs_topics (topic_id, song_id) VALUES (?1, ?2)",
+                            params![topic_id, id],
+                        )?;
+                    }
+                }
             }
             tx.commit()?;
             id
@@ -538,6 +790,121 @@ impl SongStore {
         self.save_arrangements(song_id, song.arrangements.clone())?;
         self.rebuild_index()?;
         Ok(song_id)
+    }
+
+    /// What OpenLP writes for a song in a service file: (search_title, authors, raw lyrics XML,
+    /// alternate_title, verse_order, comments, last_modified, [(author, type)], [(book, entry)], topics).
+    pub fn service_file_info(&self, song_id: i64) -> Result<Option<SongServiceInfo>> {
+        if !self.db_path.exists() {
+            return Ok(None);
+        }
+        let disk = self.open_disk(true)?;
+        let row = disk.query_row(
+            "SELECT search_title, lyrics, COALESCE(alternate_title, ''), COALESCE(verse_order, ''),
+                    COALESCE(comments, ''), COALESCE(last_modified, ''), title,
+                    COALESCE(copyright, ''), COALESCE(ccli_number, '')
+             FROM songs WHERE id = ?1",
+            params![song_id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
+                ))
+            },
+        );
+        let Ok((search_title, lyrics, alternate_title, verse_order, comments, last_modified, title, copyright, ccli)) = row else {
+            return Ok(None);
+        };
+        let ed = self.get_editable(song_id)?.unwrap_or_else(|| EditableSong {
+            id: Some(song_id),
+            title,
+            alternate_title: None,
+            authors: vec![],
+            verse_order: String::new(),
+            copyright: None,
+            ccli_number: None,
+            theme_name: None,
+            comments: None,
+            verses: vec![],
+            arrangements: vec![],
+            author_types: vec![],
+            songbooks: None,
+            topics: None,
+        });
+        // OpenLP keeps one display name per author link; de-duplicate for the "authors" string.
+        let mut author_names: Vec<String> = Vec::new();
+        for a in &ed.authors {
+            if !author_names.contains(a) {
+                author_names.push(a.clone());
+            }
+        }
+        Ok(Some(SongServiceInfo {
+            search_title,
+            lyrics_xml: lyrics,
+            alternate_title,
+            verse_order,
+            comments,
+            last_modified,
+            copyright,
+            ccli_number: ccli,
+            authors: ed.authors.iter().cloned().zip(ed.author_types.iter().cloned()).collect(),
+            author_names,
+            songbooks: ed.songbooks.unwrap_or_default().into_iter().map(|b| (b.name, b.entry)).collect(),
+            topics: ed.topics.unwrap_or_default(),
+        }))
+    }
+
+    /// OpenLP's service-load match: same search_title and exactly the same set of author names.
+    pub fn find_for_service(&self, search_title: &str, authors: &str) -> Result<Option<i64>> {
+        if !self.db_path.exists() {
+            return Ok(None);
+        }
+        let disk = self.open_disk(true)?;
+        let mut st = disk.prepare("SELECT id FROM songs WHERE search_title = ?1 ORDER BY id")?;
+        let ids: Vec<i64> = st.query_map(params![search_title], |r| r.get(0))?.filter_map(|r| r.ok()).collect();
+        let wanted: Vec<&str> = if authors.is_empty() { vec![] } else { authors.split(", ").collect() };
+        for id in ids {
+            let mut a = disk.prepare(
+                "SELECT a.display_name FROM authors_songs s JOIN authors a ON a.id = s.author_id WHERE s.song_id = ?1",
+            )?;
+            let mut have: Vec<String> = a.query_map(params![id], |r| r.get(0))?.filter_map(|r| r.ok()).collect();
+            have.dedup();
+            let mut left: Vec<&str> = wanted.clone();
+            let mut ok = true;
+            for h in &have {
+                if let Some(pos) = left.iter().position(|w| *w == h) {
+                    left.remove(pos);
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok && left.is_empty() {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Point songs that used theme `old` at `new` (OpenLP does this when a theme is renamed).
+    pub fn rename_theme_refs(&self, old: &str, new: &str) -> Result<usize> {
+        if !self.db_path.exists() {
+            return Ok(0);
+        }
+        let n = self
+            .open_disk(false)?
+            .execute("UPDATE songs SET theme_name = ?1 WHERE theme_name = ?2", params![new, old])?;
+        if n > 0 {
+            self.rebuild_index()?;
+        }
+        Ok(n)
     }
 
     pub fn delete_song(&self, song_id: i64) -> Result<()> {
@@ -550,6 +917,9 @@ impl SongStore {
             tx.execute("DELETE FROM authors_songs WHERE song_id=?1", params![song_id])?;
             tx.execute("DELETE FROM songs_songbooks WHERE song_id=?1", params![song_id])?;
             tx.execute("DELETE FROM songs_topics WHERE song_id=?1", params![song_id])?;
+            if table_exists(&tx, "media_files") {
+                tx.execute("DELETE FROM media_files WHERE song_id=?1", params![song_id])?;
+            }
             tx.execute("DELETE FROM songs WHERE id=?1", params![song_id])?;
             tx.commit()?;
         }
@@ -576,6 +946,7 @@ impl SongStore {
                             verse_type: v.verse_type,
                             label: v.label,
                             raw_text: v.raw_text,
+                            lang: v.lang,
                         })
                         .collect();
                     let xml = serialize_openlp_xml(&parsed);
@@ -597,5 +968,46 @@ fn map_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<SongSummary> {
         theme_name: row.get(4)?,
         verse_order: row.get(5)?,
         snippet: row.get(6)?,
+        songbooks: row.get(7)?,
     })
+}
+
+/// Song details needed to write an OpenLP service file entry.
+#[derive(Debug, Clone)]
+pub struct SongServiceInfo {
+    pub search_title: String,
+    pub lyrics_xml: String,
+    pub alternate_title: String,
+    pub verse_order: String,
+    pub comments: String,
+    pub last_modified: String,
+    pub copyright: String,
+    pub ccli_number: String,
+    /// (display name, author_type)
+    pub authors: Vec<(String, String)>,
+    pub author_names: Vec<String>,
+    pub songbooks: Vec<(String, String)>,
+    pub topics: Vec<String>,
+}
+
+/// OpenLP's AuthorType values.
+fn normalize_author_type(t: &str) -> String {
+    match t.trim().to_ascii_lowercase().as_str() {
+        "words" => "words",
+        "music" => "music",
+        "words+music" | "words and music" => "words+music",
+        "translation" => "translation",
+        _ => "",
+    }
+    .to_string()
+}
+
+fn table_exists(conn: &Connection, name: &str) -> bool {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+        params![name],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
 }

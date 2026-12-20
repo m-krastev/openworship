@@ -107,17 +107,18 @@ impl CustomStore {
             .into_iter()
             .enumerate()
             .map(|(idx, v)| {
-                let clean = strip_chords(&v.raw_text);
+                let clean = strip_chords(v.raw_text.trim());
                 Slide {
                     id: format!("custom-{}-{}", id, idx),
                     tag: format!("{}", idx + 1),
                     openlp_key: Some(v.key()),
                     section_type: SectionType::Custom,
                     text: clean,
-                    raw_text: v.raw_text,
+                    raw_text: v.raw_text.trim().to_string(),
                     footer: footer.clone(),
                     verse_ref: None,
                     bible_meta: None,
+                    second_text: None,
                 }
             })
             .collect();
@@ -139,7 +140,7 @@ impl CustomStore {
         }))
     }
 
-    pub fn create(&self, title: &str, slide_texts: &[String], credits: Option<&str>) -> Result<i64> {
+    pub fn create(&self, title: &str, slide_texts: &[String], credits: Option<&str>, theme_name: Option<&str>) -> Result<i64> {
         let conn = self.open_conn(false)?;
         let verses: Vec<ParsedVerse> = slide_texts
             .iter()
@@ -148,12 +149,13 @@ impl CustomStore {
                 verse_type: "custom".to_string(),
                 label: (i + 1).to_string(),
                 raw_text: t.trim().to_string(),
+                lang: None,
             })
             .collect();
         let xml = serialize_openlp_xml(&verses);
         conn.execute(
-            "INSERT INTO custom_slide (title, text, credits, theme_name) VALUES (?1, ?2, ?3, '')",
-            params![title.trim(), xml, credits.unwrap_or("")],
+            "INSERT INTO custom_slide (title, text, credits, theme_name) VALUES (?1, ?2, ?3, ?4)",
+            params![title.trim(), xml, credits.unwrap_or(""), theme_name.unwrap_or("")],
         )?;
         Ok(conn.last_insert_rowid())
     }
@@ -167,6 +169,7 @@ impl CustomStore {
                 verse_type: "custom".to_string(),
                 label: (i + 1).to_string(),
                 raw_text: t.trim().to_string(),
+                lang: None,
             })
             .collect();
         let xml = serialize_openlp_xml(&verses);
@@ -181,6 +184,31 @@ impl CustomStore {
             ],
         )?;
         Ok(())
+    }
+
+    /// OpenLP's service-load match for custom slides: same title and credits.
+    pub fn find_for_service(&self, title: &str, credits: &str) -> Result<Option<i64>> {
+        if !self.db_path.exists() {
+            return Ok(None);
+        }
+        let conn = self.open_conn(true)?;
+        Ok(conn
+            .query_row(
+                "SELECT id FROM custom_slide WHERE title = ?1 AND COALESCE(credits, '') = ?2 ORDER BY id LIMIT 1",
+                params![title, credits],
+                |r| r.get(0),
+            )
+            .ok())
+    }
+
+    /// Point custom slides that used theme `old` at `new`.
+    pub fn rename_theme_refs(&self, old: &str, new: &str) -> Result<usize> {
+        if !self.db_path.exists() {
+            return Ok(0);
+        }
+        Ok(self
+            .open_conn(false)?
+            .execute("UPDATE custom_slide SET theme_name = ?1 WHERE theme_name = ?2", params![new, old])?)
     }
 
     pub fn delete(&self, id: i64) -> Result<()> {

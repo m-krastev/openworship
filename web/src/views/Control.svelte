@@ -39,7 +39,117 @@
   let info = $state(null);
 
   let themes = $state([]);
+  // OpenLP lists the whole library; 10k covers any real church library.
+  const SONG_LIST_LIMIT = 10000;
+  const SONG_SEARCH_MODES = ['all', 'title', 'lyrics', 'author', 'songbook', 'topic', 'ccli', 'copyright', 'theme'];
+  let songSearchMode = $state('all');
+  $effect(() => {
+    // Keep the keyboard-selected song visible in the list.
+    selectedSongId;
+    queueMicrotask(() => document.querySelector('.compact-row.selected')?.scrollIntoView({ block: 'nearest' }));
+  });
+  async function refreshSongs() {
+    songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode);
+  }
   let themeQuery = $state('');
+  let selectedThemeName = $state(null);
+  let expandedService = $state({}); // item id -> true when its slides are shown (OpenLP expand/collapse)
+  let itemThemeModal = $state(null); // { idx, title, theme }
+  let screenPicker = $state(null); // { screens: [...], chosen, note }
+
+  /** List monitors (Window Management API in Chrome/Edge) so the operator can pick the projector. */
+  async function openScreenPicker() {
+    let screens = [];
+    let note = '';
+    try {
+      if ('getScreenDetails' in window) {
+        const details = await window.getScreenDetails();
+        screens = details.screens.map((sc, i) => ({
+          label: sc.label || `${t('screen')} ${i + 1}`,
+          left: sc.left,
+          top: sc.top,
+          width: sc.width,
+          height: sc.height,
+          primary: sc.isPrimary
+        }));
+      }
+    } catch {
+      note = t('screen_permission');
+    }
+    if (screens.length === 0) {
+      // Without the API we only know this screen; assume a projector extends the desktop to the right.
+      const w = window.screen.width;
+      const h = window.screen.height;
+      screens = [
+        { label: `${t('screen')} 1 (${t('screen_this')})`, left: 0, top: 0, width: w, height: h, primary: true },
+        { label: `${t('screen')} 2 (${t('screen_right')})`, left: w, top: 0, width: w, height: h, primary: false }
+      ];
+      if (!note) note = t('screen_guess');
+    }
+    const chosen = Math.max(0, screens.findIndex((x) => !x.primary));
+    screenPicker = { screens, chosen, note, error: '' };
+  }
+
+  async function launchDisplayOn(sc) {
+    try {
+      const res = await fetch('/api/display/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ left: sc.left, top: sc.top, width: sc.width, height: sc.height })
+      });
+      if (!res.ok) throw new Error(await res.text());
+      screenPicker = null;
+    } catch (e) {
+      // Fall back to a positioned browser window (double-click it for fullscreen).
+      const w = window.open('/display', 'openworship-display', `left=${sc.left},top=${sc.top},width=${sc.width},height=${sc.height}`);
+      screenPicker = w ? null : { ...screenPicker, error: `${t('screen_launch_failed')}: ${e.message}` };
+    }
+  }
+
+  let alertsOpen = $state(false);
+  let savedAlerts = $state([]);
+  let alertDraft = $state({ id: null, text: '' });
+  let alertParam = $state('');
+  let alertActive = $derived(layers?.props?.alert_text || null);
+
+  async function openAlerts() {
+    alertsOpen = true;
+    savedAlerts = await api.listAlerts().catch(() => []);
+  }
+
+  /** OpenLP alerts can hold "<>", filled in from the parameter box when shown. */
+  function alertTextFor(text) {
+    return text.includes('<>') ? text.replaceAll('<>', alertParam.trim()) : text;
+  }
+
+  async function displayAlert(close = false) {
+    const text = alertDraft.text.trim();
+    if (!text) return;
+    if (text.includes('<>') && !alertParam.trim()) {
+      alert(t('alert_param_needed'));
+      return;
+    }
+    await api.showAlert(alertTextFor(text));
+    if (close) alertsOpen = false;
+  }
+
+  async function saveAlertDraft() {
+    const text = alertDraft.text.trim();
+    if (!text) return;
+    const res = await api.saveAlert(alertDraft.id, text);
+    alertDraft = { id: res.id, text };
+    savedAlerts = await api.listAlerts();
+  }
+
+  async function deleteSavedAlert(a) {
+    await api.deleteAlert(a.id);
+    if (alertDraft.id === a.id) alertDraft = { id: null, text: '' };
+    savedAlerts = await api.listAlerts();
+  }
+  let serviceModified = $derived($snapshot?.service_modified ?? false);
+  $effect(() => {
+    document.title = `${serviceModified ? '* ' : ''}OpenWorship`;
+  }); // theme picked in the Theme Manager (not the default)
 
   let songQuery = $state('');
   let songs = $state([]);
@@ -51,14 +161,68 @@
   let selectedBibleIndices = $state([]);
   let lastBibleAnchor = $state(null);
   let bibleStatus = $state('');
+  let bibleResultsArePassage = $state(false); // results came from a reference (not a word search)
+  let secondBible = $state(''); // OpenLP "Second" version, shown side by side
+  let bibleKeepResults = $state(false); // OpenLP's lock: add new results to the list instead of replacing
 
   let customList = $state([]);
-  let newCustomTitle = $state('');
-  let newCustomText = $state('');
-  let showNewCustom = $state(false);
+  let customDraft = $state(null); // { id|null, title, text, credits, theme_name } while editing
 
   // mpv state
   let mpvPath = $state('');
+  let mediaLibrary = $state([]);
+  let mediaStatus = $state('');
+
+  /** OpenLP's "Load new media": the system file dialog opens on this computer. */
+  async function pickMediaFiles() {
+    mediaStatus = '';
+    try {
+      const res = await api.mediaPick();
+      if (!res.paths?.length) return;
+      mediaLibrary = await api.mediaLibrary();
+      mpvPath = res.paths[0];
+      mediaStatus = t('media_added').replace('{n}', String(res.added));
+    } catch (e) {
+      mediaStatus = e.message;
+    }
+  }
+  let mediaQuery = $state('');
+  let filteredMedia = $derived.by(() => {
+    const q = mediaQuery.trim().toLowerCase();
+    if (!q) return mediaLibrary;
+    return mediaLibrary.filter((m) => `${m.folder || ''} ${m.name}`.toLowerCase().includes(q));
+  });
+  $effect(() => {
+    if (tab === 'media' && mediaLibrary.length === 0) api.mediaLibrary().then((l) => (mediaLibrary = l)).catch(() => {});
+  });
+
+  function playMedia(path) {
+    if (!path?.trim()) return;
+    const audio = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i.test(path);
+    api.mpvPlay(path.trim(), mpvLoop, mpvAudioOnly || audio);
+  }
+
+  /** A service item for a media file: it plays in mpv when it goes live. */
+  function mediaItem(path) {
+    const name = path.split(/[\\/]/).pop();
+    return {
+      id: crypto.randomUUID(),
+      kind: 'media',
+      title: name,
+      subtitle: path,
+      slides: [
+        { id: `media-${crypto.randomUUID()}`, tag: '▶', openlp_key: null, section_type: 'other', text: '', raw_text: '', footer: null, verse_ref: null, bible_meta: null }
+      ],
+      notes: '',
+      theme_name: null,
+      source_id: null,
+      authors: null,
+      copyright: null,
+      ccli_number: null,
+      media_path: path.trim(),
+      macro_id: null
+    };
+  }
   let mpvLoop = $state(false);
   let mpvAudioOnly = $state(false);
 
@@ -112,7 +276,6 @@
   let lang = $derived(settings?.language || 'en');
   const t = (key) => tr(lang, key);
   let allCaps = $derived(settings?.all_caps ?? false);
-  let showBibleRefHeader = $derived(settings?.show_bible_ref_header ?? true);
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
   let showLibrary = $derived(settings?.show_library ?? true);
   let showPreview = $derived(settings?.show_preview ?? true);
@@ -123,9 +286,11 @@
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
   let filteredThemes = $derived.by(() => {
+    // The default theme sits at the top of the Themes panel (OpenLP marks it "(default)").
     const q = themeQuery.trim().toLowerCase();
-    if (!q) return themes;
-    return themes.filter((t) => t.name.toLowerCase().includes(q));
+    const list = q ? themes.filter((t) => t.name.toLowerCase().includes(q)) : themes;
+    const d = list.find((t) => t.name === defaultTheme);
+    return d ? [d, ...list.filter((t) => t !== d)] : list;
   });
 
   const bgPresets = [
@@ -155,7 +320,7 @@
     try {
       const [inf, sList, bList, cList, pStatus, tList] = await Promise.all([
         api.info(),
-        api.searchSongs('', 100),
+        api.searchSongs('', SONG_LIST_LIMIT),
         api.listBibles(),
         api.listCustom(''),
         api.pcoStatus().catch(() => null),
@@ -164,7 +329,9 @@
       info = inf;
       songs = sList;
       bibles = bList;
-      if (bList.length > 0) selectedBible = bList[0].id;
+      const savedSettings = await api.getSettings().catch(() => null);
+      const preferred = savedSettings?.default_bible_id;
+      selectedBible = bList.some((b) => b.id === preferred) ? preferred : (bList[0]?.id ?? '');
       customList = cList;
       pcoStatus = pStatus;
       themes = tList;
@@ -198,43 +365,80 @@
       api.liveUndo();
       return;
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !anyModalOpen()) {
+      e.preventDefault();
+      saveServiceOsz();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o' && !anyModalOpen()) {
+      e.preventDefault();
+      triggerImportService();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === ',') {
       e.preventDefault();
       openSettings('general');
       return;
     }
     if (e.key === 'Escape') {
+      // Escape only dismisses menus and viewers. Editors (song, theme, settings, quick edit,
+      // notes, PCO, stage) keep their content and close with their own Cancel/Save buttons.
       openMenu = null;
       ctxMenu = null;
-      noteModal = null;
       omniOpen = false;
-      editModal = null;
       qrOpen = false;
-      pcoOpen = false;
-      stageModalOpen = false;
-      settingsOpen = false;
       aboutOpen = false;
-      songEditorOpen = false;
-      themeEditorOpen = false;
       return;
     }
-    if (isTypingTarget(e.target) || omniOpen || editModal) return;
+    // F5 / Shift+F5 come from presentation clickers ("start slideshow"): never reload the console.
+    if (e.key === 'F7') {
+      e.preventDefault();
+      openAlerts();
+      return;
+    }
+    if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      return;
+    }
+    if (isTypingTarget(e.target) || anyModalOpen()) return;
+    // Single-key live shortcuts never fire with Cmd/Ctrl/Alt held, so copy, paste, bookmark etc.
+    // can't change what is on the projector.
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     const k = e.key.toLowerCase();
-    if (e.key === 'ArrowRight' || e.key === ' ') {
+    const onButton = e.target?.closest?.('button, a, [role="button"], summary');
+    if ((e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'ArrowDown') && e.shiftKey) {
+      e.preventDefault();
+      stepServiceItem(1);
+    } else if ((e.key === 'ArrowLeft' || e.key === 'PageUp' || e.key === 'ArrowUp') && e.shiftKey) {
+      e.preventDefault();
+      stepServiceItem(-1);
+    } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'ArrowDown' || e.key === ' ') {
       e.preventDefault();
       api.liveNext();
-    } else if (e.key === 'ArrowLeft') {
+    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || e.key === 'ArrowUp') {
       e.preventDefault();
       api.livePrev();
+    } else if (e.key === 'Enter' && !onButton) {
+      if (preview?.item) {
+        e.preventDefault();
+        api.previewToLive();
+      }
+    } else if (e.key === 'Delete' && selectedServiceIdx != null && document.activeElement?.closest?.('.service-panel')) {
+      e.preventDefault();
+      api.serviceRemove(selectedServiceIdx);
+      selectedServiceIdx = null;
+    } else if (e.key === '.' || e.key === 'x' || e.key === 'X') {
+      // "." is the blank-screen key on most presentation clickers.
+      api.setMask(mask === 'black' ? 'normal' : 'black');
+    } else if (e.shiftKey) {
+      return;
     } else if (k >= '1' && k <= '9') {
       api.liveJumpTag(`V${k}`);
     } else if (k === 'c') {
       api.liveJumpTag('C');
     } else if (k === 'b') {
       api.liveJumpTag('B');
-    } else if (k === 'x') {
-      api.setMask(mask === 'black' ? 'normal' : 'black');
     } else if (k === 'l') {
       api.setMask(mask === 'theme' ? 'normal' : 'theme');
     } else if (k === 'd') {
@@ -242,11 +446,39 @@
     }
   }
 
+  function anyModalOpen() {
+    return (
+      omniOpen ||
+      !!editModal ||
+      !!noteModal ||
+      qrOpen ||
+      pcoOpen ||
+      stageModalOpen ||
+      settingsOpen ||
+      alertsOpen ||
+      !!screenPicker ||
+      !!itemThemeModal ||
+      aboutOpen ||
+      songEditorOpen ||
+      themeEditorOpen
+    );
+  }
+
+  /** Next/previous service item goes live (OpenLP's next/previous service item). */
+  function stepServiceItem(delta) {
+    if (!service.length) return;
+    const cur = activeServiceIdx ?? (delta > 0 ? -1 : service.length);
+    const next = Math.max(0, Math.min(service.length - 1, cur + delta));
+    if (next === activeServiceIdx) return;
+    selectedServiceIdx = next;
+    api.serviceSelect(next, true);
+  }
+
   let songTimer = null;
   function onSongSearchInput() {
     clearTimeout(songTimer);
     songTimer = setTimeout(async () => {
-      songs = await api.searchSongs(songQuery, 100);
+      songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode);
     }, 90);
   }
 
@@ -267,16 +499,16 @@
   }
 
   async function onSongSaved(res) {
-    songs = await api.searchSongs(songQuery, 100);
+    songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode);
     if (res?.item) {
       await api.setPreview(res.item, 0);
     }
   }
 
   async function removeSong(s) {
-    if (!confirm(`Delete song "${s.title}"?`)) return;
+    if (!confirm(t('confirm_delete_song').replace('{title}', s.title))) return;
     await api.deleteSong(s.id);
-    songs = await api.searchSongs(songQuery, 100);
+    songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode);
   }
 
   function openThemeEditor(name = null) {
@@ -284,12 +516,13 @@
     themeEditorOpen = true;
   }
 
-  async function onThemeSaved() {
+  async function onThemeSaved(name) {
     themes = await api.listThemes();
+    if (name) selectedThemeName = name;
   }
 
   async function duplicateSelectedTheme(name) {
-    const newName = prompt('Name for duplicated theme:', `${name} (Copy)`);
+    const newName = prompt(t('duplicate_theme_prompt'), `${name} ${t('copy_suffix')}`);
     if (!newName || !newName.trim()) return;
     await api.duplicateTheme(name, newName.trim());
     themes = await api.listThemes();
@@ -336,12 +569,14 @@
     if (payload.type === 'song') return await api.getSong(payload.id);
     if (payload.type === 'custom') return await api.getCustom(payload.id);
     if (payload.type === 'bible_recent') {
-      const r = payload.rec;
-      return await api.lookupBibleByIds(r.bible_id, r.book_id, r.chapter, r.start_verse, r.end_verse);
+      return await recentPassageItem(payload.rec);
     }
     if (payload.type === 'bible_hit') {
+      if (selectedBibleIndices.includes(payload.idx) && selectedBibleIndices.length > 1) {
+        return await passageFromHits([...selectedBibleIndices].sort((a, b) => a - b).map((i) => bibleTextResults[i]));
+      }
       const m = payload.meta;
-      return await api.lookupBibleByIds(m.bible_id, m.book_id, m.chapter, m.verse, m.verse);
+      return await api.biblePassage(m.bible_id, [[m.book_id, m.chapter, m.verse]], secondBible);
     }
     if (payload.type === 'service') return service[payload.index] || null;
     return null;
@@ -421,52 +656,30 @@
     }
   }
 
+  /** Turn a list of verse hits into one passage item, keeping exactly those verses (gaps included). */
+  async function passageFromHits(hits) {
+    const metas = hits.map((h) => h.bible_meta).filter(Boolean);
+    if (metas.length === 0) return null;
+    return await api.biblePassage(
+      metas[0].bible_id,
+      metas.map((m) => [m.book_id, m.chapter, m.verse]),
+      secondBible
+    );
+  }
+
   async function buildItemFromBibleSelection(fallbackIdx = null) {
-    let indices = selectedBibleIndices.length > 0
-      ? [...selectedBibleIndices].sort((a, b) => a - b)
-      : fallbackIdx != null
-        ? [fallbackIdx]
-        : bibleTextResults.map((_, i) => i);
+    let indices;
+    if (selectedBibleIndices.length > 0) indices = [...selectedBibleIndices].sort((a, b) => a - b);
+    else if (fallbackIdx != null) indices = [fallbackIdx];
+    else if (bibleResultsArePassage) indices = bibleTextResults.map((_, i) => i);
+    else {
+      // A word search: never send every hit at once; make the operator pick.
+      bibleStatus = t('bible_pick_verses');
+      return null;
+    }
     const picked = indices.map((i) => bibleTextResults[i]).filter(Boolean);
     if (picked.length === 0) return null;
-
-    const metas = picked.map((s) => s.bible_meta).filter(Boolean);
-    if (metas.length === picked.length) {
-      const first = metas[0];
-      const sameChapter = metas.every(
-        (m) => m.bible_id === first.bible_id && m.book_id === first.book_id && m.chapter === first.chapter
-      );
-      const contiguous = metas.every((m, idx) => idx === 0 || m.verse === metas[idx - 1].verse + 1);
-      if (sameChapter && contiguous) {
-        return await api.lookupBibleByIds(
-          first.bible_id,
-          first.book_id,
-          first.chapter,
-          first.verse,
-          metas[metas.length - 1].verse
-        );
-      }
-    }
-
-    const title =
-      picked.length === 1
-        ? picked[0].verse_ref || 'Bible'
-        : `${picked[0].verse_ref} (+${picked.length - 1})`;
-    return {
-      id: crypto.randomUUID(),
-      kind: 'bible',
-      title,
-      subtitle: metas[0]?.bible_name || null,
-      slides: picked,
-      notes: '',
-      theme_name: null,
-      source_id: null,
-      authors: null,
-      copyright: null,
-      ccli_number: null,
-      media_path: null,
-      macro_id: null
-    };
+    return await passageFromHits(picked);
   }
 
   async function sendSelectedVerses(mode = 'preview', fallbackIdx = null) {
@@ -478,26 +691,59 @@
   }
 
   async function lookupBible(goLive = false) {
-    if (!selectedBible || !bibleInput.trim()) return;
+    const q = bibleInput.trim();
+    if (!selectedBible || !q) return;
     bibleStatus = '';
-    selectedBibleIndices = [];
-    lastBibleAnchor = null;
+    const keep = bibleKeepResults && bibleTextResults.length > 0;
+    if (!keep) {
+      selectedBibleIndices = [];
+      lastBibleAnchor = null;
+    }
     try {
-      const hits = await api.searchBibleText(selectedBible, bibleInput.trim(), 200);
-      bibleTextResults = hits;
-      if (hits.length === 0) {
-        bibleStatus = 'No matching verses found';
+      const [hits, passage] = await Promise.all([
+        api.searchBibleText(selectedBible, q, 200),
+        api.lookupBibleRef(selectedBible, q, secondBible).catch(() => null)
+      ]);
+      if (keep) {
+        const seen = new Set(bibleTextResults.map((h) => h.id));
+        bibleTextResults = [...bibleTextResults, ...hits.filter((h) => !seen.has(h.id))];
+        bibleResultsArePassage = bibleResultsArePassage && !!passage;
+      } else {
+        bibleTextResults = hits;
+        bibleResultsArePassage = !!passage;
+      }
+      const n = bibleTextResults.length;
+      if (n === 0) {
+        const info = bibles.find((b) => b.id === selectedBible);
+        const webKey = settings?.web_bible_mode === 'off' ? 'bible_web_off' : 'bible_web_partial';
+        bibleStatus = info?.download_source && looksLikeReference(q)
+          ? t(webKey).replaceAll('{source}', info.download_source).replace('{count}', String(info.verse_count))
+          : t('bible_no_results');
         return;
       }
-      bibleStatus = `${hits.length} ${hits.length === 1 ? 'verse' : 'verses'}`;
+      const count = `${n} ${t(n === 1 ? 'verse_one' : 'verse_many')}`;
+      bibleStatus = passage && !keep ? `${passage.title} · ${count}` : `${count}${hits.length >= 200 ? ' (200+)' : ''}`;
       if (goLive) {
-        const item = await buildItemFromBibleSelection(null);
-        if (item) await api.setLive(item, 0);
+        if (keep || !passage) await sendSelectedVerses('live');
+        else await api.setLive(passage, 0);
       }
-    } catch {
-      bibleTextResults = [];
-      bibleStatus = 'No matching verses found';
+    } catch (e) {
+      if (!keep) bibleTextResults = [];
+      bibleStatus = `${t('bible_no_results')} (${e.message})`;
     }
+  }
+
+  /** "Йоан 3:16", "1 Кор 13" — a book name followed by a chapter number. */
+  function looksLikeReference(q) {
+    return /\S\s*\d+\s*([:,.]\s*\d+)?/.test(q) && /^\s*\d?\s*\p{L}/u.test(q);
+  }
+
+  function clearBibleResults() {
+    bibleTextResults = [];
+    selectedBibleIndices = [];
+    lastBibleAnchor = null;
+    bibleStatus = '';
+    bibleResultsArePassage = false;
   }
 
   async function addBibleToService() {
@@ -505,24 +751,24 @@
       await sendSelectedVerses('service');
       return;
     }
-    if (!selectedBible || !bibleInput.trim()) return;
+    const q = bibleInput.trim();
+    if (!selectedBible || !q) return;
     try {
-      const item = await api.lookupBibleRef(selectedBible, bibleInput.trim());
+      const item = await api.lookupBibleRef(selectedBible, q, secondBible);
       await api.serviceAdd(item);
-      bibleStatus = `Added: ${item.title}`;
+      bibleStatus = `${t('added')}: ${item.title}`;
     } catch {
-      bibleStatus = 'Invalid reference';
+      bibleStatus = t('bible_invalid_ref');
     }
   }
 
+  function recentPassageItem(rec) {
+    if (rec.verses?.length) return api.biblePassage(rec.bible_id, rec.verses);
+    return api.lookupBibleByIds(rec.bible_id, rec.book_id, rec.chapter, rec.start_verse, rec.end_verse);
+  }
+
   async function openRecentPassage(rec, goLive = false) {
-    const item = await api.lookupBibleByIds(
-      rec.bible_id,
-      rec.book_id,
-      rec.chapter,
-      rec.start_verse,
-      rec.end_verse
-    );
+    const item = await recentPassageItem(rec);
     if (goLive) await api.setLive(item, 0);
     else await api.setPreview(item, 0);
   }
@@ -541,18 +787,47 @@
     else await api.setPreview(item, 0);
   }
 
-  async function createCustomSlide() {
-    if (!newCustomTitle.trim() || !newCustomText.trim()) return;
-    const slides = newCustomText
-      .split(/\n\s*\n/)
-      .map((s) => s.trim())
+  /** Split editor text into slides: a blank line or a line with [===] starts a new slide. */
+  function customTextToSlides(text) {
+    return text
+      .split(/\n\s*(?:\[===\]\s*\n|\n)/)
+      .map((x) => x.trim())
       .filter(Boolean);
-    const item = await api.createCustom(newCustomTitle.trim(), slides);
+  }
+
+  function newCustom() {
+    customDraft = { id: null, title: '', text: '', credits: '', theme_name: '' };
+  }
+
+  async function editCustom(id) {
+    const item = await api.getCustom(id);
+    tab = 'custom';
+    customDraft = {
+      id,
+      title: item.title,
+      text: item.slides.map((sl) => sl.raw_text).join('\n\n'),
+      credits: item.subtitle || '',
+      theme_name: item.theme_name || ''
+    };
+  }
+
+  async function saveCustomDraft() {
+    const d = customDraft;
+    if (!d || !d.title.trim()) return;
+    const slides = customTextToSlides(d.text);
+    if (slides.length === 0) return;
+    const item = d.id == null
+      ? await api.createCustom(d.title.trim(), slides, d.credits, d.theme_name)
+      : await api.updateCustom(d.id, d.title.trim(), slides, d.credits, d.theme_name);
     customList = await api.listCustom('');
-    newCustomTitle = '';
-    newCustomText = '';
-    showNewCustom = false;
+    customDraft = null;
     await api.setPreview(item, 0);
+  }
+
+  async function removeCustom(c) {
+    if (!confirm(t('confirm_delete_custom').replace('{title}', c.title))) return;
+    await api.deleteCustom(c.id);
+    customList = await api.listCustom('');
   }
 
   async function openCustom(id, goLive = false) {
@@ -648,10 +923,7 @@
   }
 
   async function setAlert() {
-    await api.updateProps({
-      ...layers.props,
-      alert_text: alertInput.trim() ? alertInput.trim() : null
-    });
+    await api.showAlert(alertInput.trim() ? alertInput.trim() : null);
   }
 
   async function applyBgPreset(preset) {
@@ -689,9 +961,9 @@
         pcoSelectedType = pcoTypes[0].id;
         await loadPcoPlans(pcoSelectedType);
       }
-      pcoMsg = `Свързано! Намерени ${pcoTypes.length} типа служби.`;
+      pcoMsg = t('pco_connected_types').replace('{n}', String(pcoTypes.length));
     } catch (e) {
-      pcoMsg = `Грешка: ${e.message}`;
+      pcoMsg = t('error_msg').replace('{msg}', e.message);
     } finally {
       pcoBusy = false;
     }
@@ -702,7 +974,7 @@
     pcoTypes = [];
     pcoPlans = [];
     pcoSelectedType = '';
-    pcoMsg = 'Връзката с Planning Center е прекъсната.';
+    pcoMsg = t('pco_disconnected');
   }
 
   async function loadPcoTypes() {
@@ -716,7 +988,7 @@
         await loadPcoPlans(pcoSelectedType);
       }
     } catch (e) {
-      pcoMsg = `Грешка: ${e.message}`;
+      pcoMsg = t('error_msg').replace('{msg}', e.message);
     } finally {
       pcoBusy = false;
     }
@@ -728,7 +1000,7 @@
     try {
       pcoPlans = await api.pcoPlans(typeId);
     } catch (e) {
-      pcoMsg = `Грешка: ${e.message}`;
+      pcoMsg = t('error_msg').replace('{msg}', e.message);
     } finally {
       pcoBusy = false;
     }
@@ -747,9 +1019,13 @@
       );
       pcoStatus = res.status;
       const r = res.report;
-      pcoMsg = `Синхронизирани ${r.total_items} елемента (${r.matched_local_songs} местни песни, ${r.matched_bibles} Библия, ${r.imported_from_pco} от PCO).`;
+      pcoMsg = t('pco_synced')
+        .replace('{total}', String(r.total_items))
+        .replace('{songs}', String(r.matched_local_songs))
+        .replace('{bibles}', String(r.matched_bibles))
+        .replace('{pco}', String(r.imported_from_pco));
     } catch (e) {
-      pcoMsg = `Грешка при синхронизация: ${e.message}`;
+      pcoMsg = t('pco_sync_error').replace('{msg}', e.message);
     } finally {
       pcoBusy = false;
     }
@@ -761,7 +1037,7 @@
       const res = await api.pcoResync();
       pcoStatus = res.status;
     } catch (e) {
-      alert(`Planning Center грешка: ${e.message}`);
+      alert(t('pco_error').replace('{msg}', e.message));
     } finally {
       pcoBusy = false;
     }
@@ -785,6 +1061,35 @@
     await api.saveSettings({ ...settings, [key]: !settings[key] });
   }
 
+  /** Start an empty service, asking first if the current one has items (OpenLP asks to save). */
+  async function newService() {
+    openMenu = null;
+    if (service.length > 0 && serviceModified && !confirm(t('confirm_new_service').replace('{n}', String(service.length)))) return;
+    await api.serviceClear();
+    selectedServiceIdx = null;
+    expandedService = {};
+  }
+
+  /** Save the service as an OpenLP .osz (opens in OpenLP 3 too). */
+  async function saveServiceOsz() {
+    openMenu = null;
+    const res = await fetch('/api/service/export.osz');
+    if (!res.ok) {
+      alert(`${t('save_failed')}: ${await res.text()}`);
+      return;
+    }
+    const skipped = Number(res.headers.get('x-openworship-skipped') || 0);
+    const disposition = res.headers.get('content-disposition') || '';
+    const name = /filename="([^"]+)"/.exec(disposition)?.[1] || 'service.osz';
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+    if (skipped > 0) alert(t('osz_media_skipped').replace('{n}', String(skipped)));
+  }
+
   function exportServiceJson() {
     openMenu = null;
     const blob = new Blob([JSON.stringify(service, null, 2)], { type: 'application/json' });
@@ -796,26 +1101,49 @@
     URL.revokeObjectURL(url);
   }
 
+  /** Open an OpenLP .osz (or an OpenWorship .json) service file. */
   function triggerImportService() {
     openMenu = null;
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.json';
+    input.accept = '.osz,.oszl,.osj,.json';
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
+      if (service.length > 0 && serviceModified && !confirm(t('confirm_replace_service').replace('{n}', String(service.length)))) return;
       try {
-        const items = JSON.parse(await file.text());
-        if (Array.isArray(items)) {
+        if (/\.json$/i.test(file.name) && !/\.osj$/i.test(file.name)) {
+          const items = JSON.parse(await file.text());
+          if (!Array.isArray(items)) throw new Error('not a service list');
           await api.serviceClear();
           for (const it of items) await api.serviceAdd(it);
+          await api.serviceMarkSaved();
+        } else {
+          const res = await api.importOsz(file);
+          if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
         }
+        selectedServiceIdx = null;
+        expandedService = {};
       } catch (e) {
-        alert(`Invalid service file: ${e.message}`);
+        alert(`${t('invalid_service_file')}: ${e.message}`);
       }
     };
     input.click();
   }
+
+  function toggleServiceExpand(item, e) {
+    e?.stopPropagation();
+    expandedService = { ...expandedService, [item.id]: !expandedService[item.id] };
+  }
+
+  /** Click on a slide under an expanded service item: preview (or go live) at that slide. */
+  async function openServiceSlide(idx, slideIdx, live) {
+    selectedServiceIdx = idx;
+    await api.serviceSelect(idx, live);
+    if (live) await api.liveSelectSlide(slideIdx);
+    else await api.setPreviewSlide(slideIdx);
+  }
+
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
@@ -827,9 +1155,10 @@
         <button class="menu-trigger" class:open={openMenu === 'file'} onclick={() => (openMenu = openMenu === 'file' ? null : 'file')}>{t('menu_file')}</button>
         {#if openMenu === 'file'}
           <div class="dropdown">
-            <button onclick={() => { openMenu = null; api.serviceClear(); }}>{t('new_service')}</button>
-            <button onclick={triggerImportService}>{t('open_service')}</button>
-            <button onclick={exportServiceJson}>{t('save_service')}</button>
+            <button onclick={newService}>{t('new_service')}</button>
+            <button onclick={triggerImportService}>{t('open_service')} <span class="kbd">Ctrl+O</span></button>
+            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">Ctrl+S</span></button>
+            <button onclick={exportServiceJson}>{t('save_service_json')}</button>
             <div class="sep"></div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
@@ -847,6 +1176,7 @@
             <button onclick={() => toggleViewSetting('show_service')}>{showService ? '✓ ' : '   '}{t('view_service')}</button>
             <button onclick={() => toggleViewSetting('show_themes')}>{showThemes ? '✓ ' : '   '}{t('view_themes')}</button>
             <div class="sep"></div>
+            <button onclick={() => { openMenu = null; openScreenPicker(); }}>{t('show_display_on')}…</button>
             <a href="/display" target="_blank" onclick={() => (openMenu = null)}>{t('open_display')}</a>
             <a href="/stage" target="_blank" onclick={() => (openMenu = null)}>{t('open_stage')}</a>
             <a href="/obs" target="_blank" onclick={() => (openMenu = null)}>{t('open_obs')}</a>
@@ -860,10 +1190,11 @@
           <div class="dropdown">
             <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')}</button>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('pco_services')}</button>
+            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">F7</span></button>
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
             <div class="sep"></div>
-            <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, 100); }}>{t('reindex_songs')}</button>
+            <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</button>
           </div>
         {/if}
       </div>
@@ -897,7 +1228,7 @@
     </div>
 
     <div class="menu-right">
-      <span class="status-dot" class:online={$connected} title={$connected ? 'Connected' : 'Reconnecting…'}></span>
+      <span class="status-dot" class:online={$connected} title={$connected ? t('connected') : t('reconnecting')}></span>
       <span class="menu-meta">OpenWorship</span>
     </div>
   </header>
@@ -952,13 +1283,34 @@
             <Icon path={icons.mdiPlaylistPlay} size={17} />
           </button>
         </div>
-        <div class="panel-pad" style="padding: 6px 8px;">
+        <div class="panel-pad row-gap" style="padding: 6px 8px;">
+          <select class="input search-mode" bind:value={songSearchMode} onchange={refreshSongs} title={t('search_type')}>
+            {#each SONG_SEARCH_MODES as m}
+              <option value={m}>{t(`song_search_${m}`)}</option>
+            {/each}
+          </select>
           <input
             class="input"
             type="search"
-            placeholder={t('search_songs')}
+            placeholder={t(`song_search_${songSearchMode}`) + '…'}
             bind:value={songQuery}
             oninput={onSongSearchInput}
+            onkeydown={(e) => {
+              if (e.key === 'Enter' && songs.length > 0) {
+                e.preventDefault();
+                const id = selectedSongId != null && songs.some((x) => x.id === selectedSongId) ? selectedSongId : songs[0].id;
+                selectedSongId = id;
+                openSong(id, e.shiftKey);
+              } else if (e.key === 'ArrowDown' && songs.length > 0) {
+                e.preventDefault();
+                const i = songs.findIndex((x) => x.id === selectedSongId);
+                selectedSongId = songs[Math.min(songs.length - 1, i + 1)].id;
+              } else if (e.key === 'ArrowUp' && songs.length > 0) {
+                e.preventDefault();
+                const i = songs.findIndex((x) => x.id === selectedSongId);
+                selectedSongId = songs[Math.max(0, i - 1)].id;
+              }
+            }}
           />
         </div>
         <div class="list compact-list">
@@ -972,28 +1324,48 @@
               onclick={() => (selectedSongId = s.id)}
               ondblclick={() => openSong(s.id, false)}
               oncontextmenu={(e) => { selectedSongId = s.id; openContextMenu(e, 'song', s); }}
+              title={s.authors ? `${s.title} (${s.authors})` : s.title}
             >
-              {s.title}
+              {#if songSearchMode === 'songbook' && s.songbooks}<span class="row-muted">{s.songbooks} · </span>{/if}{s.title}{#if s.authors}<span class="row-muted"> ({s.authors})</span>{/if}
             </button>
           {/each}
         </div>
       {:else if tab === 'bibles'}
         <div class="panel-pad col-gap">
-          <select class="input" bind:value={selectedBible}>
-            {#each bibles as b}
-              <option value={b.id}>{b.name} ({b.verse_count})</option>
-            {/each}
-          </select>
+          <label class="field-row">
+            <span>{t('bible_version')}</span>
+            <select class="input" bind:value={selectedBible} onchange={() => { if (!bibleKeepResults) clearBibleResults(); }}>
+              {#each bibles as b}
+                <option value={b.id}>{b.name}{b.download_source ? ` (${t('bible_web_tag')})` : ''}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="field-row">
+            <span>{t('bible_second')}</span>
+            <select class="input" bind:value={secondBible}>
+              <option value="">— {t('none')} —</option>
+              {#each bibles.filter((b) => b.id !== selectedBible) as b}
+                <option value={b.id}>{b.name}{b.download_source ? ` (${t('bible_web_tag')})` : ''}</option>
+              {/each}
+            </select>
+          </label>
+          <input
+            class="input"
+            type="search"
+            placeholder={t('bible_placeholder')}
+            bind:value={bibleInput}
+            onkeydown={(e) => {
+              if (e.key === 'Enter') lookupBible(e.shiftKey);
+            }}
+          />
           <div class="row-gap">
-            <input
-              class="input"
-              placeholder={t('bible_placeholder')}
-              bind:value={bibleInput}
-              onkeydown={(e) => {
-                if (e.key === 'Enter') lookupBible(e.shiftKey);
-              }}
-            />
             <button class="btn primary" onclick={() => lookupBible(false)}>{t('search')}</button>
+            <label class="check" title={t('bible_keep_hint')}>
+              <input type="checkbox" bind:checked={bibleKeepResults} /> {t('bible_keep')}
+            </label>
+            {#if bibleTextResults.length > 0}
+              <button class="btn subtle" style="margin-left: auto;" onclick={clearBibleResults}>{t('clear')}</button>
+            {/if}
           </div>
           {#if bibleTextResults.length > 0}
             <div class="lib-toolbar" style="padding: 2px 0; border: none; background: transparent;">
@@ -1001,17 +1373,17 @@
                 class="icon-btn"
                 title={t('preview')}
                 onclick={() => sendSelectedVerses('preview')}
-              ><Icon path={ICONS.preview} size={15} /></button>
+              ><Icon path={icons.mdiMagnify} size={15} /></button>
               <button
                 class="icon-btn"
                 title={t('send_live')}
                 onclick={() => sendSelectedVerses('live')}
-              ><Icon path={ICONS.live} size={15} /></button>
+              ><Icon path={icons.mdiMonitor} size={15} /></button>
               <button
                 class="icon-btn"
                 title={t('add_to_service')}
                 onclick={() => sendSelectedVerses('service')}
-              ><Icon path={ICONS.add} size={15} /></button>
+              ><Icon path={icons.mdiPlaylistPlay} size={16} /></button>
               <span class="hint" style="margin-left: auto;">
                 {selectedBibleIndices.length > 0
                   ? `${selectedBibleIndices.length} / ${bibleTextResults.length}`
@@ -1032,7 +1404,7 @@
                   ondragstart={(e) => startDrag(e, { type: 'bible_recent', rec: rp })}
                   ondragend={endDrag}
                   onclick={() => openRecentPassage(rp, false)}
-                  ondblclick={() => openRecentPassage(rp, true)}
+                  ondblclick={() => openRecentPassage(rp, false)}
                 >
                   {rp.reference}
                 </button>
@@ -1048,7 +1420,7 @@
                 class="verse-list-row"
                 class:selected={selectedBibleIndices.includes(idx)}
                 draggable="true"
-                ondragstart={(e) => startDrag(e, { type: 'bible_hit', meta: hit.bible_meta })}
+                ondragstart={(e) => startDrag(e, { type: 'bible_hit', meta: hit.bible_meta, idx })}
                 ondragend={endDrag}
                 onclick={(e) => selectBibleRow(idx, e)}
                 ondblclick={() => sendSelectedVerses('preview', idx)}
@@ -1068,20 +1440,32 @@
         {/if}
       {:else if tab === 'custom'}
         <div class="panel-pad row-gap">
-          <button class="btn primary full" onclick={() => (showNewCustom = !showNewCustom)}>
-            {showNewCustom ? t('close') : t('new_custom')}
+          <button class="btn primary full" onclick={() => (customDraft ? (customDraft = null) : newCustom())}>
+            {customDraft ? t('close') : t('new_custom')}
           </button>
         </div>
-        {#if showNewCustom}
+        {#if customDraft}
           <div class="panel-pad col-gap">
-            <input class="input" placeholder={t('title')} bind:value={newCustomTitle} />
+            <div class="sub-label">{customDraft.id == null ? t('new_custom') : t('edit_custom')}</div>
+            <input class="input" placeholder={t('title')} bind:value={customDraft.title} />
             <textarea
               class="input"
-              rows="5"
+              rows="7"
               placeholder={t('custom_text_placeholder')}
-              bind:value={newCustomText}
+              bind:value={customDraft.text}
             ></textarea>
-            <button class="btn primary" onclick={createCustomSlide}>{t('save')}</button>
+            <div class="hint">{t('custom_split_hint')}</div>
+            <input class="input" placeholder={t('credits')} bind:value={customDraft.credits} />
+            <select class="input" bind:value={customDraft.theme_name}>
+              <option value="">{t('theme_default_option')}</option>
+              {#each themes as th (th.name)}
+                <option value={th.name}>{th.name}</option>
+              {/each}
+            </select>
+            <div class="row-gap end">
+              <button class="btn subtle" onclick={() => (customDraft = null)}>{t('cancel')}</button>
+              <button class="btn primary" onclick={saveCustomDraft} disabled={!customDraft.title.trim() || !customDraft.text.trim()}>{t('save')}</button>
+            </div>
           </div>
         {/if}
         <div class="list">
@@ -1091,44 +1475,92 @@
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'custom', id: c.id })}
               ondragend={endDrag}
+              oncontextmenu={(e) => openContextMenu(e, 'custom', c)}
             >
               <button
                 class="row-main"
                 onclick={() => openCustom(c.id, false)}
-                ondblclick={() => openCustom(c.id, true)}
+                ondblclick={() => openCustom(c.id, false)}
               >
                 <div class="row-title">{c.title}</div>
-                <div class="row-sub">{c.slide_count} {c.slide_count === 1 ? 'slide' : 'slides'}</div>
+                <div class="row-sub">{c.slide_count} {t(c.slide_count === 1 ? 'slide_one' : 'slide_many')}</div>
               </button>
-              <button class="icon-btn" onclick={() => addCustomToService(c.id)}>+</button>
+              <button class="icon-btn" title={t('edit_custom')} onclick={() => editCustom(c.id)}><Icon path={icons.mdiPencilOutline} size={14} /></button>
+              <button class="icon-btn" title={t('add_to_service')} onclick={() => addCustomToService(c.id)}><Icon path={icons.mdiPlusCircleOutline} size={14} /></button>
             </div>
           {/each}
         </div>
       {:else if tab === 'media'}
         <div class="panel-pad col-gap">
-          <div class="hint">
-            mpv статус: <strong>{mpv?.available ? 'Наличен' : 'Не е инсталиран в PATH'}</strong>
-            {#if mpv?.playing} · {mpv.paused ? 'На пауза' : 'Възпроизвежда'}{/if}
+          <div class="hint" title={mpv?.path || ''}>
+            mpv: <strong>{mpv?.available ? t('mpv_available') : mpv?.downloading ? t('mpv_downloading') : t('mpv_missing')}</strong>
+            {#if mpv?.playing} · {mpv.paused ? t('mpv_paused') : t('mpv_playing')}{/if}
           </div>
-          <input
-            class="input"
-            placeholder="Път до аудио/видео файл…"
-            bind:value={mpvPath}
-          />
+          {#if !mpv?.available}
+            {#if mpv?.downloadable}
+              <button class="btn primary" disabled={mpv?.downloading} onclick={() => api.mpvDownload()}>
+                {mpv?.downloading ? t('mpv_downloading') : t('mpv_download')}
+              </button>
+              <div class="hint">{t('mpv_download_hint')}</div>
+            {:else}
+              <div class="hint">{t('mpv_install_hint')}</div>
+            {/if}
+            {#if mpv?.error}<div class="hint error-text">{mpv.error}</div>{/if}
+          {/if}
+          <button class="btn" onclick={pickMediaFiles}>{t('media_add_files')}</button>
+          {#if mediaStatus}<div class="hint">{mediaStatus}</div>{/if}
+          <input class="input" type="search" placeholder={t('media_filter')} bind:value={mediaQuery} />
+        </div>
+        <div class="list compact-list media-list">
+          {#each filteredMedia as m (m.id)}
+            <button
+              class="compact-row"
+              class:selected={mpvPath === m.path}
+              class:missing={!m.exists}
+              title={m.exists ? m.path : `${t('media_missing_file')}: ${m.path}`}
+              onclick={() => (mpvPath = m.path)}
+              ondblclick={() => { mpvPath = m.path; playMedia(m.path); }}
+              oncontextmenu={(e) => { e.preventDefault(); mpvPath = m.path; }}
+            >
+              <span>{m.kind === 'audio' ? '♪' : '▶'}</span>
+              {#if m.folder}<span class="row-muted">{m.folder} / </span>{/if}{m.name}
+            </button>
+          {/each}
+          {#if mediaLibrary.length === 0}
+            <div class="empty-hint">{t('media_empty')}</div>
+          {/if}
+        </div>
+        <div class="panel-pad col-gap">
           <div class="row-gap">
-            <label class="check"><input type="checkbox" bind:checked={mpvAudioOnly} /> Само аудио</label>
-            <label class="check"><input type="checkbox" bind:checked={mpvLoop} /> Повторение</label>
+            <input class="input" placeholder={t('media_path')} bind:value={mpvPath} />
+            <button
+              class="btn"
+              title={t('media_add_to_library')}
+              disabled={!mpvPath.trim() || mediaLibrary.some((m) => m.path === mpvPath.trim())}
+              onclick={async () => {
+                try {
+                  const r = await api.mediaAdd([mpvPath.trim()]);
+                  mediaLibrary = await api.mediaLibrary();
+                  mediaStatus = r.added ? t('media_added').replace('{n}', String(r.added)) : t('media_not_added');
+                } catch (e) { mediaStatus = e.message; }
+              }}
+            >+</button>
+          </div>
+          <div class="row-gap">
+            <label class="check"><input type="checkbox" bind:checked={mpvAudioOnly} /> {t('media_audio_only')}</label>
+            <label class="check"><input type="checkbox" bind:checked={mpvLoop} /> {t('media_loop')}</label>
           </div>
           <div class="row-gap wrap">
-            <button class="btn primary" onclick={() => api.mpvPlay(mpvPath, mpvLoop, mpvAudioOnly)}>▶ Пусни</button>
-            <button class="btn" onclick={() => api.mpvTogglePause()}>⏯ Пауза</button>
+            <button class="btn primary" disabled={!mpvPath.trim()} onclick={() => playMedia(mpvPath)}>▶ {t('media_play')}</button>
+            <button class="btn" onclick={() => api.mpvTogglePause()}>⏯ {t('mpv_pause')}</button>
             <button class="btn" onclick={() => api.mpvSeek(-10)}>-10s</button>
             <button class="btn" onclick={() => api.mpvSeek(10)}>+10s</button>
-            <button class="btn" onclick={() => api.mpvFadeOut(1500)}>Fade Out (1.5s)</button>
-            <button class="btn danger" onclick={() => api.mpvStop()}>■ Стоп</button>
+            <button class="btn" onclick={() => api.mpvFadeOut(1500)}>{t('media_fade_out')}</button>
+            <button class="btn danger" onclick={() => api.mpvStop()}>■ {t('media_stop')}</button>
+            <button class="btn" disabled={!mpvPath.trim()} onclick={() => api.serviceAdd(mediaItem(mpvPath))}>+ {t('add_to_service')}</button>
           </div>
           <label class="col-gap">
-            <span class="sub-label">Звук: {Math.round(mpv?.volume ?? 100)}%</span>
+            <span class="sub-label">{t('media_volume')}: {Math.round(mpv?.volume ?? 100)}%</span>
             <input
               type="range"
               min="0"
@@ -1167,6 +1599,10 @@
               class:selected={preview.slide_index === idx}
               onclick={() => api.setPreviewSlide(idx)}
               ondblclick={() => api.setLive(preview.item, idx)}
+              oncontextmenu={(e) => {
+                if (preview.item.kind === 'song' && sl.openlp_key) { e.preventDefault(); openQuickEdit(preview.item, sl); }
+              }}
+              title={preview.item.kind === 'song' ? t('slide_row_hint') : ''}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
@@ -1181,35 +1617,50 @@
         <div class="row-gap">
           <button
             class="icon-btn"
-            title="Първи слайд"
+            title={t('first_slide')}
             disabled={!preview?.item || (preview?.slide_index ?? 0) <= 0}
             onclick={() => api.setPreviewSlide(0)}
           ><Icon path={icons.mdiArrowCollapseUp} size={16} /></button>
           <button
             class="icon-btn"
-            title="Предишен слайд"
+            title={t('prev_slide')}
             disabled={!preview?.item || (preview?.slide_index ?? 0) <= 0}
             onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) - 1)}
           ><Icon path={icons.mdiArrowUp} size={16} /></button>
           <button
             class="icon-btn"
-            title="Следващ слайд"
+            title={t('next_slide')}
             disabled={!preview?.item || (preview?.slide_index ?? 0) >= (preview?.item?.slides?.length ?? 1) - 1}
             onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) + 1)}
           ><Icon path={icons.mdiArrowDown} size={16} /></button>
           <button
             class="icon-btn"
-            title="Последен слайд"
+            title={t('last_slide')}
             disabled={!preview?.item || (preview?.slide_index ?? 0) >= (preview?.item?.slides?.length ?? 1) - 1}
             onclick={() => api.setPreviewSlide((preview?.item?.slides?.length ?? 1) - 1)}
           ><Icon path={icons.mdiArrowCollapseDown} size={16} /></button>
           {#if preview?.item}
-            <button class="icon-btn" title="Изпрати на живо" onclick={() => api.previewToLive()}>
+            <button class="icon-btn" title={`${t('send_live')} (Enter)`} onclick={() => api.previewToLive()}>
               <Icon path={icons.mdiMonitor} size={16} />
             </button>
-            <button class="icon-btn" title="Добави в службата" onclick={() => api.serviceAdd(preview.item)}>
+            <button class="icon-btn" title={t('add_to_service')} onclick={() => api.serviceAdd(preview.item)}>
               <Icon path={icons.mdiPlusCircleOutline} size={16} />
             </button>
+            {#if preview.item.kind === 'song' && preview.item.source_id}
+              <button
+                class="icon-btn"
+                title={t('quick_edit_slide')}
+                disabled={!previewSlide?.openlp_key}
+                onclick={() => openQuickEdit(preview.item, previewSlide)}
+              ><Icon path={icons.mdiPencilOutline} size={16} /></button>
+              <button class="icon-btn text-btn" title={t('edit_song')} onclick={() => openSongEditor(preview.item.source_id)}>
+                {t('edit_song')}
+              </button>
+            {:else if preview.item.kind === 'custom' && preview.item.source_id}
+              <button class="icon-btn" title={t('edit_custom')} onclick={() => editCustom(preview.item.source_id)}>
+                <Icon path={icons.mdiPencilOutline} size={16} />
+              </button>
+            {/if}
           {/if}
         </div>
       </div>
@@ -1223,7 +1674,6 @@
             propsLayer={null}
             mask="normal"
             {allCaps}
-            {showBibleRefHeader}
             {customFormatTags}
             animate={false}
             showProps={false}
@@ -1284,13 +1734,13 @@
 
       <div class="deck-toolbar">
         <div class="row-gap">
-          <button class="icon-btn" title="Предишен слайд (←)" onclick={() => api.livePrev()}>
+          <button class="icon-btn" title={`${t('prev_slide')} (←)`} onclick={() => api.livePrev()}>
             <Icon path={icons.mdiArrowUp} size={16} />
           </button>
-          <button class="icon-btn" title="Следващ слайд (→)" onclick={() => api.liveNext()}>
+          <button class="icon-btn" title={`${t('next_slide')} (→)`} onclick={() => api.liveNext()}>
             <Icon path={icons.mdiArrowDown} size={16} />
           </button>
-          <button class="icon-btn" title="Live Undo (⌘Z)" disabled={!canUndo} onclick={() => api.liveUndo()}>
+          <button class="icon-btn" title={t('live_undo')} disabled={!canUndo} onclick={() => api.liveUndo()}>
             <Icon path={icons.mdiUndo} size={16} />
           </button>
         </div>
@@ -1298,7 +1748,7 @@
           <button
             class="icon-btn"
             class:active-ico={autoLoop.enabled}
-            title="Автоматичен цикъл (преди служба)"
+            title={t('auto_loop_hint')}
             onclick={() => api.setAutoLoop(!autoLoop.enabled, loopInterval)}
           >
             <Icon path={icons.mdiRepeat} size={16} />
@@ -1316,16 +1766,16 @@
             <option value={10}>10s</option>
             <option value={15}>15s</option>
           </select>
-          <button class="icon-btn" class:active-ico={mask === 'normal'} title="Покажи слайда" onclick={() => api.setMask('normal')}>
+          <button class="icon-btn" class:active-ico={mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
             <Icon path={icons.mdiMonitor} size={16} />
           </button>
-          <button class="icon-btn" class:active-ico={mask === 'theme'} title="Само тема (L)" onclick={() => api.setMask('theme')}>
+          <button class="icon-btn" class:active-ico={mask === 'theme'} title={t('blank_theme')} onclick={() => api.setMask('theme')}>
             <Icon path={icons.mdiImageOutline} size={16} />
           </button>
-          <button class="icon-btn" class:active-ico={mask === 'desktop'} title="Покажи работния плот / Show Desktop (D)" onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
+          <button class="icon-btn" class:active-ico={mask === 'desktop'} title={t('show_desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
             <Icon path={icons.mdiLaptop} size={16} />
           </button>
-          <button class="icon-btn" class:danger-ico={mask === 'black'} title="Черен екран (X)" onclick={() => api.setMask('black')}>
+          <button class="icon-btn" class:danger-ico={mask === 'black'} title={t('blank_screen')} onclick={() => api.setMask('black')}>
             <Icon path={icons.mdiMonitorOff} size={16} />
           </button>
         </div>
@@ -1338,9 +1788,9 @@
             theme={liveTheme}
             media={layers?.media}
             propsLayer={layers?.props}
+            alertStyle={{ location: settings?.alert_location, background: settings?.alert_background_color, color: settings?.alert_font_color, size: settings?.alert_font_size }}
             mask={mask}
             {allCaps}
-            {showBibleRefHeader}
             {customFormatTags}
             animate={false}
             showProps={true}
@@ -1366,15 +1816,15 @@
         ondrop={(e) => handleDropService(e, null)}
       >
         <div class="deck-head">
-          <strong>{t('service')} ({service.length})</strong>
+          <strong title={serviceModified ? t('service_unsaved') : ''}>{t('service')} ({service.length}){serviceModified ? ' *' : ''}</strong>
           <div class="row-gap">
-            <button class="icon-btn" title={t('new_service')} onclick={() => api.serviceClear()}>
+            <button class="icon-btn" title={t('new_service')} onclick={newService}>
               <Icon path={icons.mdiFilePlusOutline} size={15} />
             </button>
             <button class="icon-btn" title={t('open_service')} onclick={triggerImportService}>
               <Icon path={icons.mdiFolderOpenOutline} size={15} />
             </button>
-            <button class="icon-btn" title={t('save_service')} onclick={exportServiceJson}>
+            <button class="icon-btn" title={`${t('save_service')} (.osz)`} onclick={saveServiceOsz}>
               <Icon path={icons.mdiContentSaveOutline} size={15} />
             </button>
             {#if pcoStatus?.linked_plan}
@@ -1404,13 +1854,34 @@
               onclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, false); }}
               ondblclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, true); }}
               oncontextmenu={(e) => { selectedServiceIdx = idx; openContextMenu(e, 'service', { item, idx }); }}
+              title={item.theme_name ? `${t('theme')}: ${item.theme_name}` : ''}
             >
+              <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+              <span class="svc-caret" title={expandedService[item.id] ? t('collapse') : t('expand')} onclick={(e) => toggleServiceExpand(item, e)}>{expandedService[item.id] ? '▾' : '▸'}</span>
               <span class="kind-dot {item.kind}"></span>
               <span class="svc-title">{item.title}</span>
+              {#if item.theme_name}
+                <span class="row-muted svc-theme">{item.theme_name}</span>
+              {/if}
               {#if item.notes}
                 <span class="note-badge" title={item.notes}>📝</span>
               {/if}
             </button>
+            {#if expandedService[item.id]}
+              <div class="svc-children">
+                {#each item.slides as sl, si}
+                  <button
+                    class="svc-child"
+                    class:active-service={activeServiceIdx === idx && live?.slide_index === si}
+                    onclick={() => openServiceSlide(idx, si, false)}
+                    ondblclick={() => openServiceSlide(idx, si, true)}
+                  >
+                    <span class="tag-pill small" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+                    <span class="svc-child-text">{stripOpenLpTags(sl.text).split('\n')[0]}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
           {/each}
           {#if service.length === 0}
             <div class="empty-hint">{t('empty_service')}</div>
@@ -1421,40 +1892,58 @@
           <div class="row-gap">
             <button
               class="icon-btn"
-              title="Премести най-отгоре"
+              title={t('move_top')}
               disabled={selectedServiceIdx == null || selectedServiceIdx <= 0}
               onclick={() => { api.serviceMove(selectedServiceIdx, 0); selectedServiceIdx = 0; }}
             ><Icon path={icons.mdiArrowCollapseUp} size={15} /></button>
             <button
               class="icon-btn"
-              title="Нагоре"
+              title={t('move_up')}
               disabled={selectedServiceIdx == null || selectedServiceIdx <= 0}
               onclick={() => { api.serviceMove(selectedServiceIdx, selectedServiceIdx - 1); selectedServiceIdx = selectedServiceIdx - 1; }}
             ><Icon path={icons.mdiArrowUp} size={15} /></button>
             <button
               class="icon-btn"
-              title="Надолу"
+              title={t('move_down')}
               disabled={selectedServiceIdx == null || selectedServiceIdx >= service.length - 1}
               onclick={() => { api.serviceMove(selectedServiceIdx, selectedServiceIdx + 1); selectedServiceIdx = selectedServiceIdx + 1; }}
             ><Icon path={icons.mdiArrowDown} size={15} /></button>
             <button
               class="icon-btn"
-              title="Премести най-отдолу"
+              title={t('move_bottom')}
               disabled={selectedServiceIdx == null || selectedServiceIdx >= service.length - 1}
               onclick={() => { const last = service.length - 1; api.serviceMove(selectedServiceIdx, last); selectedServiceIdx = last; }}
             ><Icon path={icons.mdiArrowCollapseDown} size={15} /></button>
             <button
               class="icon-btn"
-              title="Изтрий избрания елемент"
+              title={`${t('remove_from_service')} (Delete)`}
               disabled={selectedServiceIdx == null}
               onclick={() => { api.serviceRemove(selectedServiceIdx); selectedServiceIdx = null; }}
             ><Icon path={icons.mdiDeleteOutline} size={15} /></button>
             <button
               class="icon-btn"
-              title="Изпрати избрания елемент на живо"
+              title={t('send_live')}
               disabled={selectedServiceIdx == null}
               onclick={() => api.serviceSelect(selectedServiceIdx, true)}
             ><Icon path={icons.mdiMonitor} size={15} /></button>
+            <button
+              class="icon-btn"
+              title={t('edit_note')}
+              disabled={selectedServiceIdx == null}
+              onclick={() => { const it = service[selectedServiceIdx]; noteModal = { index: selectedServiceIdx, title: it.title, notes: it.notes || '' }; }}
+            >📝</button>
+            <button
+              class="icon-btn"
+              title={t('change_item_theme')}
+              disabled={selectedServiceIdx == null}
+              onclick={() => { const it = service[selectedServiceIdx]; itemThemeModal = { idx: selectedServiceIdx, title: it.title, theme: it.theme_name || '' }; }}
+            ><Icon path={icons.mdiImageOutline} size={15} /></button>
+            <button
+              class="icon-btn"
+              title={Object.values(expandedService).some(Boolean) ? t('collapse_all') : t('expand_all')}
+              disabled={service.length === 0}
+              onclick={() => { expandedService = Object.values(expandedService).some(Boolean) ? {} : Object.fromEntries(service.map((it) => [it.id, true])); }}
+            >{Object.values(expandedService).some(Boolean) ? '▴' : '▾'}</button>
           </div>
         </div>
       </div>
@@ -1469,14 +1958,22 @@
             <button class="icon-btn" title={t('new_theme')} onclick={() => openThemeEditor(null)}>
               <Icon path={icons.mdiPlusCircleOutline} size={15} />
             </button>
-            {#if defaultTheme}
-              <button class="icon-btn" title={t('edit_theme')} onclick={() => openThemeEditor(defaultTheme)}>
+            {#if selectedThemeName || defaultTheme}
+              <button class="icon-btn" title={t('edit_theme')} onclick={() => openThemeEditor(selectedThemeName || defaultTheme)}>
                 <Icon path={icons.mdiPencilOutline} size={15} />
               </button>
-              <button class="icon-btn" title={t('duplicate_theme')} onclick={() => duplicateSelectedTheme(defaultTheme)}>
+              <button class="icon-btn" title={t('duplicate_theme')} onclick={() => duplicateSelectedTheme(selectedThemeName || defaultTheme)}>
                 <Icon path={icons.mdiContentCopy} size={15} />
               </button>
             {/if}
+            <button
+              class="icon-btn"
+              title={t('set_default_theme')}
+              disabled={!selectedThemeName || selectedThemeName === defaultTheme}
+              onclick={() => api.setDefaultTheme(selectedThemeName)}
+            >
+              <Icon path={icons.mdiStarOutline} size={15} />
+            </button>
           </div>
         </div>
         <div class="panel-pad" style="padding-bottom: 4px;">
@@ -1488,24 +1985,25 @@
           />
         </div>
         <div class="list themes-list">
-          {#each filteredThemes as t (t.name)}
+          {#each filteredThemes as th (th.name)}
             <button
               class="theme-row"
-              class:selected={defaultTheme === t.name}
+              class:selected={selectedThemeName === th.name}
+              class:is-default={defaultTheme === th.name}
               draggable="true"
-              ondragstart={(e) => startDrag(e, { type: 'theme', name: t.name })}
+              ondragstart={(e) => startDrag(e, { type: 'theme', name: th.name })}
               ondragend={endDrag}
-              onclick={() => api.setDefaultTheme(t.name)}
-              ondblclick={() => openThemeEditor(t.name)}
-              oncontextmenu={(e) => openContextMenu(e, 'theme', t)}
-              title="Клик = Default Theme · Двоен клик = Редакция · Десен клик = Меню"
+              onclick={() => (selectedThemeName = th.name)}
+              ondblclick={() => openThemeEditor(th.name)}
+              oncontextmenu={(e) => { selectedThemeName = th.name; openContextMenu(e, 'theme', th); }}
+              title={t('theme_row_hint')}
             >
-              {#if t.thumb_url}
-                <img class="theme-thumb" src={t.thumb_url} alt={t.name} loading="lazy" />
+              {#if th.thumb_url}
+                <img class="theme-thumb" src={th.thumb_url} alt={th.name} loading="lazy" />
               {:else}
-                <div class="theme-thumb swatch" style="background: {t.background_color};"></div>
+                <div class="theme-thumb swatch" style="background: {th.background_color};"></div>
               {/if}
-              <span class="theme-name">{t.name}</span>
+              <span class="theme-name">{th.name}{#if defaultTheme === th.name} <em class="default-tag">({t('default_short')})</em>{/if}</span>
             </button>
           {/each}
           {#if filteredThemes.length === 0}
@@ -1518,10 +2016,6 @@
     {/if}
   </div>
 
-  <footer class="statusbar">
-    <span>OpenWorship</span>
-    <span>{t('default_theme')}: <strong>{defaultTheme || t('none')}</strong>{allCaps ? ` · ${t('all_caps')}` : ''}</span>
-  </footer>
 </div>
 
 <!-- Omni-Search Command Palette (Ctrl+K) -->
@@ -1532,7 +2026,7 @@
       <input
         bind:this={omniInputEl}
         class="input omni-input"
-        placeholder="Напиши „Йоан 3:16“, „1 Кор 13:4-7“ или име на песен… (Enter = Преглед, Shift+Enter = На живо)"
+        placeholder={t('omni_placeholder')}
         bind:value={omniQuery}
         oninput={onOmniInput}
         onkeydown={onOmniSubmit}
@@ -1558,12 +2052,12 @@
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onclick={() => (editModal = null)}>
     <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h3>Бърза редакция — {editModal.tag}</h3>
-      <p class="hint">Промяната се записва директно в songs.sqlite и обновява екрана веднага.</p>
+      <h3>{t('quick_edit_slide')} — {editModal.tag}</h3>
+      <p class="hint">{t('quick_edit_hint')}</p>
       <textarea class="input" rows="7" bind:value={editModal.rawText}></textarea>
       <div class="row-gap end">
-        <button class="btn subtle" onclick={() => (editModal = null)}>Отказ</button>
-        <button class="btn primary" onclick={saveQuickEdit}>Запази на живо</button>
+        <button class="btn subtle" onclick={() => (editModal = null)}>{t('cancel')}</button>
+        <button class="btn primary" onclick={saveQuickEdit}>{t('save')}</button>
       </div>
     </div>
   </div>
@@ -1574,12 +2068,12 @@
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onclick={() => (qrOpen = false)}>
     <div class="modal qr-modal" onclick={(e) => e.stopPropagation()}>
-      <h3>Web Remote (QR)</h3>
-      <img src="/api/qr.svg" alt="QR Code" class="qr-img" />
+      <h3>{t('qr_title')}</h3>
+      <img src="/api/qr.svg" alt={t('qr_code')} class="qr-img" />
       {#if info?.urls?.control}
         <code class="qr-url">{info.urls.control}</code>
       {/if}
-      <button class="btn" onclick={() => (qrOpen = false)}>Затвори</button>
+      <button class="btn" onclick={() => (qrOpen = false)}>{t('close')}</button>
     </div>
   </div>
 {/if}
@@ -1590,11 +2084,11 @@
   <div class="modal-backdrop" onclick={() => (stageModalOpen = false)}>
     <div class="modal" onclick={(e) => e.stopPropagation()}>
       <div class="row-gap" style="justify-content: space-between;">
-        <h3>Сцена · Слоеве · Макроси</h3>
+        <h3>{t('stage_modal_title')}</h3>
         <button class="btn subtle" onclick={() => (stageModalOpen = false)}>×</button>
       </div>
 
-      <div class="sub-label">МАКРОСИ</div>
+      <div class="sub-label">{t('macros_label')}</div>
       <div class="row-gap wrap">
         {#each macros as m}
           <button class="macro-btn" style="--mc: {m.color};" onclick={() => api.runMacro(m.id)}>
@@ -1603,58 +2097,58 @@
         {/each}
       </div>
 
-      <div class="sub-label">ИЗЧИСТВАНЕ НА СЛОЕВЕ</div>
+      <div class="sub-label">{t('clear_layers_label')}</div>
       <div class="row-gap wrap">
-        <button class="btn subtle" onclick={() => api.clearLayer('text')}>Clear Text</button>
-        <button class="btn subtle" onclick={() => api.clearLayer('props')}>Clear Props</button>
-        <button class="btn danger" onclick={() => api.clearLayer('all')}>Clear All</button>
+        <button class="btn subtle" onclick={() => api.clearLayer('text')}>{t('clear_text')}</button>
+        <button class="btn subtle" onclick={() => api.clearLayer('props')}>{t('clear_props')}</button>
+        <button class="btn danger" onclick={() => api.clearLayer('all')}>{t('clear_all')}</button>
       </div>
 
-      <div class="sub-label">СЦЕНА (/stage)</div>
+      <div class="sub-label">{t('stage_label')} (/stage)</div>
       <div class="row-gap">
         <input
           class="input"
-          placeholder="Съобщение за /stage…"
+          placeholder={t('stage_msg_placeholder')}
           bind:value={stageMsg}
           onkeydown={(e) => e.key === 'Enter' && sendStageMessage()}
         />
-        <button class="btn" onclick={sendStageMessage}>Изпрати</button>
+        <button class="btn" onclick={sendStageMessage}>{t('send')}</button>
         <button class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</button>
       </div>
 
       <div class="row-gap wrap">
         <input class="input num-in" type="number" min="1" max="180" bind:value={timerMinutes} />
-        <button class="btn" onclick={startStageTimer}>Таймер сцена</button>
-        <button class="btn subtle" onclick={clearStageTimer}>Стоп</button>
-        <button class="btn" class:active={stage?.show_chords} onclick={toggleStageChords}>Акорди</button>
+        <button class="btn" onclick={startStageTimer}>{t('stage_timer')}</button>
+        <button class="btn subtle" onclick={clearStageTimer}>{t('media_stop')}</button>
+        <button class="btn" class:active={stage?.show_chords} onclick={toggleStageChords}>{t('chords')}</button>
       </div>
 
-      <div class="sub-label">ПРОЖЕКТОР (/display)</div>
+      <div class="sub-label">{t('display_label')} (/display)</div>
       <div class="row-gap wrap">
         <input class="input num-in" type="number" min="1" max="90" bind:value={countdownMinutes} />
-        <button class="btn" onclick={startCountdown}>Отброяване</button>
-        <button class="btn subtle" onclick={clearCountdown}>Стоп</button>
+        <button class="btn" onclick={startCountdown}>{t('countdown')}</button>
+        <button class="btn subtle" onclick={clearCountdown}>{t('media_stop')}</button>
       </div>
 
       <div class="row-gap">
         <input
           class="input"
-          placeholder="Известие на екрана (alert)…"
+          placeholder={t('screen_alert_placeholder')}
           bind:value={alertInput}
           onkeydown={(e) => e.key === 'Enter' && setAlert()}
         />
-        <button class="btn" onclick={setAlert}>Покажи</button>
+        <button class="btn" onclick={setAlert}>{t('alert_display')}</button>
         <button class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</button>
       </div>
 
-      <div class="sub-label">ФОН ПО ПОДРАЗБИРАНЕ (КОГАТО НЯМА ТЕМА)</div>
+      <div class="sub-label">{t('default_bg_label')}</div>
       <div class="chip-wrap">
         {#each bgPresets as preset}
           <button class="chip" onclick={() => applyBgPreset(preset)}>{preset.name}</button>
         {/each}
       </div>
       <label class="row-gap">
-        <span class="sub-label">Затъмняване: {Math.round((layers?.media?.dim ?? 0.25) * 100)}%</span>
+        <span class="sub-label">{t('dim')}: {Math.round((layers?.media?.dim ?? 0.25) * 100)}%</span>
         <input
           type="range"
           min="0"
@@ -1675,31 +2169,31 @@
       <div class="row-gap" style="justify-content: space-between;">
         <h3>Planning Center Services</h3>
         {#if pcoStatus?.configured}
-          <button class="btn subtle" onclick={disconnectPco}>Прекъсни</button>
+          <button class="btn subtle" onclick={disconnectPco}>{t('disconnect')}</button>
         {/if}
       </div>
 
       {#if !pcoStatus?.configured}
         <p class="hint">
-          Създай Personal Access Token на
+          {t('pco_token_hint')}
           <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" style="color: var(--accent-2);">
             api.planningcenteronline.com/oauth/applications
           </a>
-          и въведи Application ID + Secret:
+          {t('pco_enter_creds')}
         </p>
-        <input class="input" placeholder="Application ID" bind:value={pcoAppId} />
-        <input class="input" type="password" placeholder="Secret" bind:value={pcoSecret} />
+        <input class="input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
+        <input class="input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
         <div class="row-gap end">
-          <button class="btn subtle" onclick={() => (pcoOpen = false)}>Отказ</button>
+          <button class="btn subtle" onclick={() => (pcoOpen = false)}>{t('cancel')}</button>
           <button class="btn primary" disabled={pcoBusy} onclick={savePcoConfig}>
-            {pcoBusy ? 'Свързване…' : 'Свържи'}
+            {pcoBusy ? t('connecting') : t('connect')}
           </button>
         </div>
       {:else}
         <div class="hint">
-          Свързан (App ID: <code>{pcoStatus.app_id_hint}</code>)
+          {t('pco_connected')} (App ID: <code>{pcoStatus.app_id_hint}</code>)
           {#if pcoStatus.linked_plan}
-            · Последен план: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
+            · {t('pco_last_plan')}: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
           {/if}
         </div>
 
@@ -1721,25 +2215,25 @@
             <div class="pco-plan-row">
               <div class="pco-plan-info">
                 <strong>{plan.dates || plan.title}</strong>
-                <span>{plan.title} · {plan.items_count} елемента</span>
+                <span>{plan.title} · {t('items_count').replace('{n}', String(plan.items_count))}</span>
               </div>
               <div class="row-gap">
                 <button class="btn primary" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, true)}>
-                  Синхронизирай
+                  {t('sync')}
                 </button>
                 <button class="btn subtle" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, false)}>
-                  + Добави
+                  {t('append')}
                 </button>
               </div>
             </div>
           {/each}
           {#if pcoPlans.length === 0 && !pcoBusy}
-            <div class="empty-hint">Няма намерени планове.</div>
+            <div class="empty-hint">{t('pco_no_plans')}</div>
           {/if}
         </div>
 
         <div class="row-gap end">
-          <button class="btn" onclick={() => (pcoOpen = false)}>Затвори</button>
+          <button class="btn" onclick={() => (pcoOpen = false)}>{t('close')}</button>
         </div>
       {/if}
 
@@ -1759,6 +2253,7 @@
   {bibles}
   {info}
   {pcoStatus}
+  {lang}
   onClose={() => (settingsOpen = false)}
   onPcoUpdated={(st) => (pcoStatus = st)}
 />
@@ -1768,6 +2263,7 @@
   open={songEditorOpen}
   songId={songEditorId}
   {themes}
+  {lang}
   onClose={() => (songEditorOpen = false)}
   onSaved={onSongSaved}
 />
@@ -1776,6 +2272,7 @@
 <ThemeEditorModal
   open={themeEditorOpen}
   themeName={themeEditorName}
+  {lang}
   onClose={() => (themeEditorOpen = false)}
   onSaved={onThemeSaved}
 />
@@ -1802,6 +2299,13 @@
       <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, true); }}>{t('send_live')}</button>
       <div class="sep"></div>
       <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; noteModal = { index: idx, title: item.title, notes: item.notes || '' }; }}>{t('edit_note')}</button>
+      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; itemThemeModal = { idx, title: item.title, theme: item.theme_name || '' }; }}>{t('change_item_theme')}…</button>
+      {#if ctxMenu.target.item.kind === 'song' && ctxMenu.target.item.source_id}
+        <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; openSongEditor(item.source_id); }}>{t('edit_song')}…</button>
+      {:else if ctxMenu.target.item.kind === 'custom' && ctxMenu.target.item.source_id}
+        <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; editCustom(item.source_id); }}>{t('edit_custom')}…</button>
+      {/if}
+      <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; toggleServiceExpand(item); }}>{expandedService[ctxMenu.target.item.id] ? t('collapse') : t('expand')}</button>
       <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>{t('move_up')}</button>
       <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</button>
       <div class="sep"></div>
@@ -1811,7 +2315,14 @@
       <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('live', idx); }}>{t('send_live')}</button>
       <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('service', idx); }}>{t('add_to_service')}</button>
       <div class="sep"></div>
-      <button onclick={() => { ctxMenu = null; selectedBibleIndices = bibleTextResults.map((_, i) => i); }}>Select All ({bibleTextResults.length})</button>
+      <button onclick={() => { ctxMenu = null; selectedBibleIndices = bibleTextResults.map((_, i) => i); }}>{t('select_all')} ({bibleTextResults.length})</button>
+    {:else if ctxMenu.kind === 'custom'}
+      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; openCustom(c.id, false); }}>{t('preview')}</button>
+      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; openCustom(c.id, true); }}>{t('send_live')}</button>
+      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; addCustomToService(c.id); }}>{t('add_to_service')}</button>
+      <div class="sep"></div>
+      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; editCustom(c.id); }}>{t('edit_custom')}…</button>
+      <button class="danger-item" onclick={() => { const c = ctxMenu.target; ctxMenu = null; removeCustom(c); }}>{t('delete_custom')}</button>
     {:else if ctxMenu.kind === 'theme'}
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</button>
@@ -1824,13 +2335,120 @@
   </div>
 {/if}
 
+<!-- Display screen picker (OpenLP Settings > Screens) -->
+{#if screenPicker}
+  <div class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3>{t('show_display_on')}</h3>
+      <div class="col-gap">
+        {#each screenPicker.screens as sc, i}
+          <label class="check screen-choice">
+            <input type="radio" name="ow-screen" checked={screenPicker.chosen === i} onchange={() => (screenPicker.chosen = i)} />
+            <span>{sc.label} — {sc.width}×{sc.height}{sc.primary ? ` (${t('screen_primary')})` : ''}</span>
+          </label>
+        {/each}
+        {#if screenPicker.note}<div class="hint">{screenPicker.note}</div>{/if}
+        {#if screenPicker.error}<div class="hint" style="color: #f87171;">{screenPicker.error}</div>{/if}
+      </div>
+      <div class="row-gap end" style="margin-top: 10px;">
+        <button class="btn subtle" onclick={() => (screenPicker = null)}>{t('cancel')}</button>
+        <button class="btn primary" onclick={() => launchDisplayOn(screenPicker.screens[screenPicker.chosen])}>{t('screen_open_fullscreen')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Alerts (OpenLP Tools > Alert, F7) -->
+{#if alertsOpen}
+  <div class="modal-backdrop">
+    <div class="modal alerts-modal" role="dialog" aria-modal="true">
+      <h3>{t('alerts')}</h3>
+      <div class="alerts-body">
+        <div class="list alerts-list">
+          {#each savedAlerts as a (a.id)}
+            <div class="list-row" class:selected={alertDraft.id === a.id}>
+              <button class="row-main" onclick={() => (alertDraft = { id: a.id, text: a.text })} ondblclick={() => { alertDraft = { id: a.id, text: a.text }; displayAlert(); }}>
+                <div class="row-title">{a.text}</div>
+              </button>
+              <button class="icon-btn" title={t('delete')} onclick={() => deleteSavedAlert(a)}><Icon path={icons.mdiDeleteOutline} size={14} /></button>
+            </div>
+          {/each}
+          {#if savedAlerts.length === 0}
+            <div class="empty-hint">{t('alerts_none')}</div>
+          {/if}
+        </div>
+        <label class="col-gap">
+          <span class="sub-label">{t('alert_text')}</span>
+          <input class="input" bind:value={alertDraft.text} placeholder={t('alert_text_hint')} onkeydown={(e) => { if (e.key === 'Enter') displayAlert(); }} />
+        </label>
+        {#if alertDraft.text.includes('<>')}
+          <label class="col-gap">
+            <span class="sub-label">{t('alert_param')}</span>
+            <input class="input" bind:value={alertParam} onkeydown={(e) => { if (e.key === 'Enter') displayAlert(); }} />
+          </label>
+        {/if}
+        <div class="row-gap wrap">
+          <button class="btn" onclick={() => (alertDraft = { id: null, text: '' })}>{t('new')}</button>
+          <button class="btn" onclick={saveAlertDraft} disabled={!alertDraft.text.trim()}>{t('save')}</button>
+          {#if alertActive}
+            <span class="hint" style="margin-left: auto;">{t('alert_showing')}: “{alertActive}”</span>
+          {/if}
+        </div>
+        <div class="alert-settings">
+          <label>{t('alert_location')}
+            <select class="input" value={settings?.alert_location || 'bottom'} onchange={(e) => api.saveSettings({ ...settings, alert_location: e.target.value })}>
+              <option value="top">{t('loc_top')}</option>
+              <option value="middle">{t('loc_middle')}</option>
+              <option value="bottom">{t('loc_bottom')}</option>
+            </select>
+          </label>
+          <label>{t('alert_timeout')}
+            <input class="input num-in" type="number" min="0" max="600" value={settings?.alert_timeout_secs ?? 5} onchange={(e) => api.saveSettings({ ...settings, alert_timeout_secs: Math.max(0, Number(e.target.value) || 0) })} />
+          </label>
+          <label>{t('alert_bg')}
+            <input type="color" value={settings?.alert_background_color || '#660000'} onchange={(e) => api.saveSettings({ ...settings, alert_background_color: e.target.value })} />
+          </label>
+          <label>{t('alert_fg')}
+            <input type="color" value={settings?.alert_font_color || '#ffffff'} onchange={(e) => api.saveSettings({ ...settings, alert_font_color: e.target.value })} />
+          </label>
+        </div>
+      </div>
+      <div class="row-gap end" style="margin-top: 10px;">
+        <button class="btn subtle" onclick={() => api.showAlert(null)} disabled={!alertActive}>{t('alert_clear')}</button>
+        <button class="btn subtle" onclick={() => (alertsOpen = false)}>{t('close')}</button>
+        <button class="btn" onclick={() => displayAlert(false)} disabled={!alertDraft.text.trim()}>{t('alert_display')}</button>
+        <button class="btn primary" onclick={() => displayAlert(true)} disabled={!alertDraft.text.trim()}>{t('alert_display_close')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Change Item Theme (OpenLP service item "Change Item Theme") -->
+{#if itemThemeModal}
+  <div class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3>{t('change_item_theme')} — {itemThemeModal.title}</h3>
+      <select class="input" bind:value={itemThemeModal.theme}>
+        <option value="">{t('theme_default_option')}</option>
+        {#each themes as th (th.name)}
+          <option value={th.name}>{th.name}</option>
+        {/each}
+      </select>
+      <div class="row-gap end" style="margin-top: 10px;">
+        <button class="btn subtle" onclick={() => (itemThemeModal = null)}>{t('cancel')}</button>
+        <button class="btn primary" onclick={async () => { const m = itemThemeModal; itemThemeModal = null; await api.applyItemTheme('service', m.theme || null, m.idx); }}>{t('apply')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <!-- Service Item Note Modal (via right-click -> Edit Note…) -->
 {#if noteModal}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={() => (noteModal = null)}>
+  <div class="modal-backdrop">
     <div class="modal" onclick={(e) => e.stopPropagation()}>
       <h3>{t('edit_note')} — {noteModal.title}</h3>
-      <textarea class="input" rows="4" placeholder="Operator note…" bind:value={noteModal.notes}></textarea>
+      <textarea class="input" rows="4" placeholder={t('note_placeholder')} bind:value={noteModal.notes}></textarea>
       <div class="row-gap end">
         <button class="btn subtle" onclick={() => (noteModal = null)}>{t('cancel')}</button>
         <button class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</button>
@@ -1846,12 +2464,12 @@
     <div class="modal" onclick={(e) => e.stopPropagation()}>
       <h3>OpenWorship</h3>
       <p class="hint">
-        Fast, OpenLP-compatible presentation engine.<br />
-        Data dir: <code>{info?.data_dir}</code><br />
-        Loaded: {info?.song_count} songs · {info?.bible_count} Bibles · {info?.theme_count ?? themes.length} themes
+        {t('about_desc')}<br />
+        {t('data_dir')}: <code>{info?.data_dir}</code><br />
+        {t('loaded')}: {t('about_counts').replace('{songs}', String(info?.song_count)).replace('{bibles}', String(info?.bible_count)).replace('{themes}', String(info?.theme_count ?? themes.length))}
       </p>
       <div class="row-gap end">
-        <button class="btn primary" onclick={() => (aboutOpen = false)}>OK</button>
+        <button class="btn primary" onclick={() => (aboutOpen = false)}>{t('ok')}</button>
       </div>
     </div>
   </div>
@@ -2222,6 +2840,17 @@
     margin-top: 2px;
   }
 
+  .error-text {
+    color: #f87171;
+  }
+
+  .icon-btn.text-btn {
+    width: auto;
+    padding: 0 8px;
+    white-space: nowrap;
+    font-size: 0.78rem;
+  }
+
   .icon-btn {
     background: transparent;
     border: 1px solid transparent;
@@ -2333,6 +2962,118 @@
     background: rgba(59, 130, 246, 0.16);
     border-color: var(--accent);
   }
+  .theme-row.is-default .theme-name {
+    font-weight: 700;
+  }
+  .compact-row.missing {
+    opacity: 0.5;
+  }
+  .media-list {
+    max-height: 40vh;
+  }
+  .alerts-modal {
+    width: min(560px, 94vw);
+  }
+  .alerts-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .alerts-list {
+    max-height: 200px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .list-row.selected {
+    background: rgba(59, 130, 246, 0.16);
+  }
+  .alert-settings {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    font-size: 0.8rem;
+    color: var(--muted, #9aa3b2);
+  }
+  .alert-settings label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .svc-caret {
+    width: 14px;
+    flex-shrink: 0;
+    color: var(--muted, #9aa3b2);
+    cursor: pointer;
+  }
+  .svc-theme {
+    margin-left: auto;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .svc-children {
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 4px 26px;
+  }
+  .svc-child {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    background: transparent;
+    border: none;
+    padding: 2px 6px;
+    text-align: left;
+    color: var(--muted, #9aa3b2);
+    font-size: 0.8rem;
+    border-radius: 4px;
+  }
+  .svc-child:hover {
+    background: var(--panel-2);
+  }
+  .svc-child.active-service {
+    color: #fff;
+  }
+  .svc-child-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tag-pill.small {
+    font-size: 0.65rem;
+    padding: 0 4px;
+  }
+  .kbd {
+    float: right;
+    margin-left: 16px;
+    color: var(--muted, #9aa3b2);
+    font-size: 0.75em;
+  }
+  .field-row {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--muted, #9aa3b2);
+  }
+  .search-mode {
+    width: auto;
+    max-width: 120px;
+    flex-shrink: 0;
+  }
+  .row-muted {
+    color: var(--muted, #9aa3b2);
+    font-size: 0.92em;
+  }
+  .default-tag {
+    font-style: normal;
+    font-weight: 400;
+    color: var(--muted, #9aa3b2);
+  }
   .theme-thumb {
     width: 56px;
     height: 36px;
@@ -2349,16 +3090,6 @@
     text-overflow: ellipsis;
   }
 
-  .statusbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 4px 12px;
-    font-size: 0.75rem;
-    color: var(--muted);
-    background: var(--panel);
-    border-top: 1px solid var(--border);
-  }
 
   .deck-head {
     display: flex;

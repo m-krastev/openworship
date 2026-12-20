@@ -1,13 +1,17 @@
+pub mod alerts;
 pub mod bibles;
 pub mod custom;
+pub mod media;
 pub mod songs;
 pub mod themes;
 pub mod usage;
 
 use std::path::{Path, PathBuf};
 
+use self::alerts::AlertStore;
 use self::bibles::BibleStore;
 use self::custom::CustomStore;
+use self::media::MediaLibrary;
 use self::songs::SongStore;
 use self::themes::ThemeStore;
 use self::usage::UsageStore;
@@ -19,6 +23,8 @@ pub struct Database {
     pub custom: CustomStore,
     pub usage: UsageStore,
     pub themes: ThemeStore,
+    pub alerts: AlertStore,
+    pub media: MediaLibrary,
 }
 
 impl Database {
@@ -28,6 +34,8 @@ impl Database {
         let custom = CustomStore::open(&data_dir.join("custom").join("custom.sqlite"))?;
         let usage = UsageStore::open(&data_dir.join("songusage").join("songusage.sqlite"))?;
         let themes = ThemeStore::open(&data_dir.join("themes"))?;
+        let alerts = AlertStore::open(&data_dir.join("alerts").join("alerts.sqlite"));
+        let media = MediaLibrary::open(&data_dir.join("media").join("media.sqlite"));
 
         Ok(Self {
             data_dir,
@@ -36,6 +44,8 @@ impl Database {
             custom,
             usage,
             themes,
+            alerts,
+            media,
         })
     }
 }

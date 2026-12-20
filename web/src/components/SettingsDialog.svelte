@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
+  import { tr } from '../lib/i18n.js';
 
   let {
     open = false,
@@ -10,9 +11,12 @@
     bibles = [],
     info = null,
     pcoStatus = null,
+    lang = 'en',
     onClose = () => {},
     onPcoUpdated = () => {}
   } = $props();
+
+  const t = (k) => tr(lang, k);
 
   let activeTab = $state('general');
   let draft = $state(null);
@@ -44,7 +48,7 @@
       await api.saveSettings(draft);
       onClose();
     } catch (e) {
-      msg = `Грешка: ${e.message}`;
+      msg = t('error_msg').replace('{msg}', e.message);
     } finally {
       saving = false;
     }
@@ -55,9 +59,9 @@
     saving = true;
     try {
       await api.saveSettings(draft);
-      msg = 'Настройките са запазени.';
+      msg = t('settings_saved');
     } catch (e) {
-      msg = `Грешка: ${e.message}`;
+      msg = t('error_msg').replace('{msg}', e.message);
     } finally {
       saving = false;
     }
@@ -93,9 +97,9 @@
       const res = await api.pcoSaveConfig(pcoAppId, pcoSecret);
       pcoSecret = '';
       onPcoUpdated(res.status);
-      msg = 'Planning Center е свързан успешно.';
+      msg = t('pco_connected_ok');
     } catch (e) {
-      msg = `PCO грешка: ${e.message}`;
+      msg = t('pco_error').replace('{msg}', e.message);
     } finally {
       saving = false;
     }
@@ -104,157 +108,170 @@
   async function disconnectPco() {
     const st = await api.pcoDisconnect();
     onPcoUpdated(st);
-    msg = 'Връзката с Planning Center е прекъсната.';
+    msg = t('pco_disconnected');
   }
 </script>
 
 {#if open && draft}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="dlg-backdrop" onclick={onClose}>
-    <div class="dlg-window" onclick={(e) => e.stopPropagation()}>
+  <!-- Clicking outside doesn't close: unsaved settings would be lost. Use Cancel / ×. -->
+  <div class="dlg-backdrop">
+    <div class="dlg-window" role="dialog" aria-modal="true">
       <header class="dlg-header">
-        <strong>Configure OpenWorship</strong>
+        <strong>{t('configure_title')}</strong>
         <button class="dlg-close" onclick={onClose}>×</button>
       </header>
 
       <div class="dlg-body">
         <nav class="dlg-nav">
-          <button class:active={activeTab === 'general'} onclick={() => (activeTab = 'general')}>General / Display</button>
-          <button class:active={activeTab === 'themes'} onclick={() => (activeTab = 'themes')}>Themes</button>
-          <button class:active={activeTab === 'songs'} onclick={() => (activeTab = 'songs')}>Songs</button>
-          <button class:active={activeTab === 'bibles'} onclick={() => (activeTab = 'bibles')}>Bibles</button>
-          <button class:active={activeTab === 'tags'} onclick={() => (activeTab = 'tags')}>Formatting Tags</button>
+          <button class:active={activeTab === 'general'} onclick={() => (activeTab = 'general')}>{t('settings_tab_general')}</button>
+          <button class:active={activeTab === 'themes'} onclick={() => (activeTab = 'themes')}>{t('themes')}</button>
+          <button class:active={activeTab === 'songs'} onclick={() => (activeTab = 'songs')}>{t('songs')}</button>
+          <button class:active={activeTab === 'bibles'} onclick={() => (activeTab = 'bibles')}>{t('bibles')}</button>
+          <button class:active={activeTab === 'tags'} onclick={() => (activeTab = 'tags')}>{t('settings_tab_tags')}</button>
           <button class:active={activeTab === 'pco'} onclick={() => (activeTab = 'pco')}>Planning Center</button>
-          <button class:active={activeTab === 'remote'} onclick={() => (activeTab = 'remote')}>Web Remote</button>
+          <button class:active={activeTab === 'remote'} onclick={() => (activeTab = 'remote')}>{t('settings_tab_remote')}</button>
         </nav>
 
         <div class="dlg-pane">
           {#if activeTab === 'general'}
-            <h4>Language</h4>
+            <h4>{t('language')}</h4>
             <select class="dlg-input" style="max-width: 240px;" bind:value={draft.language}>
               <option value="en">English</option>
               <option value="bg">Български (Bulgarian)</option>
             </select>
 
-            <h4>Display & Text Options</h4>
+            <h4>{t('settings_display_text')}</h4>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.all_caps} />
-              <span>Display all lyrics and text in ALL CAPS</span>
+              <span>{t('settings_all_caps')}</span>
             </label>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.slide_transitions} />
-              <span>Enable fade transitions between slides</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.show_bible_ref_header} />
-              <span>Show Bible verse reference header above scripture text</span>
+              <span>{t('settings_fade')}</span>
             </label>
 
-            <h4>Visible Panels (View)</h4>
+            <h4>{t('settings_video_screen')}</h4>
+            <select class="dlg-input" style="max-width: 240px;" bind:value={draft.video_screen}>
+              {#each [1, 2, 3, 4] as n}
+                <option value={n}>{t('screen_n').replace('{n}', String(n))}{n === 1 ? ` (${t('screen_main')})` : ''}</option>
+              {/each}
+            </select>
+            <p class="dlg-hint" style="margin-top: 4px;">{t('settings_video_screen_hint')}</p>
+
+            <h4>{t('settings_visible_panels')}</h4>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.show_library} />
-              <span>Library Panel (Songs / Bibles / Custom / Media)</span>
+              <span>{t('settings_panel_library')}</span>
             </label>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.show_preview} />
-              <span>Preview Panel</span>
+              <span>{t('settings_panel_preview')}</span>
             </label>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.show_live} />
-              <span>Live Panel</span>
+              <span>{t('settings_panel_live')}</span>
             </label>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.show_service} />
-              <span>Service Manager</span>
+              <span>{t('view_service')}</span>
             </label>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.show_themes} />
-              <span>Theme Manager</span>
+              <span>{t('view_themes')}</span>
             </label>
 
           {:else if activeTab === 'themes'}
-            <h4>Theme Level (OpenLP Behavior)</h4>
+            <h4>{t('settings_theme_level')}</h4>
             <label class="field-radio">
               <input type="radio" name="theme_level" value="global" bind:group={draft.theme_level} />
-              <span><strong>Global level</strong> — Force Default Theme on all songs and slides</span>
+              <span><strong>{t('theme_level_global')}</strong> — {t('theme_level_global_hint')}</span>
             </label>
             <label class="field-radio">
               <input type="radio" name="theme_level" value="song" bind:group={draft.theme_level} />
-              <span><strong>Song level</strong> — Use each song's own theme when set, otherwise Default Theme</span>
+              <span><strong>{t('theme_level_song')}</strong> — {t('theme_level_song_hint')}</span>
             </label>
 
-            <h4>Default Theme</h4>
+            <h4>{t('default_theme')}</h4>
             <select
               class="dlg-input"
               value={draft.default_theme || ''}
               onchange={(e) => (draft.default_theme = e.target.value || null)}
             >
-              <option value="">None (Built-in Dark Gradient)</option>
+              <option value="">{t('theme_none_builtin')}</option>
               {#each themes as t}
                 <option value={t.name}>{t.name}</option>
               {/each}
             </select>
 
           {:else if activeTab === 'songs'}
-            <h4>Songs & Usage Tracking</h4>
+            <h4>{t('settings_songs_usage')}</h4>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.song_usage_tracking} />
-              <span>Automatically record live songs to <code>songusage.sqlite</code></span>
+              <span>{t('settings_usage_record')} <code>songusage.sqlite</code></span>
             </label>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.stage_show_chords} />
-              <span>Display ChordPro chords (<code>[G]</code>, <code>[Em]</code>) on Stage Monitor (<code>/stage</code>)</span>
+              <span>{t('settings_stage_chords')} (<code>[G]</code>, <code>[Em]</code>) {t('settings_on_stage_monitor')} (<code>/stage</code>)</span>
             </label>
 
           {:else if activeTab === 'bibles'}
-            <h4>Default Bible Translation</h4>
+            <h4>{t('settings_default_bible')}</h4>
             <select
               class="dlg-input"
               value={draft.default_bible_id || ''}
               onchange={(e) => (draft.default_bible_id = e.target.value || null)}
             >
-              <option value="">Auto (РИ ББД first)</option>
+              <option value="">{t('bible_auto_default')}</option>
               {#each bibles as b}
-                <option value={b.id}>{b.name} ({b.verse_count} verses)</option>
+                <option value={b.id}>{b.name} ({b.verse_count} {t('verse_many')})</option>
               {/each}
             </select>
 
-            <h4>Bible Theme (OpenLP)</h4>
+            <h4>{t('settings_bible_theme')}</h4>
             <select
               class="dlg-input"
               value={draft.bible_theme || ''}
               onchange={(e) => (draft.bible_theme = e.target.value || null)}
             >
-              <option value="">Use Default Theme</option>
+              <option value="">{t('use_default_theme')}</option>
               {#each themes as t}
                 <option value={t.name}>{t.name}</option>
               {/each}
             </select>
 
-            <h4>Layout Style (OpenLP)</h4>
+            <h4>{t('settings_layout_style')}</h4>
             <label class="field-radio">
               <input type="radio" name="bible_layout" value="verse_per_slide" bind:group={draft.bible_layout_style} />
-              <span><strong>Verse per Slide</strong> (1 verse per slide, auto-splits long verses)</span>
+              <span><strong>{t('layout_verse_per_slide')}</strong> ({t('layout_verse_per_slide_hint')})</span>
             </label>
             <label class="field-radio">
               <input type="radio" name="bible_layout" value="verse_per_line" bind:group={draft.bible_layout_style} />
-              <span><strong>Verse per Line</strong> (new line per verse with superscript verse number)</span>
+              <span><strong>{t('layout_verse_per_line')}</strong> ({t('layout_verse_per_line_hint')})</span>
             </label>
             <label class="field-radio">
               <input type="radio" name="bible_layout" value="continuous" bind:group={draft.bible_layout_style} />
-              <span><strong>Continuous</strong> (inline flow across slides with superscript verse numbers)</span>
+              <span><strong>{t('layout_continuous')}</strong> ({t('layout_continuous_hint')})</span>
             </label>
             <p class="dlg-hint" style="margin-top: 4px;">
-              Overflowing verses automatically split across slides based on the active theme's font size, line spacing, and text box dimensions.
+              {t('layout_overflow_hint')}
             </p>
 
             <label class="field-check" style="margin-top: 12px;">
               <input type="checkbox" bind:checked={draft.seamless_verse_stepping} />
-              <span>Seamless verse stepping (pressing Next past last verse loads the next verse automatically)</span>
+              <span>{t('seamless_stepping')}</span>
             </label>
 
+            <h4>{t('web_bible_title')}</h4>
+            <select class="dlg-input" bind:value={draft.web_bible_mode}>
+              <option value="keep">{t('web_bible_keep')}</option>
+              <option value="refresh">{t('web_bible_refresh')}</option>
+              <option value="off">{t('web_bible_off')}</option>
+            </select>
+            <p class="dlg-hint" style="margin-top: 4px;">{t('web_bible_hint')}</p>
+
           {:else if activeTab === 'tags'}
-            <h4>OpenLP Built-in Formatting Tags</h4>
+            <h4>{t('tags_builtin')}</h4>
             <div class="tags-table">
               {#each BUILTIN_OPENLP_TAGS as t}
                 <div class="tag-row">
@@ -264,7 +281,7 @@
               {/each}
             </div>
 
-            <h4>Custom Formatting Tags</h4>
+            <h4>{t('tags_custom')}</h4>
             {#if (draft.custom_format_tags || []).length > 0}
               <div class="tags-table">
                 {#each draft.custom_format_tags as t, idx}
@@ -279,41 +296,41 @@
             {/if}
 
             <div class="tag-form">
-              <input class="dlg-input" placeholder="Description (e.g. Gold)" bind:value={newTagDesc} />
-              <input class="dlg-input" placeholder="Tag (e.g. gold)" bind:value={newTagKey} />
-              <input class="dlg-input" placeholder="Start HTML" bind:value={newTagStartHtml} />
-              <input class="dlg-input" placeholder="End HTML" bind:value={newTagEndHtml} />
-              <button class="btn-sm primary" onclick={addCustomTag}>Add Tag</button>
+              <input class="dlg-input" placeholder={t('tag_desc_ph')} bind:value={newTagDesc} />
+              <input class="dlg-input" placeholder={t('tag_key_ph')} bind:value={newTagKey} />
+              <input class="dlg-input" placeholder={t('tag_start_html')} bind:value={newTagStartHtml} />
+              <input class="dlg-input" placeholder={t('tag_end_html')} bind:value={newTagEndHtml} />
+              <button class="btn-sm primary" onclick={addCustomTag}>{t('add_tag')}</button>
             </div>
 
           {:else if activeTab === 'pco'}
-            <h4>Planning Center Services Credentials</h4>
+            <h4>{t('pco_credentials')}</h4>
             {#if pcoStatus?.configured}
-              <p class="hint">Connected (App ID: <code>{pcoStatus.app_id_hint}</code>)</p>
-              <button class="btn-sm" onclick={disconnectPco}>Disconnect Planning Center</button>
+              <p class="hint">{t('pco_connected')} (App ID: <code>{pcoStatus.app_id_hint}</code>)</p>
+              <button class="btn-sm" onclick={disconnectPco}>{t('pco_disconnect')}</button>
             {:else}
               <p class="hint">
-                Create a Personal Access Token at
+                {t('pco_token_hint')}
                 <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank">api.planningcenteronline.com/oauth/applications</a>.
               </p>
               <div class="col-fields">
-                <input class="dlg-input" placeholder="Application ID" bind:value={pcoAppId} />
-                <input class="dlg-input" type="password" placeholder="Secret" bind:value={pcoSecret} />
-                <button class="btn-sm primary" disabled={saving} onclick={savePcoCreds}>Connect</button>
+                <input class="dlg-input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
+                <input class="dlg-input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
+                <button class="btn-sm primary" disabled={saving} onclick={savePcoCreds}>{t('connect')}</button>
               </div>
             {/if}
 
           {:else if activeTab === 'remote'}
-            <h4>Web Remote & Output URLs</h4>
+            <h4>{t('remote_urls')}</h4>
             {#if info?.urls}
               <div class="url-list">
-                <div><span>Control / Remote:</span> <code>{info.urls.control}</code></div>
-                <div><span>Display:</span> <code>{info.urls.display}</code></div>
-                <div><span>Stage:</span> <code>{info.urls.stage}</code></div>
-                <div><span>OBS Lower-Third:</span> <code>{info.urls.obs}</code></div>
+                <div><span>{t('url_control')}:</span> <code>{info.urls.control}</code></div>
+                <div><span>{t('url_display')}:</span> <code>{info.urls.display}</code></div>
+                <div><span>{t('url_stage')}:</span> <code>{info.urls.stage}</code></div>
+                <div><span>{t('url_obs')}:</span> <code>{info.urls.obs}</code></div>
               </div>
             {/if}
-            <img src="/api/qr.svg" alt="Web Remote QR" class="qr-small" />
+            <img src="/api/qr.svg" alt={t('qr_code')} class="qr-small" />
           {/if}
         </div>
       </div>
@@ -321,9 +338,9 @@
       <footer class="dlg-footer">
         <span class="dlg-msg">{msg}</span>
         <div class="dlg-btns">
-          <button class="btn-sm" onclick={onClose}>Cancel</button>
-          <button class="btn-sm" disabled={saving} onclick={applyOnly}>Apply</button>
-          <button class="btn-sm primary" disabled={saving} onclick={saveAndClose}>OK</button>
+          <button class="btn-sm" onclick={onClose}>{t('cancel')}</button>
+          <button class="btn-sm" disabled={saving} onclick={applyOnly}>{t('apply')}</button>
+          <button class="btn-sm primary" disabled={saving} onclick={saveAndClose}>{t('ok')}</button>
         </div>
       </footer>
     </div>

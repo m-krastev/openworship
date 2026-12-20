@@ -1,0 +1,513 @@
+//! OpenLP service files (`.osz`): a zip holding `service_data.osj`, a JSON list that starts with
+//! `{"openlp_core": {...}}` followed by one `{"serviceitem": {"header": {...}, "data": [...]}}`
+//! per item. Written to match OpenLP 3's `ServiceItem.get_service_repr` and read the way
+//! `ServiceManager.load_file` / `ServiceItem.set_from_service` do, so services move freely
+//! between OpenLP and OpenWorship on the same Data folder.
+
+use std::io::{Cursor, Read, Write};
+
+use anyhow::{Context, Result};
+use serde_json::{Value, json};
+
+use crate::db::Database;
+use crate::model::{SectionType, ServiceItem, ServiceItemKind, Slide};
+use crate::xml::{parse_openlp_xml, remove_format_tags, strip_chords};
+
+// OpenLP's ItemCapabilities values.
+const CAN_PREVIEW: i64 = 1;
+const CAN_EDIT: i64 = 2;
+const CAN_LOOP: i64 = 5;
+const ON_LOAD_UPDATE: i64 = 8;
+const ADD_IF_NEW_ITEM: i64 = 9;
+const CAN_SOFT_BREAK: i64 = 13;
+const CAN_WORD_SPLIT: i64 = 14;
+const CAN_EDIT_TITLE: i64 = 17;
+const HAS_META_DATA: i64 = 22;
+/// ServiceItemType.Text
+const TEXT_ITEM: i64 = 1;
+
+/// Result of reading an `.osz`.
+pub struct ImportedService {
+    pub items: Vec<ServiceItem>,
+    /// Human-readable notes about items that couldn't be brought over.
+    pub skipped: Vec<String>,
+    pub service_theme: Option<String>,
+}
+
+/// Write the service as an OpenLP 3 `.osz`. Returns the zip bytes and the titles of items that
+/// OpenLP can't receive from OpenWorship (media items).
+pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>) -> Result<(Vec<u8>, Vec<String>)> {
+    let mut service: Vec<Value> = vec![json!({
+        "openlp_core": {
+            "lite-service": false,
+            "service-theme": service_theme,
+            "openlp-servicefile-version": 3
+        }
+    })];
+    let mut skipped = Vec::new();
+    for item in items {
+        match item_to_openlp(db, item) {
+            Some(v) => service.push(json!({ "serviceitem": v })),
+            None => skipped.push(item.title.clone()),
+        }
+    }
+    let content = serde_json::to_string(&service)?;
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut buf);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("service_data.osj", opts)?;
+        zip.write_all(content.as_bytes())?;
+        zip.finish()?;
+    }
+    Ok((buf.into_inner(), skipped))
+}
+
+fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i64]) -> serde_json::Map<String, Value> {
+    let v = json!({
+        "name": name,
+        "plugin": name,
+        "theme": item.theme_name,
+        "title": item.title,
+        "footer": footer,
+        "type": TEXT_ITEM,
+        "audit": "",
+        "notes": item.notes,
+        "from_plugin": false,
+        "capabilities": capabilities,
+        "search": "",
+        "data": "",
+        "xml_version": null,
+        "auto_play_slides_once": false,
+        "auto_play_slides_loop": false,
+        "timed_slide_interval": 0,
+        "start_time": 0,
+        "end_time": 0,
+        "media_length": 0,
+        "background_audio": [],
+        "theme_overwritten": false,
+        "will_auto_start": false,
+        "processor": null,
+        "metadata": [],
+        "sha256_file_hash": null,
+        "stored_filename": null
+    });
+    match v {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    }
+}
+
+/// OpenLP's slide title: the first line of the first 30 characters.
+fn slide_title(text: &str) -> String {
+    let head: String = text.chars().take(30).collect();
+    head.split('\n').next().unwrap_or("").to_string()
+}
+
+fn text_data(slides: &[(String, String)]) -> Vec<Value> {
+    slides
+        .iter()
+        .map(|(text, tag)| json!({ "title": slide_title(text), "raw_slide": text, "verseTag": tag }))
+        .collect()
+}
+
+fn item_to_openlp(db: &Database, item: &ServiceItem) -> Option<Value> {
+    match item.kind {
+        ServiceItemKind::Song => {
+            let info = item.source_id.and_then(|id| db.songs.service_file_info(id).ok().flatten());
+            let authors = info
+                .as_ref()
+                .map(|i| i.author_names.join(", "))
+                .or_else(|| item.authors.clone())
+                .unwrap_or_default();
+            let mut footer = vec![item.title.clone()];
+            if !authors.is_empty() {
+                footer.push(authors.clone());
+            }
+            if let Some(c) = item.copyright.as_deref().filter(|c| !c.is_empty()) {
+                footer.push(c.to_string());
+            }
+            let mut h = header(
+                "songs",
+                item,
+                footer,
+                &[CAN_EDIT, CAN_PREVIEW, CAN_LOOP, ON_LOAD_UPDATE, ADD_IF_NEW_ITEM, CAN_SOFT_BREAK, HAS_META_DATA],
+            );
+            h.insert(
+                "audit".into(),
+                json!([
+                    item.title,
+                    authors.split(", ").filter(|a| !a.is_empty()).collect::<Vec<_>>(),
+                    item.copyright.clone().unwrap_or_default(),
+                    item.ccli_number.clone().unwrap_or_default()
+                ]),
+            );
+            let search_title = info
+                .as_ref()
+                .map(|i| i.search_title.clone())
+                .unwrap_or_else(|| crate::xml::openlp_search_title(&item.title, ""));
+            h.insert(
+                "data".into(),
+                json!({
+                    "title": search_title,
+                    "alternate_title": info.as_ref().map(|i| i.alternate_title.clone()).unwrap_or_default(),
+                    "authors": authors,
+                    "ccli_number": item.ccli_number.clone().unwrap_or_default(),
+                    "copyright": item.copyright.clone().unwrap_or_default()
+                }),
+            );
+            // OpenLyrics copy so an OpenLP without this song can add it on load.
+            h.insert("xml_version".into(), Value::String(open_lyrics(item, info.as_ref())));
+            let slides: Vec<(String, String)> = item.slides.iter().map(|s| (s.raw_text.clone(), s.tag.clone())).collect();
+            Some(json!({ "header": h, "data": text_data(&slides) }))
+        }
+        ServiceItemKind::Bible => {
+            // One entry per version, as OpenLP writes it (a second entry = the "Second" Bible).
+            let meta = item.slides.iter().find_map(|s| s.bible_meta.as_ref());
+            let mut versions: Vec<String> = Vec::new();
+            match meta {
+                Some(m) => {
+                    versions.push(m.bible_name.clone());
+                    if let Some(second) = m.second_bible_id.as_deref() {
+                        if let Some(b) = db.bibles.list().into_iter().find(|b| b.id == second) {
+                            versions.push(b.name);
+                        }
+                    }
+                }
+                None => versions.push(item.subtitle.clone().unwrap_or_default()),
+            }
+            let mut h = header(
+                "bibles",
+                item,
+                vec![item.title.clone(), versions.join(", ")],
+                &[CAN_PREVIEW, CAN_LOOP, CAN_WORD_SPLIT, CAN_EDIT_TITLE],
+            );
+            let bibles: Vec<Value> = versions
+                .iter()
+                .map(|v| json!({ "version": v, "copyright": "", "permissions": "" }))
+                .collect();
+            h.insert("data".into(), json!({ "bibles": bibles }));
+            let slides: Vec<(String, String)> = item
+                .slides
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let text = match s.second_text.as_deref().filter(|t| !t.is_empty()) {
+                        Some(second) => format!("{}\n\n{}", s.text, second),
+                        None => s.text.clone(),
+                    };
+                    (text, (i + 1).to_string())
+                })
+                .collect();
+            Some(json!({ "header": h, "data": text_data(&slides) }))
+        }
+        ServiceItemKind::Custom => {
+            let credits = item.subtitle.clone().unwrap_or_default();
+            let footer = vec![format!("{} {}", item.title, credits)];
+            let h = header(
+                "custom",
+                item,
+                footer,
+                &[CAN_EDIT, CAN_PREVIEW, CAN_LOOP, CAN_SOFT_BREAK, ON_LOAD_UPDATE, CAN_WORD_SPLIT],
+            );
+            let slides: Vec<(String, String)> = item
+                .slides
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.raw_text.clone(), (i + 1).to_string()))
+                .collect();
+            Some(json!({ "header": h, "data": text_data(&slides) }))
+        }
+        ServiceItemKind::Media => None,
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Minimal OpenLyrics 0.8 document, as OpenLP's `song_to_xml` writes (chords and formatting tags
+/// are dropped; OpenLP only uses this when the song isn't already in its database).
+fn open_lyrics(item: &ServiceItem, info: Option<&crate::db::songs::SongServiceInfo>) -> String {
+    let mut x = String::from("<?xml version='1.0' encoding='UTF-8'?>\n");
+    let modified = info.map(|i| i.last_modified.replace(' ', "T")).unwrap_or_default();
+    x.push_str(&format!(
+        "<song xmlns=\"http://openlyrics.info/namespace/2009/song\" version=\"0.8\" createdIn=\"OpenWorship\" modifiedIn=\"OpenWorship\" modifiedDate=\"{}\">",
+        xml_escape(&modified)
+    ));
+    x.push_str("<properties><titles>");
+    x.push_str(&format!("<title>{}</title>", xml_escape(&item.title)));
+    if let Some(alt) = info.map(|i| i.alternate_title.as_str()).filter(|a| !a.is_empty()) {
+        x.push_str(&format!("<title>{}</title>", xml_escape(alt)));
+    }
+    x.push_str("</titles>");
+    if let Some(i) = info {
+        if !i.comments.is_empty() {
+            x.push_str(&format!("<comments><comment>{}</comment></comments>", xml_escape(&i.comments)));
+        }
+        if !i.copyright.is_empty() {
+            x.push_str(&format!("<copyright>{}</copyright>", xml_escape(&i.copyright)));
+        }
+        if !i.verse_order.is_empty() {
+            x.push_str(&format!("<verseOrder>{}</verseOrder>", xml_escape(&i.verse_order.to_lowercase())));
+        }
+        if !i.ccli_number.is_empty() {
+            x.push_str(&format!("<ccliNo>{}</ccliNo>", xml_escape(&i.ccli_number)));
+        }
+        if !i.authors.is_empty() {
+            x.push_str("<authors>");
+            for (name, ty) in &i.authors {
+                match ty.as_str() {
+                    "" => x.push_str(&format!("<author>{}</author>", xml_escape(name))),
+                    "words+music" => {
+                        x.push_str(&format!("<author type=\"words\">{}</author>", xml_escape(name)));
+                        x.push_str(&format!("<author type=\"music\">{}</author>", xml_escape(name)));
+                    }
+                    t => x.push_str(&format!("<author type=\"{}\">{}</author>", xml_escape(t), xml_escape(name))),
+                }
+            }
+            x.push_str("</authors>");
+        }
+        if !i.songbooks.is_empty() {
+            x.push_str("<songbooks>");
+            for (name, entry) in &i.songbooks {
+                if entry.is_empty() {
+                    x.push_str(&format!("<songbook name=\"{}\"/>", xml_escape(name)));
+                } else {
+                    x.push_str(&format!("<songbook name=\"{}\" entry=\"{}\"/>", xml_escape(name), xml_escape(entry)));
+                }
+            }
+            x.push_str("</songbooks>");
+        }
+        if !i.topics.is_empty() {
+            x.push_str("<themes>");
+            for t in &i.topics {
+                x.push_str(&format!("<theme>{}</theme>", xml_escape(t)));
+            }
+            x.push_str("</themes>");
+        }
+    }
+    x.push_str("</properties><lyrics>");
+    let verses = info.map(|i| parse_openlp_xml(&i.lyrics_xml)).unwrap_or_default();
+    if verses.is_empty() {
+        for (n, s) in item.slides.iter().enumerate() {
+            push_verse(&mut x, &format!("v{}", n + 1), &s.raw_text);
+        }
+    } else {
+        let mut seen: Vec<String> = Vec::new();
+        for v in &verses {
+            let base = format!("{}{}", v.verse_type.chars().next().unwrap_or('v').to_ascii_lowercase(), v.label);
+            let dup = seen.iter().filter(|s| **s == base).count();
+            seen.push(base.clone());
+            let name = format!("{}{}", base, (b'a' + (dup % 26) as u8) as char);
+            push_verse(&mut x, &name, &v.raw_text);
+        }
+    }
+    x.push_str("</lyrics></song>");
+    x
+}
+
+fn push_verse(x: &mut String, name: &str, raw: &str) {
+    let text = remove_format_tags(&strip_chords(raw.trim()));
+    let lines: Vec<String> = text.lines().map(xml_escape).collect();
+    x.push_str(&format!("<verse name=\"{}\"><lines>{}</lines></verse>", xml_escape(name), lines.join("<br/>")));
+}
+
+/// Read an OpenLP 2.x/3.x `.osz` (or a bare `.osj` JSON) into OpenWorship service items.
+pub fn import(
+    db: &Database,
+    bytes: &[u8],
+    layout: crate::model::BibleLayoutStyle,
+    metrics: &crate::db::bibles::SlideBoxMetrics,
+) -> Result<ImportedService> {
+    let json_text = if bytes.starts_with(b"PK") {
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?;
+        let mut found = None;
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i)?;
+            if f.name().ends_with("osj") {
+                let mut s = String::new();
+                f.read_to_string(&mut s)?;
+                found = Some(s);
+                break;
+            }
+            if f.name().ends_with(".osd") {
+                anyhow::bail!(
+                    "This service file was saved by OpenLP 2 (pickle format). Open it in OpenLP 3 and save it again, then import it here."
+                );
+            }
+        }
+        found.context("No service_data.osj found in the .osz file")?
+    } else {
+        String::from_utf8(bytes.to_vec()).context("Not a valid service file")?
+    };
+    let list: Vec<Value> = serde_json::from_str(&json_text).context("service_data.osj is not valid JSON")?;
+
+    let mut out = ImportedService { items: Vec::new(), skipped: Vec::new(), service_theme: None };
+    for entry in list {
+        if let Some(core) = entry.get("openlp_core") {
+            out.service_theme = core.get("service-theme").and_then(|v| v.as_str()).map(String::from);
+            continue;
+        }
+        let Some(si) = entry.get("serviceitem") else { continue };
+        let h = &si["header"];
+        let name = h["name"].as_str().unwrap_or("").to_ascii_lowercase();
+        let title = h["title"].as_str().unwrap_or("").to_string();
+        let theme = h["theme"].as_str().filter(|t| !t.is_empty()).map(String::from);
+        let notes = h["notes"].as_str().unwrap_or("").to_string();
+        let is_text = h["type"].as_i64() == Some(TEXT_ITEM) || h["type"].as_str() == Some("1");
+        let data = si["data"].as_array().cloned().unwrap_or_default();
+        let footer: Vec<String> = h["footer"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+
+        let mut item = match name.as_str() {
+            "songs" if is_text => {
+                let st = h["data"]["title"].as_str().unwrap_or("");
+                let authors = h["data"]["authors"].as_str().unwrap_or("");
+                let local = db.songs.find_for_service(st, authors).ok().flatten()
+                    .and_then(|id| db.songs.get_service_item(id).ok().flatten());
+                match local {
+                    Some(mut it) => {
+                        // Keep the slide order the service was built with (verse order / arrangement).
+                        it.slides = rebuild_song_slides(&it, &data);
+                        it
+                    }
+                    None => text_item(ServiceItemKind::Song, &title, &data, footer.get(1).cloned(), SectionType::Verse),
+                }
+            }
+            "bibles" if is_text => {
+                // OpenLP titles Bible items "<reference> <version>". When that version is installed
+                // here, rebuild the passage from it so it reflows and verse-steps like a native one.
+                let version = h["data"]["bibles"][0]["version"].as_str().unwrap_or("").to_string();
+                let second_version = h["data"]["bibles"][1]["version"].as_str().unwrap_or("").to_string();
+                let installed = db.bibles.list();
+                let find = |name: &str| {
+                    installed.iter().find(|b| !name.is_empty() && (b.name == name || b.id == name)).map(|b| b.id.clone())
+                };
+                let second_id = find(&second_version);
+                let local = find(&version).and_then(|bid| {
+                    let reference = footer
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| title.trim_end_matches(version.as_str()).trim().to_string());
+                    let it = db.bibles.lookup_reference_styled(&bid, &reference, layout, metrics).ok().flatten()?;
+                    match &second_id {
+                        Some(sid) => {
+                            let keys = crate::db::bibles::item_verse_keys(&it);
+                            db.bibles.passage_from_keys_dual(&bid, Some(sid), &keys, layout, metrics).ok().flatten()
+                        }
+                        None => Some(it),
+                    }
+                });
+                match local {
+                    Some(it) => it,
+                    None => {
+                        let mut it = text_item(ServiceItemKind::Bible, &title, &data, Some(version), SectionType::Bible);
+                        for s in &mut it.slides {
+                            s.footer = Some(title.clone());
+                        }
+                        it
+                    }
+                }
+            }
+            "custom" if is_text => {
+                let credits = footer
+                    .first()
+                    .map(|f| f.get(title.len() + 1..).unwrap_or("").to_string())
+                    .unwrap_or_default();
+                match db.custom.find_for_service(&title, &credits).ok().flatten()
+                    .and_then(|id| db.custom.get_service_item(id).ok().flatten())
+                {
+                    Some(it) => it,
+                    None => text_item(ServiceItemKind::Custom, &title, &data, Some(credits).filter(|c| !c.is_empty()), SectionType::Custom),
+                }
+            }
+            other => {
+                let kind = match other {
+                    "images" => "image",
+                    "media" => "media",
+                    "presentations" => "presentation",
+                    _ => other,
+                };
+                out.skipped.push(format!("{} ({})", title, kind));
+                continue;
+            }
+        };
+        item.id = uuid::Uuid::new_v4().to_string();
+        item.title = if title.is_empty() { item.title } else { title };
+        if theme.is_some() {
+            item.theme_name = theme;
+        }
+        item.notes = notes;
+        out.items.push(item);
+    }
+    Ok(out)
+}
+
+/// Re-order a local song's slides to follow the verse tags stored in the service file.
+fn rebuild_song_slides(local: &ServiceItem, data: &[Value]) -> Vec<Slide> {
+    let tags: Vec<String> = data
+        .iter()
+        .filter_map(|d| d["verseTag"].as_str().map(|t| t.to_ascii_uppercase()))
+        .collect();
+    if tags.is_empty() {
+        return local.slides.clone();
+    }
+    let mut out = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        match local.slides.iter().find(|s| s.tag.to_ascii_uppercase() == *tag) {
+            Some(s) => {
+                let mut s = s.clone();
+                s.id = format!("{}-{}", s.id, i);
+                out.push(s);
+            }
+            None => return local.slides.clone(),
+        }
+    }
+    out
+}
+
+fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Option<String>, section: SectionType) -> ServiceItem {
+    let slides = data
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let raw = d["raw_slide"].as_str().unwrap_or("").to_string();
+            let tag = d["verseTag"].as_str().map(String::from).unwrap_or_else(|| (i + 1).to_string());
+            let section_type = if section == SectionType::Verse {
+                SectionType::from_openlp_type(&tag.chars().next().unwrap_or('v').to_string())
+            } else {
+                section
+            };
+            Slide {
+                id: format!("osz-{}-{}", uuid::Uuid::new_v4(), i),
+                tag,
+                openlp_key: None,
+                section_type,
+                text: strip_chords(&raw),
+                raw_text: raw,
+                footer: Some(title.to_string()),
+                verse_ref: None,
+                bible_meta: None,
+                second_text: None,
+            }
+        })
+        .collect();
+    ServiceItem {
+        id: uuid::Uuid::new_v4().to_string(),
+        kind,
+        title: title.to_string(),
+        subtitle,
+        slides,
+        notes: String::new(),
+        theme_name: None,
+        source_id: None,
+        authors: None,
+        copyright: None,
+        ccli_number: None,
+        media_path: None,
+        macro_id: None,
+    }
+}

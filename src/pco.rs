@@ -411,6 +411,7 @@ pub fn map_pco_items_to_service(
                     footer: pco_author.clone(),
                     verse_ref: None,
                     bible_meta: None,
+                    second_text: None,
                 }]
             };
 
@@ -475,6 +476,7 @@ pub fn map_pco_items_to_service(
                 footer: None,
                 verse_ref: None,
                 bible_meta: None,
+                second_text: None,
             }],
             notes,
             theme_name: None,
@@ -529,6 +531,7 @@ fn split_plain_lyrics_to_slides(lyrics: &str) -> Vec<Slide> {
                 footer: None,
                 verse_ref: None,
                 bible_meta: None,
+                second_text: None,
             }
         })
         .collect()

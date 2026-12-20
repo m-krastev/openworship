@@ -9,14 +9,26 @@
     propsLayer = null,
     mask = 'normal',
     allCaps = false,
-    showBibleRefHeader = true,
     customFormatTags = [],
     animate = true,
-    showProps = true
+    showProps = true,
+    /** True on the real projector output: masks show nothing there, only in operator previews. */
+    isOutput = false,
+    /** OpenLP alert look: { location: top|middle|bottom, background, color, size } */
+    alertStyle = null
   } = $props();
+
+  let alertCss = $derived.by(() => {
+    const a = alertStyle || {};
+    const loc = a.location || 'bottom';
+    const pos =
+      loc === 'top' ? 'top: 0;' : loc === 'middle' ? 'top: 50%; transform: translateY(-50%);' : 'bottom: 0;';
+    return `${pos} background: ${a.background || '#660000'}; color: ${a.color || '#ffffff'}; font-size: ${a.size || 40}pt;`;
+  });
 
   let wrapperEl = $state(null);
   let scale = $state(1);
+  let measured = $state(false);
   let nowMs = $state(Date.now());
 
   onMount(() => {
@@ -25,6 +37,7 @@
       const rect = wrapperEl.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         scale = Math.min(rect.width / 1920, rect.height / 1080);
+        measured = true;
       }
     };
     updateScale();
@@ -66,6 +79,10 @@
 
   let showText = $derived(mask === 'normal' && slide != null);
   let renderedHtml = $derived(renderOpenLpTags(slide?.text || '', customFormatTags));
+  // Dual Bible: second version rendered in a second column (OpenLP's side-by-side layout).
+  let renderedSecondHtml = $derived(
+    slide?.second_text != null ? renderOpenLpTags(slide.second_text, customFormatTags) : null
+  );
 
   let bgKind = $derived.by(() => {
     if (theme) {
@@ -77,8 +94,23 @@
     return media?.kind || 'gradient';
   });
 
+  // Ask the server for a scaled-down copy of the theme picture: photos in OpenLP themes are
+  // often 10+ megapixels, and decoding those even for a small preview costs ~50 MB each (and
+  // time on old laptops). Two fixed sizes: previews, and a 1080p projector.
+  const BG_WIDTHS = [960, 1920];
+  let bgWidth = $derived.by(() => {
+    if (!measured) return 0;
+    const px = Math.ceil(1920 * scale * (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
+    return BG_WIDTHS.find((w) => w >= px) ?? null;
+  });
+
   let bgValue = $derived.by(() => {
     if (theme) {
+      if (theme.background_type === 'image' && theme.bg_url) {
+        if (bgWidth === 0) return ''; // not laid out yet: don't fetch the full-size picture
+        if (!bgWidth) return theme.bg_url;
+        return `${theme.bg_url}${theme.bg_url.includes('?') ? '&' : '?'}w=${bgWidth}`;
+      }
       if (theme.background_type === 'image' || theme.background_type === 'video') {
         return theme.bg_url || theme.background_color;
       }
@@ -226,7 +258,7 @@
     {#if bgKind === 'image'}
       <div
         class="bg-layer bg-image"
-        style="background-image: url('{bgValue}');"
+        style={bgValue ? `background-image: url('${bgValue}');` : ''}
       ></div>
     {:else if bgKind === 'video'}
       <video
@@ -250,10 +282,14 @@
     {#if showText}
       {#key `${slide?.id}-${slide?.text}-${allCaps}`}
         <div class="main-box" class:animated={animate} style={mainBoxStyle}>
-          {#if showBibleRefHeader && slide.verse_ref}
-            <div class="verse-badge">{slide.verse_ref}</div>
+          {#if renderedSecondHtml != null}
+            <div class="main-text dual">
+              <div>{@html renderedHtml}</div>
+              <div>{@html renderedSecondHtml}</div>
+            </div>
+          {:else}
+            <div class="main-text">{@html renderedHtml}</div>
           {/if}
-          <div class="main-text">{@html renderedHtml}</div>
         </div>
       {/key}
 
@@ -274,13 +310,15 @@
         </div>
       {/if}
       {#if propsLayer?.alert_text}
-        <div class="prop-alert">{propsLayer.alert_text}</div>
+        <div class="prop-alert" style={alertCss}>{propsLayer.alert_text}</div>
       {/if}
     {/if}
 
     <!-- Layer 4: Black / Desktop Mask -->
-    <div class="black-mask" class:active={mask === 'black'}></div>
-    {#if mask === 'desktop'}
+    <!-- A browser page can't reveal the OS desktop, so on the projector "desktop" hides
+         everything (like black) while staying fullscreen; previews show a label for the operator. -->
+    <div class="black-mask" class:active={mask === 'black' || (mask === 'desktop' && isOutput)}></div>
+    {#if mask === 'desktop' && !isOutput}
       <div class="desktop-mask">DESKTOP</div>
     {/if}
   </div>
@@ -305,6 +343,13 @@
     transform-origin: center center;
     overflow: hidden;
     background: #000;
+  }
+
+  .main-text.dual {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 40px;
+    width: 100%;
   }
 
   .bg-layer,
@@ -352,15 +397,19 @@
     }
   }
 
-  .verse-badge {
-    font-size: 36pt;
-    font-weight: 700;
-    color: #93c5fd;
-    margin-bottom: 18px;
-  }
 
   .main-text {
     width: 100%;
+  }
+
+  /* Verse numbers ({su}): raised with relative positioning and no line height, so a line that
+     starts a verse is exactly as tall as the others (the slide splitter measures even lines). */
+  .main-box :global(sup) {
+    font-size: 0.75em;
+    line-height: 0;
+    vertical-align: baseline;
+    position: relative;
+    top: -0.45em;
   }
 
   .footer-box {
@@ -409,18 +458,16 @@
     text-shadow: 0 8px 36px rgba(0, 0, 0, 0.9);
   }
 
+  /* OpenLP draws alerts as a full-width band at the top, middle or bottom of the screen. */
   .prop-alert {
     position: absolute;
-    bottom: 48px;
-    left: 50%;
-    transform: translateX(-50%);
+    left: 0;
+    right: 0;
     z-index: 4;
-    background: rgba(220, 38, 38, 0.94);
-    color: #fff;
-    padding: 18px 42px;
-    border-radius: 14px;
-    font-size: 32pt;
+    padding: 14px 40px;
+    text-align: center;
     font-weight: 700;
+    line-height: 1.2;
   }
 
   .black-mask {

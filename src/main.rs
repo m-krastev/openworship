@@ -1,12 +1,17 @@
 #![recursion_limit = "256"]
 
 mod api;
+mod bgcache;
 mod db;
+mod display_launch;
+mod file_picker;
 mod model;
 mod mpv;
+mod osz;
 mod pco;
 mod state;
 mod web;
+mod webbible;
 mod xml;
 
 use clap::Parser;
@@ -55,6 +60,7 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let mpv = mpv::MpvController::new();
+    let mpv_for_shutdown = std::sync::Arc::clone(&mpv);
     let app_state = state::AppState::new(database, mpv, args.port);
     let app = api::router(app_state);
 
@@ -74,6 +80,38 @@ async fn main() -> anyhow::Result<()> {
     println!();
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    // Don't leave the mpv player running (and a video on the projector) after OpenWorship exits.
+    mpv_for_shutdown.shutdown().await;
     Ok(())
+}
+
+/// Ctrl+C, a terminate signal, or (Windows) closing the console window.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let other = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            s.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(windows)]
+    let other = async {
+        if let Ok(mut s) = tokio::signal::windows::ctrl_close() {
+            s.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = other => {},
+    }
+    tracing::info!("Shutting down");
 }

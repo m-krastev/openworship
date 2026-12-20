@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::model::{
     BibleInfo, BibleLayoutStyle, BibleVerseRef, BookInfo, OpenLpTheme, SectionType, ServiceItem,
-    ServiceItemKind, Slide,
+    ServiceItemKind, Slide, WebBibleMode,
 };
 
 /// Exact 1920×1080 virtual-stage metrics derived from the active OpenLP theme & display settings.
@@ -25,10 +25,10 @@ pub struct SlideBoxMetrics {
 
 impl SlideBoxMetrics {
     pub fn default_metrics() -> Self {
-        Self::from_theme(None, false, true)
+        Self::from_theme(None, false)
     }
 
-    pub fn from_theme(theme: Option<&OpenLpTheme>, all_caps: bool, show_ref_header: bool) -> Self {
+    pub fn from_theme(theme: Option<&OpenLpTheme>, all_caps: bool) -> Self {
         let width_px = theme
             .filter(|t| t.font_main_width > 0)
             .map(|t| t.font_main_width as f64)
@@ -51,8 +51,8 @@ impl SlideBoxMetrics {
             .map(|t| t.font_main_letter_adjustment as f64)
             .unwrap_or(0.0);
         let bold = theme.map(|t| t.font_main_bold).unwrap_or(true);
-        // .verse-badge is 36pt (~48px) + line-height + 18px bottom margin ≈ 84px
-        let header_height_px = if show_ref_header { 84.0 } else { 0.0 };
+        // OpenLP shows the reference in the footer, never above the verse text.
+        let header_height_px = 0.0;
 
         Self {
             width_px,
@@ -64,6 +64,14 @@ impl SlideBoxMetrics {
             all_caps,
             header_height_px,
         }
+    }
+
+    /// Metrics for one of `n` side-by-side columns (dual-Bible layout), 40px apart.
+    pub fn column(&self, n: usize) -> Self {
+        let n = n.max(1) as f64;
+        let mut m = self.clone();
+        m.width_px = ((self.width_px - 40.0 * (n - 1.0)) / n).max(100.0);
+        m
     }
 
     pub fn max_lines(&self) -> usize {
@@ -192,19 +200,49 @@ struct LoadedBible {
     info: BibleInfo,
     path: PathBuf,
     books: Vec<BookInfo>,
+    /// `(download_source, download_name)` for OpenLP web Bibles, e.g. ("BibleServer", "CBT").
+    web: Option<(String, String)>,
 }
+
+/// One chapter of an OpenLP web Bible to download from its website and store in the Bible
+/// database, the way OpenLP's HTTPBible caches chapters.
+#[derive(Debug, Clone)]
+pub struct ChapterFetch {
+    pub bible_id: String,
+    pub source: String,
+    pub download_name: String,
+    pub book_id: i64,
+    pub book_reference_id: i64,
+    pub book_name: String,
+    pub chapter: i64,
+}
+
+/// At most this many chapters are downloaded for one reference ("Псалми 1-150" stays cheap).
+const MAX_WEB_CHAPTERS: usize = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedRef {
     pub book_query: String,
-    pub chapter: i64,
+    pub ranges: Vec<RefRange>,
+}
+
+/// One range of a reference. A `None` start verse means "from verse 1"; a `None` end verse
+/// means "to the end of the chapter".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefRange {
+    pub start_chapter: i64,
     pub start_verse: Option<i64>,
+    pub end_chapter: i64,
     pub end_verse: Option<i64>,
 }
 
 pub struct BibleStore {
     bibles: Vec<LoadedBible>,
     by_id: HashMap<String, usize>,
+    /// Web Bible chapters already downloaded (or tried) since start-up: `(bible_id, book_id, chapter)`.
+    web_tried: std::sync::Mutex<std::collections::HashSet<(String, i64, i64)>>,
+    /// The Default Bible chosen in Settings (used by Planning Center import and the like).
+    preferred: std::sync::RwLock<Option<String>>,
 }
 
 impl BibleStore {
@@ -252,15 +290,151 @@ impl BibleStore {
             by_id.insert(b.info.id.clone(), idx);
         }
 
-        Ok(Self { bibles, by_id })
+        Ok(Self { bibles, by_id, web_tried: Default::default(), preferred: std::sync::RwLock::new(None) })
+    }
+
+    /// Web Bible chapters that `reference` needs and that should be downloaded now.
+    pub fn web_chapters_for_reference(&self, bible_id: &str, reference: &str, mode: WebBibleMode) -> Vec<ChapterFetch> {
+        let Some(bible) = self.web_bible(bible_id, mode) else { return Vec::new() };
+        let Some(parsed) = parse_bible_reference(reference) else { return Vec::new() };
+        let Some(book) = resolve_book(&bible.books, &parsed.book_query) else { return Vec::new() };
+        let mut chapters: Vec<i64> = Vec::new();
+        for r in &parsed.ranges {
+            let (lo, hi) = (r.start_chapter.min(r.end_chapter), r.start_chapter.max(r.end_chapter));
+            for ch in lo..=hi {
+                if !chapters.contains(&ch) {
+                    chapters.push(ch);
+                }
+                if chapters.len() >= MAX_WEB_CHAPTERS {
+                    break;
+                }
+            }
+        }
+        self.web_chapters_needed(bible, book, &chapters, mode)
+    }
+
+    /// Web Bible chapters for a lookup by `book_id` + chapter.
+    pub fn web_chapters_for_ids(&self, bible_id: &str, book_id: i64, chapter: i64, mode: WebBibleMode) -> Vec<ChapterFetch> {
+        let Some(bible) = self.web_bible(bible_id, mode) else { return Vec::new() };
+        let Some(book) = bible.books.iter().find(|b| b.id == book_id) else { return Vec::new() };
+        self.web_chapters_needed(bible, book, &[chapter], mode)
+    }
+
+    /// Chapters of a web Bible used as the Second version, matching `[book_id, chapter, verse]`
+    /// keys of the first Bible by OpenLP's book_reference_id.
+    pub fn web_chapters_parallel(&self, first_id: &str, second_id: &str, keys: &[[i64; 3]], mode: WebBibleMode) -> Vec<ChapterFetch> {
+        let Some(first) = self.by_id.get(first_id).map(|&i| &self.bibles[i]) else { return Vec::new() };
+        let Some(second) = self.web_bible(second_id, mode) else { return Vec::new() };
+        let mut out = Vec::new();
+        let mut seen = Vec::new();
+        for k in keys {
+            if seen.contains(&(k[0], k[1])) || seen.len() >= MAX_WEB_CHAPTERS {
+                continue;
+            }
+            seen.push((k[0], k[1]));
+            let Some(ref_id) = first.books.iter().find(|b| b.id == k[0]).map(|b| b.book_reference_id) else { continue };
+            let Some(book) = second.books.iter().find(|b| b.book_reference_id == ref_id) else { continue };
+            out.extend(self.web_chapters_needed(second, book, &[k[1]], mode));
+        }
+        out
+    }
+
+    fn web_bible(&self, bible_id: &str, mode: WebBibleMode) -> Option<&LoadedBible> {
+        if mode == WebBibleMode::Off {
+            return None;
+        }
+        let bible = &self.bibles[*self.by_id.get(bible_id)?];
+        bible.web.as_ref()?;
+        Some(bible)
+    }
+
+    fn web_chapters_needed(&self, bible: &LoadedBible, book: &BookInfo, chapters: &[i64], mode: WebBibleMode) -> Vec<ChapterFetch> {
+        let Some((source, download_name)) = bible.web.clone() else { return Vec::new() };
+        let Ok(conn) = open_ro(&bible.path) else { return Vec::new() };
+        let tried = self.web_tried.lock().unwrap();
+        chapters
+            .iter()
+            .filter(|&&ch| ch >= 1 && !tried.contains(&(bible.info.id.clone(), book.id, ch)))
+            .filter(|&&ch| {
+                mode == WebBibleMode::Refresh
+                    || conn
+                        .query_row(
+                            "SELECT COUNT(*) FROM verse WHERE book_id = ?1 AND chapter = ?2",
+                            params![book.id, ch],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .unwrap_or(0)
+                        == 0
+            })
+            .map(|&ch| ChapterFetch {
+                bible_id: bible.info.id.clone(),
+                source: source.clone(),
+                download_name: download_name.clone(),
+                book_id: book.id,
+                book_reference_id: book.book_reference_id,
+                book_name: book.name.clone(),
+                chapter: ch,
+            })
+            .collect()
+    }
+
+    /// True once `f` was downloaded or tried since start-up (another request may have done it).
+    pub fn web_chapter_tried(&self, f: &ChapterFetch) -> bool {
+        self.web_tried.lock().unwrap().contains(&(f.bible_id.clone(), f.book_id, f.chapter))
+    }
+
+    /// Remember that `f` was tried, so a missing chapter or a dead connection isn't retried
+    /// on every keystroke. A failed download is retried after a restart.
+    pub fn mark_web_chapter_tried(&self, f: &ChapterFetch) {
+        self.web_tried.lock().unwrap().insert((f.bible_id.clone(), f.book_id, f.chapter));
+    }
+
+    /// Save a downloaded chapter into the web Bible's own database (OpenLP's cache), replacing
+    /// the stored copy when the text changed. Returns true when something was written.
+    pub fn store_web_chapter(&self, f: &ChapterFetch, verses: &[(i64, String)]) -> Result<bool> {
+        let Some(&idx) = self.by_id.get(&f.bible_id) else { return Ok(false) };
+        if verses.is_empty() {
+            return Ok(false);
+        }
+        let mut conn = Connection::open_with_flags(&self.bibles[idx].path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let tx = conn.transaction()?;
+        let existing: Vec<(i64, String)> = {
+            let mut st = tx.prepare("SELECT verse, text FROM verse WHERE book_id = ?1 AND chapter = ?2 ORDER BY verse")?;
+            st.query_map(params![f.book_id, f.chapter], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .filter_map(|r| r.ok())
+                .collect()
+        };
+        if existing.as_slice() == verses {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM verse WHERE book_id = ?1 AND chapter = ?2", params![f.book_id, f.chapter])?;
+        {
+            let mut ins = tx.prepare("INSERT INTO verse (book_id, chapter, verse, text) VALUES (?1, ?2, ?3, ?4)")?;
+            for (v, text) in verses {
+                ins.execute(params![f.book_id, f.chapter, v, text])?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn list(&self) -> Vec<BibleInfo> {
         self.bibles.iter().map(|b| b.info.clone()).collect()
     }
 
+    /// The Default Bible from Settings when it's installed, otherwise the first Bible.
     pub fn default_bible_id(&self) -> Option<String> {
+        if let Some(p) = self.preferred.read().unwrap().clone() {
+            if self.by_id.contains_key(&p) {
+                return Some(p);
+            }
+        }
         self.bibles.first().map(|b| b.info.id.clone())
+    }
+
+    pub fn set_preferred(&self, bible_id: Option<String>) {
+        *self.preferred.write().unwrap() = bible_id;
     }
 
     pub fn books(&self, bible_id: &str) -> Vec<BookInfo> {
@@ -270,7 +444,8 @@ impl BibleStore {
             .unwrap_or_default()
     }
 
-    /// Lookup a passage by reference string (e.g. "Йоан 3:16-18", "1 Кор 13:4-7", "John 3:16").
+    /// Lookup a passage by reference string, OpenLP style:
+    /// "Йоан 3:16", "Йоан 3:16-18,20", "Йоан 3:36-4:2", "Псалм 23", "Псалм 23-24", "1 Кор 13:4-7; 14:1".
     pub fn lookup_reference(&self, bible_id: &str, reference: &str) -> Result<Option<ServiceItem>> {
         self.lookup_reference_styled(
             bible_id,
@@ -291,21 +466,10 @@ impl BibleStore {
             return Ok(None);
         };
         let bible = &self.bibles[idx];
-        let Some(parsed) = parse_bible_reference(reference) else {
+        let Some(rows) = self.rows_for_reference(bible, reference)? else {
             return Ok(None);
         };
-        let Some(book) = resolve_book(&bible.books, &parsed.book_query) else {
-            return Ok(None);
-        };
-        self.fetch_verses(
-            bible,
-            book,
-            parsed.chapter,
-            parsed.start_verse,
-            parsed.end_verse,
-            layout,
-            metrics,
-        )
+        Ok(build_item(&bible.info, &rows, layout, metrics))
     }
 
     /// Direct lookup by book_id, chapter, and optional verse range.
@@ -326,9 +490,139 @@ impl BibleStore {
         let Some(book) = bible.books.iter().find(|b| b.id == book_id) else {
             return Ok(None);
         };
-        self.fetch_verses(bible, book, chapter, start_verse, end_verse, layout, metrics)
+        let range = RefRange {
+            start_chapter: chapter,
+            start_verse,
+            end_chapter: chapter,
+            end_verse: if start_verse.is_some() { end_verse.or(start_verse) } else { None },
+        };
+        let conn = open_ro(&bible.path)?;
+        let rows = fetch_range(&conn, book, &range)?;
+        Ok(build_item(&bible.info, &rows, layout, metrics))
     }
 
+    /// Build a passage from an exact list of `[book_id, chapter, verse]` keys (in display order),
+    /// optionally with a second Bible version side by side. Used for non-contiguous selections
+    /// and to re-flow an existing item without losing verses.
+    pub fn passage_from_keys_dual(
+        &self,
+        bible_id: &str,
+        second_id: Option<&str>,
+        keys: &[[i64; 3]],
+        layout: BibleLayoutStyle,
+        metrics: &SlideBoxMetrics,
+    ) -> Result<Option<ServiceItem>> {
+        let Some(&idx) = self.by_id.get(bible_id) else {
+            return Ok(None);
+        };
+        let bible = &self.bibles[idx];
+        let conn = open_ro(&bible.path)?;
+        let mut stmt = conn.prepare(
+            "SELECT text FROM verse WHERE book_id = ?1 AND chapter = ?2 AND verse = ?3 LIMIT 1",
+        )?;
+        let mut rows = Vec::with_capacity(keys.len());
+        let mut seen = std::collections::HashSet::new();
+        for k in keys {
+            if !seen.insert(*k) {
+                continue;
+            }
+            let Some(book) = bible.books.iter().find(|b| b.id == k[0]) else {
+                continue;
+            };
+            if let Ok(text) = stmt.query_row(params![k[0], k[1], k[2]], |r| r.get::<_, String>(0)) {
+                rows.push(VerseRow {
+                    book_id: book.id,
+                    book_name: book.name.clone(),
+                    chapter: k[1],
+                    verse: k[2],
+                    text,
+                });
+            }
+        }
+        match second_id.filter(|s| *s != bible_id).and_then(|s| self.by_id.get(s).map(|&i| &self.bibles[i])) {
+            Some(second) => self.build_dual_item(bible, second, &rows, metrics),
+            None => Ok(build_item(&bible.info, &rows, layout, metrics)),
+        }
+    }
+
+    /// The same verse in another Bible, matched by OpenLP's canonical book_reference_id.
+    fn parallel_verse(&self, primary: &LoadedBible, second: &LoadedBible, conn2: &Connection, book_id: i64, chapter: i64, verse: i64) -> Option<String> {
+        let ref_id = primary.books.iter().find(|b| b.id == book_id)?.book_reference_id;
+        let book2 = second.books.iter().find(|b| b.book_reference_id == ref_id)?;
+        conn2
+            .query_row(
+                "SELECT text FROM verse WHERE book_id = ?1 AND chapter = ?2 AND verse = ?3 LIMIT 1",
+                params![book2.id, chapter, verse],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+    }
+
+    /// OpenLP's dual-Bible layout: one verse per slide, the two versions in side-by-side columns.
+    /// A verse too long for its column is split, and the two columns are paired chunk by chunk.
+    fn build_dual_item(
+        &self,
+        primary: &LoadedBible,
+        second: &LoadedBible,
+        rows: &[VerseRow],
+        metrics: &SlideBoxMetrics,
+    ) -> Result<Option<ServiceItem>> {
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        let conn2 = open_ro(&second.path)?;
+        let col = metrics.column(2);
+        let mut slides = Vec::new();
+        for r in rows {
+            let second_text = self
+                .parallel_verse(primary, second, &conn2, r.book_id, r.chapter, r.verse)
+                .unwrap_or_default();
+            let a = split_text_to_fit(r.text.trim(), &col);
+            let b = if second_text.trim().is_empty() { vec![String::new()] } else { split_text_to_fit(second_text.trim(), &col) };
+            let total = a.len().max(b.len());
+            for ci in 0..total {
+                let mut sl = make_verse_slide(&primary.info, r.book_id, &r.book_name, r.chapter, r.verse, a.get(ci).cloned().unwrap_or_default());
+                sl.second_text = Some(b.get(ci).cloned().unwrap_or_default());
+                sl.footer = Some(format!("{} {}:{} ({}, {})", r.book_name, r.chapter, r.verse, primary.info.name, second.info.name));
+                if let Some(m) = sl.bible_meta.as_mut() {
+                    m.second_bible_id = Some(second.info.id.clone());
+                }
+                if total > 1 {
+                    sl.id = format!("{}-p{}", sl.id, ci + 1);
+                    sl.tag = format!("{}:{} ({}/{})", r.chapter, r.verse, ci + 1, total);
+                }
+                slides.push(sl);
+            }
+        }
+        let mut item = build_item(&primary.info, rows, BibleLayoutStyle::VersePerSlide, metrics).unwrap();
+        item.slides = slides;
+        item.subtitle = Some(format!("{} + {}", primary.info.name, second.info.name));
+        Ok(Some(item))
+    }
+
+    /// Text of one verse in a second Bible, for seamless stepping in dual mode.
+    pub fn second_text_for(&self, meta: &BibleVerseRef) -> Option<String> {
+        let second_id = meta.second_bible_id.as_deref()?;
+        let primary = self.by_id.get(&meta.bible_id).map(|&i| &self.bibles[i])?;
+        let second = self.by_id.get(second_id).map(|&i| &self.bibles[i])?;
+        let conn2 = open_ro(&second.path).ok()?;
+        self.parallel_verse(primary, second, &conn2, meta.book_id, meta.chapter, meta.verse)
+    }
+
+    fn rows_for_reference(&self, bible: &LoadedBible, reference: &str) -> Result<Option<Vec<VerseRow>>> {
+        let Some(parsed) = parse_bible_reference(reference) else {
+            return Ok(None);
+        };
+        let Some(book) = resolve_book(&bible.books, &parsed.book_query) else {
+            return Ok(None);
+        };
+        let conn = open_ro(&bible.path)?;
+        let mut rows = Vec::new();
+        for range in &parsed.ranges {
+            rows.extend(fetch_range(&conn, book, range)?);
+        }
+        Ok(if rows.is_empty() { None } else { Some(rows) })
+    }
     /// Seamless verse stepping: fetch the verse immediately after (`delta = 1`) or before (`delta = -1`).
     pub fn step_verse(
         &self,
@@ -421,74 +715,14 @@ impl BibleStore {
         if q.is_empty() {
             return Ok(Vec::new());
         }
-        if let Some(parsed) = parse_bible_reference(q) {
-            if let Some(book) = resolve_book(&bible.books, &parsed.book_query) {
-                let conn = open_ro(&bible.path)?;
-                let rows: Vec<(i64, String)> = match (parsed.start_verse, parsed.end_verse) {
-                    (Some(s), Some(e)) => {
-                        let (lo, hi) = if s <= e { (s, e) } else { (e, s) };
-                        let mut stmt = conn.prepare(
-                            "SELECT verse, text FROM verse
-                             WHERE book_id = ?1 AND chapter = ?2 AND verse BETWEEN ?3 AND ?4
-                             ORDER BY verse ASC",
-                        )?;
-                        let res: Vec<(i64, String)> = stmt
-                            .query_map(params![book.id, parsed.chapter, lo, hi], |r| {
-                                Ok((r.get(0)?, r.get(1)?))
-                            })?
-                            .filter_map(|r| r.ok())
-                            .collect();
-                        res
-                    }
-                    (Some(s), None) => {
-                        let mut stmt = conn.prepare(
-                            "SELECT verse, text FROM verse
-                             WHERE book_id = ?1 AND chapter = ?2 AND verse = ?3
-                             ORDER BY verse ASC",
-                        )?;
-                        let res: Vec<(i64, String)> = stmt
-                            .query_map(params![book.id, parsed.chapter, s], |r| {
-                                Ok((r.get(0)?, r.get(1)?))
-                            })?
-                            .filter_map(|r| r.ok())
-                            .collect();
-                        res
-                    }
-                    _ => {
-                        let mut stmt = conn.prepare(
-                            "SELECT verse, text FROM verse
-                             WHERE book_id = ?1 AND chapter = ?2
-                             ORDER BY verse ASC",
-                        )?;
-                        let res: Vec<(i64, String)> = stmt
-                            .query_map(params![book.id, parsed.chapter], |r| {
-                                Ok((r.get(0)?, r.get(1)?))
-                            })?
-                            .filter_map(|r| r.ok())
-                            .collect();
-                        res
-                    }
-                };
-                if !rows.is_empty() {
-                    return Ok(rows
-                        .into_iter()
-                        .map(|(v, text)| {
-                            make_verse_slide(
-                                &bible.info,
-                                book.id,
-                                &book.name,
-                                parsed.chapter,
-                                v,
-                                text,
-                            )
-                        })
-                        .collect());
-                }
-            }
+        if let Some(rows) = self.rows_for_reference(bible, q)? {
+            return Ok(rows
+                .into_iter()
+                .map(|r| make_verse_slide(&bible.info, r.book_id, &r.book_name, r.chapter, r.verse, r.text))
+                .collect());
         }
         self.search_text(bible_id, q, limit)
     }
-
     /// Full-text search inside a Bible translation.
     pub fn search_text(&self, bible_id: &str, query: &str, limit: usize) -> Result<Vec<Slide>> {
         let Some(&idx) = self.by_id.get(bible_id) else {
@@ -530,94 +764,200 @@ impl BibleStore {
         Ok(slides)
     }
 
-    fn fetch_verses(
-        &self,
-        bible: &LoadedBible,
-        book: &BookInfo,
-        chapter: i64,
-        start_verse: Option<i64>,
-        end_verse: Option<i64>,
-        layout: BibleLayoutStyle,
-        metrics: &SlideBoxMetrics,
-    ) -> Result<Option<ServiceItem>> {
-        let conn = open_ro(&bible.path)?;
-        let rows: Vec<(i64, String)> = match (start_verse, end_verse) {
-            (Some(s), Some(e)) => {
-                let (lo, hi) = if s <= e { (s, e) } else { (e, s) };
-                let mut stmt = conn.prepare(
-                    "SELECT verse, text FROM verse
-                     WHERE book_id = ?1 AND chapter = ?2 AND verse BETWEEN ?3 AND ?4
-                     ORDER BY verse ASC",
-                )?;
-                let res: Vec<(i64, String)> = stmt
-                    .query_map(params![book.id, chapter, lo, hi], |r| {
-                        Ok((r.get(0)?, r.get(1)?))
-                    })?
-                    .filter_map(|r| r.ok())
-                    .collect();
-                res
-            }
-            (Some(s), None) => {
-                let mut stmt = conn.prepare(
-                    "SELECT verse, text FROM verse
-                     WHERE book_id = ?1 AND chapter = ?2 AND verse = ?3
-                     ORDER BY verse ASC",
-                )?;
-                let res: Vec<(i64, String)> = stmt
-                    .query_map(params![book.id, chapter, s], |r| Ok((r.get(0)?, r.get(1)?)))?
-                    .filter_map(|r| r.ok())
-                    .collect();
-                res
-            }
-            _ => {
-                let mut stmt = conn.prepare(
-                    "SELECT verse, text FROM verse
-                     WHERE book_id = ?1 AND chapter = ?2
-                     ORDER BY verse ASC",
-                )?;
-                let res: Vec<(i64, String)> = stmt
-                    .query_map(params![book.id, chapter], |r| Ok((r.get(0)?, r.get(1)?)))?
-                    .filter_map(|r| r.ok())
-                    .collect();
-                res
-            }
-        };
-
-        if rows.is_empty() {
-            return Ok(None);
-        }
-
-        let first_v = rows.first().unwrap().0;
-        let last_v = rows.last().unwrap().0;
-        let title = if first_v == last_v {
-            format!("{} {}:{}", book.name, chapter, first_v)
-        } else {
-            format!("{} {}:{}-{}", book.name, chapter, first_v, last_v)
-        };
-
-        let slides = build_bible_slides(&bible.info, book, chapter, &rows, layout, metrics);
-
-        Ok(Some(ServiceItem {
-            id: uuid::Uuid::new_v4().to_string(),
-            kind: ServiceItemKind::Bible,
-            title,
-            subtitle: Some(bible.info.name.clone()),
-            slides,
-            notes: String::new(),
-            theme_name: None,
-            source_id: None,
-            authors: None,
-            copyright: None,
-            ccli_number: None,
-            media_path: None,
-            macro_id: None,
-        }))
-    }
 }
 
+/// One verse row fetched from an OpenLP Bible database.
+#[derive(Debug, Clone)]
+struct VerseRow {
+    book_id: i64,
+    book_name: String,
+    chapter: i64,
+    verse: i64,
+    text: String,
+}
+
+fn fetch_range(conn: &Connection, book: &BookInfo, range: &RefRange) -> Result<Vec<VerseRow>> {
+    let mut start = (range.start_chapter, range.start_verse.unwrap_or(0));
+    let mut end = (range.end_chapter, range.end_verse.unwrap_or(i64::MAX));
+    if (end.0, end.1) < (start.0, start.1) {
+        // Reversed input like "3:18-16": show it forwards.
+        std::mem::swap(&mut start, &mut end);
+        if start.1 == i64::MAX {
+            start.1 = 0;
+        }
+        if end.1 == 0 {
+            end.1 = i64::MAX;
+        }
+    }
+    let mut stmt = conn.prepare(
+        "SELECT chapter, verse, text FROM verse
+         WHERE book_id = ?1
+           AND (chapter > ?2 OR (chapter = ?2 AND verse >= ?3))
+           AND (chapter < ?4 OR (chapter = ?4 AND verse <= ?5))
+         ORDER BY chapter ASC, verse ASC",
+    )?;
+    let rows = stmt
+        .query_map(params![book.id, start.0, start.1, end.0, end.1], |r| {
+            Ok(VerseRow {
+                book_id: book.id,
+                book_name: book.name.clone(),
+                chapter: r.get(0)?,
+                verse: r.get(1)?,
+                text: r.get(2)?,
+            })
+        })?
+        .filter_map(|r| r.ok())
+        .collect();
+    Ok(rows)
+}
+
+/// Compact OpenLP-style title for a list of verses: "Йоан 3:16-18, 20", "Йоан 3:36; 4:1-2".
+pub fn format_passage_title<'a>(verses: impl IntoIterator<Item = (i64, &'a str, i64, i64)>) -> String {
+    let mut out = String::new();
+    let mut cur_book: Option<i64> = None;
+    let mut cur_chapter: Option<i64> = None;
+    let mut run: Option<(i64, i64)> = None; // (start, end) verse of the open run
+    let flush_run = |out: &mut String, run: &mut Option<(i64, i64)>| {
+        if let Some((a, b)) = run.take() {
+            if a == b {
+                out.push_str(&a.to_string());
+            } else {
+                out.push_str(&format!("{}-{}", a, b));
+            }
+        }
+    };
+    for (book_id, book_name, chapter, verse) in verses {
+        if cur_book == Some(book_id) && cur_chapter == Some(chapter) {
+            if let Some((_, ref mut e)) = run {
+                if verse == *e + 1 {
+                    *e = verse;
+                    continue;
+                }
+            }
+            flush_run(&mut out, &mut run);
+            out.push_str(", ");
+            run = Some((verse, verse));
+            continue;
+        }
+        flush_run(&mut out, &mut run);
+        if cur_book == Some(book_id) {
+            out.push_str(&format!("; {}:", chapter));
+        } else {
+            if cur_book.is_some() {
+                out.push_str("; ");
+            }
+            out.push_str(&format!("{} {}:", book_name, chapter));
+        }
+        cur_book = Some(book_id);
+        cur_chapter = Some(chapter);
+        run = Some((verse, verse));
+    }
+    flush_run(&mut out, &mut run);
+    out
+}
+
+/// The exact verses an item shows, as `[book_id, chapter, verse]` in display order.
+pub fn item_verse_keys(item: &ServiceItem) -> Vec<[i64; 3]> {
+    let mut keys: Vec<[i64; 3]> = Vec::new();
+    for s in &item.slides {
+        if let Some(m) = &s.bible_meta {
+            let first = m.start_verse.unwrap_or(m.verse).min(m.verse);
+            for v in first..=m.verse {
+                let k = [m.book_id, m.chapter, v];
+                if keys.last() != Some(&k) && !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
+    }
+    keys
+}
+
+/// Title for an existing item, rebuilt from its slides' verse metadata.
+pub fn item_passage_title(item: &ServiceItem) -> Option<String> {
+    let mut named: Vec<(i64, String, i64, i64)> = Vec::new();
+    for s in &item.slides {
+        if let Some(m) = &s.bible_meta {
+            let first = m.start_verse.unwrap_or(m.verse).min(m.verse);
+            for v in first..=m.verse {
+                if !named.iter().any(|n| n.0 == m.book_id && n.2 == m.chapter && n.3 == v) {
+                    named.push((m.book_id, m.book_name.clone(), m.chapter, v));
+                }
+            }
+        }
+    }
+    if named.is_empty() {
+        return None;
+    }
+    Some(format_passage_title(named.iter().map(|n| (n.0, n.1.as_str(), n.2, n.3))))
+}
+
+fn build_item(
+    bible: &BibleInfo,
+    rows: &[VerseRow],
+    layout: BibleLayoutStyle,
+    metrics: &SlideBoxMetrics,
+) -> Option<ServiceItem> {
+    if rows.is_empty() {
+        return None;
+    }
+    let title = format_passage_title(rows.iter().map(|r| (r.book_id, r.book_name.as_str(), r.chapter, r.verse)));
+    let slides = build_bible_slides(bible, rows, layout, metrics);
+    Some(ServiceItem {
+        id: uuid::Uuid::new_v4().to_string(),
+        kind: ServiceItemKind::Bible,
+        title,
+        subtitle: Some(bible.name.clone()),
+        slides,
+        notes: String::new(),
+        theme_name: None,
+        source_id: None,
+        authors: None,
+        copyright: None,
+        ccli_number: None,
+        media_path: None,
+        macro_id: None,
+    })
+}
+
+/// Lay out a passage, splitting it into runs of consecutive verses in one chapter so that a
+/// slide never joins verses across a gap ("3:16-18, 20") or a chapter boundary.
 fn build_bible_slides(
     bible: &BibleInfo,
-    book: &BookInfo,
+    rows: &[VerseRow],
+    layout: BibleLayoutStyle,
+    metrics: &SlideBoxMetrics,
+) -> Vec<Slide> {
+    let mut slides = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        let mut j = i + 1;
+        while j < rows.len()
+            && rows[j].book_id == rows[i].book_id
+            && rows[j].chapter == rows[i].chapter
+            && rows[j].verse == rows[j - 1].verse + 1
+        {
+            j += 1;
+        }
+        let run: Vec<(i64, String)> = rows[i..j].iter().map(|r| (r.verse, r.text.clone())).collect();
+        slides.extend(build_run_slides(
+            bible,
+            rows[i].book_id,
+            &rows[i].book_name,
+            rows[i].chapter,
+            &run,
+            layout,
+            metrics,
+        ));
+        i = j;
+    }
+    slides
+}
+
+fn build_run_slides(
+    bible: &BibleInfo,
+    book_id: i64,
+    book_name: &str,
     chapter: i64,
     rows: &[(i64, String)],
     layout: BibleLayoutStyle,
@@ -630,7 +970,7 @@ fn build_bible_slides(
                 let chunks = split_text_to_fit(raw_text.trim(), metrics);
                 let total = chunks.len();
                 for (ci, chunk) in chunks.into_iter().enumerate() {
-                    let mut sl = make_verse_slide(bible, book.id, &book.name, chapter, *v, chunk);
+                    let mut sl = make_verse_slide(bible, book_id, &book_name, chapter, *v, chunk);
                     if total > 1 {
                         sl.id = format!("{}-p{}", sl.id, ci + 1);
                         sl.tag = format!("{}:{} ({}/{})", chapter, v, ci + 1, total);
@@ -654,9 +994,9 @@ fn build_bible_slides(
                     return;
                 }
                 let reference = if s_v == e_v {
-                    format!("{} {}:{}", book.name, chapter, s_v)
+                    format!("{} {}:{}", book_name, chapter, s_v)
                 } else {
-                    format!("{} {}:{}-{}", book.name, chapter, s_v, e_v)
+                    format!("{} {}:{}-{}", book_name, chapter, s_v, e_v)
                 };
                 let tag = if s_v == e_v {
                     format!("{}:{}", chapter, s_v)
@@ -665,7 +1005,7 @@ fn build_bible_slides(
                 };
                 let text = buf.trim().to_string();
                 slides.push(Slide {
-                    id: format!("bible-{}-{}-{}-{}-{}", bible.id, book.id, chapter, s_v, *idx),
+                    id: format!("bible-{}-{}-{}-{}-{}", bible.id, book_id, chapter, s_v, *idx),
                     tag,
                     openlp_key: None,
                     section_type: SectionType::Bible,
@@ -676,11 +1016,14 @@ fn build_bible_slides(
                     bible_meta: Some(BibleVerseRef {
                         bible_id: bible.id.clone(),
                         bible_name: bible.name.clone(),
-                        book_id: book.id,
-                        book_name: book.name.clone(),
+                        book_id: book_id,
+                        book_name: book_name.to_string(),
                         chapter,
                         verse: e_v,
+                        start_verse: Some(s_v),
+                        second_bible_id: None,
                     }),
+                    second_text: None,
                 });
                 buf.clear();
                 *idx += 1;
@@ -745,9 +1088,9 @@ fn build_bible_slides(
             let chunks = split_tokens_to_fit(&tokens, metrics);
             for (idx, (s_v, e_v, text)) in chunks.into_iter().enumerate() {
                 let reference = if s_v == e_v {
-                    format!("{} {}:{}", book.name, chapter, s_v)
+                    format!("{} {}:{}", book_name, chapter, s_v)
                 } else {
-                    format!("{} {}:{}-{}", book.name, chapter, s_v, e_v)
+                    format!("{} {}:{}-{}", book_name, chapter, s_v, e_v)
                 };
                 let tag = if s_v == e_v {
                     format!("{}:{}", chapter, s_v)
@@ -755,7 +1098,7 @@ fn build_bible_slides(
                     format!("{}:{}-{}", chapter, s_v, e_v)
                 };
                 slides.push(Slide {
-                    id: format!("bible-{}-{}-{}-{}-{}", bible.id, book.id, chapter, s_v, idx),
+                    id: format!("bible-{}-{}-{}-{}-{}", bible.id, book_id, chapter, s_v, idx),
                     tag,
                     openlp_key: None,
                     section_type: SectionType::Bible,
@@ -766,11 +1109,14 @@ fn build_bible_slides(
                     bible_meta: Some(BibleVerseRef {
                         bible_id: bible.id.clone(),
                         bible_name: bible.name.clone(),
-                        book_id: book.id,
-                        book_name: book.name.clone(),
+                        book_id: book_id,
+                        book_name: book_name.to_string(),
                         chapter,
                         verse: e_v,
+                        start_verse: Some(s_v),
+                        second_bible_id: None,
                     }),
+                    second_text: None,
                 });
             }
         }
@@ -779,7 +1125,7 @@ fn build_bible_slides(
 }
 
 /// Flow a continuous stream of `(verse_num, word)` tokens across slides, filling each slide
-/// up to the theme box's actual capacity and breaking cleanly at punctuation or word boundaries.
+/// up to the theme box's actual capacity and breaking between words.
 fn split_tokens_to_fit(tokens: &[(i64, String)], metrics: &SlideBoxMetrics) -> Vec<(i64, i64, String)> {
     if tokens.is_empty() {
         return Vec::new();
@@ -823,25 +1169,8 @@ fn split_tokens_to_fit(tokens: &[(i64, String)], metrics: &SlideBoxMetrics) -> V
             }
         }
 
-        // Prefer stepping back slightly (within the last 25% of the slide) to a clean sentence/clause break
-        let min_pref = start + ((best - start) * 3) / 4;
-        let chosen = (min_pref..=best)
-            .rev()
-            .find(|&idx| {
-                tokens[idx]
-                    .1
-                    .trim_end_matches(&['"', '”', '»', ')', ']'][..])
-                    .ends_with(&['.', '!', '?', ';'][..])
-            })
-            .or_else(|| {
-                (min_pref..=best).rev().find(|&idx| {
-                    tokens[idx]
-                        .1
-                        .trim_end_matches(&['"', '”', '»', ')', ']'][..])
-                        .ends_with(&[',', ':', '—', '–'][..])
-                })
-            })
-            .unwrap_or(best);
+        // Fill the slide word by word; a verse continues on the next slide where the words run out.
+        let chosen = best;
 
         out.push((
             tokens[start].0,
@@ -854,8 +1183,8 @@ fn split_tokens_to_fit(tokens: &[(i64, String)], metrics: &SlideBoxMetrics) -> V
     out
 }
 
-/// Dynamically split overflowing text into slides that fit inside `metrics`, using OpenLP-style
-/// binary chop over words while preferring natural sentence (`. ! ? ;`) and clause (`, : — –`) boundaries.
+/// Dynamically split overflowing text into slides that fit inside `metrics`: a binary chop over
+/// words that puts as many words on each slide as fit.
 fn split_text_to_fit(text: &str, metrics: &SlideBoxMetrics) -> Vec<String> {
     let trimmed = text.trim();
     if trimmed.is_empty() || metrics.text_fits(trimmed) {
@@ -895,23 +1224,8 @@ fn split_text_to_fit(text: &str, metrics: &SlideBoxMetrics) -> Vec<String> {
             }
         }
 
-        // Prefer stepping back slightly (within the last 40% of the chunk) to a clean sentence or clause break
-        let min_pref = start + ((best - start) * 3) / 5;
-        let chosen = (min_pref..=best)
-            .rev()
-            .find(|&idx| {
-                words[idx]
-                    .trim_end_matches(&['"', '”', '»', ')', ']'][..])
-                    .ends_with(&['.', '!', '?', ';'][..])
-            })
-            .or_else(|| {
-                (min_pref..=best).rev().find(|&idx| {
-                    words[idx]
-                        .trim_end_matches(&['"', '”', '»', ')', ']'][..])
-                        .ends_with(&[',', ':', '—', '–'][..])
-                })
-            })
-            .unwrap_or(best);
+        // Fill the slide word by word; the text continues on the next slide where the words run out.
+        let chosen = best;
 
         out.push(words[start..=chosen].join(" "));
         start = chosen + 1;
@@ -946,7 +1260,10 @@ fn make_verse_slide(
             book_name: book_name.to_string(),
             chapter,
             verse,
+            start_verse: None,
+            second_bible_id: None,
         }),
+        second_text: None,
     }
 }
 
@@ -982,6 +1299,27 @@ fn load_bible(path: &Path, file_name: &str) -> Result<LoadedBible> {
     let verse_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM verse", [], |r| r.get(0))
         .unwrap_or(0);
+
+    let download_name = conn
+        .query_row(
+            "SELECT value FROM metadata WHERE key = 'download_name' LIMIT 1",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let download_source = conn
+        .query_row(
+            "SELECT value FROM metadata WHERE key = 'download_source' LIMIT 1",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
     let mut book_stmt = conn.prepare(
         "SELECT id, COALESCE(book_reference_id, id), name FROM book ORDER BY COALESCE(book_reference_id, id), id",
@@ -1020,30 +1358,28 @@ fn load_bible(path: &Path, file_name: &str) -> Result<LoadedBible> {
             file_name: file_name.to_string(),
             book_count: books.len(),
             verse_count: verse_count as usize,
+            download_source: download_source.clone(),
         },
         path: path.to_path_buf(),
         books,
+        web: download_source.zip(download_name),
     })
 }
 
-/// Parse Bulgarian or English Bible references:
-/// - "Йоан 3:16"
-/// - "1 Кор 13:4-7"
-/// - "Псалм 23"
-/// - "1Коринтяни 13:4"
-/// - "John 3:16-18"
+/// Parse Bulgarian or English Bible references, OpenLP style:
+/// - "Йоан 3:16", "Йоан 3,16" (comma as chapter/verse separator when there is no colon)
+/// - "1 Кор 13:4-7", "1Коринтяни 13:4"
+/// - "Йоан 3:16-18,20" (verse list), "Йоан 3:16-18; 4:1" (chapter list)
+/// - "Йоан 3:36-4:2" (across chapters), "Псалм 23", "Псалм 23-24"
 pub fn parse_bible_reference(input: &str) -> Option<ParsedRef> {
     let s = input.trim();
     if s.is_empty() {
         return None;
     }
 
-    // Find where the chapter/verse numbers start from the right.
     // A leading book number like "1 Кор 13:4" stays with the book name.
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut num_start = None;
-
-    // Scan from left after skipping any leading digit(s) + optional space/dot (e.g. "1 ", "2.", "3")
     let mut i = 0;
     while i < chars.len() && chars[i].1.is_ascii_digit() {
         i += 1;
@@ -1051,7 +1387,6 @@ pub fn parse_bible_reference(input: &str) -> Option<ParsedRef> {
     while i < chars.len() && matches!(chars[i].1, ' ' | '.' | '-') {
         i += 1;
     }
-    // Now skip book letters until we hit a digit
     while i < chars.len() {
         if chars[i].1.is_ascii_digit() {
             num_start = Some(chars[i].0);
@@ -1065,32 +1400,89 @@ pub fn parse_bible_reference(input: &str) -> Option<ParsedRef> {
     if book_query.is_empty() {
         return None;
     }
-    let rest = s[idx..].trim();
 
-    // Parse "chapter[:|,| ]start[-|–|—end]"
-    let mut parts = rest.split(|c: char| matches!(c, ':' | ',' | ';' | ' ')).filter(|p| !p.is_empty());
-    let chapter: i64 = parts.next()?.parse().ok()?;
-    let verse_part = parts.next();
-    let (start_verse, end_verse) = match verse_part {
-        None => (None, None),
-        Some(vp) => {
-            if let Some((a, b)) = vp.split_once(|c: char| matches!(c, '-' | '–' | '—')) {
-                let s_v: i64 = a.trim().parse().ok()?;
-                let e_v: i64 = b.trim().parse().ok()?;
-                (Some(s_v), Some(e_v))
-            } else {
-                let s_v: i64 = vp.trim().parse().ok()?;
-                (Some(s_v), None)
-            }
+    // Normalise the numeric part: dashes to '-', drop spaces, "3,16" -> "3:16" when no colon is used.
+    let mut rest: String = s[idx..]
+        .chars()
+        .map(|c| if matches!(c, '–' | '—' | '‒') { '-' } else { c })
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if !rest.contains(':') {
+        if let Some(pos) = rest.find(['.', ',']) {
+            rest.replace_range(pos..pos + 1, ":");
         }
-    };
+    }
+    if rest.chars().any(|c| !(c.is_ascii_digit() || matches!(c, ':' | '-' | ',' | ';' | '.'))) {
+        return None;
+    }
 
-    Some(ParsedRef {
-        book_query,
-        chapter,
-        start_verse,
-        end_verse,
-    })
+    let mut ranges = Vec::new();
+    let mut cur_chapter: Option<i64> = None;
+    let mut verse_mode = false;
+    let mut sep = ';';
+    let mut part = String::new();
+    let mut parts: Vec<(char, String)> = Vec::new();
+    for c in rest.chars() {
+        if matches!(c, ',' | ';' | '.') {
+            parts.push((sep, std::mem::take(&mut part)));
+            sep = if c == ';' { ';' } else { ',' };
+        } else {
+            part.push(c);
+        }
+    }
+    parts.push((sep, part));
+
+    for (sep, part) in parts {
+        if part.is_empty() {
+            continue;
+        }
+        if sep == ';' {
+            verse_mode = false;
+        }
+        let (lhs, rhs) = match part.split_once('-') {
+            Some((a, b)) => (a, Some(b).filter(|b| !b.is_empty())),
+            None => (part.as_str(), None),
+        };
+        // Start point
+        let (start_chapter, start_verse) = if let Some((c, v)) = lhs.split_once(':') {
+            (c.parse::<i64>().ok()?, Some(v.parse::<i64>().ok()?))
+        } else {
+            let n: i64 = lhs.parse().ok()?;
+            if verse_mode {
+                (cur_chapter?, Some(n))
+            } else {
+                (n, None)
+            }
+        };
+        // End point
+        let (end_chapter, end_verse) = match rhs {
+            None => (start_chapter, start_verse),
+            Some(r) => {
+                if let Some((c, v)) = r.split_once(':') {
+                    (c.parse::<i64>().ok()?, Some(v.parse::<i64>().ok()?))
+                } else {
+                    let n: i64 = r.parse().ok()?;
+                    if start_verse.is_some() { (start_chapter, Some(n)) } else { (n, None) }
+                }
+            }
+        };
+        if start_chapter < 1 || end_chapter < 1 {
+            return None;
+        }
+        cur_chapter = Some(end_chapter);
+        verse_mode = end_verse.is_some();
+        ranges.push(RefRange {
+            start_chapter,
+            start_verse,
+            end_chapter,
+            end_verse,
+        });
+    }
+
+    if ranges.is_empty() {
+        return None;
+    }
+    Some(ParsedRef { book_query, ranges })
 }
 
 fn normalize_book_key(s: &str) -> String {
@@ -1109,22 +1501,34 @@ fn resolve_book<'a>(books: &'a [BookInfo], query: &str) -> Option<&'a BookInfo> 
     if let Some(b) = books.iter().find(|b| normalize_book_key(&b.name) == q) {
         return Some(b);
     }
-    // 2. Prefix match against book names in this Bible
+    // 2. Exact standard abbreviation ("Ис" = Isaiah, "Ез" = Ezekiel, "Jn" = John). This must come
+    //    before prefix matching, or "Ис" would pick Исус Навин and "Ез" Ездра.
+    if let Some(ref_id) = alias_exact(&q) {
+        if let Some(b) = books.iter().find(|b| b.book_reference_id == ref_id) {
+            return Some(b);
+        }
+    }
+    // 3. Prefix match against book names in this Bible
     if let Some(b) = books.iter().find(|b| normalize_book_key(&b.name).starts_with(&q)) {
         return Some(b);
     }
-    // 3. Bilingual Bulgarian + English canonical alias table -> book_reference_id (1..=66)
+    // 4. Prefix of a standard name or abbreviation
     if let Some(ref_id) = alias_to_book_ref_id(&q) {
         if let Some(b) = books.iter().find(|b| b.book_reference_id == ref_id) {
             return Some(b);
         }
     }
-    // 4. Contains fallback
+    // 5. Contains fallback
     books.iter().find(|b| normalize_book_key(&b.name).contains(&q))
 }
 
-fn alias_to_book_ref_id(norm: &str) -> Option<i64> {
-    const ALIASES: &[(i64, &[&str])] = &[
+fn alias_exact(norm: &str) -> Option<i64> {
+    BOOK_ALIASES
+        .iter()
+        .find(|(_, list)| list.iter().any(|a| *a == norm))
+        .map(|(id, _)| *id)
+}
+const BOOK_ALIASES: &[(i64, &[&str])] = &[
         (1, &["бит", "битие", "gen", "genesis"]),
         (2, &["изх", "изход", "ex", "exod", "exodus"]),
         (3, &["лев", "левит", "lev", "leviticus"]),
@@ -1193,12 +1597,11 @@ fn alias_to_book_ref_id(norm: &str) -> Option<i64> {
         (66, &["откр", "откровение", "rev", "revelation"]),
     ];
 
-    for (id, list) in ALIASES {
-        if list.iter().any(|a| *a == norm) {
-            return Some(*id);
-        }
+fn alias_to_book_ref_id(norm: &str) -> Option<i64> {
+    if let Some(id) = alias_exact(norm) {
+        return Some(id);
     }
-    for (id, list) in ALIASES {
+    for (id, list) in BOOK_ALIASES {
         if list.iter().any(|a| a.starts_with(norm)) {
             return Some(*id);
         }
@@ -1210,43 +1613,112 @@ fn alias_to_book_ref_id(norm: &str) -> Option<i64> {
 mod tests {
     use super::*;
 
+    fn r(sc: i64, sv: Option<i64>, ec: i64, ev: Option<i64>) -> RefRange {
+        RefRange { start_chapter: sc, start_verse: sv, end_chapter: ec, end_verse: ev }
+    }
+
+    fn ranges(s: &str) -> Vec<RefRange> {
+        parse_bible_reference(s).unwrap_or_else(|| panic!("failed to parse {s}")).ranges
+    }
+
     #[test]
-    fn parses_bg_and_en_references() {
+    fn parses_simple_references() {
+        let p = parse_bible_reference("Йоан 3:16").unwrap();
+        assert_eq!(p.book_query, "Йоан");
+        assert_eq!(p.ranges, vec![r(3, Some(16), 3, Some(16))]);
+        let p = parse_bible_reference("1 Кор 13:4-7").unwrap();
+        assert_eq!(p.book_query, "1 Кор");
+        assert_eq!(p.ranges, vec![r(13, Some(4), 13, Some(7))]);
+        assert_eq!(ranges("Псалм 23"), vec![r(23, None, 23, None)]);
+        assert_eq!(ranges("John 3:16–18"), vec![r(3, Some(16), 3, Some(18))]);
+        assert_eq!(ranges("Йоан 3,16"), vec![r(3, Some(16), 3, Some(16))]);
+    }
+
+    #[test]
+    fn parses_lists_and_cross_chapter_ranges() {
         assert_eq!(
-            parse_bible_reference("Йоан 3:16"),
-            Some(ParsedRef {
-                book_query: "Йоан".into(),
-                chapter: 3,
-                start_verse: Some(16),
-                end_verse: None,
-            })
+            ranges("Йоан 3:16-18,20"),
+            vec![r(3, Some(16), 3, Some(18)), r(3, Some(20), 3, Some(20))]
         );
+        assert_eq!(ranges("Йоан 3:36-4:2"), vec![r(3, Some(36), 4, Some(2))]);
         assert_eq!(
-            parse_bible_reference("1 Кор 13:4-7"),
-            Some(ParsedRef {
-                book_query: "1 Кор".into(),
-                chapter: 13,
-                start_verse: Some(4),
-                end_verse: Some(7),
-            })
+            ranges("Йоан 3:16; 4:1-3"),
+            vec![r(3, Some(16), 3, Some(16)), r(4, Some(1), 4, Some(3))]
         );
-        assert_eq!(
-            parse_bible_reference("Псалм 23"),
-            Some(ParsedRef {
-                book_query: "Псалм".into(),
-                chapter: 23,
-                start_verse: None,
-                end_verse: None,
-            })
-        );
-        assert_eq!(
-            parse_bible_reference("John 3:16-18"),
-            Some(ParsedRef {
-                book_query: "John".into(),
-                chapter: 3,
-                start_verse: Some(16),
-                end_verse: Some(18),
-            })
-        );
+        assert_eq!(ranges("Псалм 23-24"), vec![r(23, None, 24, None)]);
+        assert!(parse_bible_reference("Йоан").is_none());
+        assert!(parse_bible_reference("Йоан 3:x").is_none());
+    }
+
+    fn book(id: i64, name: &str) -> BookInfo {
+        BookInfo { id, book_reference_id: id, name: name.into(), chapters: vec![] }
+    }
+
+    #[test]
+    fn abbreviations_win_over_name_prefixes() {
+        let books = vec![
+            book(6, "Исус Навин"),
+            book(15, "Ездра"),
+            book(23, "Исая"),
+            book(26, "Езекиил"),
+            book(43, "Йоан"),
+        ];
+        assert_eq!(resolve_book(&books, "Ис").unwrap().name, "Исая");
+        assert_eq!(resolve_book(&books, "Ез").unwrap().name, "Езекиил");
+        assert_eq!(resolve_book(&books, "Исус Навин").unwrap().name, "Исус Навин");
+        assert_eq!(resolve_book(&books, "Езд").unwrap().name, "Ездра");
+        assert_eq!(resolve_book(&books, "Йоан").unwrap().name, "Йоан");
+        assert_eq!(resolve_book(&books, "Jn").unwrap().name, "Йоан");
+    }
+
+    #[test]
+    fn formats_titles() {
+        let v = |c, n| (43i64, "Йоан", c, n);
+        assert_eq!(format_passage_title([v(3, 16), v(3, 17), v(3, 18), v(3, 20)]), "Йоан 3:16-18, 20");
+        assert_eq!(format_passage_title([v(3, 36), v(4, 1), v(4, 2)]), "Йоан 3:36; 4:1-2");
+        assert_eq!(format_passage_title([v(3, 16)]), "Йоан 3:16");
+    }
+
+    #[test]
+    fn verse_keys_survive_reflow() {
+        let meta = |s: Option<i64>, e: i64| BibleVerseRef {
+            bible_id: "b".into(),
+            bible_name: "B".into(),
+            book_id: 43,
+            book_name: "Йоан".into(),
+            chapter: 3,
+            verse: e,
+            start_verse: s,
+            second_bible_id: None,
+        };
+        let slide = |m: BibleVerseRef| Slide {
+            id: "x".into(),
+            tag: String::new(),
+            openlp_key: None,
+            section_type: SectionType::Bible,
+            text: String::new(),
+            raw_text: String::new(),
+            footer: None,
+            verse_ref: None,
+            bible_meta: Some(m),
+            second_text: None,
+        };
+        let item = ServiceItem {
+            id: "i".into(),
+            kind: ServiceItemKind::Bible,
+            title: String::new(),
+            subtitle: None,
+            slides: vec![slide(meta(Some(16), 18)), slide(meta(None, 20))],
+            notes: String::new(),
+            theme_name: None,
+            source_id: None,
+            authors: None,
+            copyright: None,
+            ccli_number: None,
+            media_path: None,
+            macro_id: None,
+        };
+        assert_eq!(item_verse_keys(&item), vec![[43, 3, 16], [43, 3, 17], [43, 3, 18], [43, 3, 20]]);
+        assert_eq!(item_passage_title(&item).unwrap(), "Йоан 3:16-18, 20");
     }
 }

@@ -9,17 +9,9 @@
   let liveTheme = $derived($snapshot?.live_theme ?? null);
   let settings = $derived($snapshot?.settings);
   let allCaps = $derived(settings?.all_caps ?? false);
-  let showBibleRefHeader = $derived(settings?.show_bible_ref_header ?? true);
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
   let slideTransitions = $derived(settings?.slide_transitions ?? true);
   let nextPreload = $derived($snapshot?.next_preload_media);
-  let mask = $derived(layers?.mask || 'normal');
-
-  $effect(() => {
-    if (mask === 'desktop' && document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
-    }
-  });
 
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
@@ -37,12 +29,13 @@
     theme={liveTheme}
     media={layers?.media}
     propsLayer={layers?.props}
+    alertStyle={{ location: settings?.alert_location, background: settings?.alert_background_color, color: settings?.alert_font_color, size: settings?.alert_font_size }}
     mask={layers?.mask || 'normal'}
     {allCaps}
-    {showBibleRefHeader}
     {customFormatTags}
     animate={slideTransitions}
     showProps={true}
+    isOutput={true}
   />
 
   {#if nextPreload}

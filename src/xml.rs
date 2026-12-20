@@ -1,7 +1,6 @@
-use quick_xml::events::{BytesCData, BytesEnd, BytesStart, Event};
-use quick_xml::{Reader, Writer};
+use quick_xml::events::Event;
+use quick_xml::Reader;
 use std::collections::HashMap;
-use std::io::Cursor;
 
 use crate::model::{SectionType, Slide};
 
@@ -10,6 +9,8 @@ pub struct ParsedVerse {
     pub verse_type: String,
     pub label: String,
     pub raw_text: String,
+    /// OpenLP's optional `lang` attribute, kept so saving doesn't drop it.
+    pub lang: Option<String>,
 }
 
 impl ParsedVerse {
@@ -38,6 +39,64 @@ impl ParsedVerse {
 
 /// Strip inline ChordPro chords like `[G]`, `[Em7]`, `[C#m/G#]`, `[D7]` while leaving
 /// ordinary bracketed text (like Cyrillic notes) intact.
+/// OpenLP's `clean_string`: drop apostrophes, turn every run of non-word characters into one
+/// space, lowercase. Used for `songs.search_title` / `songs.search_lyrics`, which OpenLP searches.
+pub fn openlp_clean_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_gap = false;
+    for c in s.chars() {
+        if matches!(c, '\'' | '`' | '’' | 'ʻ' | '′') {
+            continue;
+        }
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+            in_gap = false;
+        } else if !in_gap {
+            out.push(' ');
+            in_gap = true;
+        }
+    }
+    out
+}
+
+/// Remove OpenLP formatting tags like `{r}`, `{/r}`, `{br}` (OpenLP's `remove_tags`).
+pub fn remove_format_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        match after.find('}') {
+            Some(end) if end <= 24 && !after[1..end].contains(char::is_whitespace) => {
+                if &after[1..end] == "br" {
+                    out.push('\n');
+                }
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = &after[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// OpenLP's `search_lyrics` value for a list of verses.
+pub fn openlp_search_lyrics(verses: &[ParsedVerse]) -> String {
+    verses
+        .iter()
+        .map(|v| openlp_clean_string(&remove_format_tags(&strip_chords(&v.raw_text))))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// OpenLP's `search_title` value.
+pub fn openlp_search_title(title: &str, alternate_title: &str) -> String {
+    format!("{}@{}", openlp_clean_string(title.trim()), openlp_clean_string(alternate_title.trim()))
+}
+
 pub fn strip_chords(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
@@ -94,6 +153,7 @@ pub fn parse_openlp_xml(xml: &str) -> Vec<ParsedVerse> {
     let mut current_label = String::new();
     let mut current_text = String::new();
     let mut in_verse = false;
+    let mut current_lang: Option<String> = None;
 
     loop {
         match reader.read_event() {
@@ -102,6 +162,7 @@ pub fn parse_openlp_xml(xml: &str) -> Vec<ParsedVerse> {
                 current_type.clear();
                 current_label.clear();
                 current_text.clear();
+                current_lang = None;
                 for attr in e.attributes().flatten() {
                     let key = attr.key.as_ref();
                     let val = attr.unescape_value().unwrap_or_default().into_owned();
@@ -109,6 +170,8 @@ pub fn parse_openlp_xml(xml: &str) -> Vec<ParsedVerse> {
                         current_type = val;
                     } else if key == b"label" {
                         current_label = val;
+                    } else if key == b"lang" && !val.is_empty() {
+                        current_lang = Some(val);
                     }
                 }
                 if current_type.is_empty() {
@@ -133,7 +196,9 @@ pub fn parse_openlp_xml(xml: &str) -> Vec<ParsedVerse> {
                 verses.push(ParsedVerse {
                     verse_type: current_type.clone(),
                     label: current_label.clone(),
-                    raw_text: current_text.trim().to_string(),
+                    // Kept exactly as stored so saving doesn't rewrite OpenLP's text.
+                    raw_text: current_text.clone(),
+                    lang: current_lang.clone(),
                 });
             }
             Ok(Event::Eof) => break,
@@ -151,6 +216,7 @@ pub fn parse_openlp_xml(xml: &str) -> Vec<ParsedVerse> {
                     verse_type: "v".to_string(),
                     label: (idx + 1).to_string(),
                     raw_text: trimmed.to_string(),
+                    lang: None,
                 });
             }
         }
@@ -193,17 +259,18 @@ pub fn build_song_slides(
         .into_iter()
         .enumerate()
         .map(|(idx, v)| {
-            let clean = strip_chords(&v.raw_text);
+            let clean = strip_chords(v.raw_text.trim());
             Slide {
                 id: format!("song-{}-{}", song_id, idx),
                 tag: v.display_tag(),
                 openlp_key: Some(v.key()),
                 section_type: SectionType::from_openlp_type(&v.verse_type),
                 text: clean,
-                raw_text: v.raw_text.clone(),
+                raw_text: v.raw_text.trim().to_string(),
                 footer: footer.clone(),
                 verse_ref: None,
                 bible_meta: None,
+                second_text: None,
             }
         })
         .collect()
@@ -225,37 +292,32 @@ pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str) -> S
             verse_type: "v".to_string(),
             label: (verses.len() + 1).to_string(),
             raw_text: new_raw_text.to_string(),
+            lang: None,
         });
     }
     serialize_openlp_xml(&verses)
 }
 
 /// Serialize verses back into canonical OpenLP `<song version="1.0"><lyrics>...</lyrics></song>` XML.
+/// Write lyrics XML exactly the way OpenLP's lxml does: OpenLP's header (which OpenLP skips by
+/// slicing off its first 38 characters), then `<song version="1.0"><lyrics><verse …><![CDATA[…]]>`.
 pub fn serialize_openlp_xml(verses: &[ParsedVerse]) -> String {
-    let mut writer = Writer::new(Cursor::new(Vec::new()));
-    let _ = writer.write_event(Event::Decl(quick_xml::events::BytesDecl::new(
-        "1.0",
-        Some("UTF-8"),
-        None,
-    )));
-    let mut song = BytesStart::new("song");
-    song.push_attribute(("version", "1.0"));
-    let _ = writer.write_event(Event::Start(song));
-    let _ = writer.write_event(Event::Start(BytesStart::new("lyrics")));
-
-    for v in verses {
-        let mut verse = BytesStart::new("verse");
-        verse.push_attribute(("type", v.verse_type.as_str()));
-        verse.push_attribute(("label", v.label.as_str()));
-        let _ = writer.write_event(Event::Start(verse));
-        let _ = writer.write_event(Event::CData(BytesCData::new(&v.raw_text)));
-        let _ = writer.write_event(Event::End(BytesEnd::new("verse")));
+    fn attr(s: &str) -> String {
+        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
     }
-
-    let _ = writer.write_event(Event::End(BytesEnd::new("lyrics")));
-    let _ = writer.write_event(Event::End(BytesEnd::new("song")));
-
-    String::from_utf8(writer.into_inner().into_inner()).unwrap_or_default()
+    let mut out = String::from("<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics>");
+    for v in verses {
+        out.push_str(&format!("<verse type=\"{}\" label=\"{}\"", attr(&v.verse_type), attr(&v.label)));
+        if let Some(lang) = v.lang.as_deref().filter(|l| !l.is_empty()) {
+            out.push_str(&format!(" lang=\"{}\"", attr(lang)));
+        }
+        out.push_str("><![CDATA[");
+        // "]]>" can't appear inside CDATA: split it across two sections.
+        out.push_str(&v.raw_text.replace("]]>", "]]]]><![CDATA[>"));
+        out.push_str("]]></verse>");
+    }
+    out.push_str("</lyrics></song>");
+    out
 }
 
 #[cfg(test)]
@@ -267,6 +329,22 @@ mod tests {
         let raw = "[G]Хвалете с [Em]възторг не[Am]бесния [D7]Цар!\n[припев] остава";
         let clean = strip_chords(raw);
         assert_eq!(clean, "Хвалете с възторг небесния Цар!\n[припев] остава");
+    }
+
+    #[test]
+    fn serializes_like_openlp_and_keeps_lang_and_cdata_end() {
+        let verses = vec![ParsedVerse {
+            verse_type: "v".into(),
+            label: "1".into(),
+            raw_text: "a ]]> b".into(),
+            lang: Some("bg".into()),
+        }];
+        let xml = serialize_openlp_xml(&verses);
+        assert!(xml.starts_with("<?xml version='1.0' encoding='UTF-8'?>\n<song"));
+        assert_eq!(&xml[38..39], "\n");
+        let back = parse_openlp_xml(&xml);
+        assert_eq!(back[0].raw_text, "a ]]> b");
+        assert_eq!(back[0].lang.as_deref(), Some("bg"));
     }
 
     #[test]
