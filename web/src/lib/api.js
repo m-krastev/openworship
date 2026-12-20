@@ -217,6 +217,9 @@ export const api = {
   libRenameFolder: (kind, id, name) =>
     req(`/api/${kind}/folders/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
   libDeleteFolder: (kind, id) => req(`/api/${kind}/folders/${id}`, { method: 'DELETE' }),
+  /** PDF support (PDFium) and the office programs found for PowerPoint/Impress files. */
+  presStatus: () => req('/api/presentations/status'),
+  pdfiumDownload: () => req('/api/presentations/pdfium/download', { method: 'POST' }),
   /** OpenLP "Auto play slides" for a service item: mode 'off' | 'loop' | 'once'. */
   serviceAutoPlay: (index, mode, interval_secs = 0) =>
     req(`/api/service/${index}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) })

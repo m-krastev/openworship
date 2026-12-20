@@ -471,7 +471,11 @@ async fn service_import_osz(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let layout = state.get_settings().bible_layout_style;
     let metrics = state.bible_box_metrics();
-    let imported = crate::osz::import(&state.db, &body, layout, &metrics)
+    // Off the async workers: presentations in the file are drawn (or converted) while importing.
+    let st = Arc::clone(&state);
+    let imported = tokio::task::spawn_blocking(move || crate::osz::import(&st.db, &body, layout, &metrics))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     let count = imported.items.len();
     let replace = p.mode.as_deref() != Some("append");

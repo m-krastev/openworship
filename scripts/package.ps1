@@ -41,6 +41,28 @@ try {
   Remove-Item -Recurse -Force $tmp
 }
 
+# PDFium (PDF pages for the Presentations tab), from pdfium-binaries, checked against its
+# SHA-256. Keep the release and checksums in step with src/pdf.rs.
+$PdfiumRelease = 'chromium/8218'
+$pdfDownloads = @{
+  'x86_64'  = @('pdfium-win-x64.tgz',   'b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec')
+  'aarch64' = @('pdfium-win-arm64.tgz', '72514821b33ee659bbd7715ccfdd8764130045255a3220bf3081b2181d9a16de')
+}
+$pdfAsset, $pdfSha = $pdfDownloads[$arch]
+$ptmp = Join-Path ([IO.Path]::GetTempPath()) ("openworship-pdfium-" + [Guid]::NewGuid())
+New-Item -ItemType Directory $ptmp | Out-Null
+try {
+  $tgz = Join-Path $ptmp $pdfAsset
+  Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/bblanchon/pdfium-binaries/releases/download/$PdfiumRelease/$pdfAsset" -OutFile $tgz
+  $got = (Get-FileHash -Algorithm SHA256 $tgz).Hash.ToLower()
+  if ($got -ne $pdfSha) { throw "PDFium download checksum $got, expected $pdfSha" }
+  tar -xzf $tgz -C $ptmp
+  Copy-Item (Join-Path $ptmp 'bin\pdfium.dll') $out
+  Copy-Item (Join-Path $ptmp 'LICENSE') (Join-Path $out 'PDFIUM-LICENSE.txt')
+} finally {
+  Remove-Item -Recurse -Force $ptmp
+}
+
 @"
 This package includes mpv $MpvVersion (https://mpv.io), an independent program that
 OpenWorship starts to play video and audio. mpv is free software under the GNU GPL v2 or

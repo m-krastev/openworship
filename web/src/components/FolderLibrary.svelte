@@ -286,7 +286,8 @@
   }
 
   function thumbUrl(i) {
-    return `/api/${kind}/${i.id}/thumb?w=160${i.hash ? `&v=${i.hash.slice(0, 8)}` : ''}`;
+    // The version changes when a presentation gets drawn, so its new thumbnail is fetched.
+    return `/api/${kind}/${i.id}/thumb?w=160${i.hash ? `&v=${i.hash.slice(0, 8)}` : ''}${i.pages ? `&p=${i.pages}` : ''}`;
   }
 </script>
 
@@ -318,9 +319,10 @@
   <input class="lib-input" type="search" placeholder={t('pic_search')} bind:value={query} />
 </div>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_static_element_interactions -->
 <div
   class="lib-list"
+  role="listbox"
+  aria-multiselectable="true"
   class:drop-root={moving && dropFolder === null}
   tabindex="0"
   bind:this={listEl}
@@ -349,7 +351,7 @@
         oncontextmenu={() => { if (!selected.includes(row.key)) { selected = [row.key]; anchor = row.key; } }}
       >
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <span class="caret" onclick={(e) => toggleFolder(row.folder.id, e)}>{expanded[row.folder.id] ? '▾' : '▸'}</span>
+        <span class="caret" role="button" tabindex="-1" onclick={(e) => toggleFolder(row.folder.id, e)}>{expanded[row.folder.id] ? '▾' : '▸'}</span>
         <Icon path={icons.mdiFolderOutline} size={16} />
         <span class="name">{row.folder.name}</span>
         <span class="count">{countIn(row.folder.id)}</span>
@@ -369,7 +371,7 @@
         oncontextmenu={() => { if (!selected.includes(row.key)) { selected = [row.key]; anchor = row.key; } }}
       >
         <span class="thumb">
-          {#if row.item.exists || row.item.thumb}
+          {#if isImages ? row.item.exists : row.item.thumb}
             <img src={thumbUrl(row.item)} alt="" loading="lazy" decoding="async" />
           {:else}
             <Icon path={icons.mdiImageOffOutline} size={16} />

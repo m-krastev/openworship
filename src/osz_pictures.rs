@@ -11,6 +11,11 @@
 //!   service again crashes in `get_service_repr` without one.)
 //!
 //! A "lite" service (.oszl) carries `path` (the original file) instead of the zip member.
+//!
+//! Presentations go as OpenLP's presentation (command) items: `type` 3, `processor` Pdf /
+//! Powerpoint / Impress, the document at the zip root as `<sha256><.ext>` (`stored_filename`),
+//! and OpenLP's page thumbnails as `<sha256>/slide<n>.png` (360 pixels high). On the other side
+//! OpenLP draws a PDF again itself, and runs PowerPoint or Impress for the others.
 
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -24,15 +29,20 @@ const CAN_MAINTAIN: i64 = 3;
 const CAN_LOOP: i64 = 5;
 const CAN_APPEND: i64 = 6;
 const CAN_EDIT_TITLE: i64 = 17;
+const PROVIDES_OWN_DISPLAY: i64 = 10;
+const HAS_DISPLAY_TITLE: i64 = 19;
 const HAS_THUMBNAILS: i64 = 21;
 const PROVIDES_OWN_THEME: i64 = 26;
 /// ServiceItemType.Image
 const IMAGE_ITEM: i64 = 2;
+/// ServiceItemType.Command (presentations)
+const COMMAND_ITEM: i64 = 3;
 
 /// Image (and presentation) items for `osz::export`; `None` for every other kind.
 pub fn export_item(item: &ServiceItem, files: &mut Vec<(String, ZipEntry)>) -> Option<Value> {
     match item.kind {
         ServiceItemKind::Image => export_image_item(item, files),
+        ServiceItemKind::Presentation => export_presentation_item(item, files),
         _ => None,
     }
 }
@@ -47,7 +57,7 @@ pub fn import_item<R: Read + Seek>(
 ) -> Result<ServiceItem, String> {
     match plugin {
         "images" => import_image_item(header, data, zip).ok_or_else(|| "image files missing".to_string()),
-        _ => Err("presentation".to_string()),
+        _ => import_presentation_item(header, data, zip, &crate::pictures::service_files_dir()),
     }
 }
 
@@ -152,12 +162,149 @@ pub fn export_image_item(item: &ServiceItem, files: &mut Vec<(String, ZipEntry)>
     Some(json!({ "header": header, "data": data }))
 }
 
-/// Copy one zip member (a plain file name, or `thumbnails/...`) into OpenWorship's own folder
-/// for service files, named as in the zip (content hashes). Returns where it is.
-pub fn extract_member<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Option<PathBuf> {
-    extract_member_to(zip, name, &crate::pictures::service_files_dir())
+/// The OpenLP presentation controller for a document, as OpenLP's "Automatic" picks it on
+/// Windows (PowerPoint for PowerPoint files, Impress for the rest, Pdf for PDFs).
+fn processor_for(doc: &Path) -> &'static str {
+    match doc.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("pdf") => "Pdf",
+        Some("odp") => "Impress",
+        _ => "Powerpoint",
+    }
 }
 
+/// A presentation item as OpenLP's presentation plugin writes it into a service file.
+pub fn export_presentation_item(item: &ServiceItem, files: &mut Vec<(String, ZipEntry)>) -> Option<Value> {
+    let doc = PathBuf::from(item.media_path.as_deref()?);
+    let hash = match crate::db::media::sha256_file(&doc) {
+        Ok(h) => h,
+        Err(_) => {
+            tracing::warn!("Presentation not packed (missing): {}", doc.display());
+            return None;
+        }
+    };
+    // The document's own name (a copy from a service file is named by its hash; the item
+    // title still has the real name).
+    let file_name = if crate::presentations::is_presentation(Path::new(&item.title)) {
+        item.title.clone()
+    } else {
+        doc.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    let stored = format!("{hash}{}", suffix(Path::new(&file_name)));
+    if !files.iter().any(|(n, _)| *n == stored) {
+        files.push((stored.clone(), ZipEntry::File(doc.clone())));
+    }
+    let folder = doc.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut data = Vec::new();
+    for (i, slide) in item.slides.iter().enumerate() {
+        let n = i + 1;
+        let thumb = format!("{hash}/slide{n}.png");
+        if let Some(page) = slide.image.as_deref() {
+            if !files.iter().any(|(f, _)| *f == thumb) {
+                match page_thumbnail(Path::new(page)) {
+                    Ok(bytes) => files.push((thumb.clone(), ZipEntry::Bytes(bytes))),
+                    Err(e) => tracing::warn!("No thumbnail for page {n} of {}: {e:#}", doc.display()),
+                }
+            }
+        }
+        let slide_png = format!("slide{n}.png");
+        data.push(json!({
+            "title": file_name,
+            "image": path_json(&["presentations", "thumbnails", &hash, &slide_png]),
+            "path": folder,
+            "display_title": "",
+            "notes": ""
+        }));
+    }
+    if data.is_empty() {
+        return None;
+    }
+    let (once, looped, interval) = auto_play_header(&item.auto_play);
+    let header = json!({
+        "name": "presentations",
+        "plugin": "presentations",
+        "theme": item.theme_name,
+        "title": file_name,
+        "footer": [],
+        "type": COMMAND_ITEM,
+        "audit": "",
+        "notes": item.notes,
+        "from_plugin": false,
+        "capabilities": [CAN_EDIT_TITLE, PROVIDES_OWN_DISPLAY, HAS_DISPLAY_TITLE, HAS_THUMBNAILS],
+        "search": "",
+        "data": "",
+        "xml_version": null,
+        "auto_play_slides_once": once,
+        "auto_play_slides_loop": looped,
+        "timed_slide_interval": interval,
+        "start_time": 0,
+        "end_time": 0,
+        "media_length": 0,
+        "background_audio": [],
+        "theme_overwritten": false,
+        "will_auto_start": false,
+        "processor": processor_for(&doc),
+        "metadata": [],
+        "sha256_file_hash": hash,
+        "stored_filename": stored
+    });
+    Some(json!({ "header": header, "data": data }))
+}
+
+/// OpenLP's presentation thumbnail: the page scaled to 360 pixels high, as PNG.
+fn page_thumbnail(page: &Path) -> anyhow::Result<Vec<u8>> {
+    let img = image::ImageReader::open(page)?.with_guessed_format()?.decode()?;
+    let h = 360u32.min(img.height().max(1));
+    let w = ((img.width() as f64 * h as f64 / img.height().max(1) as f64).round() as u32).max(1);
+    let thumb = img.resize_exact(w, h, image::imageops::FilterType::Triangle);
+    let mut buf = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(thumb.to_rgb8()).write_to(&mut buf, image::ImageFormat::Png)?;
+    Ok(buf.into_inner())
+}
+
+/// An OpenLP presentation item: the document comes out of the zip (or, in a lite service, from
+/// its original folder) and is drawn page by page like one added to the library.
+fn import_presentation_item<R: Read + Seek>(
+    header: &Value,
+    data: &[Value],
+    zip: Option<&mut zip::ZipArchive<R>>,
+    dir: &Path,
+) -> Result<ServiceItem, String> {
+    let title = header["title"].as_str().or_else(|| data.first().and_then(|d| d["title"].as_str())).unwrap_or("").to_string();
+    let ext = suffix(Path::new(&title));
+    let stored = header["stored_filename"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| header["sha256_file_hash"].as_str().filter(|h| !h.is_empty()).map(|h| format!("{h}{ext}")));
+    let mut doc = None;
+    if let (Some(z), Some(name)) = (zip, stored.as_deref()) {
+        doc = extract_member_to(z, name, dir);
+    }
+    if doc.is_none() {
+        // Lite service, or an OpenLP 2 file: `path` is the folder the document was in.
+        doc = data
+            .first()
+            .and_then(|d| d["path"].as_str())
+            .map(|folder| Path::new(folder).join(&title))
+            .filter(|p| p.is_file());
+    }
+    let doc = doc.ok_or_else(|| "presentation file missing".to_string())?;
+    if !crate::presentations::is_presentation(Path::new(&title)) && !crate::presentations::is_presentation(&doc) {
+        return Err("unsupported presentation type".into());
+    }
+    // The extracted copy is named by hash; give the converters the real extension.
+    let pages = crate::presentations::pages(&doc).map_err(|e| format!("{e:#}"))?;
+    let mut item = crate::presentations::service_item(&doc, &pages);
+    if !title.is_empty() {
+        item.title = title;
+    }
+    item.notes = header["notes"].as_str().unwrap_or("").to_string();
+    item.auto_play = auto_play_from_header(header);
+    Ok(item)
+}
+
+/// Copy one zip member (a plain file name, or `thumbnails/...`) into OpenWorship's own folder
+/// for service files, named as in the zip (content hashes). Returns where it is.
 fn extract_member_to<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, dir: &Path) -> Option<PathBuf> {
     let name = name.trim();
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
@@ -308,6 +455,44 @@ mod tests {
         let lite = json!([{ "title": "logo.png", "file_hash": "x", "path": b.to_string_lossy(), "image": null }]);
         let back = import_image_item_to::<std::io::Cursor<Vec<u8>>>(&v["header"], lite.as_array().unwrap(), None, &out).unwrap();
         assert_eq!(back.slides[0].image.as_deref(), Some(b.to_string_lossy().as_ref()));
+    }
+
+    #[test]
+    fn presentations_are_written_as_openlp_presentation_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("Проповед.pdf");
+        std::fs::write(&doc, b"%PDF-1.4 test").unwrap();
+        let pages: Vec<PathBuf> = (1..=2)
+            .map(|i| {
+                let p = dir.path().join(format!("page-{i:03}.jpg"));
+                image::RgbImage::from_pixel(1920, 1080, image::Rgb([1, 2, 3])).save(&p).unwrap();
+                p
+            })
+            .collect();
+        let item = crate::presentations::service_item(&doc, &pages);
+        assert_eq!(item.kind, ServiceItemKind::Presentation);
+        let mut files = Vec::new();
+        let v = export_presentation_item(&item, &mut files).unwrap();
+        let hash = crate::db::media::sha256_file(&doc).unwrap();
+        let h = &v["header"];
+        assert_eq!(h["type"], 3);
+        assert_eq!(h["name"], "presentations");
+        assert_eq!(h["processor"], "Pdf");
+        assert_eq!(h["title"], "Проповед.pdf");
+        assert_eq!(h["sha256_file_hash"], hash.as_str());
+        assert_eq!(h["stored_filename"], format!("{hash}.pdf"));
+        assert_eq!(v["data"].as_array().unwrap().len(), 2);
+        assert_eq!(v["data"][1]["image"]["parts"], json!(["presentations", "thumbnails", hash, "slide2.png"]));
+        assert_eq!(v["data"][0]["path"], dir.path().to_string_lossy().as_ref());
+        let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, [format!("{hash}.pdf"), format!("{hash}/slide1.png"), format!("{hash}/slide2.png")]);
+        let thumb = match &files[1].1 {
+            ZipEntry::Bytes(b) => image::load_from_memory(b).unwrap(),
+            _ => panic!("thumbnail should be made in memory"),
+        };
+        assert_eq!((thumb.width(), thumb.height()), (640, 360));
+        assert_eq!(processor_for(Path::new("a.PPTX")), "Powerpoint");
+        assert_eq!(processor_for(Path::new("a.odp")), "Impress");
     }
 
     #[test]

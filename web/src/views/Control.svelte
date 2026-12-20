@@ -11,6 +11,7 @@
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
   import FolderLibrary from '../components/FolderLibrary.svelte';
+  import PresentationSupport from '../components/PresentationSupport.svelte';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -1339,6 +1340,9 @@
         <button class:active={tab === 'images'} onclick={() => (tab = 'images')} title={t('images')}>
           <Icon path={icons.mdiImageMultipleOutline} size={18} />
         </button>
+        <button class:active={tab === 'presentations'} onclick={() => (tab = 'presentations')} title={t('presentations')}>
+          <Icon path={icons.mdiPresentation} size={18} />
+        </button>
       </div>
 
       {#if tab === 'songs'}
@@ -1577,6 +1581,11 @@
         </div>
       {:else if tab === 'images'}
         <FolderLibrary kind="images" {t} {startDrag} {endDrag} />
+      {:else if tab === 'presentations'}
+        {#snippet presHeader()}
+          <PresentationSupport {t} />
+        {/snippet}
+        <FolderLibrary kind="presentations" {t} {startDrag} {endDrag} header={presHeader} />
       {:else if tab === 'media'}
         <div class="panel-pad col-gap">
           <div class="hint" title={mpv?.path || ''}>
