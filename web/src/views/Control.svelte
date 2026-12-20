@@ -10,6 +10,7 @@
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
+  import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -30,6 +31,7 @@
   // Right-click context menu ({ x, y, kind: 'song'|'service'|'custom'|'theme', target })
   let ctxMenu = $state(null);
   let noteModal = $state(null); // { index, title, notes }
+  let printOpen = $state(false); // File → Print Service
 
   // Drag-and-drop state (songs, custom slides, bible hits, recent passages, service rows, themes)
   let dragPayload = $state(null); // { type: 'song'|'custom'|'bible_recent'|'bible_hit'|'service'|'theme', ... }
@@ -431,6 +433,12 @@
       triggerImportService();
       return;
     }
+    // Ctrl+P is OpenLP's Print Service shortcut; printing the console itself is never useful.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      if (!anyModalOpen()) openPrint();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === ',') {
       e.preventDefault();
       openSettings('general');
@@ -515,6 +523,7 @@
       !!screenPicker ||
       !!itemThemeModal ||
       aboutOpen ||
+      printOpen ||
       songEditorOpen ||
       themeEditorOpen
     );
@@ -1099,6 +1108,11 @@
     }
   }
 
+  function openPrint() {
+    openMenu = null;
+    printOpen = true;
+  }
+
   function openSettings(tabName = 'general') {
     openMenu = null;
     settingsTab = tabName;
@@ -1218,6 +1232,8 @@
             <div class="sep"></div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
+            <div class="sep"></div>
+            <button onclick={openPrint}>{t('print_service')} <span class="kbd">Ctrl+P</span></button>
             {#if isLocalConsole}
               <div class="sep"></div>
               <button onclick={quitApp}>{t('quit_app')}</button>
@@ -1909,6 +1925,9 @@
             <button class="icon-btn" title={`${t('save_service')} (.osz)`} onclick={saveServiceOsz}>
               <Icon path={icons.mdiContentSaveOutline} size={15} />
             </button>
+            <button class="icon-btn" title={`${t('print_service')} (Ctrl+P)`} onclick={openPrint}>
+              <Icon path={icons.mdiPrinterOutline} size={15} />
+            </button>
             {#if pcoStatus?.linked_plan}
               <button
                 class="icon-btn"
@@ -2325,6 +2344,11 @@
       {/if}
     </div>
   </div>
+{/if}
+
+<!-- File → Print Service (OpenLP's Print Service dialog); built only while open -->
+{#if printOpen}
+  <PrintServiceDialog {service} {settings} {lang} onClose={() => (printOpen = false)} />
 {/if}
 
 <!-- Persistent Settings Dialog (OpenLP Configure OpenWorship…) -->

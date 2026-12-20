@@ -56,7 +56,7 @@ Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt hel
 - `X` or `.` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (hides the output)
 - `Delete` — Remove the selected service item
 - `F7` — Alerts · `Ctrl/Cmd + K` — Omni-search · `Ctrl/Cmd + Z` — Live undo
-- `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + ,` — Settings
+- `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + P` — Print service · `Ctrl/Cmd + ,` — Settings
 - `Esc` closes menus only; editors close with Cancel and ask before discarding changes.
 
 ## OpenLP compatibility
@@ -73,6 +73,13 @@ Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt hel
 - **Song audio**: a song's linked audio in OpenLP (e.g. an instrumental track) plays when the song goes live and stops when another item does; play/pause/stop in the Live panel and on the phone; Settings → General → start it paused, like OpenLP.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
   adds to the same library; media service items play when sent live, fullscreen on the video screen.
+- **Print Service**: File → Print Service… (or the printer button in the Service Manager, `Ctrl+P`) opens OpenLP's
+  print dialog with a live A4 preview: title, service note text, slide text (song sections tagged V1, C1…, a section
+  sung again shows only its tag), chords, page break before each text item, authors/copyright/CCLI, item notes and
+  the play length of media items (asked from mpv, or ffprobe, only while the dialog is open). Print uses the browser's
+  print dialog, which also offers "Save as PDF"; Copy as Text and Copy as HTML put the sheet on the clipboard. The
+  options are remembered in the settings; printing or copying the words logs the songs as "printed" in song usage,
+  like OpenLP.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 
 Not yet: Images and Presentations tabs, OpenLP 2.x XML themes, OpenLP 2 (`.osd`) service files.
