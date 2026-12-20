@@ -244,11 +244,9 @@
               <input type="radio" name="bible_layout" value="continuous" bind:group={draft.bible_layout_style} />
               <span><strong>Continuous</strong> (inline flow across slides with superscript verse numbers)</span>
             </label>
-
-            <label class="field" style="margin-top: 6px; max-width: 240px;">
-              <span>Max characters per slide (auto-split)</span>
-              <input class="dlg-input" type="number" min="80" max="600" bind:value={draft.bible_max_chars_per_slide} />
-            </label>
+            <p class="dlg-hint" style="margin-top: 4px;">
+              Overflowing verses automatically split across slides based on the active theme's font size, line spacing, and text box dimensions.
+            </p>
 
             <label class="field-check" style="margin-top: 12px;">
               <input type="checkbox" bind:checked={draft.seamless_verse_stepping} />

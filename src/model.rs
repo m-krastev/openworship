@@ -417,8 +417,6 @@ pub struct AppSettings {
     pub bible_theme: Option<String>,
     #[serde(default)]
     pub bible_layout_style: BibleLayoutStyle,
-    #[serde(default = "default_bible_max_chars")]
-    pub bible_max_chars_per_slide: usize,
     #[serde(default = "default_true")]
     pub song_usage_tracking: bool,
     #[serde(default)]
@@ -446,10 +444,6 @@ fn default_true() -> bool {
     true
 }
 
-fn default_bible_max_chars() -> usize {
-    220
-}
-
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -463,7 +457,6 @@ impl Default for AppSettings {
             default_bible_id: None,
             bible_theme: None,
             bible_layout_style: BibleLayoutStyle::VersePerSlide,
-            bible_max_chars_per_slide: 220,
             song_usage_tracking: true,
             stage_show_chords: false,
             custom_format_tags: Vec::new(),

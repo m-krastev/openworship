@@ -161,6 +161,26 @@ impl AppState {
         }
     }
 
+    /// Compute exact 1920×1080 text-box metrics for the currently active Bible theme & settings.
+    pub fn bible_box_metrics(&self) -> crate::db::bibles::SlideBoxMetrics {
+        let settings = self.get_settings();
+        let theme = settings
+            .bible_theme
+            .as_deref()
+            .and_then(|name| self.db.themes.get(name))
+            .or_else(|| {
+                settings
+                    .default_theme
+                    .as_deref()
+                    .and_then(|name| self.db.themes.get(name))
+            });
+        crate::db::bibles::SlideBoxMetrics::from_theme(
+            theme.as_ref(),
+            settings.all_caps,
+            settings.show_bible_ref_header,
+        )
+    }
+
     fn build_snapshot(&self, st: &InnerState) -> AppSnapshot {
         let next_preload_media = st
             .active_service_index
@@ -482,6 +502,7 @@ impl AppState {
             }
             _ => {}
         }
+        self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
 
@@ -509,15 +530,71 @@ impl AppState {
         self.commit(&mut st)
     }
 
+    fn repaginate_bible_item(&self, item: &mut ServiceItem, settings: &AppSettings) {
+        if item.kind != ServiceItemKind::Bible {
+            return;
+        }
+        let (Some(first), Some(last)) = (
+            item.slides.first().and_then(|s| s.bible_meta.clone()),
+            item.slides.last().and_then(|s| s.bible_meta.clone()),
+        ) else {
+            return;
+        };
+        if first.book_id != last.book_id || first.chapter != last.chapter {
+            return;
+        }
+        let theme = self.resolve_theme(Some(item), settings);
+        let metrics = crate::db::bibles::SlideBoxMetrics::from_theme(
+            theme.as_ref(),
+            settings.all_caps,
+            settings.show_bible_ref_header,
+        );
+        if let Ok(Some(fresh)) = self.db.bibles.lookup_by_ids(
+            &first.bible_id,
+            first.book_id,
+            first.chapter,
+            Some(first.verse),
+            Some(last.verse),
+            settings.bible_layout_style,
+            &metrics,
+        ) {
+            item.slides = fresh.slides;
+        }
+    }
+
+    fn repaginate_active_bibles(&self, st: &mut InnerState) {
+        let settings = st.settings.clone();
+        if let Some(ref mut item) = st.layers.slide.item {
+            self.repaginate_bible_item(item, &settings);
+            st.layers.slide.slide_index = st
+                .layers
+                .slide
+                .slide_index
+                .min(item.slides.len().saturating_sub(1));
+        }
+        if let Some(ref mut item) = st.preview.item {
+            self.repaginate_bible_item(item, &settings);
+            st.preview.slide_index = st
+                .preview
+                .slide_index
+                .min(item.slides.len().saturating_sub(1));
+        }
+        for item in &mut st.service {
+            self.repaginate_bible_item(item, &settings);
+        }
+    }
+
     pub fn set_default_theme(&self, theme_name: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.default_theme = theme_name.filter(|s| !s.trim().is_empty());
+        self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
 
     pub fn set_all_caps(&self, all_caps: bool) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.all_caps = all_caps;
+        self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
 
@@ -529,6 +606,7 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         st.stage.show_chords = settings.stage_show_chords;
         st.settings = settings;
+        self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
 
@@ -650,6 +728,7 @@ impl AppState {
             }
             _ => {}
         }
+        self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
 

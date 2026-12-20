@@ -340,17 +340,17 @@ async fn lookup_bible(
 ) -> Result<Json<ServiceItem>, StatusCode> {
     let settings = state.get_settings();
     let layout = settings.bible_layout_style;
-    let max_chars = settings.bible_max_chars_per_slide;
+    let metrics = state.bible_box_metrics();
     let res = if let Some(ref reference) = p.r#ref {
         state
             .db
             .bibles
-            .lookup_reference_styled(&id, reference, layout, max_chars)
+            .lookup_reference_styled(&id, reference, layout, &metrics)
     } else if let (Some(book_id), Some(chapter)) = (p.book_id, p.chapter) {
         state
             .db
             .bibles
-            .lookup_by_ids(&id, book_id, chapter, p.start_verse, p.end_verse, layout, max_chars)
+            .lookup_by_ids(&id, book_id, chapter, p.start_verse, p.end_verse, layout, &metrics)
     } else {
         return Err(StatusCode::BAD_REQUEST);
     };

@@ -3,7 +3,189 @@ use rusqlite::{Connection, OpenFlags, params};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::model::{BibleInfo, BibleLayoutStyle, BibleVerseRef, BookInfo, SectionType, ServiceItem, ServiceItemKind, Slide};
+use crate::model::{
+    BibleInfo, BibleLayoutStyle, BibleVerseRef, BookInfo, OpenLpTheme, SectionType, ServiceItem,
+    ServiceItemKind, Slide,
+};
+
+/// Exact 1920×1080 virtual-stage metrics derived from the active OpenLP theme & display settings.
+/// Used to dynamically measure line wrapping and split overflowing text across slides without
+/// any hardcoded character limit.
+#[derive(Debug, Clone)]
+pub struct SlideBoxMetrics {
+    pub width_px: f64,
+    pub height_px: f64,
+    pub font_size_px: f64,
+    pub line_height_px: f64,
+    pub letter_spacing_px: f64,
+    pub bold: bool,
+    pub all_caps: bool,
+    pub header_height_px: f64,
+}
+
+impl SlideBoxMetrics {
+    pub fn default_metrics() -> Self {
+        Self::from_theme(None, false, true)
+    }
+
+    pub fn from_theme(theme: Option<&OpenLpTheme>, all_caps: bool, show_ref_header: bool) -> Self {
+        let width_px = theme
+            .filter(|t| t.font_main_width > 0)
+            .map(|t| t.font_main_width as f64)
+            .unwrap_or(1760.0);
+        let height_px = theme
+            .filter(|t| t.font_main_height > 0)
+            .map(|t| t.font_main_height as f64)
+            .unwrap_or(920.0);
+        let font_size_pt = theme
+            .filter(|t| t.font_main_size > 0)
+            .map(|t| t.font_main_size as f64)
+            .unwrap_or(54.0);
+        // CSS exact conversion: 1pt = 96/72 px
+        let font_size_px = font_size_pt * (96.0 / 72.0);
+        let line_height_pct = theme
+            .map(|t| (100 + t.font_main_line_adjustment).max(80) as f64)
+            .unwrap_or(120.0);
+        let line_height_px = font_size_px * (line_height_pct / 100.0);
+        let letter_spacing_px = theme
+            .map(|t| t.font_main_letter_adjustment as f64)
+            .unwrap_or(0.0);
+        let bold = theme.map(|t| t.font_main_bold).unwrap_or(true);
+        // .verse-badge is 36pt (~48px) + line-height + 18px bottom margin ≈ 84px
+        let header_height_px = if show_ref_header { 84.0 } else { 0.0 };
+
+        Self {
+            width_px,
+            height_px,
+            font_size_px,
+            line_height_px,
+            letter_spacing_px,
+            bold,
+            all_caps,
+            header_height_px,
+        }
+    }
+
+    pub fn max_lines(&self) -> usize {
+        let usable_h = (self.height_px - self.header_height_px).max(self.line_height_px);
+        // 6% vertical safety margin for font ascent/descent & outline/shadow overhang
+        ((usable_h * 0.94) / self.line_height_px).floor().max(1.0) as usize
+    }
+
+    fn char_width_px(&self, ch: char, superscript: bool) -> f64 {
+        let c = if self.all_caps {
+            ch.to_uppercase().next().unwrap_or(ch)
+        } else {
+            ch
+        };
+        let factor = match c {
+            ' ' => 0.30,
+            'i' | 'l' | 'I' | 'j' | 't' | 'f' | 'r' | '1'
+            | '.' | ',' | ':' | ';' | '!' | '\'' | '"' | '|' | '(' | ')' | '[' | ']' | '-' => 0.35,
+            'm' | 'w' | 'M' | 'W'
+            | 'Ж' | 'Ш' | 'Щ' | 'Ю' | 'Ф' | 'Ы' | 'М'
+            | 'ж' | 'ш' | 'щ' | 'ю' | 'ф' | 'ы' | 'м' => 0.86,
+            c if c.is_uppercase() => 0.68,
+            _ => 0.56,
+        };
+        let bold_mul = if self.bold { 1.06 } else { 1.0 };
+        let sup_mul = if superscript { 0.72 } else { 1.0 };
+        (self.font_size_px * factor * bold_mul * sup_mul + self.letter_spacing_px).max(1.0)
+    }
+
+    /// Count how many wrapped visual lines `text` occupies inside this theme's main text box.
+    pub fn count_lines(&self, text: &str) -> usize {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return 0;
+        }
+        // 5% horizontal safety margin for font variance & outline stroke
+        let effective_w = (self.width_px * 0.95).max(self.font_size_px);
+        let space_w = self.char_width_px(' ', false);
+
+        // Normalize {br} to newline and strip OpenLP formatting tags while tracking {su}
+        let normalized = trimmed.replace("{br}", "\n");
+        let mut total_lines = 0usize;
+
+        for para in normalized.split('\n') {
+            let mut line_w = 0.0f64;
+            let mut lines_in_para = 1usize;
+            let mut in_sup = false;
+
+            let mut cur_word_w = 0.0f64;
+            let mut has_word = false;
+            let chars: Vec<char> = para.chars().collect();
+            let mut i = 0;
+
+            let flush_word = |word_w: f64, line_w: &mut f64, lines: &mut usize| {
+                if word_w <= 0.0 {
+                    return;
+                }
+                if *line_w == 0.0 {
+                    if word_w > effective_w {
+                        let extra = (word_w / effective_w).ceil() as usize;
+                        *lines += extra.saturating_sub(1);
+                        *line_w = word_w % effective_w;
+                        if *line_w == 0.0 {
+                            *line_w = effective_w;
+                        }
+                    } else {
+                        *line_w = word_w;
+                    }
+                } else if *line_w + space_w + word_w <= effective_w {
+                    *line_w += space_w + word_w;
+                } else {
+                    *lines += 1;
+                    if word_w > effective_w {
+                        let extra = (word_w / effective_w).ceil() as usize;
+                        *lines += extra.saturating_sub(1);
+                        *line_w = word_w % effective_w;
+                        if *line_w == 0.0 {
+                            *line_w = effective_w;
+                        }
+                    } else {
+                        *line_w = word_w;
+                    }
+                }
+            };
+
+            while i < chars.len() {
+                if chars[i] == '{' {
+                    if let Some(rel_end) = chars[i + 1..].iter().position(|&c| c == '}') {
+                        let tag: String = chars[i + 1..i + 1 + rel_end].iter().collect();
+                        if tag == "su" {
+                            in_sup = true;
+                        } else if tag == "/su" {
+                            in_sup = false;
+                        }
+                        i += rel_end + 2;
+                        continue;
+                    }
+                }
+                if chars[i].is_whitespace() {
+                    if has_word {
+                        flush_word(cur_word_w, &mut line_w, &mut lines_in_para);
+                        cur_word_w = 0.0;
+                        has_word = false;
+                    }
+                } else {
+                    cur_word_w += self.char_width_px(chars[i], in_sup);
+                    has_word = true;
+                }
+                i += 1;
+            }
+            if has_word {
+                flush_word(cur_word_w, &mut line_w, &mut lines_in_para);
+            }
+            total_lines += lines_in_para;
+        }
+        total_lines
+    }
+
+    pub fn text_fits(&self, text: &str) -> bool {
+        self.count_lines(text) <= self.max_lines()
+    }
+}
 
 #[derive(Debug, Clone)]
 struct LoadedBible {
@@ -90,7 +272,12 @@ impl BibleStore {
 
     /// Lookup a passage by reference string (e.g. "Йоан 3:16-18", "1 Кор 13:4-7", "John 3:16").
     pub fn lookup_reference(&self, bible_id: &str, reference: &str) -> Result<Option<ServiceItem>> {
-        self.lookup_reference_styled(bible_id, reference, BibleLayoutStyle::VersePerSlide, 220)
+        self.lookup_reference_styled(
+            bible_id,
+            reference,
+            BibleLayoutStyle::VersePerSlide,
+            &SlideBoxMetrics::default_metrics(),
+        )
     }
 
     pub fn lookup_reference_styled(
@@ -98,7 +285,7 @@ impl BibleStore {
         bible_id: &str,
         reference: &str,
         layout: BibleLayoutStyle,
-        max_chars: usize,
+        metrics: &SlideBoxMetrics,
     ) -> Result<Option<ServiceItem>> {
         let Some(&idx) = self.by_id.get(bible_id) else {
             return Ok(None);
@@ -117,7 +304,7 @@ impl BibleStore {
             parsed.start_verse,
             parsed.end_verse,
             layout,
-            max_chars,
+            metrics,
         )
     }
 
@@ -130,7 +317,7 @@ impl BibleStore {
         start_verse: Option<i64>,
         end_verse: Option<i64>,
         layout: BibleLayoutStyle,
-        max_chars: usize,
+        metrics: &SlideBoxMetrics,
     ) -> Result<Option<ServiceItem>> {
         let Some(&idx) = self.by_id.get(bible_id) else {
             return Ok(None);
@@ -139,7 +326,7 @@ impl BibleStore {
         let Some(book) = bible.books.iter().find(|b| b.id == book_id) else {
             return Ok(None);
         };
-        self.fetch_verses(bible, book, chapter, start_verse, end_verse, layout, max_chars)
+        self.fetch_verses(bible, book, chapter, start_verse, end_verse, layout, metrics)
     }
 
     /// Seamless verse stepping: fetch the verse immediately after (`delta = 1`) or before (`delta = -1`).
@@ -272,7 +459,7 @@ impl BibleStore {
         start_verse: Option<i64>,
         end_verse: Option<i64>,
         layout: BibleLayoutStyle,
-        max_chars: usize,
+        metrics: &SlideBoxMetrics,
     ) -> Result<Option<ServiceItem>> {
         let conn = open_ro(&bible.path)?;
         let rows: Vec<(i64, String)> = match (start_verse, end_verse) {
@@ -329,8 +516,7 @@ impl BibleStore {
             format!("{} {}:{}-{}", book.name, chapter, first_v, last_v)
         };
 
-        let limit = max_chars.clamp(80, 600);
-        let slides = build_bible_slides(&bible.info, book, chapter, &rows, layout, limit);
+        let slides = build_bible_slides(&bible.info, book, chapter, &rows, layout, metrics);
 
         Ok(Some(ServiceItem {
             id: uuid::Uuid::new_v4().to_string(),
@@ -356,13 +542,13 @@ fn build_bible_slides(
     chapter: i64,
     rows: &[(i64, String)],
     layout: BibleLayoutStyle,
-    max_chars: usize,
+    metrics: &SlideBoxMetrics,
 ) -> Vec<Slide> {
     let mut slides = Vec::new();
     match layout {
         BibleLayoutStyle::VersePerSlide => {
             for (v, raw_text) in rows {
-                let chunks = split_text_cleanly(raw_text.trim(), max_chars);
+                let chunks = split_text_to_fit(raw_text.trim(), metrics);
                 let total = chunks.len();
                 for (ci, chunk) in chunks.into_iter().enumerate() {
                     let mut sl = make_verse_slide(bible, book.id, &book.name, chapter, *v, chunk);
@@ -377,14 +563,12 @@ fn build_bible_slides(
         BibleLayoutStyle::VersePerLine | BibleLayoutStyle::Continuous => {
             let sep = if layout == BibleLayoutStyle::VersePerLine { "\n" } else { " " };
             let mut buf = String::new();
-            let mut buf_plain_len = 0usize;
             let mut start_v = rows[0].0;
             let mut last_v = rows[0].0;
             let mut slide_idx = 0usize;
 
             let flush = |slides: &mut Vec<Slide>,
                          buf: &mut String,
-                         buf_plain_len: &mut usize,
                          s_v: i64,
                          e_v: i64,
                          idx: &mut usize| {
@@ -421,79 +605,122 @@ fn build_bible_slides(
                     }),
                 });
                 buf.clear();
-                *buf_plain_len = 0;
                 *idx += 1;
             };
 
             for (v, raw_text) in rows {
-                let chunks = split_text_cleanly(raw_text.trim(), max_chars);
-                for (ci, chunk) in chunks.into_iter().enumerate() {
-                    let prefix = if ci == 0 {
-                        format!("{{su}}{}{{/su}} ", v)
-                    } else {
-                        String::new()
-                    };
-                    let chunk_len = chunk.chars().count() + if ci == 0 { 3 } else { 0 };
-                    if !buf.is_empty() && buf_plain_len + chunk_len > max_chars {
-                        flush(&mut slides, &mut buf, &mut buf_plain_len, start_v, last_v, &mut slide_idx);
+                let formatted_verse = format!("{{su}}{}{{/su}} {}", v, raw_text.trim());
+                let candidate = if buf.is_empty() {
+                    formatted_verse.clone()
+                } else {
+                    format!("{}{}{}", buf, sep, formatted_verse)
+                };
+
+                if metrics.text_fits(&candidate) {
+                    if buf.is_empty() {
                         start_v = *v;
                     }
-                    if !buf.is_empty() {
-                        buf.push_str(sep);
-                    } else {
-                        start_v = *v;
-                    }
-                    buf.push_str(&prefix);
-                    buf.push_str(&chunk);
-                    buf_plain_len += chunk_len;
+                    buf = candidate;
                     last_v = *v;
+                    continue;
+                }
+
+                // Flush what we already have on the current slide before adding this verse
+                if !buf.is_empty() {
+                    flush(&mut slides, &mut buf, start_v, last_v, &mut slide_idx);
+                }
+
+                // Now check if this single verse fits on an empty slide
+                if metrics.text_fits(&formatted_verse) {
+                    start_v = *v;
+                    last_v = *v;
+                    buf = formatted_verse;
+                } else {
+                    // Single verse overflows the theme box — split dynamically to fit
+                    let chunks = split_text_to_fit(&formatted_verse, metrics);
+                    let total = chunks.len();
+                    for (ci, chunk) in chunks.into_iter().enumerate() {
+                        if ci + 1 < total {
+                            buf = chunk;
+                            flush(&mut slides, &mut buf, *v, *v, &mut slide_idx);
+                        } else {
+                            // Keep last chunk in buf so following short verses can share the slide
+                            start_v = *v;
+                            last_v = *v;
+                            buf = chunk;
+                        }
+                    }
                 }
             }
-            flush(&mut slides, &mut buf, &mut buf_plain_len, start_v, last_v, &mut slide_idx);
+            flush(&mut slides, &mut buf, start_v, last_v, &mut slide_idx);
         }
     }
     slides
 }
 
-/// Split long verse text cleanly into chunks of at most `max_chars` at sentence/clause/word boundaries.
-fn split_text_cleanly(text: &str, max_chars: usize) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars {
-        return vec![text.to_string()];
+/// Dynamically split overflowing text into slides that fit inside `metrics`, using OpenLP-style
+/// binary chop over words while preferring natural sentence (`. ! ? ;`) and clause (`, : — –`) boundaries.
+fn split_text_to_fit(text: &str, metrics: &SlideBoxMetrics) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || metrics.text_fits(trimmed) {
+        return vec![trimmed.to_string()];
     }
+
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.len() <= 1 {
+        return vec![trimmed.to_string()];
+    }
+
     let mut out = Vec::new();
-    let mut start = 0;
-    while start < chars.len() {
-        let remaining = chars.len() - start;
-        if remaining <= max_chars {
-            out.push(chars[start..].iter().collect::<String>().trim().to_string());
+    let mut start = 0usize;
+
+    while start < words.len() {
+        let rest = words[start..].join(" ");
+        if metrics.text_fits(&rest) {
+            out.push(rest);
             break;
         }
-        let end_limit = start + max_chars;
-        // Prefer splitting on sentence punctuation, then clause punctuation, then space
-        let min_split = start + (max_chars / 2);
-        let split_at = (min_split..end_limit)
-            .rev()
-            .find(|&i| matches!(chars[i], '.' | '!' | '?' | ';'))
-            .map(|i| i + 1)
-            .or_else(|| {
-                (min_split..end_limit)
-                    .rev()
-                    .find(|&i| matches!(chars[i], ',' | ':' | '—' | '–'))
-                    .map(|i| i + 1)
-            })
-            .or_else(|| (min_split..end_limit).rev().find(|&i| chars[i].is_whitespace()))
-            .unwrap_or(end_limit);
 
-        let piece: String = chars[start..split_at].iter().collect::<String>().trim().to_string();
-        if !piece.is_empty() {
-            out.push(piece);
+        // Binary search for the largest prefix words[start..=hi] that fits inside the box
+        let mut lo = start;
+        let mut hi = words.len() - 1;
+        let mut best = start;
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            let candidate = words[start..=mid].join(" ");
+            if metrics.text_fits(&candidate) {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                if mid == 0 {
+                    break;
+                }
+                hi = mid - 1;
+            }
         }
-        start = split_at;
-        while start < chars.len() && chars[start].is_whitespace() {
-            start += 1;
-        }
+
+        // Prefer stepping back slightly (within the last 40% of the chunk) to a clean sentence or clause break
+        let min_pref = start + ((best - start) * 3) / 5;
+        let chosen = (min_pref..=best)
+            .rev()
+            .find(|&idx| {
+                words[idx]
+                    .trim_end_matches(&['"', '”', '»', ')', ']'][..])
+                    .ends_with(&['.', '!', '?', ';'][..])
+            })
+            .or_else(|| {
+                (min_pref..=best).rev().find(|&idx| {
+                    words[idx]
+                        .trim_end_matches(&['"', '”', '»', ')', ']'][..])
+                        .ends_with(&[',', ':', '—', '–'][..])
+                })
+            })
+            .unwrap_or(best);
+
+        out.push(words[start..=chosen].join(" "));
+        start = chosen + 1;
     }
+
     out
 }
 
