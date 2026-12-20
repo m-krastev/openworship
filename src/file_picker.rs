@@ -11,8 +11,17 @@ pub const MEDIA_EXTENSIONS: &[&str] = &[
     "oga", "flac", "m4a", "aac", "wma", "opus",
 ];
 
+/// OpenLP theme files (Theme Manager > Import Theme).
+pub const THEME_EXTENSIONS: &[&str] = &["otz"];
+
 /// Show the dialog and return the chosen files; an empty list when it was cancelled.
 pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>> {
+    pick_files_labeled(title, "Media", extensions).await
+}
+
+/// Like [`pick_files`], with the name of the file type shown in the Windows dialog's filter
+/// list (e.g. "OpenLP Themes (*.otz)").
+pub async fn pick_files_labeled(title: &str, label: &str, extensions: &[&str]) -> Result<Vec<String>> {
     let output = if cfg!(target_os = "macos") {
         let types = extensions.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(", ");
         let script = format!(
@@ -34,10 +43,11 @@ pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>>
              $owner = New-Object System.Windows.Forms.Form -Property @{{TopMost = $true}}\n\
              $d = New-Object System.Windows.Forms.OpenFileDialog\n\
              $d.Title = '{}'\n\
-             $d.Filter = 'Media|{filter}|All files|*.*'\n\
+             $d.Filter = '{}|{filter}|All files|*.*'\n\
              $d.Multiselect = $true\n\
              if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ $d.FileNames -join \"`n\" }}",
-            title.replace('\'', "''")
+            title.replace('\'', "''"),
+            label.replace('\'', "''").replace('|', " ")
         );
         let mut cmd = Command::new("powershell");
         cmd.args(["-NoProfile", "-STA", "-NonInteractive", "-Command", &script]);

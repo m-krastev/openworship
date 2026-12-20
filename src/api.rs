@@ -116,6 +116,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/display/launch", get(display_launch_info).post(display_launch))
         .route("/api/quit", post(quit_app))
         .route("/api/settings", get(get_settings).put(put_settings))
+        // OpenLP theme files (.otz): import / export
+        .merge(crate::otz_api::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this

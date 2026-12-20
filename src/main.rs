@@ -11,6 +11,8 @@ mod file_picker;
 mod model;
 mod mpv;
 mod osz;
+mod otz;
+mod otz_api;
 mod pco;
 mod state;
 mod web;
