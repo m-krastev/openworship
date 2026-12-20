@@ -13,6 +13,9 @@
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
   import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
+  import SongMaintenanceDialog from '../components/SongMaintenanceDialog.svelte';
+  import DuplicateSongsDialog from '../components/DuplicateSongsDialog.svelte';
+  import { mdiWrenchOutline } from '@mdi/js';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -23,6 +26,8 @@
   let shortcutsOpen = $state(false);
   let aboutOpen = $state(false);
   let songEditorOpen = $state(false);
+  let songMaintOpen = $state(false); // Song Maintenance (authors / topics / song books)
+  let duplicatesOpen = $state(false); // Find Duplicate Songs
   let songEditorId = $state(null);
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
@@ -518,7 +523,9 @@
       aboutOpen ||
       printOpen ||
       songEditorOpen ||
-      themeEditorOpen
+      themeEditorOpen ||
+      songMaintOpen ||
+      duplicatesOpen
     );
   }
 
@@ -1263,6 +1270,8 @@
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
             <div class="sep"></div>
+            <button onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</button>
+            <button onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</button>
             <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</button>
           </div>
         {/if}
@@ -1341,6 +1350,9 @@
             onclick={() => { const s = songs.find((x) => x.id === selectedSongId); if (s) removeSong(s); }}
           >
             <Icon path={icons.mdiDeleteOutline} size={16} />
+          </button>
+          <button class="icon-btn" title={t('sm_title')} onclick={() => (songMaintOpen = true)}>
+            <Icon path={mdiWrenchOutline} size={16} />
           </button>
           <span class="tb-sep"></span>
           <button class="icon-btn" title={t('preview')} disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, false)}>
@@ -2371,6 +2383,10 @@
   onClose={() => (songEditorOpen = false)}
   onSaved={onSongSaved}
 />
+
+<!-- Song Maintenance and Find Duplicate Songs (OpenLP Tools / Songs toolbar) -->
+<SongMaintenanceDialog open={songMaintOpen} {lang} onClose={() => (songMaintOpen = false)} onChanged={refreshSongs} />
+<DuplicateSongsDialog open={duplicatesOpen} {lang} onClose={() => (duplicatesOpen = false)} onChanged={refreshSongs} />
 
 <!-- Visual Theme Editor Modal -->
 <ThemeEditorModal
