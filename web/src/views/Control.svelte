@@ -22,6 +22,12 @@
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
   let selectedServiceIdx = $state(null);
+  let selectedSongId = $state(null);
+  let selectedCustomId = $state(null);
+
+  // Right-click context menu ({ x, y, kind: 'song'|'service'|'custom'|'theme', target })
+  let ctxMenu = $state(null);
+  let noteModal = $state(null); // { index, title, notes }
 
   // Drag-and-drop state (songs, custom slides, bible hits, recent passages, service rows, themes)
   let dragPayload = $state(null); // { type: 'song'|'custom'|'bible_recent'|'bible_hit'|'service'|'theme', ... }
@@ -194,6 +200,8 @@
     }
     if (e.key === 'Escape') {
       openMenu = null;
+      ctxMenu = null;
+      noteModal = null;
       omniOpen = false;
       editModal = null;
       qrOpen = false;
@@ -278,6 +286,20 @@
     if (!newName || !newName.trim()) return;
     await api.duplicateTheme(name, newName.trim());
     themes = await api.listThemes();
+  }
+
+  function openContextMenu(e, kind, target) {
+    e.preventDefault();
+    e.stopPropagation();
+    const x = Math.min(e.clientX, window.innerWidth - 210);
+    const y = Math.min(e.clientY, window.innerHeight - 220);
+    ctxMenu = { x, y, kind, target };
+  }
+
+  async function saveServiceNoteModal() {
+    if (!noteModal) return;
+    await api.serviceNotes(noteModal.index, noteModal.notes);
+    noteModal = null;
   }
 
   // --- Drag-and-Drop Helpers ---
@@ -700,7 +722,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-<div class="control-shell" onclick={() => { if (openMenu) openMenu = null; }}>
+<div class="control-shell" onclick={() => { if (openMenu) openMenu = null; if (ctxMenu) ctxMenu = null; }}>
   <!-- Classic OpenLP Menu Bar: File | View | Tools | Settings | Help -->
   <header class="menubar" onclick={(e) => e.stopPropagation()}>
     <div class="menu-left">
@@ -785,18 +807,52 @@
     class="workspace"
     style="grid-template-columns: {showLibrary ? '275px ' : ''}{showPreview ? '1fr ' : ''}{showLive ? '1fr ' : ''}{showService || showThemes ? '300px' : ''};"
   >
-    <!-- LEFT: Dockable Library -->
+    <!-- LEFT: Dockable Library (icon-only tabs + OpenLP select+toolbar + right-click menu) -->
     {#if showLibrary}
     <section class="panel library-panel">
-      <div class="tabs">
-        <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')}>Песни</button>
-        <button class:active={tab === 'bibles'} onclick={() => (tab = 'bibles')}>Библия</button>
-        <button class:active={tab === 'custom'} onclick={() => (tab = 'custom')}>Слайдове</button>
-        <button class:active={tab === 'media'} onclick={() => (tab = 'media')}>mpv</button>
+      <div class="tabs icon-tabs">
+        <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')} title="Песни">
+          <Icon path={icons.mdiMusicNote} size={18} />
+        </button>
+        <button class:active={tab === 'bibles'} onclick={() => (tab = 'bibles')} title="Библия">
+          <Icon path={icons.mdiBookOpenPageVariantOutline} size={18} />
+        </button>
+        <button class:active={tab === 'custom'} onclick={() => (tab = 'custom')} title="Потребителски слайдове">
+          <Icon path={icons.mdiTextBoxOutline} size={18} />
+        </button>
+        <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title="Медия (mpv)">
+          <Icon path={icons.mdiFilmstrip} size={18} />
+        </button>
       </div>
 
       {#if tab === 'songs'}
-        <div class="panel-pad row-gap">
+        <div class="lib-toolbar">
+          <button class="icon-btn" title="Нова песен" onclick={() => openSongEditor(null)}>
+            <Icon path={icons.mdiPlusCircleOutline} size={16} />
+          </button>
+          <button class="icon-btn" title="Редактирай избраната песен" disabled={selectedSongId == null} onclick={() => openSongEditor(selectedSongId)}>
+            <Icon path={icons.mdiPencilOutline} size={16} />
+          </button>
+          <button
+            class="icon-btn"
+            title="Изтрий избраната песен"
+            disabled={selectedSongId == null}
+            onclick={() => { const s = songs.find((x) => x.id === selectedSongId); if (s) removeSong(s); }}
+          >
+            <Icon path={icons.mdiDeleteOutline} size={16} />
+          </button>
+          <span class="tb-sep"></span>
+          <button class="icon-btn" title="Преглед" disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, false)}>
+            <Icon path={icons.mdiMagnify} size={16} />
+          </button>
+          <button class="icon-btn" title="На живо" disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, true)}>
+            <Icon path={icons.mdiMonitor} size={16} />
+          </button>
+          <button class="icon-btn" title="Добави в службата" disabled={selectedSongId == null} onclick={() => addSongToService(selectedSongId)}>
+            <Icon path={icons.mdiPlaylistPlay} size={17} />
+          </button>
+        </div>
+        <div class="panel-pad" style="padding: 6px 8px;">
           <input
             class="input"
             type="search"
@@ -804,36 +860,21 @@
             bind:value={songQuery}
             oninput={onSongSearchInput}
           />
-          <button class="icon-btn" title="Нова песен" onclick={() => openSongEditor(null)}>
-            <Icon path={icons.mdiPlusCircleOutline} size={17} />
-          </button>
         </div>
-        <div class="list">
+        <div class="list compact-list">
           {#each songs as s (s.id)}
-            <div
-              class="list-row"
+            <button
+              class="compact-row"
+              class:selected={selectedSongId === s.id}
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'song', id: s.id })}
               ondragend={endDrag}
+              onclick={() => (selectedSongId = s.id)}
+              ondblclick={() => openSong(s.id, false)}
+              oncontextmenu={(e) => { selectedSongId = s.id; openContextMenu(e, 'song', s); }}
             >
-              <button
-                class="row-main"
-                onclick={() => openSong(s.id, false)}
-                ondblclick={() => openSong(s.id, true)}
-              >
-                <div class="row-title">{s.title}</div>
-                <div class="row-sub">{s.snippet || s.authors}</div>
-              </button>
-              <button class="icon-btn" title="Редактирай песен" onclick={() => openSongEditor(s.id)}>
-                <Icon path={icons.mdiPencilOutline} size={15} />
-              </button>
-              <button class="icon-btn" title="Добави в службата" onclick={() => addSongToService(s.id)}>
-                <Icon path={icons.mdiPlusCircleOutline} size={15} />
-              </button>
-              <button class="icon-btn" title="Изтрий песен" onclick={() => removeSong(s)}>
-                <Icon path={icons.mdiDeleteOutline} size={15} />
-              </button>
-            </div>
+              {s.title}
+            </button>
           {/each}
         </div>
       {:else if tab === 'bibles'}
@@ -987,13 +1028,10 @@
       ondrop={handleDropPreview}
     >
       <div class="deck-head preview-head">
-        <div>
-          <span class="deck-badge amber">ПРЕГЛЕД</span>
-          <strong>{preview?.item?.title || 'Няма избран елемент'}</strong>
+        <div class="row-gap">
+          <Icon path={icons.mdiMagnify} size={15} />
+          <strong>{preview?.item?.title || 'Preview'}</strong>
         </div>
-        {#if previewTheme}
-          <span class="theme-chip">{previewTheme.name}</span>
-        {/if}
       </div>
 
       <div class="slides-grid">
@@ -1081,13 +1119,10 @@
       ondrop={handleDropLive}
     >
       <div class="deck-head live-head">
-        <div>
-          <span class="deck-badge red">НА ЖИВО</span>
-          <strong>{live?.item?.title || 'Празен екран'}</strong>
+        <div class="row-gap">
+          <Icon path={icons.mdiMonitor} size={15} />
+          <strong>{live?.item?.title || 'Live'}</strong>
         </div>
-        {#if liveTheme}
-          <span class="theme-chip">{liveTheme.name}</span>
-        {/if}
       </div>
 
       {#if live?.item?.slides?.length}
@@ -1108,24 +1143,17 @@
       <div class="slides-grid">
         {#if live?.item}
           {#each live.item.slides as sl, idx}
-            <div class="slide-card live-card" class:selected={live.slide_index === idx}>
-              <button class="slide-card-btn" onclick={() => api.liveSelectSlide(idx)}>
-                <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
-                <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
-              </button>
-              {#if live.item.kind === 'song' && sl.openlp_key}
-                <button
-                  class="edit-mini"
-                  title="Бърза редакция (записва в songs.sqlite)"
-                  onclick={() => openQuickEdit(live.item, sl)}
-                >
-                  ✎
-                </button>
-              {/if}
-            </div>
+            <button
+              class="slide-card live-slide-btn"
+              class:selected={live.slide_index === idx}
+              onclick={() => api.liveSelectSlide(idx)}
+            >
+              <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
+            </button>
           {/each}
         {:else}
-          <div class="empty-hint">Използвай ← / → (при Библия преминава автоматично към следващ стих).</div>
+          <div class="empty-hint">← / →</div>
         {/if}
       </div>
 
@@ -1233,47 +1261,31 @@
             {/if}
           </div>
         </div>
-        <div class="list">
+        <div class="list compact-list">
           {#each service as item, idx (item.id)}
-            <div
-              class="service-row"
+            <button
+              class="compact-row service-item-row"
               class:active-service={activeServiceIdx === idx}
-              class:selected-service={selectedServiceIdx === idx}
+              class:selected={selectedServiceIdx === idx}
               class:drop-row={dropTarget === `service-row-${idx}`}
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'service', index: idx })}
               ondragend={endDrag}
               ondragover={(e) => { e.stopPropagation(); allowDrop(e, `service-row-${idx}`); }}
               ondrop={(e) => handleDropService(e, idx)}
+              onclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, false); }}
+              ondblclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, true); }}
+              oncontextmenu={(e) => { selectedServiceIdx = idx; openContextMenu(e, 'service', { item, idx }); }}
             >
-              <div class="service-top">
-                <button
-                  class="row-main"
-                  onclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, false); }}
-                  ondblclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, true); }}
-                >
-                  <div class="row-title">
-                    <span class="kind-dot {item.kind}"></span>
-                    {item.title}
-                  </div>
-                  {#if item.subtitle}
-                    <div class="row-sub">{item.subtitle}</div>
-                  {/if}
-                </button>
-                <button class="icon-btn" title="Премахни" onclick={() => api.serviceRemove(idx)}>
-                  <Icon path={icons.mdiDeleteOutline} size={14} />
-                </button>
-              </div>
-              <input
-                class="note-input"
-                placeholder="Бележка за оператора…"
-                value={item.notes}
-                onchange={(e) => api.serviceNotes(idx, e.target.value)}
-              />
-            </div>
+              <span class="kind-dot {item.kind}"></span>
+              <span class="svc-title">{item.title}</span>
+              {#if item.notes}
+                <span class="note-badge" title={item.notes}>📝</span>
+              {/if}
+            </button>
           {/each}
           {#if service.length === 0}
-            <div class="empty-hint">Провлачи песни, пасажи или теми тук (или кликни „+“).</div>
+            <div class="empty-hint">Провлачи песни или пасажи тук.</div>
           {/if}
         </div>
         <!-- OpenLP-style bottom Service Manager action toolbar -->
@@ -1638,6 +1650,51 @@
   onClose={() => (themeEditorOpen = false)}
   onSaved={onThemeSaved}
 />
+
+<!-- Right-Click Context Menu (OpenLP style) -->
+{#if ctxMenu}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div
+    class="ctx-menu"
+    style="left: {ctxMenu.x}px; top: {ctxMenu.y}px;"
+    onclick={(e) => e.stopPropagation()}
+  >
+    {#if ctxMenu.kind === 'song'}
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, false); }}>Преглед</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, true); }}>Изпрати на живо</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; addSongToService(s.id); }}>Добави в службата</button>
+      <div class="sep"></div>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>Редактирай песен…</button>
+      <button onclick={() => { ctxMenu = null; openSongEditor(null); }}>Нова песен…</button>
+      <div class="sep"></div>
+      <button class="danger-item" onclick={() => { const s = ctxMenu.target; ctxMenu = null; removeSong(s); }}>Изтрий песен</button>
+    {:else if ctxMenu.kind === 'service'}
+      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, false); }}>Преглед</button>
+      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, true); }}>Изпрати на живо</button>
+      <div class="sep"></div>
+      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; noteModal = { index: idx, title: item.title, notes: item.notes || '' }; }}>Бележка…</button>
+      <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>Премести нагоре</button>
+      <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>Премести надолу</button>
+      <div class="sep"></div>
+      <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceRemove(idx); selectedServiceIdx = null; }}>Премахни от службата</button>
+    {/if}
+  </div>
+{/if}
+
+<!-- Service Item Note Modal (via right-click -> Бележка…) -->
+{#if noteModal}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop" onclick={() => (noteModal = null)}>
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <h3>Бележка — {noteModal.title}</h3>
+      <textarea class="input" rows="4" placeholder="Бележка за оператора…" bind:value={noteModal.notes}></textarea>
+      <div class="row-gap end">
+        <button class="btn subtle" onclick={() => (noteModal = null)}>Отказ</button>
+        <button class="btn primary" onclick={saveServiceNoteModal}>Запази</button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 <!-- About Modal -->
 {#if aboutOpen}
@@ -2239,13 +2296,113 @@
     background: rgba(255, 255, 255, 0.03);
   }
   .slide-card.selected {
-    background: rgba(59, 130, 246, 0.18);
+    background: #1e3a5f;
+    color: #ffffff;
   }
-  .slide-card.live-card.selected {
-    background: rgba(239, 68, 68, 0.18);
+  .slide-card.selected .slide-preview-text {
+    color: #ffffff;
   }
-  .slide-card.live-card {
-    padding: 2px 6px 2px 0;
+  .slide-card.live-slide-btn.selected {
+    background: #2563eb;
+    color: #ffffff;
+  }
+  .slide-card.live-slide-btn.selected .slide-preview-text {
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .lib-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .tb-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    margin: 0 4px;
+  }
+
+  .compact-list {
+    padding: 2px 0;
+  }
+  .compact-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid #161c29;
+    padding: 5px 10px;
+    text-align: left;
+    font-size: 0.84rem;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .compact-row:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .compact-row.selected {
+    background: #2563eb;
+    color: #ffffff;
+    font-weight: 600;
+  }
+  .service-item-row.active-service:not(.selected) {
+    background: rgba(239, 68, 68, 0.16);
+  }
+  .svc-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .note-badge {
+    font-size: 0.72rem;
+    opacity: 0.85;
+  }
+
+  .ctx-menu {
+    position: fixed;
+    min-width: 190px;
+    background: #1a2130;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 4px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    display: flex;
+    flex-direction: column;
+    z-index: 95;
+  }
+  .ctx-menu button {
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 0.82rem;
+  }
+  .ctx-menu button:hover:not(:disabled) {
+    background: #2563eb;
+    color: #fff;
+  }
+  .ctx-menu button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .ctx-menu button.danger-item:hover {
+    background: #dc2626;
+    color: #fff;
+  }
+  .ctx-menu .sep {
+    height: 1px;
+    background: #2b364d;
+    margin: 4px 2px;
   }
   .slide-card-btn {
     flex: 1;
