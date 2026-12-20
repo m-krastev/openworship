@@ -1,0 +1,327 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SectionType {
+    Verse,
+    Chorus,
+    Bridge,
+    PreChorus,
+    Intro,
+    Ending,
+    Other,
+    Bible,
+    Custom,
+}
+
+impl SectionType {
+    pub fn from_openlp_type(t: &str) -> Self {
+        match t.to_ascii_lowercase().as_str() {
+            "v" => Self::Verse,
+            "c" => Self::Chorus,
+            "b" => Self::Bridge,
+            "p" => Self::PreChorus,
+            "i" => Self::Intro,
+            "e" => Self::Ending,
+            "custom" => Self::Custom,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn to_openlp_type(self) -> &'static str {
+        match self {
+            Self::Verse => "v",
+            Self::Chorus => "c",
+            Self::Bridge => "b",
+            Self::PreChorus => "p",
+            Self::Intro => "i",
+            Self::Ending => "e",
+            Self::Custom => "custom",
+            Self::Other | Self::Bible => "o",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BibleVerseRef {
+    pub bible_id: String,
+    pub bible_name: String,
+    pub book_id: i64,
+    pub book_name: String,
+    pub chapter: i64,
+    pub verse: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Slide {
+    pub id: String,
+    /// Short tag like "V1", "C", "B", "1"
+    pub tag: String,
+    /// OpenLP verse key like "v1", "c1" for Quick Edit round-tripping
+    pub openlp_key: Option<String>,
+    pub section_type: SectionType,
+    /// Display-ready text (inline [Chord] markers stripped)
+    pub text: String,
+    /// Raw text preserving inline [Chord] markers for /stage and Quick Edit
+    pub raw_text: String,
+    pub footer: Option<String>,
+    pub verse_ref: Option<String>,
+    pub bible_meta: Option<BibleVerseRef>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceItemKind {
+    Song,
+    Bible,
+    Custom,
+    Media,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceItem {
+    pub id: String,
+    pub kind: ServiceItemKind,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub slides: Vec<Slide>,
+    #[serde(default)]
+    pub notes: String,
+    pub theme_name: Option<String>,
+    pub source_id: Option<i64>,
+    pub authors: Option<String>,
+    pub copyright: Option<String>,
+    pub ccli_number: Option<String>,
+    pub media_path: Option<String>,
+    pub macro_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackgroundKind {
+    Solid,
+    Gradient,
+    Image,
+    Video,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaLayer {
+    pub kind: BackgroundKind,
+    /// CSS color, CSS gradient, or media URL/path
+    pub value: String,
+    /// 0.0..=0.85 automatic readability scrim opacity
+    pub dim: f32,
+    /// px blur behind text
+    pub blur: f32,
+    pub scrim: bool,
+}
+
+impl Default for MediaLayer {
+    fn default() -> Self {
+        Self {
+            kind: BackgroundKind::Gradient,
+            value: "radial-gradient(ellipse at 30% 20%, #1b2a4a 0%, #0b1020 65%, #05070e 100%)"
+                .to_string(),
+            dim: 0.25,
+            blur: 0.0,
+            scrim: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SlideLayer {
+    pub item: Option<ServiceItem>,
+    pub slide_index: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropsLayer {
+    pub logo_visible: bool,
+    pub logo_text: String,
+    /// ISO-8601 UTC timestamp for pre-service countdown
+    pub countdown_target: Option<String>,
+    pub countdown_label: String,
+    pub alert_text: Option<String>,
+}
+
+impl Default for PropsLayer {
+    fn default() -> Self {
+        Self {
+            logo_visible: false,
+            logo_text: "OpenWorship".to_string(),
+            countdown_target: None,
+            countdown_label: "Начало след".to_string(),
+            alert_text: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskMode {
+    #[default]
+    Normal,
+    Black,
+    Theme,
+    ClearText,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LayersState {
+    pub media: MediaLayer,
+    pub slide: SlideLayer,
+    pub props: PropsLayer,
+    pub mask: MaskMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageState {
+    pub message: Option<String>,
+    pub timer_target: Option<String>,
+    pub timer_label: String,
+    pub show_chords: bool,
+}
+
+impl Default for StageState {
+    fn default() -> Self {
+        Self {
+            message: None,
+            timer_target: None,
+            timer_label: "Проповед".to_string(),
+            show_chords: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum MacroAction {
+    SetMask { mode: MaskMode },
+    ClearText,
+    ClearMedia,
+    ClearProps,
+    ClearAll,
+    SetBackground { kind: BackgroundKind, value: String, dim: u8 },
+    SetLogo { visible: bool },
+    ClearCountdown,
+    MpvFadeOut { duration_ms: u64 },
+    MpvFadeIn { duration_ms: u64, target_volume: u8 },
+    MpvStop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MacroDef {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub actions: Vec<MacroAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentPassage {
+    pub bible_id: String,
+    pub bible_name: String,
+    pub reference: String,
+    pub book_id: i64,
+    pub book_name: String,
+    pub chapter: i64,
+    pub start_verse: i64,
+    pub end_verse: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MpvStatus {
+    pub available: bool,
+    pub playing: bool,
+    pub paused: bool,
+    pub file: Option<String>,
+    pub position: f64,
+    pub duration: f64,
+    pub volume: f64,
+    pub loop_file: bool,
+    pub muted: bool,
+}
+
+impl Default for MpvStatus {
+    fn default() -> Self {
+        Self {
+            available: false,
+            playing: false,
+            paused: false,
+            file: None,
+            position: 0.0,
+            duration: 0.0,
+            volume: 100.0,
+            loop_file: false,
+            muted: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SongSummary {
+    pub id: i64,
+    pub title: String,
+    pub alternate_title: Option<String>,
+    pub authors: String,
+    pub theme_name: Option<String>,
+    pub verse_order: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BibleInfo {
+    pub id: String,
+    pub name: String,
+    pub file_name: String,
+    pub book_count: usize,
+    pub verse_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookInfo {
+    pub id: i64,
+    pub book_reference_id: i64,
+    pub name: String,
+    pub chapters: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomSummary {
+    pub id: i64,
+    pub title: String,
+    pub credits: Option<String>,
+    pub theme_name: Option<String>,
+    pub slide_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SongUsageRecord {
+    pub id: i64,
+    pub usage_date: String,
+    pub usage_time: String,
+    pub title: String,
+    pub authors: String,
+    pub copyright: String,
+    pub ccl_number: String,
+    pub plugin_name: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSnapshot {
+    pub version: u64,
+    pub layers: LayersState,
+    pub preview: SlideLayer,
+    pub service: Vec<ServiceItem>,
+    pub active_service_index: Option<usize>,
+    pub stage: StageState,
+    pub macros: Vec<MacroDef>,
+    pub recent_passages: Vec<RecentPassage>,
+    pub mpv: MpvStatus,
+    pub song_usage_tracking: bool,
+    pub can_undo: bool,
+    pub next_preload_media: Option<String>,
+}

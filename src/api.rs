@@ -1,0 +1,628 @@
+use axum::{
+    Json, Router,
+    extract::{
+        Path, Query, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{StatusCode, header},
+    response::IntoResponse,
+    routing::{get, post, put},
+};
+use futures_util::{SinkExt, StreamExt};
+use qrcode::QrCode;
+use qrcode::render::svg;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use tower_http::cors::CorsLayer;
+
+use crate::model::*;
+use crate::state::AppState;
+use crate::web::serve_spa;
+
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        // WebSocket hub
+        .route("/ws", get(ws_handler))
+        // State & system info
+        .route("/api/state", get(get_state))
+        .route("/api/info", get(get_info))
+        .route("/api/qr.svg", get(get_qr_svg))
+        // Songs
+        .route("/api/songs", get(search_songs))
+        .route("/api/songs/{id}", get(get_song))
+        .route("/api/songs/{id}/quick-edit", post(quick_edit_song))
+        // Bibles
+        .route("/api/bibles", get(list_bibles))
+        .route("/api/bibles/{id}/books", get(list_bible_books))
+        .route("/api/bibles/{id}/lookup", get(lookup_bible))
+        .route("/api/bibles/{id}/search", get(search_bible_text))
+        // Custom slides
+        .route("/api/custom", get(list_custom).post(create_custom))
+        .route("/api/custom/{id}", get(get_custom))
+        // Live / Preview / Layers / Undo
+        .route("/api/preview", post(set_preview))
+        .route("/api/preview/slide/{index}", post(set_preview_slide))
+        .route("/api/live", post(set_live))
+        .route("/api/live/from-preview", post(preview_to_live))
+        .route("/api/live/slide/{index}", post(live_select_slide))
+        .route("/api/live/tag/{tag}", post(live_jump_tag))
+        .route("/api/live/next", post(live_next))
+        .route("/api/live/prev", post(live_prev))
+        .route("/api/live/undo", post(live_undo))
+        .route("/api/layers/mask", post(set_mask))
+        .route("/api/layers/clear/{layer}", post(clear_layer))
+        .route("/api/layers/media", put(update_media_layer))
+        .route("/api/layers/props", put(update_props))
+        .route("/api/stage", put(update_stage))
+        // Service playlist
+        .route("/api/service/add", post(service_add))
+        .route("/api/service/remove/{index}", post(service_remove))
+        .route("/api/service/move", post(service_move))
+        .route("/api/service/clear", post(service_clear))
+        .route("/api/service/{index}/select", post(service_select))
+        .route("/api/service/{index}/notes", put(service_notes))
+        // Macros
+        .route("/api/macros/{id}/run", post(run_macro))
+        // mpv media controller
+        .route("/api/mpv/play", post(mpv_play))
+        .route("/api/mpv/toggle-pause", post(mpv_toggle_pause))
+        .route("/api/mpv/stop", post(mpv_stop))
+        .route("/api/mpv/volume", post(mpv_volume))
+        .route("/api/mpv/loop", post(mpv_loop))
+        .route("/api/mpv/seek", post(mpv_seek))
+        .route("/api/mpv/fade-out", post(mpv_fade_out))
+        .route("/api/mpv/fade-in", post(mpv_fade_in))
+        // Song usage tracking & CSV export
+        .route("/api/usage", get(list_usage))
+        .route("/api/usage/tracking", post(toggle_usage_tracking))
+        .route("/api/usage/export.csv", get(export_usage_csv))
+        // Embedded Svelte SPA
+        .fallback(serve_spa)
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_ws(socket, state))
+}
+
+async fn handle_ws(socket: WebSocket, state: Arc<AppState>) {
+    let (mut sender, mut receiver) = socket.split();
+    let mut rx = state.subscribe();
+
+    // Immediately send current full snapshot on connect/reconnect (<100ms resync)
+    if let Ok(json) = serde_json::to_string(&state.snapshot()) {
+        if sender.send(Message::Text(json.into())).await.is_err() {
+            return;
+        }
+    }
+
+    let send_task = tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(snap) => {
+                    if let Ok(json) = serde_json::to_string(&snap) {
+                        if sender.send(Message::Text(json.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+
+    // Drain incoming pings / messages cleanly
+    while let Some(Ok(msg)) = receiver.next().await {
+        if matches!(msg, Message::Close(_)) {
+            break;
+        }
+    }
+    send_task.abort();
+}
+
+async fn get_state(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.snapshot())
+}
+
+async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let ip = local_ip_address::local_ip()
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|_| "127.0.0.1".to_string());
+    let control_url = format!("http://{}:{}/control", ip, state.port);
+    let display_url = format!("http://{}:{}/display", ip, state.port);
+    let stage_url = format!("http://{}:{}/stage", ip, state.port);
+    let obs_url = format!("http://{}:{}/obs", ip, state.port);
+
+    Json(json!({
+        "name": "OpenWorship",
+        "version": env!("CARGO_PKG_VERSION"),
+        "data_dir": state.db.data_dir.display().to_string(),
+        "song_count": state.db.songs.count(),
+        "bible_count": state.db.bibles.list().len(),
+        "local_ip": ip,
+        "port": state.port,
+        "urls": {
+            "control": control_url,
+            "display": display_url,
+            "stage": stage_url,
+            "obs": obs_url,
+        }
+    }))
+}
+
+async fn get_qr_svg(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let ip = local_ip_address::local_ip()
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|_| "127.0.0.1".to_string());
+    let url = format!("http://{}:{}/control", ip, state.port);
+    let svg_str = QrCode::new(url.as_bytes())
+        .map(|code| {
+            code.render::<svg::Color>()
+                .min_dimensions(200, 200)
+                .dark_color(svg::Color("#0f172a"))
+                .light_color(svg::Color("#ffffff"))
+                .build()
+        })
+        .unwrap_or_default();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")],
+        svg_str,
+    )
+}
+
+#[derive(Deserialize)]
+struct SearchParams {
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+}
+
+async fn search_songs(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<SearchParams>,
+) -> Json<Vec<SongSummary>> {
+    let limit = params.limit.unwrap_or(50).min(500);
+    let list = state.db.songs.search(&params.q, limit).unwrap_or_default();
+    Json(list)
+}
+
+async fn get_song(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<ServiceItem>, StatusCode> {
+    state
+        .db
+        .songs
+        .get_service_item(id)
+        .ok()
+        .flatten()
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+#[derive(Deserialize)]
+struct QuickEditReq {
+    openlp_key: String,
+    raw_text: String,
+}
+
+async fn quick_edit_song(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Json(req): Json<QuickEditReq>,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    state
+        .quick_edit_song_verse(id, &req.openlp_key, &req.raw_text)
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn list_bibles(State(state): State<Arc<AppState>>) -> Json<Vec<BibleInfo>> {
+    Json(state.db.bibles.list())
+}
+
+async fn list_bible_books(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Json<Vec<BookInfo>> {
+    Json(state.db.bibles.books(&id))
+}
+
+#[derive(Deserialize)]
+struct BibleLookupParams {
+    r#ref: Option<String>,
+    book_id: Option<i64>,
+    chapter: Option<i64>,
+    start_verse: Option<i64>,
+    end_verse: Option<i64>,
+}
+
+async fn lookup_bible(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(p): Query<BibleLookupParams>,
+) -> Result<Json<ServiceItem>, StatusCode> {
+    let res = if let Some(ref reference) = p.r#ref {
+        state.db.bibles.lookup_reference(&id, reference)
+    } else if let (Some(book_id), Some(chapter)) = (p.book_id, p.chapter) {
+        state
+            .db
+            .bibles
+            .lookup_by_ids(&id, book_id, chapter, p.start_verse, p.end_verse)
+    } else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    res.ok().flatten().map(Json).ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn search_bible_text(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(p): Query<SearchParams>,
+) -> Json<Vec<Slide>> {
+    let limit = p.limit.unwrap_or(40).min(100);
+    let list = state
+        .db
+        .bibles
+        .search_text(&id, &p.q, limit)
+        .unwrap_or_default();
+    Json(list)
+}
+
+async fn list_custom(
+    State(state): State<Arc<AppState>>,
+    Query(p): Query<SearchParams>,
+) -> Json<Vec<CustomSummary>> {
+    Json(state.db.custom.list(&p.q).unwrap_or_default())
+}
+
+async fn get_custom(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<ServiceItem>, StatusCode> {
+    state
+        .db
+        .custom
+        .get_service_item(id)
+        .ok()
+        .flatten()
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+#[derive(Deserialize)]
+struct CreateCustomReq {
+    title: String,
+    slides: Vec<String>,
+    credits: Option<String>,
+}
+
+async fn create_custom(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<CreateCustomReq>,
+) -> Result<Json<ServiceItem>, (StatusCode, String)> {
+    let id = state
+        .db
+        .custom
+        .create(&req.title, &req.slides, req.credits.as_deref())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .custom
+        .get_service_item(id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, "Created custom slide not found".into()))
+}
+
+#[derive(Deserialize)]
+struct ItemSlideReq {
+    item: ServiceItem,
+    #[serde(default)]
+    slide_index: usize,
+    service_index: Option<usize>,
+}
+
+async fn set_preview(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ItemSlideReq>,
+) -> Json<AppSnapshot> {
+    Json(state.set_preview(req.item, req.slide_index))
+}
+
+async fn set_preview_slide(
+    State(state): State<Arc<AppState>>,
+    Path(index): Path<usize>,
+) -> Json<AppSnapshot> {
+    Json(state.set_preview_slide(index))
+}
+
+async fn set_live(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ItemSlideReq>,
+) -> Json<AppSnapshot> {
+    Json(state.go_live(req.item, req.slide_index, req.service_index))
+}
+
+async fn preview_to_live(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.preview_to_live())
+}
+
+async fn live_select_slide(
+    State(state): State<Arc<AppState>>,
+    Path(index): Path<usize>,
+) -> Json<AppSnapshot> {
+    Json(state.live_select_slide(index))
+}
+
+async fn live_jump_tag(
+    State(state): State<Arc<AppState>>,
+    Path(tag): Path<String>,
+) -> Json<AppSnapshot> {
+    Json(state.live_jump_tag(&tag))
+}
+
+async fn live_next(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.live_next())
+}
+
+async fn live_prev(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.live_prev())
+}
+
+async fn live_undo(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.live_undo())
+}
+
+#[derive(Deserialize)]
+struct MaskReq {
+    mode: MaskMode,
+}
+
+async fn set_mask(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<MaskReq>,
+) -> Json<AppSnapshot> {
+    Json(state.set_mask(req.mode))
+}
+
+async fn clear_layer(
+    State(state): State<Arc<AppState>>,
+    Path(layer): Path<String>,
+) -> Json<AppSnapshot> {
+    Json(state.clear_layer(&layer))
+}
+
+async fn update_media_layer(
+    State(state): State<Arc<AppState>>,
+    Json(media): Json<MediaLayer>,
+) -> Json<AppSnapshot> {
+    Json(state.update_media_layer(media))
+}
+
+async fn update_props(
+    State(state): State<Arc<AppState>>,
+    Json(props): Json<PropsLayer>,
+) -> Json<AppSnapshot> {
+    Json(state.update_props(props))
+}
+
+async fn update_stage(
+    State(state): State<Arc<AppState>>,
+    Json(stage): Json<StageState>,
+) -> Json<AppSnapshot> {
+    Json(state.update_stage(stage))
+}
+
+async fn service_add(
+    State(state): State<Arc<AppState>>,
+    Json(item): Json<ServiceItem>,
+) -> Json<AppSnapshot> {
+    Json(state.service_add(item))
+}
+
+async fn service_remove(
+    State(state): State<Arc<AppState>>,
+    Path(index): Path<usize>,
+) -> Json<AppSnapshot> {
+    Json(state.service_remove(index))
+}
+
+#[derive(Deserialize)]
+struct MoveReq {
+    from: usize,
+    to: usize,
+}
+
+async fn service_move(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<MoveReq>,
+) -> Json<AppSnapshot> {
+    Json(state.service_move(req.from, req.to))
+}
+
+async fn service_clear(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.service_clear())
+}
+
+#[derive(Deserialize)]
+struct SelectReq {
+    #[serde(default)]
+    live: bool,
+}
+
+async fn service_select(
+    State(state): State<Arc<AppState>>,
+    Path(index): Path<usize>,
+    Json(req): Json<SelectReq>,
+) -> Json<AppSnapshot> {
+    Json(state.service_select(index, req.live))
+}
+
+#[derive(Deserialize)]
+struct NotesReq {
+    notes: String,
+}
+
+async fn service_notes(
+    State(state): State<Arc<AppState>>,
+    Path(index): Path<usize>,
+    Json(req): Json<NotesReq>,
+) -> Json<AppSnapshot> {
+    Json(state.service_set_notes(index, req.notes))
+}
+
+async fn run_macro(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Json<AppSnapshot> {
+    Json(state.run_macro(&id).await)
+}
+
+#[derive(Deserialize)]
+struct MpvPlayReq {
+    path: String,
+    #[serde(default)]
+    loop_file: bool,
+    #[serde(default)]
+    audio_only: bool,
+}
+
+async fn mpv_play(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<MpvPlayReq>,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    state
+        .mpv
+        .play(&req.path, req.loop_file, req.audio_only)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(state.broadcast_now()))
+}
+
+async fn mpv_toggle_pause(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    let _ = state.mpv.toggle_pause().await;
+    Json(state.broadcast_now())
+}
+
+async fn mpv_stop(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    let _ = state.mpv.stop().await;
+    Json(state.broadcast_now())
+}
+
+#[derive(Deserialize)]
+struct VolumeReq {
+    volume: f64,
+}
+
+async fn mpv_volume(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<VolumeReq>,
+) -> Json<AppSnapshot> {
+    let _ = state.mpv.set_volume(req.volume).await;
+    Json(state.broadcast_now())
+}
+
+#[derive(Deserialize)]
+struct LoopReq {
+    loop_file: bool,
+}
+
+async fn mpv_loop(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<LoopReq>,
+) -> Json<AppSnapshot> {
+    let _ = state.mpv.set_loop(req.loop_file).await;
+    Json(state.broadcast_now())
+}
+
+#[derive(Deserialize)]
+struct SeekReq {
+    seconds: f64,
+}
+
+async fn mpv_seek(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<SeekReq>,
+) -> Json<AppSnapshot> {
+    let _ = state.mpv.seek(req.seconds).await;
+    Json(state.broadcast_now())
+}
+
+#[derive(Deserialize)]
+struct FadeReq {
+    #[serde(default = "default_fade_ms")]
+    duration_ms: u64,
+    #[serde(default = "default_target_vol")]
+    target_volume: f64,
+}
+fn default_fade_ms() -> u64 {
+    1500
+}
+fn default_target_vol() -> f64 {
+    100.0
+}
+
+async fn mpv_fade_out(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<FadeReq>,
+) -> Json<AppSnapshot> {
+    let _ = state.mpv.fade_out(req.duration_ms).await;
+    Json(state.broadcast_now())
+}
+
+async fn mpv_fade_in(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<FadeReq>,
+) -> Json<AppSnapshot> {
+    let _ = state.mpv.fade_in(req.duration_ms, req.target_volume).await;
+    Json(state.broadcast_now())
+}
+
+async fn list_usage(State(state): State<Arc<AppState>>) -> Json<Vec<SongUsageRecord>> {
+    Json(state.db.usage.list(100).unwrap_or_default())
+}
+
+#[derive(Deserialize)]
+struct TrackingReq {
+    enabled: bool,
+}
+
+async fn toggle_usage_tracking(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<TrackingReq>,
+) -> Json<AppSnapshot> {
+    Json(state.set_song_usage_tracking(req.enabled))
+}
+
+#[derive(Deserialize)]
+struct CsvParams {
+    from: Option<String>,
+    to: Option<String>,
+}
+
+async fn export_usage_csv(
+    State(state): State<Arc<AppState>>,
+    Query(p): Query<CsvParams>,
+) -> impl IntoResponse {
+    let csv = state
+        .db
+        .usage
+        .export_csv(p.from.as_deref(), p.to.as_deref())
+        .unwrap_or_default();
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"songusage.csv\"",
+            ),
+        ],
+        csv,
+    )
+}

@@ -1,0 +1,657 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
+
+use crate::db::Database;
+use crate::model::*;
+use crate::mpv::MpvController;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedState {
+    layers: LayersState,
+    service: Vec<ServiceItem>,
+    active_service_index: Option<usize>,
+    stage: StageState,
+    macros: Vec<MacroDef>,
+    recent_passages: Vec<RecentPassage>,
+    song_usage_tracking: bool,
+}
+
+struct InnerState {
+    version: u64,
+    layers: LayersState,
+    preview: SlideLayer,
+    service: Vec<ServiceItem>,
+    active_service_index: Option<usize>,
+    stage: StageState,
+    macros: Vec<MacroDef>,
+    recent_passages: Vec<RecentPassage>,
+    song_usage_tracking: bool,
+    undo_stack: Vec<SlideLayer>,
+}
+
+pub struct AppState {
+    pub db: Arc<Database>,
+    pub mpv: Arc<MpvController>,
+    pub port: u16,
+    state_file: PathBuf,
+    inner: Mutex<InnerState>,
+    tx: broadcast::Sender<AppSnapshot>,
+}
+
+impl AppState {
+    pub fn new(db: Arc<Database>, mpv: Arc<MpvController>, port: u16) -> Arc<Self> {
+        let state_file = db.data_dir.join("openworship_state.json");
+        let (tx, _) = broadcast::channel(64);
+
+        let restored: Option<PersistedState> = std::fs::read_to_string(&state_file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+
+        let inner = if let Some(p) = restored {
+            InnerState {
+                version: 1,
+                layers: p.layers,
+                preview: SlideLayer::default(),
+                service: p.service,
+                active_service_index: p.active_service_index,
+                stage: p.stage,
+                macros: if p.macros.is_empty() {
+                    default_macros()
+                } else {
+                    p.macros
+                },
+                recent_passages: p.recent_passages,
+                song_usage_tracking: p.song_usage_tracking,
+                undo_stack: Vec::new(),
+            }
+        } else {
+            InnerState {
+                version: 1,
+                layers: LayersState::default(),
+                preview: SlideLayer::default(),
+                service: Vec::new(),
+                active_service_index: None,
+                stage: StageState::default(),
+                macros: default_macros(),
+                recent_passages: Vec::new(),
+                song_usage_tracking: true,
+                undo_stack: Vec::new(),
+            }
+        };
+
+        Arc::new(Self {
+            db,
+            mpv,
+            port,
+            state_file,
+            inner: Mutex::new(inner),
+            tx,
+        })
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<AppSnapshot> {
+        self.tx.subscribe()
+    }
+
+    pub fn snapshot(&self) -> AppSnapshot {
+        let guard = self.inner.lock().unwrap();
+        self.build_snapshot(&guard)
+    }
+
+    fn build_snapshot(&self, st: &InnerState) -> AppSnapshot {
+        let next_preload_media = st
+            .active_service_index
+            .and_then(|idx| st.service.get(idx + 1))
+            .and_then(|item| item.media_path.clone());
+
+        AppSnapshot {
+            version: st.version,
+            layers: st.layers.clone(),
+            preview: st.preview.clone(),
+            service: st.service.clone(),
+            active_service_index: st.active_service_index,
+            stage: st.stage.clone(),
+            macros: st.macros.clone(),
+            recent_passages: st.recent_passages.clone(),
+            mpv: self.mpv.status(),
+            song_usage_tracking: st.song_usage_tracking,
+            can_undo: !st.undo_stack.is_empty(),
+            next_preload_media,
+        }
+    }
+
+    fn commit(&self, st: &mut InnerState) -> AppSnapshot {
+        st.version += 1;
+        let snap = self.build_snapshot(st);
+        let persisted = PersistedState {
+            layers: st.layers.clone(),
+            service: st.service.clone(),
+            active_service_index: st.active_service_index,
+            stage: st.stage.clone(),
+            macros: st.macros.clone(),
+            recent_passages: st.recent_passages.clone(),
+            song_usage_tracking: st.song_usage_tracking,
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&persisted) {
+            let tmp = self.state_file.with_extension("json.tmp");
+            if let Some(parent) = self.state_file.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if std::fs::write(&tmp, json).is_ok() {
+                let _ = std::fs::rename(&tmp, &self.state_file);
+            }
+        }
+        let _ = self.tx.send(snap.clone());
+        snap
+    }
+
+    fn push_undo(st: &mut InnerState) {
+        if st.layers.slide.item.is_some() {
+            st.undo_stack.push(st.layers.slide.clone());
+            if st.undo_stack.len() > 25 {
+                st.undo_stack.remove(0);
+            }
+        }
+    }
+
+    fn maybe_log_song_usage(&self, st: &InnerState, item: &ServiceItem) {
+        if st.song_usage_tracking && item.kind == ServiceItemKind::Song {
+            let _ = self.db.usage.record_live_song(item);
+        }
+    }
+
+    fn record_recent_passage(st: &mut InnerState, item: &ServiceItem) {
+        if item.kind != ServiceItemKind::Bible {
+            return;
+        }
+        let (Some(first), Some(last)) = (
+            item.slides.first().and_then(|s| s.bible_meta.as_ref()),
+            item.slides.last().and_then(|s| s.bible_meta.as_ref()),
+        ) else {
+            return;
+        };
+        let rec = RecentPassage {
+            bible_id: first.bible_id.clone(),
+            bible_name: first.bible_name.clone(),
+            reference: item.title.clone(),
+            book_id: first.book_id,
+            book_name: first.book_name.clone(),
+            chapter: first.chapter,
+            start_verse: first.verse,
+            end_verse: last.verse,
+        };
+        st.recent_passages
+            .retain(|r| !(r.bible_id == rec.bible_id && r.reference == rec.reference));
+        st.recent_passages.insert(0, rec);
+        st.recent_passages.truncate(15);
+    }
+
+    pub fn set_preview(&self, item: ServiceItem, slide_index: usize) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        let idx = slide_index.min(item.slides.len().saturating_sub(1));
+        Self::record_recent_passage(&mut st, &item);
+        st.preview = SlideLayer {
+            item: Some(item),
+            slide_index: idx,
+        };
+        self.commit(&mut st)
+    }
+
+    pub fn set_preview_slide(&self, slide_index: usize) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(ref item) = st.preview.item {
+            st.preview.slide_index = slide_index.min(item.slides.len().saturating_sub(1));
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn go_live(
+        &self,
+        item: ServiceItem,
+        slide_index: usize,
+        service_index: Option<usize>,
+    ) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        Self::push_undo(&mut st);
+        let idx = slide_index.min(item.slides.len().saturating_sub(1));
+        Self::record_recent_passage(&mut st, &item);
+        self.maybe_log_song_usage(&st, &item);
+        st.layers.slide = SlideLayer {
+            item: Some(item),
+            slide_index: idx,
+        };
+        if st.layers.mask == MaskMode::ClearText {
+            st.layers.mask = MaskMode::Normal;
+        }
+        if let Some(si) = service_index {
+            st.active_service_index = Some(si);
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn preview_to_live(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(item) = st.preview.item.clone() {
+            let idx = st.preview.slide_index;
+            Self::push_undo(&mut st);
+            self.maybe_log_song_usage(&st, &item);
+            st.layers.slide = SlideLayer {
+                item: Some(item),
+                slide_index: idx,
+            };
+            if st.layers.mask == MaskMode::ClearText {
+                st.layers.mask = MaskMode::Normal;
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn live_select_slide(&self, slide_index: usize) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(ref item) = st.layers.slide.item {
+            if slide_index < item.slides.len() {
+                Self::push_undo(&mut st);
+                st.layers.slide.slide_index = slide_index;
+                if st.layers.mask == MaskMode::ClearText {
+                    st.layers.mask = MaskMode::Normal;
+                }
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    /// Jump to a slide by section tag hotkey (e.g. "V1", "C", "B").
+    pub fn live_jump_tag(&self, tag_prefix: &str) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        let needle = tag_prefix.to_ascii_uppercase();
+        if let Some(ref item) = st.layers.slide.item {
+            // Exact match first, then prefix match (e.g. "C" matches "C1")
+            let found = item
+                .slides
+                .iter()
+                .position(|s| s.tag.to_ascii_uppercase() == needle)
+                .or_else(|| {
+                    item.slides
+                        .iter()
+                        .position(|s| s.tag.to_ascii_uppercase().starts_with(&needle))
+                });
+            if let Some(idx) = found {
+                Self::push_undo(&mut st);
+                st.layers.slide.slide_index = idx;
+                if st.layers.mask == MaskMode::ClearText {
+                    st.layers.mask = MaskMode::Normal;
+                }
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    /// Next slide in Live — with seamless Bible verse stepping when past the last selected verse!
+    pub fn live_next(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        let cur_idx = st.layers.slide.slide_index;
+        let prev_snap = st.layers.slide.clone();
+        let mut stepped = false;
+
+        if let Some(ref mut item) = st.layers.slide.item {
+            if cur_idx + 1 < item.slides.len() {
+                st.layers.slide.slide_index = cur_idx + 1;
+                stepped = true;
+            } else if item.kind == ServiceItemKind::Bible {
+                if let Some(meta) = item.slides.last().and_then(|s| s.bible_meta.clone()) {
+                    if let Ok(Some(next_slide)) = self.db.bibles.step_verse(&meta, 1) {
+                        item.slides.push(next_slide);
+                        if let (Some(f), Some(l)) = (
+                            item.slides.first().and_then(|s| s.bible_meta.as_ref()),
+                            item.slides.last().and_then(|s| s.bible_meta.as_ref()),
+                        ) {
+                            if f.book_id == l.book_id && f.chapter == l.chapter {
+                                item.title = format!("{} {}:{}-{}", f.book_name, f.chapter, f.verse, l.verse);
+                            } else {
+                                item.title = format!(
+                                    "{} {}:{} – {} {}:{}",
+                                    f.book_name, f.chapter, f.verse, l.book_name, l.chapter, l.verse
+                                );
+                            }
+                        }
+                        st.layers.slide.slide_index = item.slides.len() - 1;
+                        stepped = true;
+                    }
+                }
+            }
+        }
+        if stepped {
+            st.undo_stack.push(prev_snap);
+            if st.undo_stack.len() > 25 {
+                st.undo_stack.remove(0);
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    /// Previous slide in Live — with seamless backward Bible verse stepping!
+    pub fn live_prev(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        let cur_idx = st.layers.slide.slide_index;
+        let prev_snap = st.layers.slide.clone();
+        let mut stepped = false;
+
+        if let Some(ref mut item) = st.layers.slide.item {
+            if cur_idx > 0 {
+                st.layers.slide.slide_index = cur_idx - 1;
+                stepped = true;
+            } else if item.kind == ServiceItemKind::Bible {
+                if let Some(meta) = item.slides.first().and_then(|s| s.bible_meta.clone()) {
+                    if let Ok(Some(prev_slide)) = self.db.bibles.step_verse(&meta, -1) {
+                        item.slides.insert(0, prev_slide);
+                        st.layers.slide.slide_index = 0;
+                        stepped = true;
+                    }
+                }
+            }
+        }
+        if stepped {
+            st.undo_stack.push(prev_snap);
+            if st.undo_stack.len() > 25 {
+                st.undo_stack.remove(0);
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn live_undo(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(prev) = st.undo_stack.pop() {
+            st.layers.slide = prev;
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn set_mask(&self, mode: MaskMode) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.layers.mask = mode;
+        self.commit(&mut st)
+    }
+
+    pub fn clear_layer(&self, layer: &str) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        match layer {
+            "text" => {
+                st.layers.mask = MaskMode::ClearText;
+            }
+            "media" => {
+                st.layers.media = MediaLayer::default();
+            }
+            "props" => {
+                st.layers.props.logo_visible = false;
+                st.layers.props.countdown_target = None;
+                st.layers.props.alert_text = None;
+            }
+            "all" => {
+                Self::push_undo(&mut st);
+                st.layers.slide = SlideLayer::default();
+                st.layers.props.logo_visible = false;
+                st.layers.props.countdown_target = None;
+                st.layers.props.alert_text = None;
+                st.layers.mask = MaskMode::Black;
+            }
+            _ => {}
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn update_media_layer(&self, media: MediaLayer) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.layers.media = media;
+        self.commit(&mut st)
+    }
+
+    pub fn update_props(&self, props: PropsLayer) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.layers.props = props;
+        self.commit(&mut st)
+    }
+
+    pub fn update_stage(&self, stage: StageState) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.stage = stage;
+        self.commit(&mut st)
+    }
+
+    pub fn set_song_usage_tracking(&self, enabled: bool) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.song_usage_tracking = enabled;
+        self.commit(&mut st)
+    }
+
+    // --- Service Playlist ---
+
+    pub fn service_add(&self, item: ServiceItem) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        Self::record_recent_passage(&mut st, &item);
+        st.service.push(item);
+        self.commit(&mut st)
+    }
+
+    pub fn service_remove(&self, index: usize) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if index < st.service.len() {
+            st.service.remove(index);
+            if let Some(active) = st.active_service_index {
+                if active == index {
+                    st.active_service_index = None;
+                } else if active > index {
+                    st.active_service_index = Some(active - 1);
+                }
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn service_move(&self, from: usize, to: usize) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if from < st.service.len() && to < st.service.len() && from != to {
+            let item = st.service.remove(from);
+            st.service.insert(to, item);
+            if st.active_service_index == Some(from) {
+                st.active_service_index = Some(to);
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn service_clear(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.service.clear();
+        st.active_service_index = None;
+        self.commit(&mut st)
+    }
+
+    pub fn service_set_notes(&self, index: usize, notes: String) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(item) = st.service.get_mut(index) {
+            item.notes = notes;
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn service_select(&self, index: usize, live: bool) -> AppSnapshot {
+        let item_opt = {
+            let st = self.inner.lock().unwrap();
+            st.service.get(index).cloned()
+        };
+        if let Some(item) = item_opt {
+            if live {
+                self.go_live(item, 0, Some(index))
+            } else {
+                self.set_preview(item, 0)
+            }
+        } else {
+            self.snapshot()
+        }
+    }
+
+    /// Quick Edit a song verse: updates `songs.sqlite` and refreshes Live, Preview, and Service immediately!
+    pub fn quick_edit_song_verse(
+        &self,
+        song_id: i64,
+        openlp_key: &str,
+        new_raw_text: &str,
+    ) -> anyhow::Result<AppSnapshot> {
+        let updated = self
+            .db
+            .songs
+            .quick_edit_verse(song_id, openlp_key, new_raw_text)?;
+        let mut st = self.inner.lock().unwrap();
+        if let Some(ref fresh) = updated {
+            // Refresh Live if same song
+            if let Some(ref mut live_item) = st.layers.slide.item {
+                if live_item.kind == ServiceItemKind::Song && live_item.source_id == Some(song_id) {
+                    live_item.slides = fresh.slides.clone();
+                }
+            }
+            // Refresh Preview if same song
+            if let Some(ref mut prev_item) = st.preview.item {
+                if prev_item.kind == ServiceItemKind::Song && prev_item.source_id == Some(song_id) {
+                    prev_item.slides = fresh.slides.clone();
+                }
+            }
+            // Refresh Service items
+            for item in &mut st.service {
+                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
+                    item.slides = fresh.slides.clone();
+                }
+            }
+        }
+        Ok(self.commit(&mut st))
+    }
+
+    /// Execute a Macro (supports both instant layer transitions and async mpv fades).
+    pub async fn run_macro(&self, macro_id: &str) -> AppSnapshot {
+        let actions = {
+            let st = self.inner.lock().unwrap();
+            st.macros
+                .iter()
+                .find(|m| m.id == macro_id)
+                .map(|m| m.actions.clone())
+                .unwrap_or_default()
+        };
+
+        for action in actions {
+            match action {
+                MacroAction::SetMask { mode } => {
+                    self.set_mask(mode);
+                }
+                MacroAction::ClearText => {
+                    self.clear_layer("text");
+                }
+                MacroAction::ClearMedia => {
+                    self.clear_layer("media");
+                }
+                MacroAction::ClearProps => {
+                    self.clear_layer("props");
+                }
+                MacroAction::ClearAll => {
+                    self.clear_layer("all");
+                }
+                MacroAction::SetBackground { kind, value, dim } => {
+                    let mut st = self.inner.lock().unwrap();
+                    st.layers.media.kind = kind;
+                    st.layers.media.value = value;
+                    st.layers.media.dim = (dim as f32) / 100.0;
+                    self.commit(&mut st);
+                }
+                MacroAction::SetLogo { visible } => {
+                    let mut st = self.inner.lock().unwrap();
+                    st.layers.props.logo_visible = visible;
+                    self.commit(&mut st);
+                }
+                MacroAction::ClearCountdown => {
+                    let mut st = self.inner.lock().unwrap();
+                    st.layers.props.countdown_target = None;
+                    self.commit(&mut st);
+                }
+                MacroAction::MpvFadeOut { duration_ms } => {
+                    let _ = self.mpv.fade_out(duration_ms).await;
+                    self.broadcast_now();
+                }
+                MacroAction::MpvFadeIn {
+                    duration_ms,
+                    target_volume,
+                } => {
+                    let _ = self.mpv.fade_in(duration_ms, target_volume as f64).await;
+                    self.broadcast_now();
+                }
+                MacroAction::MpvStop => {
+                    let _ = self.mpv.stop().await;
+                    self.broadcast_now();
+                }
+            }
+        }
+        self.snapshot()
+    }
+
+    pub fn broadcast_now(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        self.commit(&mut st)
+    }
+}
+
+fn default_macros() -> Vec<MacroDef> {
+    vec![
+        MacroDef {
+            id: "start-worship".to_string(),
+            name: "Начало на хваление".to_string(),
+            color: "#3b82f6".to_string(),
+            actions: vec![
+                MacroAction::MpvFadeOut { duration_ms: 1500 },
+                MacroAction::ClearCountdown,
+                MacroAction::SetLogo { visible: false },
+                MacroAction::SetBackground {
+                    kind: BackgroundKind::Gradient,
+                    value: "radial-gradient(ellipse at 30% 20%, #1b2a4a 0%, #0b1020 65%, #05070e 100%)".to_string(),
+                    dim: 25,
+                },
+                MacroAction::SetMask {
+                    mode: MaskMode::Normal,
+                },
+            ],
+        },
+        MacroDef {
+            id: "sermon-mode".to_string(),
+            name: "Проповед".to_string(),
+            color: "#8b5cf6".to_string(),
+            actions: vec![
+                MacroAction::SetBackground {
+                    kind: BackgroundKind::Gradient,
+                    value: "linear-gradient(160deg, #161822 0%, #090b10 100%)".to_string(),
+                    dim: 35,
+                },
+                MacroAction::SetLogo { visible: false },
+                MacroAction::SetMask {
+                    mode: MaskMode::Normal,
+                },
+            ],
+        },
+        MacroDef {
+            id: "pre-service".to_string(),
+            name: "Преди служба".to_string(),
+            color: "#10b981".to_string(),
+            actions: vec![
+                MacroAction::ClearText,
+                MacroAction::SetLogo { visible: true },
+                MacroAction::SetMask {
+                    mode: MaskMode::Theme,
+                },
+            ],
+        },
+        MacroDef {
+            id: "all-clear".to_string(),
+            name: "Изчисти всичко".to_string(),
+            color: "#ef4444".to_string(),
+            actions: vec![MacroAction::ClearAll, MacroAction::MpvStop],
+        },
+    ]
+}

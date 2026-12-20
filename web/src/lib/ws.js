@@ -1,0 +1,65 @@
+import { writable } from 'svelte/store';
+
+export const snapshot = writable(null);
+export const connected = writable(false);
+
+let ws = null;
+let retryTimer = null;
+let started = false;
+
+export function connectWs() {
+  if (started) return;
+  started = true;
+  openSocket();
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && (!ws || ws.readyState !== WebSocket.OPEN)) {
+        clearTimeout(retryTimer);
+        openSocket();
+      }
+    });
+  }
+}
+
+function openSocket() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${proto}//${location.host}/ws`;
+  try {
+    ws = new WebSocket(url);
+  } catch {
+    scheduleRetry();
+    return;
+  }
+
+  ws.onopen = () => {
+    connected.set(true);
+  };
+
+  ws.onmessage = (ev) => {
+    try {
+      const data = JSON.parse(ev.data);
+      snapshot.set(data);
+    } catch {
+      // ignore malformed frame
+    }
+  };
+
+  ws.onclose = () => {
+    connected.set(false);
+    scheduleRetry();
+  };
+
+  ws.onerror = () => {
+    try {
+      ws.close();
+    } catch {
+      // ignore
+    }
+  };
+}
+
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(openSocket, 400);
+}

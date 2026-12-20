@@ -1,0 +1,1456 @@
+<script>
+  import { onMount } from 'svelte';
+  import { snapshot, connected } from '../lib/ws.js';
+  import { api } from '../lib/api.js';
+  import { sectionColor } from '../lib/chords.js';
+
+  // Library state
+  let tab = $state('songs'); // songs | bibles | custom | media
+  let info = $state(null);
+
+  let songQuery = $state('');
+  let songs = $state([]);
+
+  let bibles = $state([]);
+  let selectedBible = $state('');
+  let bibleInput = $state('');
+  let bibleTextResults = $state([]);
+  let bibleStatus = $state('');
+
+  let customList = $state([]);
+  let newCustomTitle = $state('');
+  let newCustomText = $state('');
+  let showNewCustom = $state(false);
+
+  // mpv state
+  let mpvPath = $state('');
+  let mpvLoop = $state(false);
+  let mpvAudioOnly = $state(false);
+
+  // Stage & Props controls
+  let stageMsg = $state('');
+  let timerMinutes = $state(35);
+  let countdownMinutes = $state(10);
+  let alertInput = $state('');
+
+  // Omni-search palette (Ctrl+K)
+  let omniOpen = $state(false);
+  let omniQuery = $state('');
+  let omniSongs = $state([]);
+  let omniInputEl = $state(null);
+
+  // Quick Edit modal
+  let editModal = $state(null); // { songId, openlpKey, tag, rawText }
+
+  // QR modal
+  let qrOpen = $state(false);
+
+  // Derived snapshot state
+  let layers = $derived($snapshot?.layers);
+  let preview = $derived($snapshot?.preview);
+  let live = $derived(layers?.slide);
+  let service = $derived($snapshot?.service || []);
+  let activeServiceIdx = $derived($snapshot?.active_service_index);
+  let macros = $derived($snapshot?.macros || []);
+  let recentPassages = $derived($snapshot?.recent_passages || []);
+  let mpv = $derived($snapshot?.mpv);
+  let mask = $derived(layers?.mask || 'normal');
+  let canUndo = $derived($snapshot?.can_undo || false);
+  let usageTracking = $derived($snapshot?.song_usage_tracking ?? true);
+  let stage = $derived($snapshot?.stage);
+
+  const bgPresets = [
+    {
+      name: 'Deep Navy',
+      kind: 'gradient',
+      value: 'radial-gradient(ellipse at 30% 20%, #1b2a4a 0%, #0b1020 65%, #05070e 100%)'
+    },
+    {
+      name: 'Warm Dusk',
+      kind: 'gradient',
+      value: 'linear-gradient(155deg, #2d1b36 0%, #141225 55%, #090a12 100%)'
+    },
+    {
+      name: 'Emerald Night',
+      kind: 'gradient',
+      value: 'radial-gradient(ellipse at 70% 20%, #103731 0%, #09161b 65%, #05090d 100%)'
+    },
+    {
+      name: 'Pure Slate',
+      kind: 'gradient',
+      value: 'linear-gradient(160deg, #161822 0%, #090b10 100%)'
+    }
+  ];
+
+  onMount(async () => {
+    try {
+      const [inf, sList, bList, cList] = await Promise.all([
+        api.info(),
+        api.searchSongs('', 100),
+        api.listBibles(),
+        api.listCustom('')
+      ]);
+      info = inf;
+      songs = sList;
+      bibles = bList;
+      if (bList.length > 0) selectedBible = bList[0].id;
+      customList = cList;
+    } catch (e) {
+      console.error(e);
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
+  function onKeyDown(e) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      omniOpen = !omniOpen;
+      if (omniOpen) {
+        omniQuery = '';
+        omniSongs = songs.slice(0, 8);
+        setTimeout(() => omniInputEl?.focus(), 20);
+      }
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !isTypingTarget(e.target)) {
+      e.preventDefault();
+      api.liveUndo();
+      return;
+    }
+    if (e.key === 'Escape') {
+      omniOpen = false;
+      editModal = null;
+      qrOpen = false;
+      return;
+    }
+    if (isTypingTarget(e.target) || omniOpen || editModal) return;
+
+    const k = e.key.toLowerCase();
+    if (e.key === 'ArrowRight' || e.key === ' ') {
+      e.preventDefault();
+      api.liveNext();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      api.livePrev();
+    } else if (k >= '1' && k <= '9') {
+      api.liveJumpTag(`V${k}`);
+    } else if (k === 'c') {
+      api.liveJumpTag('C');
+    } else if (k === 'b') {
+      api.liveJumpTag('B');
+    } else if (k === 'x') {
+      api.setMask(mask === 'black' ? 'normal' : 'black');
+    } else if (k === 'l') {
+      api.setMask(mask === 'theme' ? 'normal' : 'theme');
+    }
+  }
+
+  let songTimer = null;
+  function onSongSearchInput() {
+    clearTimeout(songTimer);
+    songTimer = setTimeout(async () => {
+      songs = await api.searchSongs(songQuery, 100);
+    }, 90);
+  }
+
+  async function openSong(id, goLive = false) {
+    const item = await api.getSong(id);
+    if (goLive) await api.setLive(item, 0);
+    else await api.setPreview(item, 0);
+  }
+
+  async function addSongToService(id) {
+    const item = await api.getSong(id);
+    await api.serviceAdd(item);
+  }
+
+  async function lookupBible(goLive = false) {
+    if (!selectedBible || !bibleInput.trim()) return;
+    bibleStatus = '';
+    bibleTextResults = [];
+    try {
+      const item = await api.lookupBibleRef(selectedBible, bibleInput.trim());
+      if (goLive) await api.setLive(item, 0);
+      else await api.setPreview(item, 0);
+      bibleStatus = `Зареден: ${item.title} (${item.slides.length} ст.)`;
+    } catch {
+      // Fallback to text search
+      const hits = await api.searchBibleText(selectedBible, bibleInput.trim(), 40);
+      bibleTextResults = hits;
+      bibleStatus = hits.length
+        ? `Намерени ${hits.length} стиха`
+        : 'Няма намерени резултати';
+    }
+  }
+
+  async function addBibleToService() {
+    if (!selectedBible || !bibleInput.trim()) return;
+    try {
+      const item = await api.lookupBibleRef(selectedBible, bibleInput.trim());
+      await api.serviceAdd(item);
+      bibleStatus = `Добавено в службата: ${item.title}`;
+    } catch {
+      bibleStatus = 'Невалидна препратка за добавяне';
+    }
+  }
+
+  async function openRecentPassage(rec, goLive = false) {
+    const item = await api.lookupBibleByIds(
+      rec.bible_id,
+      rec.book_id,
+      rec.chapter,
+      rec.start_verse,
+      rec.end_verse
+    );
+    if (goLive) await api.setLive(item, 0);
+    else await api.setPreview(item, 0);
+  }
+
+  async function openBibleHit(slide, goLive = false) {
+    const meta = slide.bible_meta;
+    if (!meta) return;
+    const item = await api.lookupBibleByIds(
+      meta.bible_id,
+      meta.book_id,
+      meta.chapter,
+      meta.verse,
+      meta.verse
+    );
+    if (goLive) await api.setLive(item, 0);
+    else await api.setPreview(item, 0);
+  }
+
+  async function createCustomSlide() {
+    if (!newCustomTitle.trim() || !newCustomText.trim()) return;
+    const slides = newCustomText
+      .split(/\n\s*\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const item = await api.createCustom(newCustomTitle.trim(), slides);
+    customList = await api.listCustom('');
+    newCustomTitle = '';
+    newCustomText = '';
+    showNewCustom = false;
+    await api.setPreview(item, 0);
+  }
+
+  async function openCustom(id, goLive = false) {
+    const item = await api.getCustom(id);
+    if (goLive) await api.setLive(item, 0);
+    else await api.setPreview(item, 0);
+  }
+
+  async function addCustomToService(id) {
+    const item = await api.getCustom(id);
+    await api.serviceAdd(item);
+  }
+
+  // Omni-search handlers
+  let omniTimer = null;
+  function onOmniInput() {
+    clearTimeout(omniTimer);
+    omniTimer = setTimeout(async () => {
+      omniSongs = await api.searchSongs(omniQuery, 8);
+    }, 60);
+  }
+
+  async function onOmniSubmit(e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const goLive = e.shiftKey;
+    const q = omniQuery.trim();
+    if (!q) return;
+
+    // Try Bible reference first if it contains a digit
+    if (selectedBible && /\d/.test(q)) {
+      try {
+        const item = await api.lookupBibleRef(selectedBible, q);
+        if (goLive) await api.setLive(item, 0);
+        else await api.setPreview(item, 0);
+        omniOpen = false;
+        return;
+      } catch {
+        // fall through to song
+      }
+    }
+    if (omniSongs.length > 0) {
+      await openSong(omniSongs[0].id, goLive);
+      omniOpen = false;
+    }
+  }
+
+  // Quick Edit
+  function openQuickEdit(item, slide) {
+    if (!item?.source_id || !slide?.openlp_key) return;
+    editModal = {
+      songId: item.source_id,
+      openlpKey: slide.openlp_key,
+      tag: slide.tag,
+      rawText: slide.raw_text
+    };
+  }
+
+  async function saveQuickEdit() {
+    if (!editModal) return;
+    await api.quickEditSong(editModal.songId, editModal.openlpKey, editModal.rawText);
+    editModal = null;
+  }
+
+  // Stage / Props helpers
+  async function sendStageMessage() {
+    await api.updateStage({
+      ...stage,
+      message: stageMsg.trim() ? stageMsg.trim() : null
+    });
+  }
+
+  async function startStageTimer() {
+    const target = new Date(Date.now() + timerMinutes * 60_000).toISOString();
+    await api.updateStage({ ...stage, timer_target: target });
+  }
+
+  async function clearStageTimer() {
+    await api.updateStage({ ...stage, timer_target: null });
+  }
+
+  async function toggleStageChords() {
+    await api.updateStage({ ...stage, show_chords: !stage?.show_chords });
+  }
+
+  async function startCountdown() {
+    const target = new Date(Date.now() + countdownMinutes * 60_000).toISOString();
+    await api.updateProps({ ...layers.props, countdown_target: target });
+  }
+
+  async function clearCountdown() {
+    await api.updateProps({ ...layers.props, countdown_target: null });
+  }
+
+  async function setAlert() {
+    await api.updateProps({
+      ...layers.props,
+      alert_text: alertInput.trim() ? alertInput.trim() : null
+    });
+  }
+
+  async function applyBgPreset(preset) {
+    await api.updateMediaLayer({
+      ...layers.media,
+      kind: preset.kind,
+      value: preset.value
+    });
+  }
+
+  async function updateDim(e) {
+    const dim = Number(e.target.value) / 100;
+    await api.updateMediaLayer({ ...layers.media, dim });
+  }
+</script>
+
+<div class="control-shell">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="status-dot" class:online={$connected}></span>
+      <strong>OpenWorship</strong>
+      {#if info}
+        <span class="meta-badge">{info.song_count} песни · {info.bible_count} Библии</span>
+      {/if}
+    </div>
+
+    <div class="top-actions">
+      <button class="btn omni-btn" onclick={() => { omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>
+        Търсене… <kbd>⌘K</kbd>
+      </button>
+
+      <div class="btn-group">
+        <button class="btn" class:active={mask === 'normal'} onclick={() => api.setMask('normal')}>Live</button>
+        <button class="btn" class:active={mask === 'theme'} onclick={() => api.setMask('theme')} title="Hotkey: L">Тема</button>
+        <button class="btn danger" class:active={mask === 'black'} onclick={() => api.setMask('black')} title="Hotkey: X">Черно</button>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn subtle" onclick={() => api.clearLayer('text')}>Clear Text</button>
+        <button class="btn subtle" onclick={() => api.clearLayer('props')}>Clear Props</button>
+        <button class="btn subtle" onclick={() => api.clearLayer('all')}>Clear All</button>
+      </div>
+
+      <button class="btn" disabled={!canUndo} onclick={() => api.liveUndo()} title="Live Undo (Ctrl+Z)">
+        ↶ Undo
+      </button>
+
+      <button
+        class="btn subtle"
+        class:ok-active={usageTracking}
+        onclick={() => api.setUsageTracking(!usageTracking)}
+        title="Автоматично записване в songusage.sqlite"
+      >
+        ● Usage
+      </button>
+      <a class="btn subtle link-btn" href="/api/usage/export.csv" download="songusage.csv">CSV</a>
+
+      <button class="btn subtle" onclick={() => (qrOpen = true)}>QR Remote</button>
+
+      <div class="output-links">
+        <a href="/display" target="_blank">Display</a>
+        <a href="/stage" target="_blank">Stage</a>
+        <a href="/obs" target="_blank">OBS</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Macros Bar -->
+  <div class="macro-bar">
+    <span class="bar-label">МАКРОСИ</span>
+    {#each macros as m}
+      <button
+        class="macro-btn"
+        style="--mc: {m.color};"
+        onclick={() => api.runMacro(m.id)}
+      >
+        {m.name}
+      </button>
+    {/each}
+  </div>
+
+  <!-- Main 3-Column Workspace -->
+  <div class="workspace">
+    <!-- LEFT: Library -->
+    <section class="panel library-panel">
+      <div class="tabs">
+        <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')}>Песни</button>
+        <button class:active={tab === 'bibles'} onclick={() => (tab = 'bibles')}>Библия</button>
+        <button class:active={tab === 'custom'} onclick={() => (tab = 'custom')}>Слайдове</button>
+        <button class:active={tab === 'media'} onclick={() => (tab = 'media')}>mpv</button>
+      </div>
+
+      {#if tab === 'songs'}
+        <div class="panel-pad">
+          <input
+            class="input"
+            type="search"
+            placeholder="Търси песен по заглавие или текст…"
+            bind:value={songQuery}
+            oninput={onSongSearchInput}
+          />
+        </div>
+        <div class="list">
+          {#each songs as s (s.id)}
+            <div class="list-row">
+              <button
+                class="row-main"
+                onclick={() => openSong(s.id, false)}
+                ondblclick={() => openSong(s.id, true)}
+              >
+                <div class="row-title">{s.title}</div>
+                <div class="row-sub">{s.snippet || s.authors}</div>
+              </button>
+              <button class="icon-btn" title="Добави в службата" onclick={() => addSongToService(s.id)}>+</button>
+            </div>
+          {/each}
+        </div>
+      {:else if tab === 'bibles'}
+        <div class="panel-pad col-gap">
+          <select class="input" bind:value={selectedBible}>
+            {#each bibles as b}
+              <option value={b.id}>{b.name} ({b.verse_count})</option>
+            {/each}
+          </select>
+          <div class="row-gap">
+            <input
+              class="input"
+              placeholder="напр. Йоан 3:16-18 или дума…"
+              bind:value={bibleInput}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') lookupBible(e.shiftKey);
+              }}
+            />
+            <button class="btn primary" onclick={() => lookupBible(false)}>Търси</button>
+            <button class="btn" title="Направо на живо" onclick={() => lookupBible(true)}>Live</button>
+            <button class="icon-btn" title="Добави в службата" onclick={addBibleToService}>+</button>
+          </div>
+          {#if bibleStatus}
+            <div class="hint">{bibleStatus}</div>
+          {/if}
+
+          {#if recentPassages.length > 0}
+            <div class="sub-label">СКОРОШНИ ПАСАЖИ</div>
+            <div class="chip-wrap">
+              {#each recentPassages as rp}
+                <button
+                  class="chip"
+                  onclick={() => openRecentPassage(rp, false)}
+                  ondblclick={() => openRecentPassage(rp, true)}
+                >
+                  {rp.reference}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+
+        {#if bibleTextResults.length > 0}
+          <div class="list">
+            {#each bibleTextResults as hit}
+              <div class="list-row">
+                <button
+                  class="row-main"
+                  onclick={() => openBibleHit(hit, false)}
+                  ondblclick={() => openBibleHit(hit, true)}
+                >
+                  <div class="row-title">{hit.verse_ref}</div>
+                  <div class="row-sub">{hit.text}</div>
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      {:else if tab === 'custom'}
+        <div class="panel-pad row-gap">
+          <button class="btn primary full" onclick={() => (showNewCustom = !showNewCustom)}>
+            {showNewCustom ? 'Затвори' : '+ Нов слайд'}
+          </button>
+        </div>
+        {#if showNewCustom}
+          <div class="panel-pad col-gap">
+            <input class="input" placeholder="Заглавие" bind:value={newCustomTitle} />
+            <textarea
+              class="input"
+              rows="5"
+              placeholder="Текст на слайда (празен ред разделя слайдовете)"
+              bind:value={newCustomText}
+            ></textarea>
+            <button class="btn primary" onclick={createCustomSlide}>Запази</button>
+          </div>
+        {/if}
+        <div class="list">
+          {#each customList as c (c.id)}
+            <div class="list-row">
+              <button
+                class="row-main"
+                onclick={() => openCustom(c.id, false)}
+                ondblclick={() => openCustom(c.id, true)}
+              >
+                <div class="row-title">{c.title}</div>
+                <div class="row-sub">{c.slide_count} слайд(а)</div>
+              </button>
+              <button class="icon-btn" onclick={() => addCustomToService(c.id)}>+</button>
+            </div>
+          {/each}
+        </div>
+      {:else if tab === 'media'}
+        <div class="panel-pad col-gap">
+          <div class="hint">
+            mpv статус: <strong>{mpv?.available ? 'Наличен' : 'Не е инсталиран в PATH'}</strong>
+            {#if mpv?.playing} · {mpv.paused ? 'На пауза' : 'Възпроизвежда'}{/if}
+          </div>
+          <input
+            class="input"
+            placeholder="Път до аудио/видео файл…"
+            bind:value={mpvPath}
+          />
+          <div class="row-gap">
+            <label class="check"><input type="checkbox" bind:checked={mpvAudioOnly} /> Само аудио</label>
+            <label class="check"><input type="checkbox" bind:checked={mpvLoop} /> Повторение</label>
+          </div>
+          <div class="row-gap wrap">
+            <button class="btn primary" onclick={() => api.mpvPlay(mpvPath, mpvLoop, mpvAudioOnly)}>▶ Пусни</button>
+            <button class="btn" onclick={() => api.mpvTogglePause()}>⏯ Пауза</button>
+            <button class="btn" onclick={() => api.mpvSeek(-10)}>-10s</button>
+            <button class="btn" onclick={() => api.mpvSeek(10)}>+10s</button>
+            <button class="btn" onclick={() => api.mpvFadeOut(1500)}>Fade Out (1.5s)</button>
+            <button class="btn danger" onclick={() => api.mpvStop()}>■ Стоп</button>
+          </div>
+          <label class="col-gap">
+            <span class="sub-label">Звук: {Math.round(mpv?.volume ?? 100)}%</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={mpv?.volume ?? 100}
+              oninput={(e) => api.mpvVolume(Number(e.target.value))}
+            />
+          </label>
+        </div>
+      {/if}
+    </section>
+
+    <!-- CENTER: Preview & Live -->
+    <section class="center-col">
+      <!-- PREVIEW -->
+      <div class="panel deck-panel">
+        <div class="deck-head preview-head">
+          <div>
+            <span class="deck-badge amber">ПРЕГЛЕД</span>
+            <strong>{preview?.item?.title || 'Няма избран елемент'}</strong>
+          </div>
+          <div class="row-gap">
+            {#if preview?.item}
+              <button class="btn subtle" onclick={() => api.serviceAdd(preview.item)}>+ Служба</button>
+              <button class="btn primary" onclick={() => api.previewToLive()}>На живо →</button>
+            {/if}
+          </div>
+        </div>
+        <div class="slides-grid">
+          {#if preview?.item}
+            {#each preview.item.slides as sl, idx}
+              <button
+                class="slide-card"
+                class:selected={preview.slide_index === idx}
+                onclick={() => api.setPreviewSlide(idx)}
+                ondblclick={() => api.setLive(preview.item, idx)}
+              >
+                <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+                <span class="slide-preview-text">{sl.text}</span>
+              </button>
+            {/each}
+          {:else}
+            <div class="empty-hint">Кликни върху песен, пасаж или слайд за преглед.</div>
+          {/if}
+        </div>
+      </div>
+
+      <!-- LIVE -->
+      <div class="panel deck-panel live-panel">
+        <div class="deck-head live-head">
+          <div>
+            <span class="deck-badge red">НА ЖИВО</span>
+            <strong>{live?.item?.title || 'Празен екран'}</strong>
+          </div>
+          <div class="row-gap">
+            <button class="btn" onclick={() => api.livePrev()}>← Предишен</button>
+            <button class="btn primary" onclick={() => api.liveNext()}>Следващ →</button>
+          </div>
+        </div>
+
+        <!-- Section Hotkey Pills -->
+        {#if live?.item?.slides?.length}
+          <div class="pills-bar">
+            {#each live.item.slides as sl, idx}
+              <button
+                class="hotkey-pill"
+                class:active={live.slide_index === idx}
+                style="--pc: {sectionColor(sl.section_type)};"
+                onclick={() => api.liveSelectSlide(idx)}
+              >
+                {sl.tag}
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="slides-grid">
+          {#if live?.item}
+            {#each live.item.slides as sl, idx}
+              <div class="slide-card live-card" class:selected={live.slide_index === idx}>
+                <button class="slide-card-btn" onclick={() => api.liveSelectSlide(idx)}>
+                  <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+                  <span class="slide-preview-text">{sl.text}</span>
+                </button>
+                {#if live.item.kind === 'song' && sl.openlp_key}
+                  <button
+                    class="edit-mini"
+                    title="Бърза редакция (записва в songs.sqlite)"
+                    onclick={() => openQuickEdit(live.item, sl)}
+                  >
+                    ✎
+                  </button>
+                {/if}
+              </div>
+            {/each}
+          {:else}
+            <div class="empty-hint">Използвай ← / → (при Библия преминава автоматично към следващ стих).</div>
+          {/if}
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Service Order + Stage/Props -->
+    <section class="right-col">
+      <div class="panel service-panel">
+        <div class="deck-head">
+          <strong>Служба ({service.length})</strong>
+          {#if service.length > 0}
+            <button class="btn subtle" onclick={() => api.serviceClear()}>Изчисти</button>
+          {/if}
+        </div>
+        <div class="list">
+          {#each service as item, idx (item.id)}
+            <div class="service-row" class:active-service={activeServiceIdx === idx}>
+              <div class="service-top">
+                <button
+                  class="row-main"
+                  onclick={() => api.serviceSelect(idx, false)}
+                  ondblclick={() => api.serviceSelect(idx, true)}
+                >
+                  <div class="row-title">
+                    <span class="kind-dot {item.kind}"></span>
+                    {item.title}
+                  </div>
+                  {#if item.subtitle}
+                    <div class="row-sub">{item.subtitle}</div>
+                  {/if}
+                </button>
+                <div class="row-actions">
+                  <button class="icon-btn" disabled={idx === 0} onclick={() => api.serviceMove(idx, idx - 1)}>↑</button>
+                  <button class="icon-btn" disabled={idx === service.length - 1} onclick={() => api.serviceMove(idx, idx + 1)}>↓</button>
+                  <button class="icon-btn" onclick={() => api.serviceRemove(idx)}>×</button>
+                </div>
+              </div>
+              <input
+                class="note-input"
+                placeholder="Бележка за оператора…"
+                value={item.notes}
+                onchange={(e) => api.serviceNotes(idx, e.target.value)}
+              />
+            </div>
+          {/each}
+          {#if service.length === 0}
+            <div class="empty-hint">Добави песни и пасажи с бутона „+“.</div>
+          {/if}
+        </div>
+      </div>
+
+      <!-- Stage, Props & Background Controls -->
+      <div class="panel stage-controls">
+        <div class="deck-head">
+          <strong>Сцена · Слоеве · Фон</strong>
+        </div>
+        <div class="panel-pad col-gap">
+          <div class="row-gap">
+            <input
+              class="input"
+              placeholder="Съобщение за /stage…"
+              bind:value={stageMsg}
+              onkeydown={(e) => e.key === 'Enter' && sendStageMessage()}
+            />
+            <button class="btn" onclick={sendStageMessage}>Изпрати</button>
+            <button class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</button>
+          </div>
+
+          <div class="row-gap wrap">
+            <input class="input num-in" type="number" min="1" max="180" bind:value={timerMinutes} />
+            <button class="btn" onclick={startStageTimer}>Таймер сцена</button>
+            <button class="btn subtle" onclick={clearStageTimer}>Стоп</button>
+            <button class="btn" class:active={stage?.show_chords} onclick={toggleStageChords}>Акорди</button>
+          </div>
+
+          <div class="row-gap wrap">
+            <input class="input num-in" type="number" min="1" max="90" bind:value={countdownMinutes} />
+            <button class="btn" onclick={startCountdown}>Отброяване</button>
+            <button class="btn subtle" onclick={clearCountdown}>Стоп</button>
+          </div>
+
+          <div class="row-gap">
+            <input
+              class="input"
+              placeholder="Известие на екрана (alert)…"
+              bind:value={alertInput}
+              onkeydown={(e) => e.key === 'Enter' && setAlert()}
+            />
+            <button class="btn" onclick={setAlert}>Покажи</button>
+            <button class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</button>
+          </div>
+
+          <div class="sub-label">ФОН И КОНТРАСТ (SCRIM)</div>
+          <div class="chip-wrap">
+            {#each bgPresets as preset}
+              <button class="chip" onclick={() => applyBgPreset(preset)}>{preset.name}</button>
+            {/each}
+          </div>
+          <label class="row-gap">
+            <span class="sub-label">Затъмняване: {Math.round((layers?.media?.dim ?? 0.25) * 100)}%</span>
+            <input
+              type="range"
+              min="0"
+              max="80"
+              value={Math.round((layers?.media?.dim ?? 0.25) * 100)}
+              oninput={updateDim}
+            />
+          </label>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- Omni-Search Command Palette (Ctrl+K) -->
+{#if omniOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop" onclick={() => (omniOpen = false)}>
+    <div class="modal omni-modal" onclick={(e) => e.stopPropagation()}>
+      <input
+        bind:this={omniInputEl}
+        class="input omni-input"
+        placeholder="Напиши „Йоан 3:16“, „1 Кор 13:4-7“ или име на песен… (Enter = Преглед, Shift+Enter = На живо)"
+        bind:value={omniQuery}
+        oninput={onOmniInput}
+        onkeydown={onOmniSubmit}
+      />
+      <div class="omni-list">
+        {#each omniSongs as s}
+          <button
+            class="omni-item"
+            onclick={() => { openSong(s.id, false); omniOpen = false; }}
+            ondblclick={() => { openSong(s.id, true); omniOpen = false; }}
+          >
+            <strong>{s.title}</strong>
+            <span>{s.snippet}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Quick Edit Modal -->
+{#if editModal}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop" onclick={() => (editModal = null)}>
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <h3>Бърза редакция — {editModal.tag}</h3>
+      <p class="hint">Промяната се записва директно в songs.sqlite и обновява екрана веднага.</p>
+      <textarea class="input" rows="7" bind:value={editModal.rawText}></textarea>
+      <div class="row-gap end">
+        <button class="btn subtle" onclick={() => (editModal = null)}>Отказ</button>
+        <button class="btn primary" onclick={saveQuickEdit}>Запази на живо</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- QR Connect Modal -->
+{#if qrOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop" onclick={() => (qrOpen = false)}>
+    <div class="modal qr-modal" onclick={(e) => e.stopPropagation()}>
+      <h3>Web Remote (QR)</h3>
+      <img src="/api/qr.svg" alt="QR Code" class="qr-img" />
+      {#if info?.urls?.control}
+        <code class="qr-url">{info.urls.control}</code>
+      {/if}
+      <button class="btn" onclick={() => (qrOpen = false)}>Затвори</button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .control-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.98rem;
+  }
+
+  .status-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--live);
+  }
+  .status-dot.online {
+    background: var(--ok);
+  }
+
+  .meta-badge {
+    font-size: 0.78rem;
+    color: var(--muted);
+    background: var(--panel-2);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-group {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .btn {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    transition: background 120ms, border-color 120ms;
+  }
+  .btn:hover:not(:disabled) {
+    background: #232d42;
+    border-color: #3a4a6b;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn.primary:hover {
+    background: #2563eb;
+  }
+  .btn.danger.active,
+  .btn.danger:hover {
+    background: var(--live);
+    border-color: var(--live);
+    color: #fff;
+  }
+  .btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn.ok-active {
+    border-color: var(--ok);
+    color: #34d399;
+  }
+  .btn.subtle {
+    color: var(--muted);
+  }
+  .btn.full {
+    width: 100%;
+  }
+  .link-btn {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .omni-btn {
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .omni-btn kbd {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 0.72rem;
+  }
+
+  .output-links {
+    display: inline-flex;
+    gap: 6px;
+    margin-left: 4px;
+  }
+  .output-links a {
+    color: var(--accent-2);
+    text-decoration: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: rgba(59, 130, 246, 0.12);
+  }
+  .output-links a:hover {
+    background: rgba(59, 130, 246, 0.24);
+  }
+
+  .macro-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    background: #0e131d;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .bar-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+  }
+  .macro-btn {
+    background: color-mix(in srgb, var(--mc) 20%, var(--panel-2));
+    border: 1px solid color-mix(in srgb, var(--mc) 55%, var(--border));
+    color: #fff;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .macro-btn:hover {
+    background: color-mix(in srgb, var(--mc) 38%, var(--panel-2));
+  }
+
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 320px 1fr 330px;
+    gap: 10px;
+    padding: 10px;
+    min-height: 0;
+  }
+
+  @media (max-width: 1020px) {
+    .control-shell {
+      height: auto;
+      min-height: 100vh;
+      overflow: auto;
+    }
+    .workspace {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+  }
+  .tabs button {
+    background: transparent;
+    border: none;
+    padding: 9px 4px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+  .tabs button.active {
+    color: #fff;
+    border-bottom-color: var(--accent);
+    background: rgba(59, 130, 246, 0.08);
+  }
+
+  .panel-pad {
+    padding: 10px;
+  }
+  .col-gap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .row-gap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .row-gap.wrap {
+    flex-wrap: wrap;
+  }
+  .row-gap.end {
+    justify-content: flex-end;
+  }
+
+  .input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 9px;
+    font-size: 0.86rem;
+    outline: none;
+  }
+  .input:focus {
+    border-color: var(--accent);
+  }
+  .num-in {
+    width: 68px;
+  }
+
+  .list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 6px 8px;
+  }
+
+  .list-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 7px;
+  }
+  .list-row:hover {
+    background: var(--panel-2);
+  }
+
+  .row-main {
+    flex: 1;
+    text-align: left;
+    background: transparent;
+    border: none;
+    padding: 7px 8px;
+    min-width: 0;
+  }
+  .row-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .row-sub {
+    font-size: 0.76rem;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 2px;
+  }
+
+  .icon-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    color: var(--muted);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .icon-btn:hover:not(:disabled) {
+    background: var(--bg);
+    border-color: var(--border);
+    color: #fff;
+  }
+
+  .center-col {
+    display: grid;
+    grid-template-rows: 1fr 1.25fr;
+    gap: 10px;
+    min-height: 0;
+  }
+
+  .right-col {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: 10px;
+    min-height: 0;
+  }
+
+  .deck-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.88rem;
+  }
+
+  .deck-badge {
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 5px;
+    margin-right: 6px;
+    letter-spacing: 0.06em;
+  }
+  .deck-badge.amber {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+  }
+  .deck-badge.red {
+    background: rgba(239, 68, 68, 0.22);
+    color: #f87171;
+  }
+
+  .live-panel {
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+
+  .pills-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    background: #101520;
+  }
+  .hotkey-pill {
+    background: color-mix(in srgb, var(--pc) 28%, var(--panel-2));
+    border: 1px solid color-mix(in srgb, var(--pc) 60%, var(--border));
+    color: #fff;
+    font-size: 0.76rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 6px;
+  }
+  .hotkey-pill.active {
+    background: var(--pc);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+  }
+
+  .slides-grid {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .slide-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    text-align: left;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    width: 100%;
+  }
+  .slide-card.selected {
+    border-color: var(--accent);
+    background: rgba(59, 130, 246, 0.14);
+  }
+  .slide-card.live-card.selected {
+    border-color: var(--live);
+    background: rgba(239, 68, 68, 0.16);
+  }
+  .slide-card.live-card {
+    padding: 4px 6px 4px 0;
+  }
+  .slide-card-btn {
+    flex: 1;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    text-align: left;
+    background: transparent;
+    border: none;
+    padding: 4px 6px 4px 10px;
+  }
+  .edit-mini {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    width: 26px;
+    height: 26px;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .edit-mini:hover {
+    color: #fff;
+    border-color: var(--accent);
+  }
+
+  .tag-pill {
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: #fff;
+    padding: 2px 7px;
+    border-radius: 5px;
+    flex-shrink: 0;
+  }
+  .slide-preview-text {
+    white-space: pre-wrap;
+    font-size: 0.85rem;
+    line-height: 1.35;
+    color: var(--text);
+  }
+
+  .service-row {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 6px 6px;
+    margin-bottom: 6px;
+  }
+  .service-row.active-service {
+    border-color: var(--live);
+  }
+  .service-top {
+    display: flex;
+    align-items: center;
+  }
+  .row-actions {
+    display: flex;
+    gap: 2px;
+  }
+  .note-input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-top: 1px dashed #222c40;
+    padding: 4px 8px 0;
+    font-size: 0.75rem;
+    color: #fbbf24;
+    outline: none;
+  }
+
+  .kind-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .kind-dot.song {
+    background: var(--verse);
+  }
+  .kind-dot.bible {
+    background: var(--ok);
+  }
+  .kind-dot.custom {
+    background: var(--bridge);
+  }
+
+  .sub-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  .chip-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .chip {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+  }
+  .chip:hover {
+    border-color: var(--accent);
+  }
+
+  .hint {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .empty-hint {
+    padding: 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.84rem;
+  }
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 16px;
+  }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    width: min(560px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .modal h3 {
+    margin: 0;
+  }
+  .omni-modal {
+    align-self: flex-start;
+    margin-top: 10vh;
+  }
+  .omni-input {
+    font-size: 1rem;
+    padding: 10px 12px;
+  }
+  .omni-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+  .omni-item {
+    text-align: left;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .omni-item:hover {
+    border-color: var(--accent);
+  }
+  .omni-item span {
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .qr-modal {
+    width: min(320px, 100%);
+    align-items: center;
+    text-align: center;
+  }
+  .qr-img {
+    width: 210px;
+    height: 210px;
+    border-radius: 8px;
+    background: #fff;
+    padding: 6px;
+  }
+  .qr-url {
+    font-size: 0.82rem;
+    color: var(--accent-2);
+    word-break: break-all;
+  }
+</style>

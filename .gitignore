@@ -1,0 +1,6 @@
+/target
+/web/node_modules
+/web/dist
+*.bak*
+.DS_Store
+openworship_state.json

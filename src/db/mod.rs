@@ -1,0 +1,58 @@
+pub mod bibles;
+pub mod custom;
+pub mod songs;
+pub mod usage;
+
+use std::path::{Path, PathBuf};
+
+use self::bibles::BibleStore;
+use self::custom::CustomStore;
+use self::songs::SongStore;
+use self::usage::UsageStore;
+
+pub struct Database {
+    pub data_dir: PathBuf,
+    pub songs: SongStore,
+    pub bibles: BibleStore,
+    pub custom: CustomStore,
+    pub usage: UsageStore,
+}
+
+impl Database {
+    pub fn open(data_dir: PathBuf) -> anyhow::Result<Self> {
+        let songs = SongStore::open(&data_dir.join("songs").join("songs.sqlite"))?;
+        let bibles = BibleStore::open(&data_dir.join("bibles"))?;
+        let custom = CustomStore::open(&data_dir.join("custom").join("custom.sqlite"))?;
+        let usage = UsageStore::open(&data_dir.join("songusage").join("songusage.sqlite"))?;
+
+        Ok(Self {
+            data_dir,
+            songs,
+            bibles,
+            custom,
+            usage,
+        })
+    }
+}
+
+/// Auto-detect OpenLP's Data directory on macOS, Windows, or Linux if `--data-dir` wasn't passed.
+pub fn detect_openlp_data_dir() -> PathBuf {
+    if let Some(data_local) = dirs::data_dir() {
+        // macOS: ~/Library/Application Support/openlp/Data
+        let mac = data_local.join("openlp").join("Data");
+        if mac.exists() {
+            return mac;
+        }
+        // Windows: %APPDATA%\openlp\data
+        let win = data_local.join("openlp").join("data");
+        if win.exists() {
+            return win;
+        }
+        // Linux: ~/.local/share/openlp
+        let linux = data_local.join("openlp");
+        if linux.exists() {
+            return linux;
+        }
+    }
+    Path::new("./data").to_path_buf()
+}

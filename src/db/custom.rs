@@ -1,0 +1,160 @@
+use anyhow::Result;
+use rusqlite::{Connection, OpenFlags, params};
+use std::path::{Path, PathBuf};
+
+use crate::model::{CustomSummary, SectionType, ServiceItem, ServiceItemKind, Slide};
+use crate::xml::{ParsedVerse, parse_openlp_xml, serialize_openlp_xml, strip_chords};
+
+pub struct CustomStore {
+    db_path: PathBuf,
+}
+
+impl CustomStore {
+    pub fn open(db_path: &Path) -> Result<Self> {
+        Ok(Self {
+            db_path: db_path.to_path_buf(),
+        })
+    }
+
+    fn open_conn(&self, read_only: bool) -> Result<Connection> {
+        let flags = if read_only {
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        };
+        if !read_only {
+            if let Some(parent) = self.db_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let conn = Connection::open_with_flags(&self.db_path, flags)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        if !read_only {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS custom_slide (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    title VARCHAR(255) NOT NULL,
+                    text TEXT NOT NULL,
+                    credits TEXT,
+                    theme_name VARCHAR(128)
+                );",
+            )?;
+        }
+        Ok(conn)
+    }
+
+    pub fn list(&self, query: &str) -> Result<Vec<CustomSummary>> {
+        if !self.db_path.exists() {
+            return Ok(Vec::new());
+        }
+        let conn = self.open_conn(true)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, title, text, credits, theme_name FROM custom_slide ORDER BY title COLLATE NOCASE",
+        )?;
+        let q = query.trim().to_lowercase();
+        let rows = stmt
+            .query_map([], |r| {
+                let id: i64 = r.get(0)?;
+                let title: String = r.get(1)?;
+                let text: String = r.get(2)?;
+                let credits: Option<String> = r.get(3)?;
+                let theme_name: Option<String> = r.get(4)?;
+                Ok((id, title, text, credits, theme_name))
+            })?
+            .filter_map(|r| r.ok())
+            .filter(|(_, title, text, _, _)| {
+                q.is_empty()
+                    || title.to_lowercase().contains(&q)
+                    || text.to_lowercase().contains(&q)
+            })
+            .map(|(id, title, text, credits, theme_name)| {
+                let slide_count = parse_openlp_xml(&text).len().max(1);
+                CustomSummary {
+                    id,
+                    title,
+                    credits: credits.filter(|c| !c.trim().is_empty()),
+                    theme_name: theme_name.filter(|t| !t.trim().is_empty()),
+                    slide_count,
+                }
+            })
+            .collect();
+        Ok(rows)
+    }
+
+    pub fn get_service_item(&self, id: i64) -> Result<Option<ServiceItem>> {
+        if !self.db_path.exists() {
+            return Ok(None);
+        }
+        let conn = self.open_conn(true)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, title, text, credits, theme_name FROM custom_slide WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let id: i64 = row.get(0)?;
+        let title: String = row.get(1)?;
+        let xml: String = row.get(2)?;
+        let credits: Option<String> = row.get(3)?;
+        let theme_name: Option<String> = row.get(4)?;
+
+        let footer = credits.clone().filter(|c| !c.trim().is_empty());
+        let parsed = parse_openlp_xml(&xml);
+        let slides: Vec<Slide> = parsed
+            .into_iter()
+            .enumerate()
+            .map(|(idx, v)| {
+                let clean = strip_chords(&v.raw_text);
+                Slide {
+                    id: format!("custom-{}-{}", id, idx),
+                    tag: format!("{}", idx + 1),
+                    openlp_key: Some(v.key()),
+                    section_type: SectionType::Custom,
+                    text: clean,
+                    raw_text: v.raw_text,
+                    footer: footer.clone(),
+                    verse_ref: None,
+                    bible_meta: None,
+                }
+            })
+            .collect();
+
+        Ok(Some(ServiceItem {
+            id: uuid::Uuid::new_v4().to_string(),
+            kind: ServiceItemKind::Custom,
+            title,
+            subtitle: footer,
+            slides,
+            notes: String::new(),
+            theme_name: theme_name.filter(|t| !t.trim().is_empty()),
+            source_id: Some(id),
+            authors: None,
+            copyright: None,
+            ccli_number: None,
+            media_path: None,
+            macro_id: None,
+        }))
+    }
+
+    pub fn create(&self, title: &str, slide_texts: &[String], credits: Option<&str>) -> Result<i64> {
+        let conn = self.open_conn(false)?;
+        let verses: Vec<ParsedVerse> = slide_texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ParsedVerse {
+                verse_type: "custom".to_string(),
+                label: (i + 1).to_string(),
+                raw_text: t.trim().to_string(),
+            })
+            .collect();
+        let xml = serialize_openlp_xml(&verses);
+        conn.execute(
+            "INSERT INTO custom_slide (title, text, credits, theme_name) VALUES (?1, ?2, ?3, '')",
+            params![title.trim(), xml, credits.unwrap_or("")],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+}

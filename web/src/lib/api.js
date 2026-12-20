@@ -1,0 +1,116 @@
+async function req(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts
+  });
+  if (!res.ok) {
+    const msg = await res.text().catch(() => res.statusText);
+    throw new Error(msg || `HTTP ${res.status}`);
+  }
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) return res.json();
+  return res.text();
+}
+
+export const api = {
+  info: () => req('/api/info'),
+  state: () => req('/api/state'),
+
+  // Songs
+  searchSongs: (q = '', limit = 80) =>
+    req(`/api/songs?q=${encodeURIComponent(q)}&limit=${limit}`),
+  getSong: (id) => req(`/api/songs/${id}`),
+  quickEditSong: (id, openlp_key, raw_text) =>
+    req(`/api/songs/${id}/quick-edit`, {
+      method: 'POST',
+      body: JSON.stringify({ openlp_key, raw_text })
+    }),
+
+  // Bibles
+  listBibles: () => req('/api/bibles'),
+  listBooks: (bibleId) => req(`/api/bibles/${encodeURIComponent(bibleId)}/books`),
+  lookupBibleRef: (bibleId, ref) =>
+    req(`/api/bibles/${encodeURIComponent(bibleId)}/lookup?ref=${encodeURIComponent(ref)}`),
+  lookupBibleByIds: (bibleId, book_id, chapter, start_verse, end_verse) => {
+    const qs = new URLSearchParams({ book_id: String(book_id), chapter: String(chapter) });
+    if (start_verse != null) qs.set('start_verse', String(start_verse));
+    if (end_verse != null) qs.set('end_verse', String(end_verse));
+    return req(`/api/bibles/${encodeURIComponent(bibleId)}/lookup?${qs.toString()}`);
+  },
+  searchBibleText: (bibleId, q, limit = 40) =>
+    req(`/api/bibles/${encodeURIComponent(bibleId)}/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+
+  // Custom
+  listCustom: (q = '') => req(`/api/custom?q=${encodeURIComponent(q)}`),
+  getCustom: (id) => req(`/api/custom/${id}`),
+  createCustom: (title, slides, credits = '') =>
+    req('/api/custom', {
+      method: 'POST',
+      body: JSON.stringify({ title, slides, credits })
+    }),
+
+  // Preview / Live / Layers
+  setPreview: (item, slide_index = 0) =>
+    req('/api/preview', { method: 'POST', body: JSON.stringify({ item, slide_index }) }),
+  setPreviewSlide: (index) => req(`/api/preview/slide/${index}`, { method: 'POST' }),
+  setLive: (item, slide_index = 0, service_index = null) =>
+    req('/api/live', {
+      method: 'POST',
+      body: JSON.stringify({ item, slide_index, service_index })
+    }),
+  previewToLive: () => req('/api/live/from-preview', { method: 'POST' }),
+  liveSelectSlide: (index) => req(`/api/live/slide/${index}`, { method: 'POST' }),
+  liveJumpTag: (tag) => req(`/api/live/tag/${encodeURIComponent(tag)}`, { method: 'POST' }),
+  liveNext: () => req('/api/live/next', { method: 'POST' }),
+  livePrev: () => req('/api/live/prev', { method: 'POST' }),
+  liveUndo: () => req('/api/live/undo', { method: 'POST' }),
+
+  setMask: (mode) => req('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode }) }),
+  clearLayer: (layer) => req(`/api/layers/clear/${layer}`, { method: 'POST' }),
+  updateMediaLayer: (media) =>
+    req('/api/layers/media', { method: 'PUT', body: JSON.stringify(media) }),
+  updateProps: (props) =>
+    req('/api/layers/props', { method: 'PUT', body: JSON.stringify(props) }),
+  updateStage: (stage) => req('/api/stage', { method: 'PUT', body: JSON.stringify(stage) }),
+
+  // Service
+  serviceAdd: (item) => req('/api/service/add', { method: 'POST', body: JSON.stringify(item) }),
+  serviceRemove: (index) => req(`/api/service/remove/${index}`, { method: 'POST' }),
+  serviceMove: (from, to) =>
+    req('/api/service/move', { method: 'POST', body: JSON.stringify({ from, to }) }),
+  serviceClear: () => req('/api/service/clear', { method: 'POST' }),
+  serviceSelect: (index, live = false) =>
+    req(`/api/service/${index}/select`, { method: 'POST', body: JSON.stringify({ live }) }),
+  serviceNotes: (index, notes) =>
+    req(`/api/service/${index}/notes`, { method: 'PUT', body: JSON.stringify({ notes }) }),
+
+  // Macros
+  runMacro: (id) => req(`/api/macros/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+
+  // mpv
+  mpvPlay: (path, loop_file = false, audio_only = false) =>
+    req('/api/mpv/play', {
+      method: 'POST',
+      body: JSON.stringify({ path, loop_file, audio_only })
+    }),
+  mpvTogglePause: () => req('/api/mpv/toggle-pause', { method: 'POST' }),
+  mpvStop: () => req('/api/mpv/stop', { method: 'POST' }),
+  mpvVolume: (volume) =>
+    req('/api/mpv/volume', { method: 'POST', body: JSON.stringify({ volume }) }),
+  mpvLoop: (loop_file) =>
+    req('/api/mpv/loop', { method: 'POST', body: JSON.stringify({ loop_file }) }),
+  mpvSeek: (seconds) =>
+    req('/api/mpv/seek', { method: 'POST', body: JSON.stringify({ seconds }) }),
+  mpvFadeOut: (duration_ms = 1500) =>
+    req('/api/mpv/fade-out', { method: 'POST', body: JSON.stringify({ duration_ms }) }),
+  mpvFadeIn: (duration_ms = 1500, target_volume = 100) =>
+    req('/api/mpv/fade-in', {
+      method: 'POST',
+      body: JSON.stringify({ duration_ms, target_volume })
+    }),
+
+  // Song usage
+  listUsage: () => req('/api/usage'),
+  setUsageTracking: (enabled) =>
+    req('/api/usage/tracking', { method: 'POST', body: JSON.stringify({ enabled }) })
+};
