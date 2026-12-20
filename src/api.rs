@@ -98,6 +98,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/usage", get(list_usage))
         .route("/api/usage/tracking", post(toggle_usage_tracking))
         .route("/api/usage/export.csv", get(export_usage_csv))
+        // File → Print Service
+        .route("/api/print/media-lengths", post(crate::print::media_lengths))
+        .route("/api/print/usage", post(crate::print::record_usage))
         // Planning Center Services sync
         .route("/api/pco/status", get(pco_status))
         .route("/api/pco/config", post(pco_save_config).delete(pco_clear_config))

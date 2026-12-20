@@ -36,5 +36,7 @@ export {
   mdiSkipNext,
   mdiBullhornOutline,
   mdiPlaylistEdit,
-  mdiCheck
+  mdiCheck,
+  mdiPrinterOutline,
+  mdiLanguageHtml5
 } from '@mdi/js';

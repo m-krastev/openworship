@@ -197,5 +197,10 @@ export const api = {
   getSettings: () => req('/api/settings'),
   saveSettings: (settings) =>
     req('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),
-  reindexSongs: () => req('/api/songs/reindex', { method: 'POST' })
+  reindexSongs: () => req('/api/songs/reindex', { method: 'POST' }),
+
+  // File → Print Service
+  printMediaLengths: (paths) =>
+    req('/api/print/media-lengths', { method: 'POST', body: JSON.stringify({ paths }) }),
+  printUsage: () => req('/api/print/usage', { method: 'POST' })
 };

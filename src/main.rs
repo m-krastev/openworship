@@ -12,6 +12,7 @@ mod model;
 mod mpv;
 mod osz;
 mod pco;
+mod print;
 mod state;
 mod web;
 mod webbible;

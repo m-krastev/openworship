@@ -532,6 +532,9 @@ pub struct AppSettings {
     pub alert_font_color: String,
     #[serde(default = "default_alert_size")]
     pub alert_font_size: u32,
+    /// File → Print Service options (OpenLP's Print Service dialog).
+    #[serde(default)]
+    pub print: crate::print::PrintSettings,
 }
 
 fn default_lang() -> String {
@@ -596,6 +599,7 @@ impl Default for AppSettings {
             alert_background_color: default_alert_bg(),
             alert_font_color: default_alert_fg(),
             alert_font_size: default_alert_size(),
+            print: Default::default(),
         }
     }
 }
