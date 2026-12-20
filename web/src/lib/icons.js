@@ -38,5 +38,7 @@ export {
   mdiPlaylistEdit,
   mdiCheck,
   mdiPrinterOutline,
-  mdiLanguageHtml5
+  mdiLanguageHtml5,
+  mdiImport,
+  mdiExport
 } from '@mdi/js';

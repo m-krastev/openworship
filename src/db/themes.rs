@@ -9,6 +9,8 @@ use crate::model::{OpenLpTheme, ThemeSummary};
 #[derive(Debug, Clone)]
 struct LoadedTheme {
     theme: OpenLpTheme,
+    /// The theme's folder inside `Data/themes` (its name can differ from the theme's in case).
+    dir: PathBuf,
     bg_path: Option<PathBuf>,
     thumb_path: Option<PathBuf>,
 }
@@ -75,8 +77,10 @@ impl ThemeStore {
             .map(|t| ThemeSummary {
                 name: t.theme.name.clone(),
                 background_type: t.theme.background_type.clone(),
-                thumb_url: t.thumb_path.as_ref().map(|_| {
-                    format!("/api/themes/{}/thumb", urlencoding_path(&t.theme.name))
+                // The file's age in the URL: a replaced theme (import, edit) gets a fresh
+                // picture even though the browser may keep the old one for a day.
+                thumb_url: t.thumb_path.as_ref().map(|p| {
+                    format!("/api/themes/{}/thumb?v={}", urlencoding_path(&t.theme.name), mtime_secs(p))
                 }),
                 bg_url: t.theme.bg_url.clone(),
                 background_color: t.theme.background_color.clone(),
@@ -98,6 +102,19 @@ impl ThemeStore {
             .by_name
             .get(&name.trim().to_lowercase())
             .and_then(|&idx| guard.themes[idx].thumb_path.clone())
+    }
+
+    /// The folder a theme lives in, as found on disk.
+    pub fn theme_dir(&self, name: &str) -> Option<PathBuf> {
+        let guard = self.cache.read().unwrap();
+        guard
+            .by_name
+            .get(&name.trim().to_lowercase())
+            .map(|&idx| guard.themes[idx].dir.clone())
+    }
+
+    pub fn themes_dir(&self) -> &Path {
+        &self.themes_dir
     }
 
     pub fn bg_path(&self, name: &str) -> Option<PathBuf> {
@@ -282,7 +299,7 @@ impl ThemeStore {
 }
 
 /// A theme name that is safe as a folder name inside `Data/themes`.
-fn sanitize_theme_name(name: &str) -> Result<String> {
+pub(crate) fn sanitize_theme_name(name: &str) -> Result<String> {
     let safe: String = name
         .trim()
         .chars()
@@ -362,7 +379,7 @@ fn load_theme_dir(themes_dir: &Path, dir: &Path) -> Option<LoadedTheme> {
 
     let bg_url = bg_path
         .as_ref()
-        .map(|_| format!("/api/themes/{}/bg", urlencoding_path(&name)));
+        .map(|p| format!("/api/themes/{}/bg?v={}", urlencoding_path(&name), mtime_secs(p)));
 
     let theme = OpenLpTheme {
         name,
@@ -417,6 +434,7 @@ fn load_theme_dir(themes_dir: &Path, dir: &Path) -> Option<LoadedTheme> {
 
     Some(LoadedTheme {
         theme,
+        dir: dir.to_path_buf(),
         bg_path,
         thumb_path,
     })
@@ -462,6 +480,15 @@ fn extract_bg_path(themes_dir: &Path, dir: &Path, v: &Value) -> Option<PathBuf> 
         }
     }
     None
+}
+
+fn mtime_secs(p: &Path) -> u64 {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn str_field(v: &Value, key: &str) -> Option<String> {

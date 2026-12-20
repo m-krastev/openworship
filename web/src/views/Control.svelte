@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import { api } from '../lib/api.js';
   import { mediaItem } from '../lib/items.js';
@@ -16,6 +16,7 @@
   import SongMaintenanceDialog from '../components/SongMaintenanceDialog.svelte';
   import DuplicateSongsDialog from '../components/DuplicateSongsDialog.svelte';
   import { mdiWrenchOutline } from '@mdi/js';
+  import ThemeTransfer from '../components/ThemeTransfer.svelte';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -64,6 +65,8 @@
   }
   let themeQuery = $state('');
   let selectedThemeName = $state(null);
+  let themeMulti = $state([]); // Ctrl/Shift-click selection in the Themes panel (for Export Theme)
+  let themeTransfer = $state(null); // .otz import / export (ThemeTransfer)
   let expandedService = $state({}); // item id -> true when its slides are shown (OpenLP expand/collapse)
   let itemThemeModal = $state(null); // { idx, title, theme }
   let screenPicker = $state(null); // { screens: [...], chosen, note }
@@ -586,6 +589,47 @@
     if (name) selectedThemeName = name;
   }
 
+  /** Themes panel click: plain = one theme, Ctrl/Cmd = add or remove, Shift = range. */
+  function clickTheme(e, name) {
+    if (e.ctrlKey || e.metaKey) {
+      const base = themeMulti.length ? themeMulti : selectedThemeName ? [selectedThemeName] : [];
+      themeMulti = base.includes(name) ? base.filter((n) => n !== name) : [...base, name];
+    } else if (e.shiftKey && selectedThemeName) {
+      const names = filteredThemes.map((th) => th.name);
+      const a = names.indexOf(selectedThemeName);
+      const b = names.indexOf(name);
+      if (a >= 0 && b >= 0) {
+        themeMulti = names.slice(Math.min(a, b), Math.max(a, b) + 1);
+        return; // the first clicked one stays the anchor
+      }
+    } else {
+      themeMulti = [];
+    }
+    selectedThemeName = name;
+  }
+
+  function exportSelectedThemes(name = null) {
+    openMenu = null;
+    const picked = themeMulti.length ? themeMulti : selectedThemeName ? [selectedThemeName] : [];
+    themeTransfer?.exportThemes(name && !picked.includes(name) ? [name] : picked);
+  }
+
+  function importThemeFiles() {
+    openMenu = null;
+    themeTransfer?.importThemes();
+  }
+
+  async function onThemesImported(name) {
+    themes = await api.listThemes();
+    if (name) {
+      selectedThemeName = name;
+      themeMulti = [];
+      themeQuery = '';
+      await tick();
+      document.querySelector('.themes-list .theme-row.selected')?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   async function duplicateSelectedTheme(name) {
     const newName = prompt(t('duplicate_theme_prompt'), `${name} ${t('copy_suffix')}`);
     if (!newName || !newName.trim()) return;
@@ -599,6 +643,11 @@
     const x = Math.min(e.clientX, window.innerWidth - 210);
     const y = Math.min(e.clientY, window.innerHeight - 220);
     ctxMenu = { x, y, kind, target };
+    // Menus differ in length: once drawn, lift a tall one so its last items stay on screen.
+    tick().then(() => {
+      const h = document.querySelector('.ctx-menu')?.offsetHeight ?? 0;
+      if (ctxMenu && ctxMenu.y + h > window.innerHeight - 8) ctxMenu.y = Math.max(8, window.innerHeight - h - 8);
+    });
   }
 
   async function saveServiceNoteModal() {
@@ -1231,6 +1280,8 @@
             <button onclick={exportServiceJson}>{t('save_service_json')}</button>
             <div class="sep"></div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
+            <button onclick={importThemeFiles}>{t('import_theme')}</button>
+            <button onclick={() => exportSelectedThemes()}>{t('export_theme')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
             <div class="sep"></div>
             <button onclick={openPrint}>{t('print_service')} {#if keysOf('print_service')}<span class="kbd">{keysOf('print_service')}</span>{/if}</button>
@@ -2081,6 +2132,18 @@
             >
               <Icon path={icons.mdiStarOutline} size={15} />
             </button>
+            <span class="tool-sep" aria-hidden="true"></span>
+            <button class="icon-btn" title={t('import_theme_tip')} onclick={importThemeFiles}>
+              <Icon path={icons.mdiImport} size={15} />
+            </button>
+            <button
+              class="icon-btn"
+              title={t('export_theme_tip')}
+              disabled={!selectedThemeName && !themeMulti.length}
+              onclick={() => exportSelectedThemes()}
+            >
+              <Icon path={icons.mdiExport} size={15} />
+            </button>
           </div>
         </div>
         <div class="panel-pad" style="padding-bottom: 4px;">
@@ -2095,14 +2158,14 @@
           {#each filteredThemes as th (th.name)}
             <button
               class="theme-row"
-              class:selected={selectedThemeName === th.name}
+              class:selected={themeMulti.length ? themeMulti.includes(th.name) : selectedThemeName === th.name}
               class:is-default={defaultTheme === th.name}
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'theme', name: th.name })}
               ondragend={endDrag}
-              onclick={() => (selectedThemeName = th.name)}
+              onclick={(e) => clickTheme(e, th.name)}
               ondblclick={() => openThemeEditor(th.name)}
-              oncontextmenu={(e) => { selectedThemeName = th.name; openContextMenu(e, 'theme', th); }}
+              oncontextmenu={(e) => { if (!themeMulti.includes(th.name)) themeMulti = []; selectedThemeName = th.name; openContextMenu(e, 'theme', th); }}
               title={t('theme_row_hint')}
             >
               {#if th.thumb_url}
@@ -2387,6 +2450,8 @@
 <!-- Song Maintenance and Find Duplicate Songs (OpenLP Tools / Songs toolbar) -->
 <SongMaintenanceDialog open={songMaintOpen} {lang} onClose={() => (songMaintOpen = false)} onChanged={refreshSongs} />
 <DuplicateSongsDialog open={duplicatesOpen} {lang} onClose={() => (duplicatesOpen = false)} onChanged={refreshSongs} />
+<!-- OpenLP theme files (.otz): import / export, with its questions and result toasts -->
+<ThemeTransfer bind:this={themeTransfer} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
 
 <!-- Visual Theme Editor Modal -->
 <ThemeEditorModal
@@ -2451,6 +2516,9 @@
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; openThemeEditor(th.name); }}>{t('edit_theme')}…</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(th.name); }}>{t('duplicate_theme')}…</button>
       <button onclick={() => { ctxMenu = null; openThemeEditor(null); }}>{t('new_theme')}…</button>
+      <div class="sep"></div>
+      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; exportSelectedThemes(th.name); }}>{t('export_theme')}{themeMulti.length > 1 && themeMulti.includes(ctxMenu.target.name) ? ` (${themeMulti.length})` : ''}</button>
+      <button onclick={() => { ctxMenu = null; importThemeFiles(); }}>{t('import_theme')}</button>
     {/if}
   </div>
 {/if}
@@ -3045,6 +3113,23 @@
   .icon-btn:disabled {
     opacity: 0.35;
     cursor: not-allowed;
+  }
+  .tool-sep {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background: var(--border);
+  }
+  /* Six tools (OpenLP's Theme Manager toolbar) fit beside the title in the 300px column. */
+  .themes-panel .deck-head strong {
+    white-space: nowrap;
+  }
+  .themes-panel .deck-head .row-gap {
+    gap: 2px;
+  }
+  .themes-panel .deck-head .icon-btn {
+    width: 24px;
+    height: 24px;
   }
   .icon-btn.active-ico {
     background: rgba(59, 130, 246, 0.25);

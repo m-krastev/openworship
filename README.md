@@ -86,6 +86,14 @@ can't change the projector. Letter keys are matched by position when the layout 
   text) or turn downloading off.
 - **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
 - **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
+  **Import / Export Theme** (Themes panel toolbar, right-click menu, File menu) reads and writes OpenLP `.otz` files.
+  Export writes the zip OpenLP 3 writes (the theme folder, stored, as `<name>/<file>`); Ctrl/Shift-click selects
+  several themes and each downloads as its own `.otz`. Import takes several files at once (the system file dialog on
+  the computer running OpenWorship, the browser's chooser elsewhere), OpenLP 3 (`.json`) and OpenLP 2 (`.xml`, converted
+  like OpenLP does) themes. A theme that already exists is asked about: Replace, Import as new (another name) or Skip;
+  a replaced theme is moved to `openworship_replaced_themes/` in the Data folder, not deleted. Imported themes go into
+  OpenLP's `themes/` folder with a preview and thumbnail (the background; OpenLP adds sample text when it redraws one),
+  and the background path is pointed at the new folder. Zips that try to write outside the theme folder are refused.
 - **Alerts**: OpenLP's saved alerts (`alerts.sqlite`), `<>` parameter, location, colours and auto-hide timeout.
 - **Song audio**: a song's linked audio in OpenLP (e.g. an instrumental track) plays when the song goes live and stops when another item does; play/pause/stop in the Live panel and on the phone; Settings → General → start it paused, like OpenLP.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
@@ -99,4 +107,4 @@ can't change the projector. Letter keys are matched by position when the layout 
   like OpenLP.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 
-Not yet: Images and Presentations tabs, OpenLP 2.x XML themes, OpenLP 2 (`.osd`) service files.
+Not yet: Images and Presentations tabs, OpenLP 2.x XML themes already in the themes folder (OpenLP converts those itself at start-up; `.otz` imports are converted), OpenLP 2 (`.osd`) service files.
