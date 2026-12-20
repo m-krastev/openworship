@@ -62,6 +62,14 @@ Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt hel
 ## OpenLP compatibility
 - **Songs**: search by entire song, title, lyrics, author, songbook (`Песнарка 12` or `12`), topic, CCLI, copyright, theme.
   Saving keeps author roles, songbooks, topics, verse `lang` and OpenLP's exact lyrics XML (an unchanged save is byte-identical).
+- **Song Maintenance** (Tools → Song Maintenance…, or the wrench in the Songs toolbar): authors (first, last and display name),
+  topics and song books (name, publisher) with how many songs use each. Add, edit, and delete entries no song uses.
+  If an edit makes an entry identical to an existing one, OpenWorship offers to merge them like OpenLP: the songs move
+  to the existing entry (author roles and song book numbers are kept) and the edited one is removed.
+- **Find Duplicate Songs** (Tools): OpenLP's duplicate search (its `songcompare` lyrics comparison, same results),
+  run on the server with a progress bar, then each group of likely duplicates side by side to remove songs or keep
+  them all. Deleting a song removes its author/topic/song book links and audio entries in `songs.sqlite`; the audio
+  files themselves stay on disk.
 - **Bibles**: OpenLP references (`Йоан 3:16-18,20`, `Йоан 3:36-4:2`, `Псалм 23-24`, `Ис 9:6`) or word search in one box,
   a Second version shown side by side, and "Keep results" (OpenLP's lock) to build a list from several searches. OpenLP web Bibles
   (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the

@@ -11,6 +11,9 @@ use crate::model::{
 use crate::xml::{ParsedVerse, build_song_slides, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
 use std::collections::HashMap;
 
+mod compare;
+pub mod maintenance;
+
 pub struct SongStore {
     db_path: PathBuf,
     arrangements_path: PathBuf,
