@@ -88,6 +88,8 @@ export const api = {
 
   // Service
   serviceAdd: (item) => req('/api/service/add', { method: 'POST', body: JSON.stringify(item) }),
+  serviceInsert: (index, item) =>
+    req('/api/service/insert', { method: 'POST', body: JSON.stringify({ index, item }) }),
   serviceRemove: (index) => req(`/api/service/remove/${index}`, { method: 'POST' }),
   serviceMove: (from, to) =>
     req('/api/service/move', { method: 'POST', body: JSON.stringify({ from, to }) }),
@@ -96,6 +98,11 @@ export const api = {
     req(`/api/service/${index}/select`, { method: 'POST', body: JSON.stringify({ live }) }),
   serviceNotes: (index, notes) =>
     req(`/api/service/${index}/notes`, { method: 'PUT', body: JSON.stringify({ notes }) }),
+  applyItemTheme: (target, theme_name, service_index = null) =>
+    req('/api/item/theme', {
+      method: 'POST',
+      body: JSON.stringify({ target, theme_name, service_index })
+    }),
 
   // Macros
   runMacro: (id) => req(`/api/macros/${encodeURIComponent(id)}/run`, { method: 'POST' }),

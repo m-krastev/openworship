@@ -60,11 +60,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/stage", put(update_stage))
         // Service playlist
         .route("/api/service/add", post(service_add))
+        .route("/api/service/insert", post(service_insert))
         .route("/api/service/remove/{index}", post(service_remove))
         .route("/api/service/move", post(service_move))
         .route("/api/service/clear", post(service_clear))
         .route("/api/service/{index}/select", post(service_select))
         .route("/api/service/{index}/notes", put(service_notes))
+        .route("/api/item/theme", post(apply_item_theme))
         // Macros
         .route("/api/macros/{id}/run", post(run_macro))
         // mpv media controller
@@ -562,6 +564,33 @@ async fn service_add(
     Json(item): Json<ServiceItem>,
 ) -> Json<AppSnapshot> {
     Json(state.service_add(item))
+}
+
+#[derive(Deserialize)]
+struct ServiceInsertReq {
+    index: usize,
+    item: ServiceItem,
+}
+
+async fn service_insert(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ServiceInsertReq>,
+) -> Json<AppSnapshot> {
+    Json(state.service_insert(req.index, req.item))
+}
+
+#[derive(Deserialize)]
+struct ItemThemeReq {
+    target: String,
+    service_index: Option<usize>,
+    theme_name: Option<String>,
+}
+
+async fn apply_item_theme(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ItemThemeReq>,
+) -> Json<AppSnapshot> {
+    Json(state.apply_theme_to_target(&req.target, req.service_index, req.theme_name))
 }
 
 async fn service_remove(

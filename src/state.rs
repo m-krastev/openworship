@@ -599,6 +599,50 @@ impl AppState {
         self.commit(&mut st)
     }
 
+    pub fn service_insert(&self, index: usize, item: ServiceItem) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        Self::record_recent_passage(&mut st, &item);
+        let pos = index.min(st.service.len());
+        st.service.insert(pos, item);
+        if let Some(active) = st.active_service_index {
+            if pos <= active {
+                st.active_service_index = Some(active + 1);
+            }
+        }
+        self.commit(&mut st)
+    }
+
+    pub fn apply_theme_to_target(
+        &self,
+        target: &str,
+        service_index: Option<usize>,
+        theme_name: Option<String>,
+    ) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        let cleaned = theme_name.filter(|s| !s.trim().is_empty());
+        match target {
+            "live" => {
+                if let Some(ref mut item) = st.layers.slide.item {
+                    item.theme_name = cleaned;
+                }
+            }
+            "preview" => {
+                if let Some(ref mut item) = st.preview.item {
+                    item.theme_name = cleaned;
+                }
+            }
+            "service" => {
+                if let Some(idx) = service_index {
+                    if let Some(item) = st.service.get_mut(idx) {
+                        item.theme_name = cleaned;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.commit(&mut st)
+    }
+
     pub fn service_remove(&self, index: usize) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         if index < st.service.len() {

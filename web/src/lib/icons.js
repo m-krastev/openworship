@@ -22,5 +22,8 @@ export {
   mdiTextBoxOutline,
   mdiFilmstrip,
   mdiPlaylistPlay,
-  mdiMagnify
+  mdiMagnify,
+  mdiFilePlusOutline,
+  mdiFolderOpenOutline,
+  mdiContentSaveOutline
 } from '@mdi/js';

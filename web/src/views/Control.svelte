@@ -21,6 +21,11 @@
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
+  let selectedServiceIdx = $state(null);
+
+  // Drag-and-drop state (songs, custom slides, bible hits, recent passages, service rows, themes)
+  let dragPayload = $state(null); // { type: 'song'|'custom'|'bible_recent'|'bible_hit'|'service'|'theme', ... }
+  let dropTarget = $state(null); // 'preview' | 'live' | 'service' | 'service-row-<idx>'
 
   // Library state
   let tab = $state('songs'); // songs | bibles | custom | media
@@ -273,6 +278,98 @@
     if (!newName || !newName.trim()) return;
     await api.duplicateTheme(name, newName.trim());
     themes = await api.listThemes();
+  }
+
+  // --- Drag-and-Drop Helpers ---
+  function startDrag(e, payload) {
+    dragPayload = payload;
+    try {
+      e.dataTransfer.effectAllowed = 'copyMove';
+      e.dataTransfer.setData('application/x-openworship', JSON.stringify(payload));
+    } catch {
+      // ignore
+    }
+  }
+
+  function endDrag() {
+    dragPayload = null;
+    dropTarget = null;
+  }
+
+  function allowDrop(e, zone) {
+    if (!dragPayload) return;
+    e.preventDefault();
+    dropTarget = zone;
+  }
+
+  async function resolveDraggedItem(payload) {
+    if (!payload) return null;
+    if (payload.type === 'song') return await api.getSong(payload.id);
+    if (payload.type === 'custom') return await api.getCustom(payload.id);
+    if (payload.type === 'bible_recent') {
+      const r = payload.rec;
+      return await api.lookupBibleByIds(r.bible_id, r.book_id, r.chapter, r.start_verse, r.end_verse);
+    }
+    if (payload.type === 'bible_hit') {
+      const m = payload.meta;
+      return await api.lookupBibleByIds(m.bible_id, m.book_id, m.chapter, m.verse, m.verse);
+    }
+    if (payload.type === 'service') return service[payload.index] || null;
+    return null;
+  }
+
+  async function handleDropPreview(e) {
+    e.preventDefault();
+    const p = dragPayload;
+    endDrag();
+    if (!p) return;
+    if (p.type === 'theme') {
+      await api.applyItemTheme('preview', p.name);
+      return;
+    }
+    const item = await resolveDraggedItem(p);
+    if (item) await api.setPreview(item, 0);
+  }
+
+  async function handleDropLive(e) {
+    e.preventDefault();
+    const p = dragPayload;
+    endDrag();
+    if (!p) return;
+    if (p.type === 'theme') {
+      await api.applyItemTheme('live', p.name);
+      return;
+    }
+    if (p.type === 'service') {
+      await api.serviceSelect(p.index, true);
+      return;
+    }
+    const item = await resolveDraggedItem(p);
+    if (item) await api.setLive(item, 0);
+  }
+
+  async function handleDropService(e, insertAt = null) {
+    e.preventDefault();
+    e.stopPropagation();
+    const p = dragPayload;
+    endDrag();
+    if (!p) return;
+    if (p.type === 'theme') {
+      if (insertAt != null) await api.applyItemTheme('service', p.name, insertAt);
+      return;
+    }
+    if (p.type === 'service') {
+      const target = insertAt != null ? insertAt : service.length - 1;
+      if (p.index !== target && target >= 0 && target < service.length) {
+        await api.serviceMove(p.index, target);
+        selectedServiceIdx = target;
+      }
+      return;
+    }
+    const item = await resolveDraggedItem(p);
+    if (!item) return;
+    if (insertAt != null) await api.serviceInsert(insertAt, item);
+    else await api.serviceAdd(item);
   }
 
   async function lookupBible(goLive = false) {
@@ -713,7 +810,12 @@
         </div>
         <div class="list">
           {#each songs as s (s.id)}
-            <div class="list-row">
+            <div
+              class="list-row"
+              draggable="true"
+              ondragstart={(e) => startDrag(e, { type: 'song', id: s.id })}
+              ondragend={endDrag}
+            >
               <button
                 class="row-main"
                 onclick={() => openSong(s.id, false)}
@@ -764,6 +866,9 @@
               {#each recentPassages as rp}
                 <button
                   class="chip"
+                  draggable="true"
+                  ondragstart={(e) => startDrag(e, { type: 'bible_recent', rec: rp })}
+                  ondragend={endDrag}
                   onclick={() => openRecentPassage(rp, false)}
                   ondblclick={() => openRecentPassage(rp, true)}
                 >
@@ -777,7 +882,12 @@
         {#if bibleTextResults.length > 0}
           <div class="list">
             {#each bibleTextResults as hit}
-              <div class="list-row">
+              <div
+                class="list-row"
+                draggable="true"
+                ondragstart={(e) => startDrag(e, { type: 'bible_hit', meta: hit.bible_meta })}
+                ondragend={endDrag}
+              >
                 <button
                   class="row-main"
                   onclick={() => openBibleHit(hit, false)}
@@ -810,7 +920,12 @@
         {/if}
         <div class="list">
           {#each customList as c (c.id)}
-            <div class="list-row">
+            <div
+              class="list-row"
+              draggable="true"
+              ondragstart={(e) => startDrag(e, { type: 'custom', id: c.id })}
+              ondragend={endDrag}
+            >
               <button
                 class="row-main"
                 onclick={() => openCustom(c.id, false)}
@@ -861,9 +976,16 @@
     </section>
     {/if}
 
-    <!-- CENTER-LEFT: Preview (OpenLP style: slides top, toolbar mid, 16:9 visual canvas bottom) -->
+    <!-- CENTER-LEFT: Preview (drop target for songs/bibles/custom/themes) -->
     {#if showPreview}
-    <section class="panel deck-panel">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <section
+      class="panel deck-panel"
+      class:drop-active={dropTarget === 'preview'}
+      ondragover={(e) => allowDrop(e, 'preview')}
+      ondragleave={() => { if (dropTarget === 'preview') dropTarget = null; }}
+      ondrop={handleDropPreview}
+    >
       <div class="deck-head preview-head">
         <div>
           <span class="deck-badge amber">ПРЕГЛЕД</span>
@@ -896,6 +1018,12 @@
         <div class="row-gap">
           <button
             class="icon-btn"
+            title="Първи слайд"
+            disabled={!preview?.item || (preview?.slide_index ?? 0) <= 0}
+            onclick={() => api.setPreviewSlide(0)}
+          ><Icon path={icons.mdiArrowCollapseUp} size={16} /></button>
+          <button
+            class="icon-btn"
             title="Предишен слайд"
             disabled={!preview?.item || (preview?.slide_index ?? 0) <= 0}
             onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) - 1)}
@@ -906,8 +1034,14 @@
             disabled={!preview?.item || (preview?.slide_index ?? 0) >= (preview?.item?.slides?.length ?? 1) - 1}
             onclick={() => api.setPreviewSlide((preview?.slide_index ?? 0) + 1)}
           ><Icon path={icons.mdiArrowDown} size={16} /></button>
+          <button
+            class="icon-btn"
+            title="Последен слайд"
+            disabled={!preview?.item || (preview?.slide_index ?? 0) >= (preview?.item?.slides?.length ?? 1) - 1}
+            onclick={() => api.setPreviewSlide((preview?.item?.slides?.length ?? 1) - 1)}
+          ><Icon path={icons.mdiArrowCollapseDown} size={16} /></button>
           {#if preview?.item}
-            <button class="icon-btn" title="На живо" onclick={() => api.previewToLive()}>
+            <button class="icon-btn" title="Изпрати на живо" onclick={() => api.previewToLive()}>
               <Icon path={icons.mdiMonitor} size={16} />
             </button>
             <button class="icon-btn" title="Добави в службата" onclick={() => api.serviceAdd(preview.item)}>
@@ -936,9 +1070,16 @@
     </section>
     {/if}
 
-    <!-- CENTER-RIGHT: Live (OpenLP style: pills + slides top, toolbar mid, 16:9 live mirror bottom) -->
+    <!-- CENTER-RIGHT: Live (drop target for songs/bibles/custom/service/themes) -->
     {#if showLive}
-    <section class="panel deck-panel live-panel">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <section
+      class="panel deck-panel live-panel"
+      class:drop-active={dropTarget === 'live'}
+      ondragover={(e) => allowDrop(e, 'live')}
+      ondragleave={() => { if (dropTarget === 'live') dropTarget = null; }}
+      ondrop={handleDropLive}
+    >
       <div class="deck-head live-head">
         <div>
           <span class="deck-badge red">НА ЖИВО</span>
@@ -1060,33 +1201,56 @@
       style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'};"
     >
       {#if showService}
-      <div class="panel service-panel">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="panel service-panel"
+        class:drop-active={dropTarget === 'service'}
+        ondragover={(e) => allowDrop(e, 'service')}
+        ondragleave={() => { if (dropTarget === 'service') dropTarget = null; }}
+        ondrop={(e) => handleDropService(e, null)}
+      >
         <div class="deck-head">
           <strong>Служба ({service.length})</strong>
           <div class="row-gap">
+            <button class="icon-btn" title="Нова служба" onclick={() => api.serviceClear()}>
+              <Icon path={icons.mdiFilePlusOutline} size={15} />
+            </button>
+            <button class="icon-btn" title="Отвори служба…" onclick={triggerImportService}>
+              <Icon path={icons.mdiFolderOpenOutline} size={15} />
+            </button>
+            <button class="icon-btn" title="Запази служба…" onclick={exportServiceJson}>
+              <Icon path={icons.mdiContentSaveOutline} size={15} />
+            </button>
             {#if pcoStatus?.linked_plan}
               <button
-                class="btn subtle"
+                class="icon-btn"
                 disabled={pcoBusy}
                 onclick={resyncPco}
                 title="Обнови от Planning Center: {pcoStatus.linked_plan.title}"
               >
-                ↻ PCO
+                <Icon path={icons.mdiRefresh} size={15} />
               </button>
-            {/if}
-            {#if service.length > 0}
-              <button class="btn subtle" onclick={() => api.serviceClear()}>Изчисти</button>
             {/if}
           </div>
         </div>
         <div class="list">
           {#each service as item, idx (item.id)}
-            <div class="service-row" class:active-service={activeServiceIdx === idx}>
+            <div
+              class="service-row"
+              class:active-service={activeServiceIdx === idx}
+              class:selected-service={selectedServiceIdx === idx}
+              class:drop-row={dropTarget === `service-row-${idx}`}
+              draggable="true"
+              ondragstart={(e) => startDrag(e, { type: 'service', index: idx })}
+              ondragend={endDrag}
+              ondragover={(e) => { e.stopPropagation(); allowDrop(e, `service-row-${idx}`); }}
+              ondrop={(e) => handleDropService(e, idx)}
+            >
               <div class="service-top">
                 <button
                   class="row-main"
-                  onclick={() => api.serviceSelect(idx, false)}
-                  ondblclick={() => api.serviceSelect(idx, true)}
+                  onclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, false); }}
+                  ondblclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, true); }}
                 >
                   <div class="row-title">
                     <span class="kind-dot {item.kind}"></span>
@@ -1096,11 +1260,9 @@
                     <div class="row-sub">{item.subtitle}</div>
                   {/if}
                 </button>
-                <div class="row-actions">
-                  <button class="icon-btn" disabled={idx === 0} onclick={() => api.serviceMove(idx, idx - 1)}>↑</button>
-                  <button class="icon-btn" disabled={idx === service.length - 1} onclick={() => api.serviceMove(idx, idx + 1)}>↓</button>
-                  <button class="icon-btn" onclick={() => api.serviceRemove(idx)}>×</button>
-                </div>
+                <button class="icon-btn" title="Премахни" onclick={() => api.serviceRemove(idx)}>
+                  <Icon path={icons.mdiDeleteOutline} size={14} />
+                </button>
               </div>
               <input
                 class="note-input"
@@ -1110,9 +1272,50 @@
               />
             </div>
           {/each}
-      {#if service.length === 0}
-            <div class="empty-hint">Добави песни и пасажи с бутона „+“.</div>
+          {#if service.length === 0}
+            <div class="empty-hint">Провлачи песни, пасажи или теми тук (или кликни „+“).</div>
           {/if}
+        </div>
+        <!-- OpenLP-style bottom Service Manager action toolbar -->
+        <div class="deck-toolbar">
+          <div class="row-gap">
+            <button
+              class="icon-btn"
+              title="Премести най-отгоре"
+              disabled={selectedServiceIdx == null || selectedServiceIdx <= 0}
+              onclick={() => { api.serviceMove(selectedServiceIdx, 0); selectedServiceIdx = 0; }}
+            ><Icon path={icons.mdiArrowCollapseUp} size={15} /></button>
+            <button
+              class="icon-btn"
+              title="Нагоре"
+              disabled={selectedServiceIdx == null || selectedServiceIdx <= 0}
+              onclick={() => { api.serviceMove(selectedServiceIdx, selectedServiceIdx - 1); selectedServiceIdx = selectedServiceIdx - 1; }}
+            ><Icon path={icons.mdiArrowUp} size={15} /></button>
+            <button
+              class="icon-btn"
+              title="Надолу"
+              disabled={selectedServiceIdx == null || selectedServiceIdx >= service.length - 1}
+              onclick={() => { api.serviceMove(selectedServiceIdx, selectedServiceIdx + 1); selectedServiceIdx = selectedServiceIdx + 1; }}
+            ><Icon path={icons.mdiArrowDown} size={15} /></button>
+            <button
+              class="icon-btn"
+              title="Премести най-отдолу"
+              disabled={selectedServiceIdx == null || selectedServiceIdx >= service.length - 1}
+              onclick={() => { const last = service.length - 1; api.serviceMove(selectedServiceIdx, last); selectedServiceIdx = last; }}
+            ><Icon path={icons.mdiArrowCollapseDown} size={15} /></button>
+            <button
+              class="icon-btn"
+              title="Изтрий избрания елемент"
+              disabled={selectedServiceIdx == null}
+              onclick={() => { api.serviceRemove(selectedServiceIdx); selectedServiceIdx = null; }}
+            ><Icon path={icons.mdiDeleteOutline} size={15} /></button>
+            <button
+              class="icon-btn"
+              title="Изпрати избрания елемент на живо"
+              disabled={selectedServiceIdx == null}
+              onclick={() => api.serviceSelect(selectedServiceIdx, true)}
+            ><Icon path={icons.mdiMonitor} size={15} /></button>
+          </div>
         </div>
       </div>
       {/if}
@@ -1149,7 +1352,12 @@
             <button
               class="theme-row"
               class:selected={defaultTheme === t.name}
+              draggable="true"
+              ondragstart={(e) => startDrag(e, { type: 'theme', name: t.name })}
+              ondragend={endDrag}
               onclick={() => api.setDefaultTheme(t.name)}
+              ondblclick={() => openThemeEditor(t.name)}
+              title="Клик = Default Theme · Двоен клик = Редакция · Провлачи към Преглед/На живо"
             >
               {#if t.thumb_url}
                 <img class="theme-thumb" src={t.thumb_url} alt={t.name} loading="lazy" />
@@ -2087,6 +2295,16 @@
   }
   .service-row.active-service {
     border-color: var(--live);
+  }
+  .service-row.selected-service {
+    background: rgba(59, 130, 246, 0.14);
+    border-color: var(--accent);
+  }
+  .service-row.drop-row {
+    border-top: 2px solid #60a5fa;
+  }
+  .panel.drop-active {
+    box-shadow: inset 0 0 0 2px #3b82f6;
   }
   .service-top {
     display: flex;
