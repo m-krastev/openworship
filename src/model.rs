@@ -152,7 +152,7 @@ impl Default for PropsLayer {
             logo_visible: false,
             logo_text: "OpenWorship".to_string(),
             countdown_target: None,
-            countdown_label: "Начало след".to_string(),
+            countdown_label: "Starting in".to_string(),
             alert_text: None,
         }
     }
@@ -190,7 +190,7 @@ impl Default for StageState {
         Self {
             message: None,
             timer_target: None,
-            timer_label: "Проповед".to_string(),
+            timer_label: "Sermon".to_string(),
             show_chords: false,
         }
     }
@@ -397,6 +397,8 @@ pub enum BibleLayoutStyle {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
+    #[serde(default = "default_lang")]
+    pub language: String,
     #[serde(default)]
     pub theme_level: ThemeLevel,
     #[serde(default)]
@@ -436,6 +438,10 @@ pub struct AppSettings {
     pub show_themes: bool,
 }
 
+fn default_lang() -> String {
+    "en".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -447,6 +453,7 @@ fn default_bible_max_chars() -> usize {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            language: "en".to_string(),
             theme_level: ThemeLevel::Song,
             default_theme: None,
             all_caps: false,

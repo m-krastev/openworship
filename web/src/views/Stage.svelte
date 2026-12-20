@@ -3,6 +3,7 @@
   import { snapshot, connected } from '../lib/ws.js';
   import { parseChordLine } from '../lib/chords.js';
   import { renderOpenLpTags, stripOpenLpTags } from '../lib/formatTags.js';
+  import { tr } from '../lib/i18n.js';
 
   let now = $state(new Date());
 
@@ -21,6 +22,8 @@
   let nextSlide = $derived(item?.slides?.[slideIdx + 1] ?? null);
   let mask = $derived(layers?.mask || 'normal');
   let allCaps = $derived($snapshot?.all_caps ?? false);
+  let lang = $derived($snapshot?.settings?.language || 'en');
+  const t = (key) => tr(lang, key);
 
   let clockStr = $derived(
     now.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -45,7 +48,7 @@
   <header class="stage-header">
     <div class="title-area">
       <span class="dot" class:online={$connected}></span>
-      <span class="item-title">{item?.title || 'Няма активен слайд'}</span>
+      <span class="item-title">{item?.title || t('stage_no_active')}</span>
       {#if currentSlide}
         <span class="pill">{currentSlide.tag}</span>
         <span class="counter">{slideIdx + 1} / {item.slides.length}</span>
@@ -71,7 +74,7 @@
 
   <main class="stage-body">
     <section class="current-box">
-      <div class="box-label">СЕГА НА ЕКРАН</div>
+      <div class="box-label">{t('stage_on_screen')}</div>
       {#if currentSlide}
         {#if currentSlide.verse_ref}
           <div class="verse-ref">{currentSlide.verse_ref}</div>
@@ -98,11 +101,11 @@
     </section>
 
     <section class="next-box">
-      <div class="box-label">СЛЕДВАЩ СЛАЙД {#if nextSlide}({nextSlide.tag}){/if}</div>
+      <div class="box-label">{t('stage_next_slide')} {#if nextSlide}({nextSlide.tag}){/if}</div>
       {#if nextSlide}
         <div class="next-text" style={allCaps ? 'text-transform: uppercase;' : ''}>{stripOpenLpTags(nextSlide.text)}</div>
       {:else}
-        <div class="empty">Край на елемента</div>
+        <div class="empty">{t('stage_end_item')}</div>
       {/if}
     </section>
   </main>

@@ -832,7 +832,7 @@ fn default_macros() -> Vec<MacroDef> {
     vec![
         MacroDef {
             id: "start-worship".to_string(),
-            name: "Начало на хваление".to_string(),
+            name: "Start Worship".to_string(),
             color: "#3b82f6".to_string(),
             actions: vec![
                 MacroAction::MpvFadeOut { duration_ms: 1500 },
@@ -850,7 +850,7 @@ fn default_macros() -> Vec<MacroDef> {
         },
         MacroDef {
             id: "sermon-mode".to_string(),
-            name: "Проповед".to_string(),
+            name: "Sermon Mode".to_string(),
             color: "#8b5cf6".to_string(),
             actions: vec![
                 MacroAction::SetBackground {
@@ -866,7 +866,7 @@ fn default_macros() -> Vec<MacroDef> {
         },
         MacroDef {
             id: "pre-service".to_string(),
-            name: "Преди служба".to_string(),
+            name: "Pre-Service".to_string(),
             color: "#10b981".to_string(),
             actions: vec![
                 MacroAction::ClearText,
@@ -878,7 +878,7 @@ fn default_macros() -> Vec<MacroDef> {
         },
         MacroDef {
             id: "all-clear".to_string(),
-            name: "Изчисти всичко".to_string(),
+            name: "Clear All".to_string(),
             color: "#ef4444".to_string(),
             actions: vec![MacroAction::ClearAll, MacroAction::MpvStop],
         },

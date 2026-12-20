@@ -123,26 +123,26 @@
   <div class="ed-backdrop" onclick={onClose}>
     <div class="ed-window" onclick={(e) => e.stopPropagation()}>
       <header class="ed-header">
-        <strong>{draft.id != null ? `Редакция на песен — ${draft.title}` : 'Нова песен'}</strong>
+        <strong>{draft.id != null ? `Edit Song — ${draft.title}` : 'New Song'}</strong>
         <button class="ed-close" onclick={onClose}>×</button>
       </header>
 
       <div class="ed-tabs">
-        <button class:active={tab === 'lyrics'} onclick={() => (tab = 'lyrics')}>Заглавие и куплети</button>
-        <button class:active={tab === 'meta'} onclick={() => (tab = 'meta')}>Автори, Тема и CCLI</button>
-        <button class:active={tab === 'arrangements'} onclick={() => (tab = 'arrangements')}>Аранжименти ({draft.arrangements?.length || 0})</button>
+        <button class:active={tab === 'lyrics'} onclick={() => (tab = 'lyrics')}>Title &amp; Lyrics</button>
+        <button class:active={tab === 'meta'} onclick={() => (tab = 'meta')}>Authors, Theme &amp; CCLI</button>
+        <button class:active={tab === 'arrangements'} onclick={() => (tab = 'arrangements')}>Arrangements ({draft.arrangements?.length || 0})</button>
       </div>
 
       <div class="ed-body">
         {#if tab === 'lyrics'}
           <div class="row-2">
             <label class="field">
-              <span>Заглавие</span>
-              <input class="ed-input" bind:value={draft.title} placeholder="Заглавие на песента" />
+              <span>Title</span>
+              <input class="ed-input" bind:value={draft.title} placeholder="Song title" />
             </label>
             <label class="field">
-              <span>Ред на куплетите (напр. v1 c1 v2 c1)</span>
-              <input class="ed-input" bind:value={draft.verse_order} placeholder="празно = по ред" />
+              <span>Verse Order (e.g. v1 c1 v2 c1)</span>
+              <input class="ed-input" bind:value={draft.verse_order} placeholder="blank = sequential" />
             </label>
           </div>
 
@@ -151,13 +151,13 @@
               <div class="verse-box">
                 <div class="verse-head">
                   <select class="ed-select" bind:value={v.verse_type}>
-                    <option value="v">Куплет (V)</option>
-                    <option value="c">Припев (C)</option>
-                    <option value="b">Мост (B)</option>
-                    <option value="p">Предприпев (P)</option>
-                    <option value="i">Интро (I)</option>
-                    <option value="e">Финал (E)</option>
-                    <option value="o">Друго (O)</option>
+                    <option value="v">Verse (V)</option>
+                    <option value="c">Chorus (C)</option>
+                    <option value="b">Bridge (B)</option>
+                    <option value="p">Pre-Chorus (P)</option>
+                    <option value="i">Intro (I)</option>
+                    <option value="e">Ending (E)</option>
+                    <option value="o">Other (O)</option>
                   </select>
                   <input class="ed-input small-num" bind:value={v.label} />
                   <span class="hint-key">{v.verse_type}{v.label}</span>
@@ -166,76 +166,76 @@
                   <button class="btn-xs" onclick={() => moveVerse(idx, 1)} disabled={idx === draft.verses.length - 1}>↓</button>
                   <button class="btn-xs danger" onclick={() => removeVerse(idx)} disabled={draft.verses.length <= 1}>×</button>
                 </div>
-                <textarea class="ed-textarea" rows="4" bind:value={v.raw_text} placeholder="Текст (поддържа [G] акорди и {'{y}'}...{'{/y}'} OpenLP тагове)"></textarea>
+                <textarea class="ed-textarea" rows="4" bind:value={v.raw_text} placeholder="Lyrics (supports [G] chords and {'{y}'}...{'{/y}'} OpenLP tags)"></textarea>
               </div>
             {/each}
           </div>
 
           <div class="add-row">
-            <button class="btn-sm" onclick={() => addVerse('v')}>+ Куплет</button>
-            <button class="btn-sm" onclick={() => addVerse('c')}>+ Припев</button>
-            <button class="btn-sm" onclick={() => addVerse('b')}>+ Мост</button>
+            <button class="btn-sm" onclick={() => addVerse('v')}>+ Verse</button>
+            <button class="btn-sm" onclick={() => addVerse('c')}>+ Chorus</button>
+            <button class="btn-sm" onclick={() => addVerse('b')}>+ Bridge</button>
           </div>
 
         {:else if tab === 'meta'}
           <div class="meta-grid">
             <label class="field">
-              <span>Алтернативно заглавие</span>
+              <span>Alternate Title</span>
               <input class="ed-input" bind:value={draft.alternate_title} />
             </label>
             <label class="field">
-              <span>Автори (разделени със запетая)</span>
-              <input class="ed-input" bind:value={authorsText} placeholder="Автор 1, Автор 2" />
+              <span>Authors (comma-separated)</span>
+              <input class="ed-input" bind:value={authorsText} placeholder="Author 1, Author 2" />
             </label>
             <label class="field">
-              <span>Тема (от Data/themes/)</span>
+              <span>Theme (from Data/themes/)</span>
               <select class="ed-input" bind:value={draft.theme_name}>
-                <option value="">По подразбиране (Default Theme)</option>
+                <option value="">Default Theme</option>
                 {#each themes as t}
                   <option value={t.name}>{t.name}</option>
                 {/each}
               </select>
             </label>
             <label class="field">
-              <span>CCLI номер</span>
+              <span>CCLI Number</span>
               <input class="ed-input" bind:value={draft.ccli_number} />
             </label>
             <label class="field">
-              <span>Авторски права (Copyright)</span>
+              <span>Copyright</span>
               <input class="ed-input" bind:value={draft.copyright} />
             </label>
             <label class="field">
-              <span>Бележки / Коментари</span>
+              <span>Comments</span>
               <textarea class="ed-textarea" rows="3" bind:value={draft.comments}></textarea>
             </label>
           </div>
 
         {:else if tab === 'arrangements'}
           <p class="hint">
-            Запази различни аранжименти (напр. „Неделно“, „Акустично“) без да дублираш песента в базата.
+            Save named arrangements (e.g. "Default", "Short Sunday", "Acoustic") without duplicating the song in the database.
           </p>
           {#each draft.arrangements || [] as arr, idx}
             <div class="arr-row">
               <strong>{arr.name}</strong>
               <code>{arr.verse_order}</code>
-              <button class="btn-xs" onclick={() => (draft.verse_order = arr.verse_order)}>Приложи</button>
+              <button class="btn-xs" onclick={() => (draft.verse_order = arr.verse_order)}>Apply</button>
               <button class="btn-xs danger" onclick={() => removeArrangement(idx)}>×</button>
             </div>
           {/each}
           <div class="row-2" style="margin-top: 8px;">
-            <input class="ed-input" placeholder="Име (напр. Кратък)" bind:value={newArrName} />
-            <input class="ed-input" placeholder="Ред (напр. v1 c1 v2 c1)" bind:value={newArrOrder} />
+            <input class="ed-input" placeholder="Name (e.g. Short)" bind:value={newArrName} />
+            <input class="ed-input" placeholder="Order (e.g. v1 c1 v2 c1)" bind:value={newArrOrder} />
           </div>
-          <button class="btn-sm" onclick={addArrangement}>+ Добави аранжимент</button>
+          <button class="btn-sm" onclick={addArrangement}>+ Add Arrangement</button>
         {/if}
       </div>
 
       <footer class="ed-footer">
         <span class="ed-err">{error}</span>
         <div class="ed-btns">
-          <button class="btn-sm" onclick={onClose}>Отказ</button>
+          <button class="btn-sm" onclick={onClose}>Cancel</button>
           <button class="btn-sm primary" disabled={saving} onclick={save}>
-            {saving ? 'Запазване…' : 'Запази'}
+            {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </footer>

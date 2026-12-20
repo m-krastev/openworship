@@ -269,7 +269,7 @@
       {/if}
       {#if countdownText}
         <div class="prop-countdown">
-          <div class="cd-label">{propsLayer.countdown_label || 'Начало след'}</div>
+          <div class="cd-label">{propsLayer.countdown_label || 'Starting in'}</div>
           <div class="cd-time">{countdownText}</div>
         </div>
       {/if}

@@ -130,10 +130,16 @@
 
         <div class="dlg-pane">
           {#if activeTab === 'general'}
+            <h4>Language</h4>
+            <select class="dlg-input" style="max-width: 240px;" bind:value={draft.language}>
+              <option value="en">English</option>
+              <option value="bg">Български (Bulgarian)</option>
+            </select>
+
             <h4>Display & Text Options</h4>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.all_caps} />
-              <span>Display all lyrics and text in ALL CAPS (главни букви)</span>
+              <span>Display all lyrics and text in ALL CAPS</span>
             </label>
             <label class="field-check">
               <input type="checkbox" bind:checked={draft.slide_transitions} />
@@ -228,15 +234,15 @@
             <h4>Layout Style (OpenLP)</h4>
             <label class="field-radio">
               <input type="radio" name="bible_layout" value="verse_per_slide" bind:group={draft.bible_layout_style} />
-              <span><strong>Verse per Slide</strong> (1 стих на слайд, авто-разделяне на дълги стихове)</span>
+              <span><strong>Verse per Slide</strong> (1 verse per slide, auto-splits long verses)</span>
             </label>
             <label class="field-radio">
               <input type="radio" name="bible_layout" value="verse_per_line" bind:group={draft.bible_layout_style} />
-              <span><strong>Verse per Line</strong> (нов ред за всеки стих с надписан номер)</span>
+              <span><strong>Verse per Line</strong> (new line per verse with superscript verse number)</span>
             </label>
             <label class="field-radio">
               <input type="radio" name="bible_layout" value="continuous" bind:group={draft.bible_layout_style} />
-              <span><strong>Continuous</strong> (непрекъснат текст, авто-разделяне по слайдове)</span>
+              <span><strong>Continuous</strong> (inline flow across slides with superscript verse numbers)</span>
             </label>
 
             <label class="field" style="margin-top: 6px; max-width: 240px;">

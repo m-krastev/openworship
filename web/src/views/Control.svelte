@@ -4,6 +4,7 @@
   import { api } from '../lib/api.js';
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
+  import { tr } from '../lib/i18n.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import SongEditorModal from '../components/SongEditorModal.svelte';
@@ -106,6 +107,8 @@
   let liveTheme = $derived($snapshot?.live_theme ?? null);
   let previewTheme = $derived($snapshot?.preview_theme ?? null);
   let settings = $derived($snapshot?.settings);
+  let lang = $derived(settings?.language || 'en');
+  const t = (key) => tr(lang, key);
   let allCaps = $derived(settings?.all_caps ?? false);
   let showBibleRefHeader = $derived(settings?.show_bible_ref_header ?? true);
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
@@ -684,6 +687,12 @@
     settingsOpen = true;
   }
 
+  async function setLanguage(code) {
+    openMenu = null;
+    if (!settings) return;
+    await api.saveSettings({ ...settings, language: code });
+  }
+
   async function toggleViewSetting(key) {
     openMenu = null;
     if (!settings) return;
@@ -729,70 +738,73 @@
   <header class="menubar" onclick={(e) => e.stopPropagation()}>
     <div class="menu-left">
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'file'} onclick={() => (openMenu = openMenu === 'file' ? null : 'file')}>File</button>
+        <button class="menu-trigger" class:open={openMenu === 'file'} onclick={() => (openMenu = openMenu === 'file' ? null : 'file')}>{t('menu_file')}</button>
         {#if openMenu === 'file'}
           <div class="dropdown">
-            <button onclick={() => { openMenu = null; api.serviceClear(); }}>New Service</button>
-            <button onclick={triggerImportService}>Open Service…</button>
-            <button onclick={exportServiceJson}>Save Service…</button>
+            <button onclick={() => { openMenu = null; api.serviceClear(); }}>{t('new_service')}</button>
+            <button onclick={triggerImportService}>{t('open_service')}</button>
+            <button onclick={exportServiceJson}>{t('save_service')}</button>
             <div class="sep"></div>
-            <button onclick={() => { openMenu = null; openPcoModal(); }}>Import from Planning Center…</button>
-            <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>Export Song Usage (CSV)…</a>
+            <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
+            <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
           </div>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'view'} onclick={() => (openMenu = openMenu === 'view' ? null : 'view')}>View</button>
+        <button class="menu-trigger" class:open={openMenu === 'view'} onclick={() => (openMenu = openMenu === 'view' ? null : 'view')}>{t('menu_view')}</button>
         {#if openMenu === 'view'}
           <div class="dropdown">
-            <button onclick={() => toggleViewSetting('show_library')}>{showLibrary ? '✓ ' : '   '}Library</button>
-            <button onclick={() => toggleViewSetting('show_preview')}>{showPreview ? '✓ ' : '   '}Preview</button>
-            <button onclick={() => toggleViewSetting('show_live')}>{showLive ? '✓ ' : '   '}Live</button>
-            <button onclick={() => toggleViewSetting('show_service')}>{showService ? '✓ ' : '   '}Service Manager</button>
-            <button onclick={() => toggleViewSetting('show_themes')}>{showThemes ? '✓ ' : '   '}Theme Manager</button>
+            <button onclick={() => toggleViewSetting('show_library')}>{showLibrary ? '✓ ' : '   '}{t('view_library')}</button>
+            <button onclick={() => toggleViewSetting('show_preview')}>{showPreview ? '✓ ' : '   '}{t('view_preview')}</button>
+            <button onclick={() => toggleViewSetting('show_live')}>{showLive ? '✓ ' : '   '}{t('view_live')}</button>
+            <button onclick={() => toggleViewSetting('show_service')}>{showService ? '✓ ' : '   '}{t('view_service')}</button>
+            <button onclick={() => toggleViewSetting('show_themes')}>{showThemes ? '✓ ' : '   '}{t('view_themes')}</button>
             <div class="sep"></div>
-            <a href="/display" target="_blank" onclick={() => (openMenu = null)}>Open Display Window (/display)</a>
-            <a href="/stage" target="_blank" onclick={() => (openMenu = null)}>Open Stage Monitor (/stage)</a>
-            <a href="/obs" target="_blank" onclick={() => (openMenu = null)}>Open OBS Lower-Thirds (/obs)</a>
+            <a href="/display" target="_blank" onclick={() => (openMenu = null)}>{t('open_display')}</a>
+            <a href="/stage" target="_blank" onclick={() => (openMenu = null)}>{t('open_stage')}</a>
+            <a href="/obs" target="_blank" onclick={() => (openMenu = null)}>{t('open_obs')}</a>
           </div>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'tools'} onclick={() => (openMenu = openMenu === 'tools' ? null : 'tools')}>Tools</button>
+        <button class="menu-trigger" class:open={openMenu === 'tools'} onclick={() => (openMenu = openMenu === 'tools' ? null : 'tools')}>{t('menu_tools')}</button>
         {#if openMenu === 'tools'}
           <div class="dropdown">
-            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>Quick Search… (⌘K)</button>
-            <button onclick={() => { openMenu = null; openPcoModal(); }}>Planning Center Services…</button>
-            <button onclick={() => { openMenu = null; stageModalOpen = true; }}>Stage Monitor, Timers & Macros…</button>
-            <button onclick={() => { openMenu = null; qrOpen = true; }}>Web Remote QR Code…</button>
+            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')}</button>
+            <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('pco_services')}</button>
+            <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
+            <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
             <div class="sep"></div>
-            <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, 100); }}>Re-index Song Library</button>
+            <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, 100); }}>{t('reindex_songs')}</button>
           </div>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'settings'} onclick={() => (openMenu = openMenu === 'settings' ? null : 'settings')}>Settings</button>
+        <button class="menu-trigger" class:open={openMenu === 'settings'} onclick={() => (openMenu = openMenu === 'settings' ? null : 'settings')}>{t('menu_settings')}</button>
         {#if openMenu === 'settings'}
           <div class="dropdown">
-            <button onclick={() => openSettings('general')}>Configure OpenWorship… (⌘,)</button>
-            <button onclick={() => openSettings('tags')}>Configure Formatting Tags…</button>
-            <button onclick={() => openSettings('themes')}>Theme Settings…</button>
+            <button onclick={() => openSettings('general')}>{t('configure_app')}</button>
+            <button onclick={() => openSettings('tags')}>{t('configure_tags')}</button>
+            <button onclick={() => openSettings('themes')}>{t('theme_settings')}</button>
+            <div class="sep"></div>
+            <button onclick={() => setLanguage('en')}>{lang === 'en' ? '✓ ' : '   '}English</button>
+            <button onclick={() => setLanguage('bg')}>{lang === 'bg' ? '✓ ' : '   '}Български</button>
             <div class="sep"></div>
             <button onclick={() => { openMenu = null; api.setUsageTracking(!usageTracking); }}>
-              {usageTracking ? '✓ ' : '   '}Song Usage Tracking
+              {usageTracking ? '✓ ' : '   '}{t('song_usage_tracking')}
             </button>
           </div>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'help'} onclick={() => (openMenu = openMenu === 'help' ? null : 'help')}>Help</button>
+        <button class="menu-trigger" class:open={openMenu === 'help'} onclick={() => (openMenu = openMenu === 'help' ? null : 'help')}>{t('menu_help')}</button>
         {#if openMenu === 'help'}
           <div class="dropdown">
-            <button onclick={() => { openMenu = null; aboutOpen = true; }}>About OpenWorship…</button>
+            <button onclick={() => { openMenu = null; aboutOpen = true; }}>{t('about_app')}</button>
           </div>
         {/if}
       </div>
@@ -813,44 +825,44 @@
     {#if showLibrary}
     <section class="panel library-panel">
       <div class="tabs icon-tabs">
-        <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')} title="Песни">
+        <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')} title={t('songs')}>
           <Icon path={icons.mdiMusicNote} size={18} />
         </button>
-        <button class:active={tab === 'bibles'} onclick={() => (tab = 'bibles')} title="Библия">
+        <button class:active={tab === 'bibles'} onclick={() => (tab = 'bibles')} title={t('bibles')}>
           <Icon path={icons.mdiBookOpenPageVariantOutline} size={18} />
         </button>
-        <button class:active={tab === 'custom'} onclick={() => (tab = 'custom')} title="Потребителски слайдове">
+        <button class:active={tab === 'custom'} onclick={() => (tab = 'custom')} title={t('custom_slides')}>
           <Icon path={icons.mdiTextBoxOutline} size={18} />
         </button>
-        <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title="Медия (mpv)">
+        <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title={t('media')}>
           <Icon path={icons.mdiFilmstrip} size={18} />
         </button>
       </div>
 
       {#if tab === 'songs'}
         <div class="lib-toolbar">
-          <button class="icon-btn" title="Нова песен" onclick={() => openSongEditor(null)}>
+          <button class="icon-btn" title={t('new_song')} onclick={() => openSongEditor(null)}>
             <Icon path={icons.mdiPlusCircleOutline} size={16} />
           </button>
-          <button class="icon-btn" title="Редактирай избраната песен" disabled={selectedSongId == null} onclick={() => openSongEditor(selectedSongId)}>
+          <button class="icon-btn" title={t('edit_song')} disabled={selectedSongId == null} onclick={() => openSongEditor(selectedSongId)}>
             <Icon path={icons.mdiPencilOutline} size={16} />
           </button>
           <button
             class="icon-btn"
-            title="Изтрий избраната песен"
+            title={t('delete_song')}
             disabled={selectedSongId == null}
             onclick={() => { const s = songs.find((x) => x.id === selectedSongId); if (s) removeSong(s); }}
           >
             <Icon path={icons.mdiDeleteOutline} size={16} />
           </button>
           <span class="tb-sep"></span>
-          <button class="icon-btn" title="Преглед" disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, false)}>
+          <button class="icon-btn" title={t('preview')} disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, false)}>
             <Icon path={icons.mdiMagnify} size={16} />
           </button>
-          <button class="icon-btn" title="На живо" disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, true)}>
+          <button class="icon-btn" title={t('send_live')} disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, true)}>
             <Icon path={icons.mdiMonitor} size={16} />
           </button>
-          <button class="icon-btn" title="Добави в службата" disabled={selectedSongId == null} onclick={() => addSongToService(selectedSongId)}>
+          <button class="icon-btn" title={t('add_to_service')} disabled={selectedSongId == null} onclick={() => addSongToService(selectedSongId)}>
             <Icon path={icons.mdiPlaylistPlay} size={17} />
           </button>
         </div>
@@ -858,7 +870,7 @@
           <input
             class="input"
             type="search"
-            placeholder="Търси песен…"
+            placeholder={t('search_songs')}
             bind:value={songQuery}
             oninput={onSongSearchInput}
           />
@@ -889,22 +901,22 @@
           <div class="row-gap">
             <input
               class="input"
-              placeholder="напр. Йоан 3:16-18 или дума…"
+              placeholder={t('bible_placeholder')}
               bind:value={bibleInput}
               onkeydown={(e) => {
                 if (e.key === 'Enter') lookupBible(e.shiftKey);
               }}
             />
-            <button class="btn primary" onclick={() => lookupBible(false)}>Търси</button>
-            <button class="btn" title="Направо на живо" onclick={() => lookupBible(true)}>Live</button>
-            <button class="icon-btn" title="Добави в службата" onclick={addBibleToService}>+</button>
+            <button class="btn primary" onclick={() => lookupBible(false)}>{t('search')}</button>
+            <button class="btn" title={t('send_live')} onclick={() => lookupBible(true)}>{t('live')}</button>
+            <button class="icon-btn" title={t('add_to_service')} onclick={addBibleToService}>+</button>
           </div>
           {#if bibleStatus}
             <div class="hint">{bibleStatus}</div>
           {/if}
 
           {#if recentPassages.length > 0}
-            <div class="sub-label">СКОРОШНИ ПАСАЖИ</div>
+            <div class="sub-label">{t('recent_passages')}</div>
             <div class="chip-wrap">
               {#each recentPassages as rp}
                 <button
@@ -946,19 +958,19 @@
       {:else if tab === 'custom'}
         <div class="panel-pad row-gap">
           <button class="btn primary full" onclick={() => (showNewCustom = !showNewCustom)}>
-            {showNewCustom ? 'Затвори' : '+ Нов слайд'}
+            {showNewCustom ? t('close') : t('new_custom')}
           </button>
         </div>
         {#if showNewCustom}
           <div class="panel-pad col-gap">
-            <input class="input" placeholder="Заглавие" bind:value={newCustomTitle} />
+            <input class="input" placeholder={t('title')} bind:value={newCustomTitle} />
             <textarea
               class="input"
               rows="5"
-              placeholder="Текст на слайда (празен ред разделя слайдовете)"
+              placeholder={t('custom_text_placeholder')}
               bind:value={newCustomText}
             ></textarea>
-            <button class="btn primary" onclick={createCustomSlide}>Запази</button>
+            <button class="btn primary" onclick={createCustomSlide}>{t('save')}</button>
           </div>
         {/if}
         <div class="list">
@@ -1032,7 +1044,7 @@
       <div class="deck-head preview-head">
         <div class="row-gap">
           <Icon path={icons.mdiMagnify} size={15} />
-          <strong>{preview?.item?.title || 'Preview'}</strong>
+          <strong>{preview?.item?.title || t('preview')}</strong>
         </div>
       </div>
 
@@ -1050,7 +1062,7 @@
             </button>
           {/each}
         {:else}
-          <div class="empty-hint">Кликни върху песен, пасаж или слайд за преглед.</div>
+          <div class="empty-hint">{t('empty_preview')}</div>
         {/if}
       </div>
 
@@ -1123,7 +1135,7 @@
       <div class="deck-head live-head">
         <div class="row-gap">
           <Icon path={icons.mdiMonitor} size={15} />
-          <strong>{live?.item?.title || 'Live'}</strong>
+          <strong>{live?.item?.title || t('live')}</strong>
         </div>
       </div>
 
@@ -1243,15 +1255,15 @@
         ondrop={(e) => handleDropService(e, null)}
       >
         <div class="deck-head">
-          <strong>Служба ({service.length})</strong>
+          <strong>{t('service')} ({service.length})</strong>
           <div class="row-gap">
-            <button class="icon-btn" title="Нова служба" onclick={() => api.serviceClear()}>
+            <button class="icon-btn" title={t('new_service')} onclick={() => api.serviceClear()}>
               <Icon path={icons.mdiFilePlusOutline} size={15} />
             </button>
-            <button class="icon-btn" title="Отвори служба…" onclick={triggerImportService}>
+            <button class="icon-btn" title={t('open_service')} onclick={triggerImportService}>
               <Icon path={icons.mdiFolderOpenOutline} size={15} />
             </button>
-            <button class="icon-btn" title="Запази служба…" onclick={exportServiceJson}>
+            <button class="icon-btn" title={t('save_service')} onclick={exportServiceJson}>
               <Icon path={icons.mdiContentSaveOutline} size={15} />
             </button>
             {#if pcoStatus?.linked_plan}
@@ -1259,7 +1271,7 @@
                 class="icon-btn"
                 disabled={pcoBusy}
                 onclick={resyncPco}
-                title="Обнови от Planning Center: {pcoStatus.linked_plan.title}"
+                title="{t('resync_pco')}: {pcoStatus.linked_plan.title}"
               >
                 <Icon path={icons.mdiRefresh} size={15} />
               </button>
@@ -1290,7 +1302,7 @@
             </button>
           {/each}
           {#if service.length === 0}
-            <div class="empty-hint">Провлачи песни или пасажи тук.</div>
+            <div class="empty-hint">{t('empty_service')}</div>
           {/if}
         </div>
         <!-- OpenLP-style bottom Service Manager action toolbar -->
@@ -1341,16 +1353,16 @@
       {#if showThemes}
       <div class="panel themes-panel">
         <div class="deck-head">
-          <strong>Теми ({themes.length})</strong>
+          <strong>{t('themes')} ({themes.length})</strong>
           <div class="row-gap">
-            <button class="icon-btn" title="Нова тема" onclick={() => openThemeEditor(null)}>
+            <button class="icon-btn" title={t('new_theme')} onclick={() => openThemeEditor(null)}>
               <Icon path={icons.mdiPlusCircleOutline} size={15} />
             </button>
             {#if defaultTheme}
-              <button class="icon-btn" title="Редактирай избраната тема" onclick={() => openThemeEditor(defaultTheme)}>
+              <button class="icon-btn" title={t('edit_theme')} onclick={() => openThemeEditor(defaultTheme)}>
                 <Icon path={icons.mdiPencilOutline} size={15} />
               </button>
-              <button class="icon-btn" title="Дублирай избраната тема" onclick={() => duplicateSelectedTheme(defaultTheme)}>
+              <button class="icon-btn" title={t('duplicate_theme')} onclick={() => duplicateSelectedTheme(defaultTheme)}>
                 <Icon path={icons.mdiContentCopy} size={15} />
               </button>
             {/if}
@@ -1360,7 +1372,7 @@
           <input
             class="input"
             type="search"
-            placeholder="Филтрирай теми…"
+            placeholder={t('filter_themes')}
             bind:value={themeQuery}
           />
         </div>
@@ -1386,7 +1398,7 @@
             </button>
           {/each}
           {#if filteredThemes.length === 0}
-            <div class="empty-hint">Няма теми в Data/themes/.</div>
+            <div class="empty-hint">{t('no_themes')}</div>
           {/if}
         </div>
       </div>
@@ -1397,7 +1409,7 @@
 
   <footer class="statusbar">
     <span>OpenWorship</span>
-    <span>Default Theme: <strong>{defaultTheme || 'None (Built-in)'}</strong>{allCaps ? ' · ALL CAPS' : ''}</span>
+    <span>{t('default_theme')}: <strong>{defaultTheme || t('none')}</strong>{allCaps ? ` · ${t('all_caps')}` : ''}</span>
   </footer>
 </div>
 
@@ -1666,31 +1678,31 @@
     onclick={(e) => e.stopPropagation()}
   >
     {#if ctxMenu.kind === 'song'}
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, false); }}>Преглед</button>
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, true); }}>Изпрати на живо</button>
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; addSongToService(s.id); }}>Добави в службата</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, false); }}>{t('preview')}</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, true); }}>{t('send_live')}</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; addSongToService(s.id); }}>{t('add_to_service')}</button>
       <div class="sep"></div>
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>Редактирай песен…</button>
-      <button onclick={() => { ctxMenu = null; openSongEditor(null); }}>Нова песен…</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>{t('edit_song')}…</button>
+      <button onclick={() => { ctxMenu = null; openSongEditor(null); }}>{t('new_song')}…</button>
       <div class="sep"></div>
-      <button class="danger-item" onclick={() => { const s = ctxMenu.target; ctxMenu = null; removeSong(s); }}>Изтрий песен</button>
+      <button class="danger-item" onclick={() => { const s = ctxMenu.target; ctxMenu = null; removeSong(s); }}>{t('delete_song')}</button>
     {:else if ctxMenu.kind === 'service'}
-      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, false); }}>Преглед</button>
-      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, true); }}>Изпрати на живо</button>
+      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, false); }}>{t('preview')}</button>
+      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, true); }}>{t('send_live')}</button>
       <div class="sep"></div>
-      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; noteModal = { index: idx, title: item.title, notes: item.notes || '' }; }}>Бележка…</button>
-      <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>Премести нагоре</button>
-      <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>Премести надолу</button>
+      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; noteModal = { index: idx, title: item.title, notes: item.notes || '' }; }}>{t('edit_note')}</button>
+      <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>{t('move_up')}</button>
+      <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</button>
       <div class="sep"></div>
-      <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceRemove(idx); selectedServiceIdx = null; }}>Премахни от службата</button>
+      <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceRemove(idx); selectedServiceIdx = null; }}>{t('remove_from_service')}</button>
     {:else if ctxMenu.kind === 'theme'}
-      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(t.name); }}>Задай като тема по подразбиране</button>
-      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', t.name); }}>Приложи в Преглед</button>
-      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; api.applyItemTheme('live', t.name); }}>Приложи На живо</button>
+      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</button>
+      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</button>
+      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('live', th.name); }}>{t('apply_live')}</button>
       <div class="sep"></div>
-      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; openThemeEditor(t.name); }}>Редактирай тема…</button>
-      <button onclick={() => { const t = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(t.name); }}>Дублирай тема…</button>
-      <button onclick={() => { ctxMenu = null; openThemeEditor(null); }}>Нова тема…</button>
+      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; openThemeEditor(th.name); }}>{t('edit_theme')}…</button>
+      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(th.name); }}>{t('duplicate_theme')}…</button>
+      <button onclick={() => { ctxMenu = null; openThemeEditor(null); }}>{t('new_theme')}…</button>
     {/if}
   </div>
 {/if}

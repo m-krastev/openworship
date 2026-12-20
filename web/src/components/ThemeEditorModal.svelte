@@ -107,41 +107,41 @@
   <div class="th-backdrop" onclick={onClose}>
     <div class="th-window" onclick={(e) => e.stopPropagation()}>
       <header class="th-header">
-        <strong>Редактор на тема — {draft.name}</strong>
+        <strong>Theme Editor — {draft.name}</strong>
         <button class="th-close" onclick={onClose}>×</button>
       </header>
 
       <div class="th-body">
         <div class="th-controls">
           <label class="field">
-            <span>Име на темата</span>
+            <span>Theme Name</span>
             <input class="th-input" bind:value={draft.name} />
           </label>
 
           <div class="row-2">
             <label class="field">
-              <span>Фон</span>
+              <span>Background</span>
               <select class="th-input" bind:value={draft.background_type}>
-                <option value="solid">Плътен цвят (Solid)</option>
-                <option value="gradient">Градиент (Gradient)</option>
-                <option value="image">Снимка (Image)</option>
-                <option value="video">Видео (Video)</option>
+                <option value="solid">Solid Color</option>
+                <option value="gradient">Gradient</option>
+                <option value="image">Image</option>
+                <option value="video">Video</option>
               </select>
             </label>
             {#if draft.background_type === 'solid'}
               <label class="field">
-                <span>Цвят</span>
+                <span>Color</span>
                 <input class="th-input" type="color" bind:value={draft.background_color} />
               </label>
             {:else if draft.background_type === 'gradient'}
               <label class="field">
-                <span>Посока</span>
+                <span>Direction</span>
                 <select class="th-input" bind:value={draft.background_direction}>
-                  <option value="vertical">Вертикален</option>
-                  <option value="horizontal">Хоризонтален</option>
-                  <option value="circular">Радиален</option>
-                  <option value="leftTop">Диагонален ↘</option>
-                  <option value="leftBottom">Диагонален ↗</option>
+                  <option value="vertical">Vertical</option>
+                  <option value="horizontal">Horizontal</option>
+                  <option value="circular">Circular</option>
+                  <option value="leftTop">Diagonal ↘</option>
+                  <option value="leftBottom">Diagonal ↗</option>
                 </select>
               </label>
             {/if}
@@ -150,11 +150,11 @@
           {#if draft.background_type === 'gradient'}
             <div class="row-2">
               <label class="field">
-                <span>Начален цвят</span>
+                <span>Start Color</span>
                 <input class="th-input" type="color" bind:value={draft.background_start_color} />
               </label>
               <label class="field">
-                <span>Краен цвят</span>
+                <span>End Color</span>
                 <input class="th-input" type="color" bind:value={draft.background_end_color} />
               </label>
             </div>
@@ -162,79 +162,79 @@
 
           <div class="row-3">
             <label class="field">
-              <span>Шрифт</span>
+              <span>Font</span>
               <input class="th-input" bind:value={draft.font_main_name} />
             </label>
             <label class="field">
-              <span>Размер (pt)</span>
+              <span>Size (pt)</span>
               <input class="th-input" type="number" min="16" max="160" bind:value={draft.font_main_size} />
             </label>
             <label class="field">
-              <span>Цвят</span>
+              <span>Color</span>
               <input class="th-input" type="color" bind:value={draft.font_main_color} />
             </label>
           </div>
 
           <div class="row-3">
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_bold} /> Удебелен</label>
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_italics} /> Курсив</label>
+            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_bold} /> Bold</label>
+            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_italics} /> Italic</label>
             <label class="field">
-              <span>Междуредие (%)</span>
+              <span>Line Spacing (%)</span>
               <input class="th-input" type="number" min="-30" max="80" bind:value={draft.font_main_line_adjustment} />
             </label>
           </div>
 
           <div class="row-3">
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_outline} /> Контур</label>
+            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_outline} /> Outline</label>
             <label class="field">
-              <span>Размер (pt)</span>
+              <span>Size (pt)</span>
               <input class="th-input" type="number" min="0" max="8" bind:value={draft.font_main_outline_size} />
             </label>
             <label class="field">
-              <span>Цвят контур</span>
+              <span>Outline Color</span>
               <input class="th-input" type="color" bind:value={draft.font_main_outline_color} />
             </label>
           </div>
 
           <div class="row-3">
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_shadow} /> Сянка</label>
+            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_shadow} /> Shadow</label>
             <label class="field">
-              <span>Размер (pt)</span>
+              <span>Size (pt)</span>
               <input class="th-input" type="number" min="0" max="12" bind:value={draft.font_main_shadow_size} />
             </label>
             <label class="field">
-              <span>Цвят сянка</span>
+              <span>Shadow Color</span>
               <input class="th-input" type="color" bind:value={draft.font_main_shadow_color} />
             </label>
           </div>
 
           <div class="row-2">
             <label class="field">
-              <span>Хоризонтално</span>
+              <span>Horizontal Align</span>
               <select class="th-input" bind:value={draft.horizontal_align}>
-                <option value={0}>Ляво</option>
-                <option value={2}>Център</option>
-                <option value={1}>Дясно</option>
-                <option value={3}>Двустранно</option>
+                <option value={0}>Left</option>
+                <option value={2}>Center</option>
+                <option value={1}>Right</option>
+                <option value={3}>Justify</option>
               </select>
             </label>
             <label class="field">
-              <span>Вертикално</span>
+              <span>Vertical Align</span>
               <select class="th-input" bind:value={draft.vertical_align}>
-                <option value={0}>Горе</option>
-                <option value={1}>Среда</option>
-                <option value={2}>Долу</option>
+                <option value={0}>Top</option>
+                <option value={1}>Middle</option>
+                <option value={2}>Bottom</option>
               </select>
             </label>
           </div>
 
           <div class="row-2">
             <label class="field">
-              <span>Размер на футър (0 = скрит)</span>
+              <span>Footer Size (0 = hidden)</span>
               <input class="th-input" type="number" min="0" max="48" bind:value={draft.font_footer_size} />
             </label>
             <label class="field">
-              <span>Височина на футър (0 = скрит)</span>
+              <span>Footer Height (0 = hidden)</span>
               <input class="th-input" type="number" min="0" max="200" bind:value={draft.font_footer_height} />
             </label>
           </div>
@@ -252,16 +252,16 @@
               showProps={false}
             />
           </div>
-          <p class="hint">1920×1080 OpenLP преглед в реално време. Записва се директно в Data/themes/.</p>
+          <p class="hint">1920×1080 OpenLP live preview. Saved directly to Data/themes/.</p>
         </div>
       </div>
 
       <footer class="th-footer">
         <span class="th-err">{error}</span>
         <div class="th-btns">
-          <button class="btn-sm" onclick={onClose}>Отказ</button>
+          <button class="btn-sm" onclick={onClose}>Cancel</button>
           <button class="btn-sm primary" disabled={saving} onclick={save}>
-            {saving ? 'Запазване…' : 'Запази тема'}
+            {saving ? 'Saving…' : 'Save Theme'}
           </button>
         </div>
       </footer>
