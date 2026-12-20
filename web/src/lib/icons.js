@@ -25,5 +25,6 @@ export {
   mdiMagnify,
   mdiFilePlusOutline,
   mdiFolderOpenOutline,
-  mdiContentSaveOutline
+  mdiContentSaveOutline,
+  mdiLaptop
 } from '@mdi/js';

@@ -13,6 +13,13 @@
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
   let slideTransitions = $derived(settings?.slide_transitions ?? true);
   let nextPreload = $derived($snapshot?.next_preload_media);
+  let mask = $derived(layers?.mask || 'normal');
+
+  $effect(() => {
+    if (mask === 'desktop' && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
 
   function toggleFullscreen() {
     if (!document.fullscreenElement) {

@@ -278,8 +278,11 @@
       {/if}
     {/if}
 
-    <!-- Layer 4: Black Mask -->
+    <!-- Layer 4: Black / Desktop Mask -->
     <div class="black-mask" class:active={mask === 'black'}></div>
+    {#if mask === 'desktop'}
+      <div class="desktop-mask">DESKTOP</div>
+    {/if}
   </div>
 </div>
 
@@ -424,5 +427,18 @@
   }
   .black-mask.active {
     opacity: 1;
+  }
+  .desktop-mask {
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    background: rgba(15, 23, 42, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 64pt;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: rgba(255, 255, 255, 0.45);
   }
 </style>

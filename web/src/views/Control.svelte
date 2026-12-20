@@ -232,6 +232,8 @@
       api.setMask(mask === 'black' ? 'normal' : 'black');
     } else if (k === 'l') {
       api.setMask(mask === 'theme' ? 'normal' : 'theme');
+    } else if (k === 'd') {
+      api.setMask(mask === 'desktop' ? 'normal' : 'desktop');
     }
   }
 
@@ -1196,6 +1198,9 @@
           </button>
           <button class="icon-btn" class:active-ico={mask === 'theme'} title="Само тема (L)" onclick={() => api.setMask('theme')}>
             <Icon path={icons.mdiImageOutline} size={16} />
+          </button>
+          <button class="icon-btn" class:active-ico={mask === 'desktop'} title="Покажи работния плот / Show Desktop (D)" onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
+            <Icon path={icons.mdiLaptop} size={16} />
           </button>
           <button class="icon-btn" class:danger-ico={mask === 'black'} title="Черен екран (X)" onclick={() => api.setMask('black')}>
             <Icon path={icons.mdiMonitorOff} size={16} />
