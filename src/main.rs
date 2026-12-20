@@ -16,6 +16,8 @@ mod otz;
 mod otz_api;
 mod pco;
 mod print;
+mod pco_api;
+mod pco_lyrics;
 mod state;
 mod web;
 mod webbible;

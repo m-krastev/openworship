@@ -8,7 +8,7 @@ use crate::model::{
     EditableSong, EditableVerse, ServiceItem, ServiceItemKind, SongArrangement, SongLibraryMeta, SongSummary,
     SongbookEntry,
 };
-use crate::xml::{ParsedVerse, build_song_slides, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
+use crate::xml::{ParsedVerse, build_song_slides, openlp_clean_string, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
 use std::collections::HashMap;
 
 mod compare;
@@ -923,6 +923,53 @@ impl SongStore {
             }
         }
         Ok(None)
+    }
+
+    /// Library songs for Planning Center songs, given as (CCLI number, title): a song with the
+    /// same CCLI number, else one whose title or alternate title matches once cleaned the way
+    /// OpenLP cleans `search_title`. Returns (song id, title, "ccli" | "title") per input.
+    pub fn find_pco_matches(&self, wanted: &[(Option<String>, String)]) -> Vec<Option<(i64, String, &'static str)>> {
+        let none = || wanted.iter().map(|_| None).collect();
+        if !self.db_path.exists() {
+            return none();
+        }
+        let Ok(disk) = self.open_disk(true) else { return none() };
+        let (Ok(mut by_ccli), Ok(mut by_title)) = (
+            disk.prepare(
+                "SELECT id, title FROM songs WHERE TRIM(COALESCE(ccli_number, '')) = ?1
+                 AND COALESCE(\"temporary\", 0) = 0 ORDER BY id LIMIT 1",
+            ),
+            disk.prepare(
+                "SELECT id, title, TRIM(substr(search_title, 1, instr(search_title, '@') - 1)) AS t,
+                        TRIM(substr(search_title, instr(search_title, '@') + 1)) AS alt
+                 FROM songs WHERE instr(search_title, '@') > 0 AND (t = ?1 OR alt = ?1)
+                 AND COALESCE(\"temporary\", 0) = 0
+                 ORDER BY CASE WHEN t = ?1 THEN 0 ELSE 1 END, id LIMIT 1",
+            ),
+        ) else {
+            return none();
+        };
+        wanted
+            .iter()
+            .map(|(ccli, title)| {
+                if let Some(c) = ccli.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                    if let Ok(hit) = by_ccli.query_row(params![c], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) {
+                        return Some((hit.0, hit.1, "ccli"));
+                    }
+                }
+                let clean = openlp_clean_string(title.trim());
+                let clean = clean.trim();
+                if clean.is_empty() {
+                    return None;
+                }
+                by_title
+                    .query_row(params![clean], |r| {
+                        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                    })
+                    .ok()
+                    .map(|(id, t)| (id, t, "title"))
+            })
+            .collect()
     }
 
     /// Point songs that used theme `old` at `new` (OpenLP does this when a theme is renamed).

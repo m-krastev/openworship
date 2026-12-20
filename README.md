@@ -105,6 +105,16 @@ can't change the projector. Letter keys are matched by position when the layout 
   print dialog, which also offers "Save as PDF"; Copy as Text and Copy as HTML put the sheet on the clipboard. The
   options are remembered in the settings; printing or copying the words logs the songs as "printed" in song usage,
   like OpenLP.
+- **Planning Center**: File → Import from Planning Center… imports a whole plan like OpenLP's plugin. Once connected
+  (Tools → Planning Center Services…, Application ID + Secret of a Personal Access Token), a Planning Center tab
+  appears in the library: pick a service type and plan (upcoming first, then the last 10 past ones), see its songs
+  (arrangement, key), headers, media and other items with lengths and notes, and preview, send live, add or drag
+  any one of them, or add/replace the whole plan. Its Song library side searches Planning Center songs by title,
+  author or CCLI number and opens any arrangement's lyrics directly, in the arrangement's section order (or the
+  plan's own order for that song). A Planning Center song that matches a library song (same CCLI number, else same
+  title) uses the library song, with its theme, audio and formatting, unless you untick it; songs can be imported
+  into `songs.sqlite` as ordinary OpenLP songs. Responses are cached for a minute; offline, a wrong secret and
+  Planning Center's rate limit (Retry-After) are explained in the panel.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 
 Not yet: Images and Presentations tabs, OpenLP 2.x XML themes already in the themes folder (OpenLP converts those itself at start-up; `.otz` imports are converted), OpenLP 2 (`.osd`) service files.

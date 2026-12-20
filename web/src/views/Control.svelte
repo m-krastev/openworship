@@ -17,6 +17,8 @@
   import DuplicateSongsDialog from '../components/DuplicateSongsDialog.svelte';
   import { mdiWrenchOutline } from '@mdi/js';
   import ThemeTransfer from '../components/ThemeTransfer.svelte';
+  import PcoPanel from '../components/PcoPanel.svelte';
+  import { mdiCalendarCheckOutline } from '@mdi/js';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -48,6 +50,10 @@
 
   // Library state
   let tab = $state('songs'); // songs | bibles | custom | media
+  let pcoPanelMounted = $state(false);
+  $effect(() => {
+    if (tab === 'pco') pcoPanelMounted = true;
+  });
   let info = $state(null);
 
   let themes = $state([]);
@@ -680,6 +686,7 @@
 
   async function resolveDraggedItem(payload) {
     if (!payload) return null;
+    if (payload.resolve) return await payload.resolve(); // e.g. Planning Center items, built on drop
     if (payload.type === 'song') return await api.getSong(payload.id);
     if (payload.type === 'custom') return await api.getCustom(payload.id);
     if (payload.type === 'bible_recent') {
@@ -1085,6 +1092,7 @@
 
   async function disconnectPco() {
     pcoStatus = await api.pcoDisconnect();
+    if (tab === 'pco') tab = 'songs';
     pcoTypes = [];
     pcoPlans = [];
     pcoSelectedType = '';
@@ -1316,7 +1324,7 @@
         {#if openMenu === 'tools'}
           <div class="dropdown">
             <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <span class="kbd">{keysOf('quick_search')}</span></button>
-            <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('pco_services')}</button>
+            <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
             <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">{keysOf('alerts')}</span></button>
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
@@ -1384,6 +1392,11 @@
         <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title={t('media')}>
           <Icon path={icons.mdiFilmstrip} size={18} />
         </button>
+        {#if pcoStatus?.configured}
+          <button class:active={tab === 'pco'} onclick={() => (tab = 'pco')} title={t('pco_tab')}>
+            <Icon path={mdiCalendarCheckOutline} size={18} />
+          </button>
+        {/if}
       </div>
 
       {#if tab === 'songs'}
@@ -1702,6 +1715,19 @@
               oninput={(e) => api.mpvVolume(Number(e.target.value))}
             />
           </label>
+        </div>
+      {/if}
+      <!-- Planning Center stays mounted once opened, so switching tabs keeps the chosen plan. -->
+      {#if pcoStatus?.configured && (tab === 'pco' || pcoPanelMounted)}
+        <div class="pco-host" class:hidden-tab={tab !== 'pco'}>
+          <PcoPanel
+            {t}
+            {startDrag}
+            {endDrag}
+            onSongsChanged={refreshSongs}
+            onStatus={(st) => (pcoStatus = st)}
+            openSettings={openPcoModal}
+          />
         </div>
       {/if}
     </section>
@@ -2366,6 +2392,7 @@
           {#if pcoStatus.linked_plan}
             · {t('pco_last_plan')}: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
           {/if}
+          · <button class="btn subtle" onclick={() => { pcoOpen = false; if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</button>
         </div>
 
         <div class="row-gap">
@@ -2992,6 +3019,12 @@
     color: var(--muted);
     border-bottom: 2px solid transparent;
   }
+  /* Library icon tabs: one row however many tabs there are (Planning Center shows up when connected). */
+  .tabs.icon-tabs {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+  }
   .tabs button.active {
     color: #fff;
     border-bottom-color: var(--accent);
@@ -3471,6 +3504,15 @@
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
   }
 
+  .pco-host {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .pco-host.hidden-tab {
+    display: none;
+  }
   .lib-toolbar {
     display: flex;
     align-items: center;
