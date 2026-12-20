@@ -2941,6 +2941,9 @@
     gap: 4px;
     border-radius: 7px;
   }
+  .list-row:where(:nth-of-type(even)) {
+    background: rgba(255, 255, 255, 0.035);
+  }
   .list-row:hover {
     background: var(--panel-2);
   }
@@ -3317,6 +3320,11 @@
     width: 100%;
     color: #e4e4e7;
   }
+  /* Zebra stripes like OpenLP's lists. :where() keeps them at the base class's specificity,
+     so the hover/selected/live rules below still win. */
+  .slide-card:where(:nth-of-type(even)) {
+    background: #212125;
+  }
   .slide-card:hover {
     background: #242429;
   }
@@ -3375,8 +3383,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .compact-row:where(:nth-of-type(even)) {
+    background: rgba(255, 255, 255, 0.035);
+  }
   .compact-row:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.07);
   }
   .compact-row.selected {
     background: #2563eb;
@@ -3693,6 +3704,9 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .verse-list-row:where(:nth-of-type(even)) {
+    background: rgba(255, 255, 255, 0.035);
   }
   .verse-list-row:hover {
     background: rgba(255, 255, 255, 0.06);
