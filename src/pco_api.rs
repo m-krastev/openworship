@@ -29,6 +29,11 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/pco/songs/{id}/arrangements", get(arrangements))
         .route("/api/pco/songs/{id}/item", post(song_item))
         .route("/api/pco/songs/{id}/import", post(import_song))
+        // Planning Center song -> library song links. Like editing the song library (which the
+        // network may do too), not local-only: they name no file, start nothing and hold no
+        // credentials; ids are checked and the library song must exist.
+        .route("/api/pco/links", get(list_links).post(link_many))
+        .route("/api/pco/links/{id}", axum::routing::put(link_one).delete(unlink))
 }
 
 pub struct PcoHttpError(PcoError);
@@ -185,4 +190,82 @@ async fn import_song(
     check_ids(&[&id])?;
     let (song_id, title) = state.pco.import_song(&state.db, &id, req.arrangement_id.as_deref()).await?;
     Ok(Json(json!({ "song_id": song_id, "title": title })))
+}
+
+// --- Links -------------------------------------------------------------------------------------
+
+type LinkResult<T> = Result<Json<T>, (StatusCode, String)>;
+
+fn link_ids(ids: &[&str]) -> Result<(), (StatusCode, String)> {
+    check_ids(ids).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid Planning Center id".to_string()))
+}
+
+async fn on_blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, (StatusCode, String)> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn list_links(State(state): State<Arc<AppState>>) -> LinkResult<Vec<crate::pco::PcoLinkEntry>> {
+    let st = Arc::clone(&state);
+    Ok(Json(on_blocking(move || crate::pco::list_links(&st.db, &st.pco.links)).await?))
+}
+
+#[derive(Deserialize)]
+struct LinkReq {
+    song_id: i64,
+    #[serde(default)]
+    pco_title: String,
+}
+
+#[derive(Deserialize)]
+struct LinkManyItem {
+    pco_song_id: String,
+    song_id: i64,
+    #[serde(default)]
+    pco_title: String,
+}
+
+#[derive(Deserialize)]
+struct LinkManyReq {
+    links: Vec<LinkManyItem>,
+}
+
+async fn save_links(state: &Arc<AppState>, wanted: Vec<(String, i64, String)>) -> Result<Vec<crate::pco::PcoLinkView>, (StatusCode, String)> {
+    let st = Arc::clone(state);
+    on_blocking(move || crate::pco::link_songs(&st.db, &st.pco.links, &wanted))
+        .await?
+        .map_err(|e| (StatusCode::NOT_FOUND, e))
+}
+
+fn short_title(t: String) -> String {
+    t.chars().take(300).collect()
+}
+
+async fn link_one(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(req): Json<LinkReq>,
+) -> LinkResult<crate::pco::PcoLinkView> {
+    link_ids(&[&id])?;
+    let mut views = save_links(&state, vec![(id, req.song_id, short_title(req.pco_title))]).await?;
+    views.pop().map(Json).ok_or((StatusCode::INTERNAL_SERVER_ERROR, "no link".into()))
+}
+
+async fn link_many(State(state): State<Arc<AppState>>, Json(req): Json<LinkManyReq>) -> LinkResult<Vec<crate::pco::PcoLinkView>> {
+    if req.links.len() > 500 {
+        return Err((StatusCode::BAD_REQUEST, "Too many links at once".into()));
+    }
+    for l in &req.links {
+        link_ids(&[&l.pco_song_id])?;
+    }
+    let wanted = req.links.into_iter().map(|l| (l.pco_song_id, l.song_id, short_title(l.pco_title))).collect();
+    Ok(Json(save_links(&state, wanted).await?))
+}
+
+async fn unlink(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> LinkResult<serde_json::Value> {
+    link_ids(&[&id])?;
+    let st = Arc::clone(&state);
+    let removed = on_blocking(move || st.pco.links.remove(&id))
+        .await?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "removed": removed })))
 }

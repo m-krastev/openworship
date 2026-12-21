@@ -4,7 +4,9 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { pco, fmtLength } from '../lib/pco.js';
+  import { linkState, songLabel, bulkLinks, withLink } from '../lib/pcoLinks.js';
   import Icon from './Icon.svelte';
+  import PcoLinkBox from './PcoLinkBox.svelte';
   import {
     mdiMagnify,
     mdiMonitor,
@@ -15,7 +17,10 @@
     mdiTextBoxOutline,
     mdiFilmstrip,
     mdiCogOutline,
-    mdiCheckCircleOutline
+    mdiCheckCircleOutline,
+    mdiLink,
+    mdiLinkOff,
+    mdiLinkPlus
   } from '@mdi/js';
 
   let {
@@ -300,13 +305,12 @@
       const res = await api.pcoSync(typeId, plan.id, plan.title || plan.dates, plan.dates, replace, preferLocal);
       onStatus(res.status);
       const r = res.report;
-      setStatus(
-        t('pco_synced')
-          .replace('{total}', String(r.total_items))
-          .replace('{songs}', String(r.matched_local_songs))
-          .replace('{bibles}', String(r.matched_bibles))
-          .replace('{pco}', String(r.imported_from_pco))
-      );
+      const line = t('pco_synced')
+        .replace('{total}', String(r.total_items))
+        .replace('{songs}', String(r.matched_local_songs))
+        .replace('{bibles}', String(r.matched_bibles))
+        .replace('{pco}', String(r.imported_from_pco));
+      setStatus(r.linked_songs ? `${line} · ${t('pcol_synced_linked').replace('{n}', String(r.linked_songs))}` : line);
     } catch (e) {
       setStatus(t('pco_sync_error').replace('{msg}', e.message), true);
     } finally {
@@ -317,22 +321,93 @@
   async function importToLibrary() {
     const s = selSong;
     if (!s || busy) return;
-    if (s.local_match && !confirm(t('pco_import_dup_confirm').replace('{title}', s.local_match.title))) return;
+    const have = (s.link && !s.link.broken && s.link) || s.local_match;
+    if (have && !confirm(t('pco_import_dup_confirm').replace('{title}', have.title))) return;
     busy = 'import';
     setStatus('');
     try {
       const r = await pco.importSong(s.id, arrId || null);
-      setStatus(t('pco_imported').replace('{title}', r.title));
+      setStatus(t('pcol_import_linked').replace('{title}', r.title));
       onSongsChanged();
-      // The song is in the library now: show the link straight away.
-      songs = songs.map((x) =>
-        x.id === s.id && !x.local_match ? { ...x, local_match: { song_id: r.song_id, title: r.title, by: s.ccli_number ? 'ccli' : 'title' } } : x
-      );
+      // The song is in the library now, linked to this Planning Center song.
+      showLink(s.id, { song_id: r.song_id, title: r.title, songbook: '', broken: false });
     } catch (e) {
       setStatus(e.kind ? noteError(e).text : e.message, true);
     } finally {
       busy = '';
     }
+  }
+
+  // --- Links to library songs ---
+  let planBulk = $derived(bulkLinks(items.map((i) => i.song)));
+  let songsBulk = $derived(bulkLinks(songs));
+
+  /** Show a new link (or none) on every row of this Planning Center song, in both lists. */
+  function showLink(pcoSongId, link) {
+    items = items.map((it) => (it.song?.id === pcoSongId ? { ...it, song: withLink(it.song, pcoSongId, link) } : it));
+    songs = songs.map((s) => withLink(s, pcoSongId, link));
+  }
+
+  async function linkSong(pcoSong, songId) {
+    if (!pcoSong || busy) return;
+    busy = 'link';
+    setStatus('');
+    try {
+      const view = await pco.link(pcoSong.id, songId, pcoSong.title);
+      showLink(pcoSong.id, view);
+      setStatus(t('pcol_linked_one').replace('{pco}', pcoSong.title).replace('{title}', songLabel(view)));
+    } catch (e) {
+      setStatus(e.kind && e.kind !== 'http' ? noteError(e).text : e.message, true);
+    } finally {
+      busy = '';
+    }
+  }
+
+  async function unlinkSong(pcoSong) {
+    if (!pcoSong || busy) return;
+    busy = 'link';
+    setStatus('');
+    try {
+      await pco.unlink(pcoSong.id);
+      showLink(pcoSong.id, null);
+      setStatus(t('pcol_unlinked').replace('{pco}', pcoSong.title));
+    } catch (e) {
+      setStatus(e.kind && e.kind !== 'http' ? noteError(e).text : e.message, true);
+    } finally {
+      busy = '';
+    }
+  }
+
+  async function linkAll(list) {
+    if (!list.length || busy) return;
+    busy = 'link';
+    setStatus('');
+    try {
+      const views = await pco.linkMany(list);
+      list.forEach((l, i) => views[i] && showLink(l.pco_song_id, views[i]));
+      setStatus(t('pcol_linked_many').replace('{n}', String(views.length)));
+    } catch (e) {
+      setStatus(e.kind && e.kind !== 'http' ? noteError(e).text : e.message, true);
+    } finally {
+      busy = '';
+    }
+  }
+
+  function linkIcon(song) {
+    const st = linkState(song);
+    if (st === 'linked') return mdiLink;
+    if (st === 'broken') return mdiLinkOff;
+    if (st === 'suggested' || st === 'possible') return mdiLinkPlus;
+    return null;
+  }
+
+  function linkLine(song) {
+    const st = linkState(song);
+    if (st === 'linked') return t('pcol_linked_short').replace('{title}', songLabel(song.link));
+    if (st === 'broken') return t('pcol_broken_short');
+    if (st === 'suggested') return t('pcol_suggested_short').replace('{title}', songLabel(song.suggestions[0]));
+    if (st === 'possible') return t('pcol_possible_short').replace('{title}', songLabel(song.suggestions[0]));
+    return '';
   }
 
   function refresh() {
@@ -506,11 +581,14 @@
             <span class="txt">
               <span class="line1">
                 <span class="ttl">{it.title}</span>
-                {#if it.song?.local_match}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={12} /></span>{/if}
+                {#if it.song?.local_match && !it.song?.link}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={12} /></span>{/if}
                 {#if it.length}<span class="len">{fmtLength(it.length)}</span>{/if}
               </span>
               {#if itemMeta(it) || it.notes.length}
                 <span class="line2">{itemMeta(it)}{#if it.notes.length}{itemMeta(it) ? ' · ' : ''}✎ {it.notes.length}{/if}</span>
+              {/if}
+              {#if it.song && linkLine(it.song)}
+                <span class="line2 linkline st-{linkState(it.song)}"><Icon path={linkIcon(it.song)} size={11} />{linkLine(it.song)}</span>
               {/if}
             </span>
           </button>
@@ -531,7 +609,10 @@
               {(selItem.custom_sequence.length ? selItem.custom_sequence : selItem.arrangement.sequence).join(' → ')}
             </div>
           {/if}
-          {#if selItem.song?.local_match}
+          {#if selItem.song}
+            <PcoLinkBox {t} song={selItem.song} disabled={!!busy} onlink={(id) => linkSong(selItem.song, id)} onunlink={() => unlinkSong(selItem.song)} />
+          {/if}
+          {#if selItem.song?.local_match && linkState(selItem.song) !== 'linked'}
             <label class="match" title={t('pco_use_library_hint')}>
               <input type="checkbox" checked={useLocalForItem(selItem)} onchange={(e) => (localChoice = { ...localChoice, [selItem.id]: e.currentTarget.checked })} />
               <span>{t(selItem.song.local_match.by === 'ccli' ? 'pco_match_ccli' : 'pco_match_title').replace('{title}', selItem.song.local_match.title)}</span>
@@ -549,6 +630,11 @@
         {busy === 'all' ? t('pco_working') : t('pco_add_all')}
       </button>
       <button class="btn subtle" disabled={!plan || !!busy || items.length === 0} onclick={() => addAll(true)}>{t('pco_replace_service')}</button>
+      {#if planBulk.length}
+        <button class="btn" disabled={!!busy} onclick={() => linkAll(planBulk)} title={t('pcol_link_all_hint')}>
+          <Icon path={mdiLinkPlus} size={14} />{t('pcol_link_all').replace('{n}', String(planBulk.length))}
+        </button>
+      {/if}
     </div>
   {:else}
     <div class="pad row">
@@ -606,10 +692,13 @@
           <span class="txt">
             <span class="line1">
               <span class="ttl">{s.title}</span>
-              {#if s.local_match}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={12} /></span>{/if}
+              {#if s.local_match && !s.link}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={12} /></span>{/if}
             </span>
             {#if s.author || s.ccli_number}
               <span class="line2">{s.author}{s.author && s.ccli_number ? ' · ' : ''}{s.ccli_number ? `CCLI ${s.ccli_number}` : ''}</span>
+            {/if}
+            {#if linkLine(s)}
+              <span class="line2 linkline st-{linkState(s)}"><Icon path={linkIcon(s)} size={11} />{linkLine(s)}</span>
             {/if}
           </span>
         </button>
@@ -636,16 +725,24 @@
         {#if selArr?.sequence?.length}
           <div class="dline muted seqline" title={t('pco_sequence')}>{selArr.sequence.join(' → ')}</div>
         {/if}
-        {#if selSong.local_match}
+        <PcoLinkBox {t} song={selSong} disabled={!!busy} onlink={(id) => linkSong(selSong, id)} onunlink={() => unlinkSong(selSong)} />
+        {#if selSong.local_match && linkState(selSong) !== 'linked'}
           <label class="match" title={t('pco_use_library_hint')}>
             <input type="checkbox" checked={useLocalForSong(selSong)} onchange={(e) => (songLocalChoice = { ...songLocalChoice, [selSong.id]: e.currentTarget.checked })} />
             <span>{t(selSong.local_match.by === 'ccli' ? 'pco_match_ccli' : 'pco_match_title').replace('{title}', selSong.local_match.title)}</span>
           </label>
-        {:else}
+        {:else if linkState(selSong) !== 'linked' && !selSong.suggestions?.length}
           <button class="btn" disabled={!!busy || loadingArr} onclick={importToLibrary}>
             {busy === 'import' ? t('pco_working') : t('pco_import_song')}
           </button>
         {/if}
+      </div>
+    {/if}
+    {#if songsBulk.length}
+      <div class="pad row foot">
+        <button class="btn" disabled={!!busy} onclick={() => linkAll(songsBulk)} title={t('pcol_link_all_hint')}>
+          <Icon path={mdiLinkPlus} size={14} />{t('pcol_link_all').replace('{n}', String(songsBulk.length))}
+        </button>
       </div>
     {/if}
   {/if}
@@ -963,5 +1060,27 @@
   }
   .hint.error {
     color: #fca5a5;
+  }
+  .linkline {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .linkline :global(svg) {
+    flex-shrink: 0;
+  }
+  .linkline.st-linked {
+    color: #6ee7b7;
+  }
+  .linkline.st-broken {
+    color: #fcd34d;
+  }
+  .row.selected .linkline.st-linked {
+    color: #a7f3d0;
+  }
+  .foot .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
 </style>

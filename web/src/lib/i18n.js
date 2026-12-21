@@ -1,5 +1,6 @@
 import { PICTURE_STRINGS } from './i18n_pictures.js';
 import { OBS_STRINGS } from './i18n_obs.js';
+import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 
 const STRINGS = {
   en: {
@@ -1553,6 +1554,10 @@ Object.assign(STRINGS.bg, {
   slides_preview_grid: 'Слайдове в прегледа',
   slides_live_grid: 'Слайдове на живо'
 });
+
+// Planning Center song links live in their own file.
+Object.assign(STRINGS.en, PCO_LINK_STRINGS.en);
+Object.assign(STRINGS.bg, PCO_LINK_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

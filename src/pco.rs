@@ -19,9 +19,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::db::Database;
+use crate::db::songs::{LibraryCandidate, PcoQuery};
 use crate::model::{EditableSong, EditableVerse, SectionType, ServiceItem, ServiceItemKind, Slide};
+use crate::pco_links::{PcoLinkStore, StoredLink};
 use crate::pco_lyrics::{html_details_to_text, lyrics_from_chord_chart, parse_pco_lyrics, split_authors};
-use crate::xml::{build_song_slides, serialize_openlp_xml};
+use crate::xml::{build_song_slides, openlp_clean_string, openlp_search_lyrics, remove_format_tags, serialize_openlp_xml, strip_chords};
 
 const PCO_BASE: &str = "https://api.planningcenteronline.com/services/v2";
 /// Plans, items, songs: short enough that edits in Planning Center show up within a minute.
@@ -88,6 +90,28 @@ pub struct SyncReport {
     pub matched_local_songs: usize,
     pub matched_bibles: usize,
     pub imported_from_pco: usize,
+    /// Songs taken from the library because they are linked (also counted in matched_local_songs).
+    #[serde(default)]
+    pub linked_songs: usize,
+}
+
+/// The library song a Planning Center song is linked to.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PcoLinkView {
+    pub song_id: i64,
+    pub title: String,
+    /// "Песни 79"; may be empty.
+    pub songbook: String,
+    /// The library song was deleted: the link does nothing until it is changed or removed.
+    pub broken: bool,
+}
+
+/// One remembered link, for the list of links.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PcoLinkEntry {
+    pub pco_song_id: String,
+    pub pco_title: String,
+    pub link: PcoLinkView,
 }
 
 /// A library song that a Planning Center song links to.
@@ -111,6 +135,12 @@ pub struct PcoSongInfo {
     #[serde(default)]
     pub last_scheduled: String,
     pub local_match: Option<LocalMatch>,
+    /// The remembered link to a library song, if any.
+    #[serde(default)]
+    pub link: Option<PcoLinkView>,
+    /// Library songs this may be, best first (never applied without the operator).
+    #[serde(default)]
+    pub suggestions: Vec<LibraryCandidate>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -242,6 +272,8 @@ struct CacheEntry {
 
 pub struct PcoClient {
     config_path: PathBuf,
+    /// Planning Center song -> library song links (openworship_pco_links.json).
+    pub links: Arc<PcoLinkStore>,
     http: Client,
     config: Mutex<Option<PcoConfig>>,
     linked: Mutex<Option<LinkedPlan>>,
@@ -280,6 +312,7 @@ impl PcoClient {
 
         Self {
             config_path,
+            links: Arc::new(PcoLinkStore::open(data_dir)),
             http,
             config: Mutex::new(config),
             linked: Mutex::new(None),
@@ -558,41 +591,46 @@ impl PcoClient {
     /// The items of a plan, for listing in the console.
     pub async fn plan_items(
         &self,
-        db: &Database,
+        db: &Arc<Database>,
         service_type_id: &str,
         plan_id: &str,
         fresh: bool,
     ) -> Result<Vec<PcoPlanItem>, PcoError> {
         let json = self.plan_items_json(service_type_id, plan_id, fresh).await?;
-        Ok(plan_item_views(&json, db))
+        let (db, links) = (Arc::clone(db), Arc::clone(&self.links));
+        blocking(move || plan_item_views(&json, &db, &links)).await
     }
 
     /// One plan item as a service item, ready for Preview/Live/Service.
     pub async fn plan_item_service_item(
         &self,
-        db: &Database,
+        db: &Arc<Database>,
         service_type_id: &str,
         plan_id: &str,
         item_id: &str,
         use_local: bool,
     ) -> Result<ServiceItem, PcoError> {
         let json = self.plan_items_json(service_type_id, plan_id, false).await?;
-        let idx = IncludedIndex::new(&json);
-        let raw = json
-            .get("data")
-            .and_then(|d| d.as_array())
-            .and_then(|arr| arr.iter().find(|it| str_at(it, "/id") == item_id))
-            .ok_or_else(|| PcoError::new(PcoErrorKind::NotFound, "Елементът вече не е в плана."))?;
-        let matches = local_matches_for_items(&[raw], &idx, db);
-        let built = build_item(raw, &idx, db, use_local, matches.into_iter().next().flatten().as_ref());
-        Ok(built.map(|(item, _)| item).unwrap_or_else(|| custom_item(&str_at(raw, "/attributes/title"), "", String::new())))
+        let (db, links, item_id) = (Arc::clone(db), Arc::clone(&self.links), item_id.to_string());
+        blocking(move || {
+            let idx = IncludedIndex::new(&json);
+            let raw = json
+                .get("data")
+                .and_then(|d| d.as_array())
+                .and_then(|arr| arr.iter().find(|it| str_at(it, "/id") == item_id))
+                .ok_or_else(|| PcoError::new(PcoErrorKind::NotFound, "Елементът вече не е в плана."))?;
+            let matches = local_matches_for_items(&[raw], &idx, &db);
+            let built = build_item(raw, &idx, &db, &links, use_local, matches.into_iter().next().flatten().as_ref());
+            Ok(built.map(|(item, _)| item).unwrap_or_else(|| custom_item(&str_at(raw, "/attributes/title"), "", String::new())))
+        })
+        .await?
     }
 
     /// Fetch a Planning Center plan and convert every item into OpenWorship `ServiceItem`s,
     /// matching local `songs.sqlite` (CCLI number, then title) and local Bibles.
     pub async fn fetch_plan_items(
         &self,
-        db: &Database,
+        db: &Arc<Database>,
         service_type_id: &str,
         plan_id: &str,
         plan_title: &str,
@@ -601,7 +639,8 @@ impl PcoClient {
     ) -> Result<(Vec<ServiceItem>, SyncReport)> {
         // An explicit import/resync always asks Planning Center again.
         let json = self.plan_items_json(service_type_id, plan_id, true).await?;
-        let (items, report) = map_pco_items_to_service(&json, db, plan_title, use_local);
+        let (db, links, title) = (Arc::clone(db), Arc::clone(&self.links), plan_title.to_string());
+        let (items, report) = blocking(move || map_pco_items_to_service(&json, &db, &links, &title, use_local)).await?;
 
         let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
         self.set_linked_plan(LinkedPlan {
@@ -621,7 +660,7 @@ impl PcoClient {
     /// only digits searches CCLI numbers. An empty query lists every song by title.
     pub async fn search_songs(
         &self,
-        db: &Database,
+        db: &Arc<Database>,
         field: &str,
         query: &str,
         offset: u64,
@@ -646,8 +685,16 @@ impl PcoClient {
         }
         let page = self.get_json(&path, TTL_SHORT, fresh).await?;
         let raws: Vec<&Value> = page.get("data").and_then(|d| d.as_array()).map(|a| a.iter().collect()).unwrap_or_default();
-        let mut songs: Vec<PcoSongInfo> = raws.iter().map(|s| song_info(s)).collect();
-        attach_local_matches(&mut songs, db);
+        let songs: Vec<PcoSongInfo> = raws.iter().map(|s| song_info(s)).collect();
+        let (db2, links) = (Arc::clone(db), Arc::clone(&self.links));
+        let songs = blocking(move || {
+            let mut songs = songs;
+            attach_local_matches(&mut songs, &db2);
+            let lyrics = vec![String::new(); songs.len()];
+            attach_links_and_suggestions(&mut songs.iter_mut().collect::<Vec<_>>(), &lyrics, &db2, &links);
+            songs
+        })
+        .await?;
         let next_offset = page
             .pointer("/meta/next/offset")
             .and_then(|v| v.as_u64())
@@ -705,49 +752,77 @@ impl PcoClient {
     /// library song is used instead, with its own theme, audio and formatting.
     pub async fn song_service_item(
         &self,
-        db: &Database,
+        db: &Arc<Database>,
         song_id: &str,
         arrangement_id: Option<&str>,
         use_local: bool,
     ) -> Result<ServiceItem, PcoError> {
         let (song, arr) = self.song_and_arrangement(song_id, arrangement_id).await?;
-        if use_local {
-            let info = song_info(&song);
-            if let Some(m) = db.songs.find_pco_matches(&[(info.ccli_number.clone(), info.title.clone())]).into_iter().next().flatten() {
-                if let Ok(Some(item)) = db.songs.get_service_item(m.0) {
-                    return Ok(item);
-                }
-            }
-        }
-        let attrs = song.get("attributes").cloned().unwrap_or(Value::Null);
-        let arr_attrs = arr.as_ref().and_then(|a| a.get("attributes"));
-        let mut notes = Vec::new();
-        if let Some(a) = arr_attrs {
-            let name = str_at(a, "/name");
-            if !name.is_empty() {
-                notes.push(format!("Аранжимент: {name}"));
-            }
-            let key = str_at(a, "/chord_chart_key");
-            if !key.is_empty() {
-                notes.push(format!("Тоналност: {key}"));
-            }
-        }
-        Ok(pco_song_item(&attrs, arr_attrs, &[], "", notes.join(" · ")))
+        let (db, links, pco_id) = (Arc::clone(db), Arc::clone(&self.links), song_id.to_string());
+        blocking(move || song_item_from(&song, arr.as_ref(), &pco_id, &db, &links, use_local)).await?
     }
 
     /// Import a Planning Center song into the local library (`songs.sqlite`), the way OpenLP's
-    /// Planning Center import builds it, but as a normal (not temporary) song. Returns its id.
-    pub async fn import_song(&self, db: &Database, song_id: &str, arrangement_id: Option<&str>) -> Result<(i64, String), PcoError> {
+    /// Planning Center import builds it, but as a normal (not temporary) song, and link the
+    /// Planning Center song to it. Returns its id.
+    pub async fn import_song(&self, db: &Arc<Database>, song_id: &str, arrangement_id: Option<&str>) -> Result<(i64, String), PcoError> {
         let (song, arr) = self.song_and_arrangement(song_id, arrangement_id).await?;
-        let attrs = song.get("attributes").cloned().unwrap_or(Value::Null);
-        let editable = editable_song_from_pco(&attrs, arr.as_ref().and_then(|a| a.get("attributes")));
-        let title = editable.title.clone();
-        let id = db
-            .songs
-            .save_song(&editable)
-            .map_err(|e| PcoError::new(PcoErrorKind::Http, format!("Песента не можа да се запише: {e}")))?;
-        Ok((id, title))
+        let (db, links, pco_id) = (Arc::clone(db), Arc::clone(&self.links), song_id.to_string());
+        blocking(move || {
+            let attrs = song.get("attributes").cloned().unwrap_or(Value::Null);
+            let editable = editable_song_from_pco(&attrs, arr.as_ref().and_then(|a| a.get("attributes")));
+            let title = editable.title.clone();
+            let id = db
+                .songs
+                .save_song(&editable)
+                .map_err(|e| PcoError::new(PcoErrorKind::Http, format!("Песента не можа да се запише: {e}")))?;
+            let link = StoredLink { song_id: id, pco_title: str_at(&attrs, "/title"), song_title: title.clone(), linked_at: String::new() };
+            if let Err(e) = links.set(&pco_id, link) {
+                tracing::warn!("Planning Center link for imported song {id}: {e}");
+            }
+            Ok((id, title))
+        })
+        .await?
     }
+}
+
+/// Run database work off the async workers.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, PcoError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| PcoError::new(PcoErrorKind::BadResponse, format!("Вътрешна грешка: {e}")))
+}
+
+/// A Planning Center song (one arrangement) as a service item: the linked library song, else
+/// (with `use_local`) a library song with the same CCLI number or title, else Planning Center's text.
+fn song_item_from(song: &Value, arr: Option<&Value>, pco_id: &str, db: &Database, links: &PcoLinkStore, use_local: bool) -> Result<ServiceItem, PcoError> {
+    let arr_attrs = arr.and_then(|a| a.get("attributes"));
+    if let Some(l) = links.get(pco_id) {
+        if let Some(item) = linked_song_item(db, l.song_id, arr_attrs, &[]) {
+            return Ok(item);
+        }
+    }
+    if use_local {
+        let info = song_info(song);
+        if let Some(m) = db.songs.find_pco_matches(&[(info.ccli_number.clone(), info.title.clone())]).into_iter().next().flatten() {
+            if let Ok(Some(item)) = db.songs.get_service_item(m.0) {
+                return Ok(item);
+            }
+        }
+    }
+    let attrs = song.get("attributes").cloned().unwrap_or(Value::Null);
+    let mut notes = Vec::new();
+    if let Some(a) = arr_attrs {
+        let name = str_at(a, "/name");
+        if !name.is_empty() {
+            notes.push(format!("Аранжимент: {name}"));
+        }
+        let key = str_at(a, "/chord_chart_key");
+        if !key.is_empty() {
+            notes.push(format!("Тоналност: {key}"));
+        }
+    }
+    Ok(pco_song_item(&attrs, arr_attrs, &[], "", notes.join(" · ")))
 }
 
 fn rate_limited(secs: u64) -> PcoError {
@@ -854,6 +929,8 @@ fn song_info(song: &Value) -> PcoSongInfo {
         themes: str_at(song, "/attributes/themes"),
         last_scheduled: str_at(song, "/attributes/last_scheduled_short_dates"),
         local_match: None,
+        link: None,
+        suggestions: Vec::new(),
     }
 }
 
@@ -907,10 +984,88 @@ fn local_matches_for_items(items: &[&Value], idx: &IncludedIndex, db: &Database)
         .collect()
 }
 
-fn plan_item_views(json: &Value, db: &Database) -> Vec<PcoPlanItem> {
+/// Planning Center lyrics of an arrangement as OpenLP `search_lyrics`, for comparing with songs.
+fn pco_search_lyrics(arr_attrs: Option<&Value>) -> String {
+    let text = arrangement_lyrics(arr_attrs);
+    if text.trim().is_empty() {
+        return String::new();
+    }
+    openlp_search_lyrics(&parse_pco_lyrics(&text, "").verses)
+}
+
+/// What the library knows about these Planning Center songs: the stored link (resolved, so a
+/// deleted library song shows as broken) and suggestions. `lyrics[i]` is song i's Planning
+/// Center lyrics as `search_lyrics` ("" when not at hand).
+fn attach_links_and_suggestions(songs: &mut [&mut PcoSongInfo], lyrics: &[String], db: &Database, links: &PcoLinkStore) {
+    let stored: Vec<Option<StoredLink>> = songs.iter().map(|s| links.get(&s.id)).collect();
+    let ids: Vec<i64> = stored.iter().flatten().map(|l| l.song_id).collect();
+    let briefs = db.songs.song_briefs(&ids);
+    let queries: Vec<PcoQuery> = songs
+        .iter()
+        .zip(lyrics)
+        .map(|(s, l)| PcoQuery { title: s.title.clone(), ccli: s.ccli_number.clone(), lyrics: l.clone() })
+        .collect();
+    let suggestions = db.songs.suggest_pco_links(&queries, 4);
+    for ((s, link), sugg) in songs.iter_mut().zip(stored).zip(suggestions) {
+        s.link = link.map(|l| link_view(&l, &briefs));
+        s.suggestions = sugg;
+    }
+}
+
+fn link_view(l: &StoredLink, briefs: &HashMap<i64, (String, String)>) -> PcoLinkView {
+    match briefs.get(&l.song_id) {
+        Some((title, book)) => PcoLinkView { song_id: l.song_id, title: title.clone(), songbook: book.clone(), broken: false },
+        None => PcoLinkView { song_id: l.song_id, title: l.song_title.clone(), songbook: String::new(), broken: true },
+    }
+}
+
+/// Every remembered link, resolved against the library.
+pub fn list_links(db: &Database, links: &PcoLinkStore) -> Vec<PcoLinkEntry> {
+    let all = links.all();
+    let ids: Vec<i64> = all.values().map(|l| l.song_id).collect();
+    let briefs = db.songs.song_briefs(&ids);
+    all.into_iter()
+        .map(|(id, l)| PcoLinkEntry { pco_song_id: id, pco_title: l.pco_title.clone(), link: link_view(&l, &briefs) })
+        .collect()
+}
+
+/// Link Planning Center songs (id, library song id, Planning Center title) to library songs.
+/// Every library song must exist; nothing is saved otherwise.
+pub fn link_songs(db: &Database, links: &PcoLinkStore, wanted: &[(String, i64, String)]) -> Result<Vec<PcoLinkView>, String> {
+    let ids: Vec<i64> = wanted.iter().map(|w| w.1).collect();
+    let briefs = db.songs.song_briefs(&ids);
+    if let Some(missing) = wanted.iter().find(|w| !briefs.contains_key(&w.1)) {
+        return Err(format!("Song {} is not in the library", missing.1));
+    }
+    let records: Vec<(String, StoredLink)> = wanted
+        .iter()
+        .map(|(pco, id, pco_title)| {
+            let title = briefs.get(id).map(|b| b.0.clone()).unwrap_or_default();
+            (pco.clone(), StoredLink { song_id: *id, pco_title: pco_title.clone(), song_title: title, linked_at: String::new() })
+        })
+        .collect();
+    links.set_many(records.clone()).map_err(|e| e.to_string())?;
+    Ok(records.iter().map(|(_, l)| link_view(l, &briefs)).collect())
+}
+
+fn plan_item_views(json: &Value, db: &Database, links: &PcoLinkStore) -> Vec<PcoPlanItem> {
     let idx = IncludedIndex::new(json);
     let data: Vec<&Value> = json.get("data").and_then(|d| d.as_array()).map(|a| a.iter().collect()).unwrap_or_default();
     let matches = local_matches_for_items(&data, &idx, db);
+    let mut views = plan_item_views_inner(&data, &idx, matches);
+    // Links and suggestions, one pass for the whole plan (lyrics from each item's arrangement).
+    let lyrics: Vec<String> = data
+        .iter()
+        .zip(views.iter())
+        .filter(|(_, v)| v.song.is_some())
+        .map(|(raw, _)| pco_search_lyrics(idx.one(raw, "arrangement").and_then(|a| a.get("attributes"))))
+        .collect();
+    let mut songs: Vec<&mut PcoSongInfo> = views.iter_mut().filter_map(|v| v.song.as_mut()).collect();
+    attach_links_and_suggestions(&mut songs, &lyrics, db, links);
+    views
+}
+
+fn plan_item_views_inner(data: &[&Value], idx: &IncludedIndex, matches: Vec<Option<LocalMatch>>) -> Vec<PcoPlanItem> {
     data.iter()
         .zip(matches)
         .map(|(it, local)| {
@@ -1122,7 +1277,92 @@ fn editable_song_from_pco(song_attrs: &Value, arr_attrs: Option<&Value>) -> Edit
     }
 }
 
+/// The verse order a Planning Center sequence ("Verse 1", "Chorus", "Verse 2") gives a linked
+/// library song, or None to keep the song's own order.
+///
+/// Only used when it maps cleanly: every section of the sequence that Planning Center has words
+/// for must name a library verse of the same tag ("Verse 2" -> v2, "Chorus" -> c1) whose words are
+/// the same as Planning Center's for that section. Sections without words (an intro, an
+/// instrumental) are left out. Anything else (the library numbers its verses differently, keeps
+/// a chorus as v4, or splits a section over two slides) keeps the song's own order, so a wrong
+/// guess never reorders a song on the projector.
+pub fn order_from_pco_sequence(local: &[EditableVerse], pco_lyrics: &str, sequence: &[String]) -> Option<String> {
+    if sequence.is_empty() || pco_lyrics.trim().is_empty() || local.is_empty() {
+        return None;
+    }
+    let parsed = parse_pco_lyrics(pco_lyrics, "");
+    if parsed.verses.is_empty() {
+        return None;
+    }
+    let words = |text: &str| -> Vec<String> {
+        openlp_clean_string(&remove_format_tags(&strip_chords(text))).split_whitespace().map(str::to_string).collect()
+    };
+    let mut keys: Vec<String> = Vec::new();
+    for label in sequence {
+        let Some(pco_key) = parsed.key_for_sequence_label(label) else {
+            // No words for this section in Planning Center (intro, instrumental, a tag).
+            continue;
+        };
+        let pco_text: Vec<String> = parsed.verses.iter().filter(|v| v.key() == pco_key).flat_map(|v| words(&v.raw_text)).collect();
+        if pco_text.is_empty() {
+            continue;
+        }
+        let local_text: Vec<String> = local
+            .iter()
+            .filter(|v| format!("{}{}", v.verse_type.to_lowercase(), v.label.to_lowercase()) == pco_key)
+            .flat_map(|v| words(&v.raw_text))
+            .collect();
+        if local_text.is_empty() || word_dice(&pco_text, &local_text) < 0.6 {
+            return None;
+        }
+        keys.push(pco_key);
+    }
+    (!keys.is_empty()).then(|| keys.join(" "))
+}
+
+fn word_dice(a: &[String], b: &[String]) -> f32 {
+    let mut bag: HashMap<&str, i32> = HashMap::new();
+    for w in b {
+        *bag.entry(w.as_str()).or_insert(0) += 1;
+    }
+    let mut common = 0;
+    for w in a {
+        if let Some(n) = bag.get_mut(w.as_str()) {
+            if *n > 0 {
+                *n -= 1;
+                common += 1;
+            }
+        }
+    }
+    2.0 * common as f32 / (a.len() + b.len()).max(1) as f32
+}
+
+/// A linked library song as a service item: exactly what the Songs library adds, except that a
+/// Planning Center sequence that maps cleanly onto its verses orders it (for this item only).
+fn linked_song_item(db: &Database, song_id: i64, arr_attrs: Option<&Value>, custom_sequence: &[String]) -> Option<ServiceItem> {
+    let sequence: Vec<String> = if !custom_sequence.is_empty() {
+        custom_sequence.to_vec()
+    } else {
+        arr_attrs.map(|a| strings_at(a, "/sequence")).unwrap_or_default()
+    };
+    let lyrics = arrangement_lyrics(arr_attrs);
+    let order = if sequence.is_empty() || lyrics.is_empty() {
+        None
+    } else {
+        db.songs
+            .get_editable(song_id)
+            .ok()
+            .flatten()
+            .and_then(|ed| order_from_pco_sequence(&ed.verses, &lyrics, &sequence).filter(|o| o.as_str() != ed.verse_order.trim()))
+    };
+    match order {
+        Some(o) => db.songs.get_service_item_with_order(song_id, Some(&o)).ok().flatten(),
+        None => db.songs.get_service_item(song_id).ok().flatten(),
+    }
+}
+
 enum Built {
+    LinkedSong,
     LocalSong,
     PcoSong,
     Bible,
@@ -1130,7 +1370,14 @@ enum Built {
 }
 
 /// One plan item -> service item (None for headers and untitled items).
-fn build_item(raw: &Value, idx: &IncludedIndex, db: &Database, use_local: bool, local: Option<&LocalMatch>) -> Option<(ServiceItem, Built)> {
+fn build_item(
+    raw: &Value,
+    idx: &IncludedIndex,
+    db: &Database,
+    links: &PcoLinkStore,
+    use_local: bool,
+    local: Option<&LocalMatch>,
+) -> Option<(ServiceItem, Built)> {
     let item_type = str_at(raw, "/attributes/item_type");
     if item_type == "header" {
         return None;
@@ -1142,6 +1389,16 @@ fn build_item(raw: &Value, idx: &IncludedIndex, db: &Database, use_local: bool, 
     let notes = notes_for_item(raw, idx);
 
     if item_type == "song" {
+        let pco_song_id = idx.one(raw, "song").map(|s| str_at(s, "/id")).unwrap_or_default();
+        if let Some(l) = (!pco_song_id.is_empty()).then(|| links.get(&pco_song_id)).flatten() {
+            let arr_attrs = idx.one(raw, "arrangement").and_then(|a| a.get("attributes"));
+            let custom_seq = strings_at(raw, "/attributes/custom_arrangement_sequence");
+            if let Some(mut item) = linked_song_item(db, l.song_id, arr_attrs, &custom_seq) {
+                item.notes = notes;
+                return Some((item, Built::LinkedSong));
+            }
+            // A broken link (the library song was deleted): as if it weren't linked.
+        }
         if use_local {
             if let Some(m) = local {
                 if let Ok(Some(mut item)) = db.songs.get_service_item(m.song_id) {
@@ -1177,15 +1434,19 @@ fn build_item(raw: &Value, idx: &IncludedIndex, db: &Database, use_local: bool, 
 
 /// Pure mapper from a Planning Center plan's items to OpenWorship `ServiceItem`s (headers are
 /// left out). With `use_local`, library songs are used where they match.
-pub fn map_pco_items_to_service(json: &Value, db: &Database, plan_title: &str, use_local: bool) -> (Vec<ServiceItem>, SyncReport) {
+pub fn map_pco_items_to_service(json: &Value, db: &Database, links: &PcoLinkStore, plan_title: &str, use_local: bool) -> (Vec<ServiceItem>, SyncReport) {
     let idx = IncludedIndex::new(json);
     let data: Vec<&Value> = json.get("data").and_then(|d| d.as_array()).map(|a| a.iter().collect()).unwrap_or_default();
     let matches = local_matches_for_items(&data, &idx, db);
     let mut out = Vec::new();
-    let (mut local, mut bibles, mut from_pco) = (0, 0, 0);
+    let (mut local, mut bibles, mut from_pco, mut linked) = (0, 0, 0, 0);
     for (raw, m) in data.iter().zip(matches) {
-        if let Some((item, how)) = build_item(raw, &idx, db, use_local, m.as_ref()) {
+        if let Some((item, how)) = build_item(raw, &idx, db, links, use_local, m.as_ref()) {
             match how {
+                Built::LinkedSong => {
+                    linked += 1;
+                    local += 1;
+                }
                 Built::LocalSong => local += 1,
                 Built::Bible => bibles += 1,
                 Built::PcoSong | Built::Custom => from_pco += 1,
@@ -1199,6 +1460,7 @@ pub fn map_pco_items_to_service(json: &Value, db: &Database, plan_title: &str, u
         matched_local_songs: local,
         matched_bibles: bibles,
         imported_from_pco: from_pco,
+        linked_songs: linked,
     };
     (out, report)
 }
@@ -1300,6 +1562,158 @@ mod tests {
         // And it is found by CCLI number afterwards.
         let again = store.find_pco_matches(&[(Some("7777".into()), String::new())]);
         assert_eq!(again[0].as_ref().map(|x| x.0), Some(id));
+    }
+
+    fn verse(t: &str, l: &str, text: &str) -> EditableVerse {
+        EditableVerse { verse_type: t.into(), label: l.into(), raw_text: text.into(), lang: None }
+    }
+
+    #[test]
+    fn pco_sequence_orders_a_linked_song_only_when_it_maps_cleanly() {
+        let pco = "VERSE 1\nИЗГРЯВА ЗОРАТА И ПЕЕ ЗЕМЯТА ХВАЛА\nСЪЗДАТЕЛ НА ВСИЧКО\n\nCHORUS\nНА ВЕЧНИЯ ЦАР ДА БЪДЕ СЛАВА\nНА БОЖИЯ СИН\n\nVERSE 2\nТИ СИ ЦАР НА ЦАРЕТЕ";
+        let seq: Vec<String> = ["Intro", "Verse 1", "Chorus", "Verse 2", "Chorus"].iter().map(|s| s.to_string()).collect();
+        // Same tags and the same words (chords, case and punctuation don't matter): used.
+        let local = vec![
+            verse("v", "1", "[C]Изгрява зората и [F]пее земята хвала,\nСъздател на всичко"),
+            verse("c", "1", "На вечния Цар да бъде слава, на Божия Син"),
+            verse("v", "2", "Ти си Цар на царете"),
+        ];
+        assert_eq!(order_from_pco_sequence(&local, pco, &seq).as_deref(), Some("v1 c1 v2 c1"));
+        // The library keeps the chorus as v4 (and a title slide as v1): its own order stays.
+        let local = vec![
+            verse("v", "1", "ИЗГРЯВА ЗОРАТА"),
+            verse("v", "2", "ИЗГРЯВА ЗОРАТА И ПЕЕ ЗЕМЯТА ХВАЛА\nСЪЗДАТЕЛ НА ВСИЧКО"),
+            verse("v", "3", "НА ВЕЧНИЯ ЦАР ДА БЪДЕ СЛАВА\nНА БОЖИЯ СИН"),
+        ];
+        assert_eq!(order_from_pco_sequence(&local, pco, &seq), None);
+        // Planning Center's "Verse" is the library's two slides v2+v3, v1 only the title: kept.
+        let pco = "VERSE 1\nАЗ СЪМ СЪЗДАДЕН ЗА ДА СЕ ПОКЛАНЯМ\nПРЕД ТВОЯТА ЦАРСТВЕНОСТ\nДА ИЗЯВЯ ДЕЛАТА ТИ";
+        let local = vec![
+            verse("v", "1", "АЗ СЪМ СЪЗДАДЕН"),
+            verse("v", "2", "АЗ СЪМ СЪЗДАДЕН, ЗА ДА СЕ ПОКЛАНЯМ"),
+            verse("v", "3", "ПРЕД ТВОЯТА ЦАРСТВЕНОСТ – ДА ИЗЯВЯ ДЕЛАТА ТИ"),
+        ];
+        assert_eq!(order_from_pco_sequence(&local, pco, &["Verse".to_string()]), None);
+        // No words from Planning Center: nothing to confirm with.
+        assert_eq!(order_from_pco_sequence(&local, "", &seq), None);
+    }
+
+    /// An OpenLP Data folder with two Песни songs, one of them with linked audio.
+    fn linked_env() -> (tempfile::TempDir, Database, crate::pco_links::PcoLinkStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Data");
+        for sub in ["songs", "bibles", "custom", "songusage", "themes", "alerts", "media", "images", "presentations"] {
+            std::fs::create_dir_all(data.join(sub)).unwrap();
+        }
+        let audio = data.join("songs").join("audio").join("484");
+        std::fs::create_dir_all(&audio).unwrap();
+        std::fs::write(audio.join("izgryava.mp3"), b"ID3").unwrap();
+        let conn = rusqlite::Connection::open(data.join("songs").join("songs.sqlite")).unwrap();
+        conn.execute_batch(OPENLP_SONGS_SCHEMA).unwrap();
+        let xml = |verses: &[(&str, &str, &str)]| {
+            let mut x = String::from("<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics>");
+            for (t, l, text) in verses {
+                x.push_str(&format!("<verse type=\"{t}\" label=\"{l}\"><![CDATA[{text}]]></verse>"));
+            }
+            x + "</lyrics></song>"
+        };
+        conn.execute(
+            "INSERT INTO songs (id, title, lyrics, verse_order, theme_name, search_title, search_lyrics, \"temporary\") VALUES (336, '79-mrazen-i-syden', ?1, '', 'Песни', '79 mrazen i syden@', '', 0)",
+            [xml(&[("v", "1", "МРАЗЕН И СЪДЕН"), ("v", "2", "[C]МРАЗЕН И СЪДЕН /2\nНЕСПРАВЕДЛИВО"), ("v", "3", "БОГ Е С НАС,\nБЛИЗО ДО НАС.")])],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO songs (id, title, lyrics, verse_order, theme_name, search_title, search_lyrics, \"temporary\") VALUES (484, 'ИЗГРЯВА ЗОРАТА', ?1, '', 'Песни', 'изгрява зората@', '', 0)",
+            [xml(&[("v", "1", "[C]ИЗГРЯВА ЗОРАТА И ПЕЕ ЗЕМЯТА ХВАЛА"), ("c", "1", "НА ВЕЧНИЯ ЦАР ДА БЪДЕ СЛАВА"), ("v", "2", "ТИ СИ ЦАР НА ЦАРЕТЕ")])],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO song_books VALUES (1, 'Песни', ''); INSERT INTO songs_songbooks VALUES (1, 336, '79'), (1, 484, '248');
+             INSERT INTO authors_songs VALUES (1, 336, ''), (1, 484, '');",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO media_files (id, song_id, file_path, type, weight) VALUES (1, 484, ?1, 'audio', 0)",
+            [audio.join("izgryava.mp3").to_string_lossy().into_owned()],
+        )
+        .unwrap();
+        drop(conn);
+        let db = Database::open(data.clone()).unwrap();
+        let links = crate::pco_links::PcoLinkStore::open(&data);
+        (dir, db, links)
+    }
+
+    /// The Dec 20 plan's first two songs as Planning Center sends them.
+    fn real_plan_json() -> Value {
+        json!({
+            "data": [
+                {"type": "Item", "id": "i1", "attributes": {"item_type": "song", "title": "248. ИЗГРЯВА ЗОРАТА"},
+                 "relationships": {"song": {"data": {"type": "Song", "id": "30499906"}}, "arrangement": {"data": {"type": "Arrangement", "id": "a1"}}}},
+                {"type": "Item", "id": "i2", "attributes": {"item_type": "song", "title": "79.MРАЗЕН И СЪДЕН"},
+                 "relationships": {"song": {"data": {"type": "Song", "id": "7118074"}}, "arrangement": {"data": {"type": "Arrangement", "id": "a2"}}}}
+            ],
+            "included": [
+                {"type": "Song", "id": "30499906", "attributes": {"title": "248. ИЗГРЯВА ЗОРАТА"}},
+                {"type": "Song", "id": "7118074", "attributes": {"title": "79.MРАЗЕН И СЪДЕН"}},
+                {"type": "Arrangement", "id": "a1", "attributes": {"name": "Default Arrangement", "sequence": ["Intro", "Verse 1", "Chorus", "Verse 2", "Chorus"],
+                    "lyrics": "INTRO\n\nVERSE 1\nИЗГРЯВА ЗОРАТА И ПЕЕ ЗЕМЯТА ХВАЛА\n\nCHORUS\nНА ВЕЧНИЯ ЦАР ДА БЪДЕ СЛАВА\n\nVERSE 2\nТИ СИ ЦАР НА ЦАРЕТЕ"}},
+                {"type": "Arrangement", "id": "a2", "attributes": {"name": "Default Arrangement", "sequence": ["Verse", "Chorus"],
+                    "lyrics": "VERSE 1\nМРАЗЕН И СЪДЕН 2\nНЕСПРАВЕДЛИВО 2\n\nCHORUS\nБОГ Е СЪС НАС,\nБЛИЗО ДО НАС."}}
+            ]
+        })
+    }
+
+    #[test]
+    fn linked_songs_come_from_the_library() {
+        let (_dir, db, links) = linked_env();
+        let plan = real_plan_json();
+
+        // Not linked (and no automatic match): Planning Center's text, but suggestions are offered.
+        let (items, report) = map_pco_items_to_service(&plan, &db, &links, "Plan", true);
+        assert!(items.iter().all(|i| i.source_id.is_none()));
+        assert_eq!((report.linked_songs, report.matched_local_songs), (0, 0));
+        let views = plan_item_views(&plan, &db, &links);
+        let s = views[1].song.as_ref().unwrap();
+        assert!(s.link.is_none());
+        assert_eq!(s.suggestions.first().map(|c| (c.song_id, c.strong, c.songbook.as_str())), Some((336, true, "Песни 79")));
+
+        // Linked: the library songs, exactly as the Songs library builds them.
+        link_songs(&db, &links, &[("30499906".into(), 484, "248. ИЗГРЯВА ЗОРАТА".into()), ("7118074".into(), 336, "79.MРАЗЕН И СЪДЕН".into())]).unwrap();
+        let (items, report) = map_pco_items_to_service(&plan, &db, &links, "Plan", false);
+        assert_eq!((report.linked_songs, report.matched_local_songs, report.imported_from_pco), (2, 2, 0));
+        let library = db.songs.get_service_item(336).unwrap().unwrap();
+        let mrazen = &items[1];
+        assert_eq!(mrazen.source_id, Some(336));
+        assert_eq!(mrazen.theme_name.as_deref(), Some("Песни"));
+        assert_eq!(mrazen.slides.iter().map(|s| s.tag.as_str()).collect::<Vec<_>>(), library.slides.iter().map(|s| s.tag.as_str()).collect::<Vec<_>>(),
+            "Planning Center's Verse/Chorus don't map onto v1 v2 v3: the song's own order");
+        assert_eq!(mrazen.authors.as_deref(), Some("Author Unknown"));
+        // 484's tags and words agree with the arrangement: its sequence orders this item.
+        let zora = &items[0];
+        assert_eq!(zora.source_id, Some(484));
+        assert_eq!(zora.slides.iter().map(|s| s.tag.as_str()).collect::<Vec<_>>(), vec!["V1", "C1", "V2", "C1"]);
+        assert_eq!(zora.background_audio.len(), 1, "linked audio comes along");
+        // …without touching the song itself.
+        assert_eq!(db.songs.get_editable(484).unwrap().unwrap().verse_order, "");
+
+        // The plan view shows the links.
+        let views = plan_item_views(&plan, &db, &links);
+        let l = views[1].song.as_ref().unwrap().link.clone().unwrap();
+        assert_eq!((l.song_id, l.title.as_str(), l.songbook.as_str(), l.broken), (336, "79-mrazen-i-syden", "Песни 79", false));
+
+        // The library song is deleted: the link is shown as broken and Planning Center's text is used.
+        db.songs.delete_song(336).unwrap();
+        let views = plan_item_views(&plan, &db, &links);
+        let l = views[1].song.as_ref().unwrap().link.clone().unwrap();
+        assert!(l.broken);
+        assert_eq!(l.title, "79-mrazen-i-syden");
+        let (items, report) = map_pco_items_to_service(&plan, &db, &links, "Plan", true);
+        assert_eq!(report.linked_songs, 1);
+        assert_eq!(items[1].source_id, None);
+        assert_eq!(items[1].title, "79.MРАЗЕН И СЪДЕН");
+        // Linking to a song that isn't there is refused.
+        assert!(link_songs(&db, &links, &[("7118074".into(), 336, String::new())]).is_err());
+        assert_eq!(list_links(&db, &links).len(), 2);
     }
 
     #[test]
