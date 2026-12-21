@@ -1,6 +1,10 @@
 //! Open the projector output (`/display`) as a borderless fullscreen window on a chosen monitor,
 //! like OpenLP's display screen: a Chromium-family browser in app + kiosk mode, positioned on
 //! that monitor. Edge ships with Windows, so this works out of the box on church PCs.
+//!
+//! Opt-in (`--native-projector`): the native projector window (projector/, a program of its
+//! own) instead of the browser, when it is next to this program. It draws the same `/display`
+//! from the same WebSocket in a fraction of the memory; the browser stays the fallback.
 
 use anyhow::{Result, bail};
 use std::path::PathBuf;
@@ -47,12 +51,48 @@ fn candidates() -> Vec<PathBuf> {
 }
 
 pub fn browser_available() -> bool {
-    candidates().iter().any(|p| p.exists())
+    native_projector().is_some() || candidates().iter().any(|p| p.exists())
+}
+
+static NATIVE_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Use the native projector window when it is there (`--native-projector`).
+pub fn set_native_projector(on: bool) {
+    NATIVE_WANTED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `openworship-projector` next to this program, when asked for and there.
+fn native_projector() -> Option<PathBuf> {
+    if !NATIVE_WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let path = exe.parent()?.join(format!("openworship-projector{}", std::env::consts::EXE_SUFFIX));
+    path.is_file().then_some(path)
+}
+
+fn launch_native(exe: &std::path::Path, port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
+    let mut cmd = Command::new(exe);
+    cmd.arg("--port").arg(port.to_string());
+    cmd.args(["--x", &left.to_string(), "--y", &top.to_string()]);
+    cmd.args(["--width", &width.max(320).to_string(), "--height", &height.max(240).to_string()]);
+    if !kiosk {
+        cmd.arg("--windowed");
+    }
+    let child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    LAUNCHED.lock().unwrap().push(child);
+    Ok(())
 }
 
 /// Launch `/display` fullscreen (or at a custom rectangle when `kiosk == false`) at the given
 /// monitor coordinates (CSS pixels from the browser's Window Management API).
 pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
+    if let Some(exe) = native_projector() {
+        match launch_native(&exe, port, left, top, width, height, kiosk) {
+            Ok(()) => return Ok(()),
+            Err(e) => tracing::warn!("Could not start {}: {e}; opening the browser display instead", exe.display()),
+        }
+    }
     let Some(exe) = candidates().into_iter().find(|p| p.exists()) else {
         bail!("No Chrome, Edge or Chromium found to open the display window");
     };
