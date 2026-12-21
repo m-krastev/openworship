@@ -187,6 +187,8 @@
     section.part { padding-block: 56px; }
   }
   @media (max-width: 560px) {
+    .get-meta > span { display: block; }
+    .get-meta > span:not([hidden]) ~ span::before { content: none; }
     .pages { grid-template-columns: minmax(0, 1fr); }
     .pages dt { padding-bottom: 2px; border-bottom: 0; }
     .pages dd { padding-top: 0; }
@@ -256,8 +258,8 @@
         </div>
       </div>
       <figcaption>
-        <span lang="bg">Конзолата с песен на екрана. Песента е измислена за примера: натиснете частите ѝ<span class="keys-hint">, клавишите 1, 2, C, B или стрелките</span>.</span>
-        <span lang="en">The console with a song on screen. The song is made up for this example: press its parts<span class="keys-hint">, the keys 1, 2, C, B or the arrows</span>.</span>
+        <span lang="bg">Конзолата с песен на екрана. Песента е измислена за примера: натиснете частите ѝ<span class="keys-hint"> или клавишите 1, 2, C, B</span>.</span>
+        <span lang="en">The console with a song on screen. The song is made up for this example: press its parts<span class="keys-hint"> or the keys 1, 2, C, B</span>.</span>
       </figcaption>
     </figure>
   </section>
@@ -272,11 +274,11 @@
       <ol class="steps">
         <li>
           <h3><span lang="bg">Изтеглете инсталатора</span><span lang="en">Download the installer</span></h3>
-          <p><span lang="bg">Файлът е <span class="ui">OpenWorship-Setup.exe</span>. Ако Edge каже, че файлът не се изтегля често, отворете менюто <span class="ui">…</span> до него, изберете да го запазите (<span class="ui">Keep</span>), после <span class="ui">Show more</span> и <span class="ui">Keep anyway</span>.</span><span lang="en">The file is <span class="ui">OpenWorship-Setup.exe</span>. If Edge says it isn't commonly downloaded, open the <span class="ui">…</span> menu next to it, choose <span class="ui">Keep</span>, then <span class="ui">Show more</span> and <span class="ui">Keep anyway</span>.</span></p>
+          <p><span lang="bg">Файлът е <span class="ui">OpenWorship-Setup.exe</span>. Ако Edge каже, че файлът не се изтегля често, отворете менюто <span class="ui">…</span> до него и изберете да го запазите, като потвърдите (на английски Edge: <span class="ui">Keep</span>, <span class="ui">Show more</span>, <span class="ui">Keep anyway</span>).</span><span lang="en">The file is <span class="ui">OpenWorship-Setup.exe</span>. If Edge says it isn't commonly downloaded, open the <span class="ui">…</span> menu next to it, choose <span class="ui">Keep</span>, then <span class="ui">Show more</span> and <span class="ui">Keep anyway</span>.</span></p>
         </li>
         <li>
           <h3><span lang="bg">Минете през предупреждението</span><span lang="en">Get past the warning</span></h3>
-          <p><span lang="bg">Windows може да покаже син прозорец, че е защитил компютъра. Натиснете връзката под текста (<span class="ui">More info</span> на английски Windows), а после бутона, който се появява долу (<span class="ui">Run anyway</span>). Програмата още не е подписана, затова това става при всяка нова версия.</span><span lang="en">Windows may show a blue window saying it protected your PC. Click the link under the text, <span class="ui">More info</span>, then the <span class="ui">Run anyway</span> button. The program is not signed yet, so this happens once for each new version.</span></p>
+          <p><span lang="bg">Windows може да покаже син прозорец, че е защитил компютъра. Натиснете връзката под текста, а после бутона, който се появява долу (на английски Windows: <span class="ui">More info</span>, после <span class="ui">Run anyway</span>). Програмата още не е подписана, затова това става при всяка нова версия.</span><span lang="en">Windows may show a blue window saying it protected your PC. Click the link under the text, <span class="ui">More info</span>, then the <span class="ui">Run anyway</span> button. The program is not signed yet, so this happens once for each new version.</span></p>
         </li>
         <li>
           <h3><span lang="bg">Изберете и готово</span><span lang="en">Choose and finish</span></h3>
