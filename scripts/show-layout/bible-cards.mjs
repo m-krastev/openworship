@@ -113,7 +113,7 @@ await page.screenshot({ path: `${OUT}/settings-port-bg.png` });
 await page.locator('.port-form input').fill('6000');
 await page.locator('.port-form button[type="submit"]').click();
 await page.waitForTimeout(400);
-check('A port browsers refuse is refused', (await api('/api/server/port')).saved === 8123 && (await page.locator('.banner.warn').count()) > 0);
+check('A port browsers refuse is refused', (await api('/api/server/port')).saved === 8123 && (await page.locator('.ow-banner.warn').count()) > 0);
 await page.locator('.port-form button[type="button"]').click();
 await page.waitForTimeout(400);
 check('Back to the default port', (await api('/api/server/port')).saved == null);
