@@ -5,10 +5,20 @@
 #
 # Needs Windows 10 (1803 or later, for its built-in tar.exe and Windows PowerShell 5.1),
 # Rust (rustup, MSVC toolchain) and Node.js. OpenWorship targets 64-bit Windows 10 only, so
-# the package is x86_64 (or ARM64).
-# Keep the versions and checksums in step with src/mpv.rs and src/pdf.rs.
+# the package is x86_64 (or ARM64). On a Mac, scripts/package-windows.sh builds the same
+# package with mingw-w64.
+# Versions and checksums come from scripts/deps.env, shared with package.sh and
+# package-windows.sh (only its KEY=value lines are read).
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
+
+$deps = @{}
+foreach ($line in Get-Content (Join-Path $PSScriptRoot 'deps.env')) {
+  if ($line -match '^\s*([A-Z0-9_]+)=(\S+)\s*$') { $deps[$Matches[1]] = $Matches[2] }
+}
+foreach ($key in 'MPV_VERSION', 'MPV_WIN_X64_ASSET', 'MPV_WIN_X64_SHA256', 'PDFIUM_RELEASE', 'PDFIUM_WIN_X64_ASSET', 'PDFIUM_WIN_X64_SHA256') {
+  if (-not $deps[$key]) { throw "scripts\deps.env has no $key" }
+}
 
 # GitHub only accepts TLS 1.2+, which Windows PowerShell 5.1 doesn't always offer by default.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -35,10 +45,10 @@ $arch = switch -Wildcard ($target) {
   default     { throw "Rust builds for $target here; OpenWorship packages are 64-bit. Use: rustup default stable-x86_64-pc-windows-msvc" }
 }
 
-$MpvVersion = 'v0.42.0'
+$MpvVersion = $deps['MPV_VERSION']
 $downloads = @{
-  'x86_64'  = @('mpv-v0.42.0-x86_64-pc-windows-msvc.zip',  '8dd69cbab079086765fa5d873c09513b2834b85d146c1301718a757e8c0595ef')
-  'aarch64' = @('mpv-v0.42.0-aarch64-pc-windows-msvc.zip', '8e7d12a532dea783d891ee97eeee2c3c052be71e5644abad6dffb615396c035d')
+  'x86_64'  = @($deps['MPV_WIN_X64_ASSET'],   $deps['MPV_WIN_X64_SHA256'])
+  'aarch64' = @($deps['MPV_WIN_ARM64_ASSET'], $deps['MPV_WIN_ARM64_SHA256'])
 }
 $asset, $sha = $downloads[$arch]
 
@@ -71,11 +81,11 @@ try {
 }
 
 # PDFium (PDF pages for the Presentations tab), from pdfium-binaries, checked against its
-# SHA-256. Keep the release and checksums in step with src/pdf.rs.
-$PdfiumRelease = 'chromium/8218'
+# SHA-256 (PDFIUM_* in scripts\deps.env).
+$PdfiumRelease = $deps['PDFIUM_RELEASE']
 $pdfDownloads = @{
-  'x86_64'  = @('pdfium-win-x64.tgz',   'b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec')
-  'aarch64' = @('pdfium-win-arm64.tgz', '72514821b33ee659bbd7715ccfdd8764130045255a3220bf3081b2181d9a16de')
+  'x86_64'  = @($deps['PDFIUM_WIN_X64_ASSET'],   $deps['PDFIUM_WIN_X64_SHA256'])
+  'aarch64' = @($deps['PDFIUM_WIN_ARM64_ASSET'], $deps['PDFIUM_WIN_ARM64_SHA256'])
 }
 $pdfAsset, $pdfSha = $pdfDownloads[$arch]
 $ptmp = Join-Path ([IO.Path]::GetTempPath()) ("openworship-pdfium-" + [Guid]::NewGuid())

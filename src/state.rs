@@ -135,6 +135,7 @@ impl AppState {
         };
 
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
+        mpv.prefer_audio_device(&inner.settings.audio_device, &inner.settings.audio_device_description);
         let backup = crate::backup::BackupService::new(db.data_dir.clone(), inner.settings.backup.clone());
         let obs_text = crate::obs_text::ObsTextOutput::new();
         let overlays = crate::overlays::Overlays::open(&db.data_dir);
@@ -798,6 +799,9 @@ impl AppState {
         settings.obs_text_folder = st.settings.obs_text_folder.clone();
         // So are the backup settings (set_backup_settings, local console only).
         settings.backup = st.settings.backup.clone();
+        // And the audio output (set_audio_device, local console only).
+        settings.audio_device = st.settings.audio_device.clone();
+        settings.audio_device_description = st.settings.audio_device_description.clone();
         st.settings = settings;
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
@@ -808,6 +812,20 @@ impl AppState {
     pub fn set_obs_text_folder(&self, folder: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.obs_text_folder = folder.filter(|f| !f.trim().is_empty());
+        self.commit(&mut st)
+    }
+
+    /// The audio output for videos and song audio (mpv's device name, "auto" = the system
+    /// default) and its description. Only for the console on this computer: the API route
+    /// checks that, and then sends it to a running mpv.
+    pub fn set_audio_device(&self, name: &str, description: &str) -> AppSnapshot {
+        let name = name.trim();
+        let name = if name.is_empty() { crate::mpv::AUTO_DEVICE } else { name };
+        let description = if name == crate::mpv::AUTO_DEVICE { "" } else { description.trim() };
+        self.mpv.prefer_audio_device(name, description);
+        let mut st = self.inner.lock().unwrap();
+        st.settings.audio_device = name.to_string();
+        st.settings.audio_device_description = description.to_string();
         self.commit(&mut st)
     }
 

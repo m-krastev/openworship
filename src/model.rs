@@ -313,18 +313,28 @@ pub struct MpvStatus {
     pub volume: f64,
     pub loop_file: bool,
     pub muted: bool,
-    /// The mpv program in use (bundled next to OpenWorship, downloaded, or installed).
+    /// The mpv program in use (the package's copy next to OpenWorship, or an installed one).
     #[serde(default)]
     pub path: Option<String>,
-    /// mpv can be downloaded from inside OpenWorship on this platform (Windows, macOS).
+    /// The files that make up mpv in the OpenWorship package ("mpv.exe, vulkan-1.dll" on
+    /// Windows), for the console's "mpv not found" message.
     #[serde(default)]
-    pub downloadable: bool,
-    /// A download of mpv is running.
-    #[serde(default)]
-    pub downloading: bool,
-    /// Why the last mpv download failed.
+    pub expected_files: String,
+    /// Why mpv could not be started, if it couldn't.
     #[serde(default)]
     pub error: Option<String>,
+    /// The audio output chosen in Settings, as mpv names it ("auto" = the system default).
+    #[serde(default = "default_audio_device")]
+    pub audio_device: String,
+    /// Set when the chosen audio output was not connected the last time mpv played or looked
+    /// (a USB sound card unplugged), so mpv uses the system default instead: the output's
+    /// description, for the console's warning.
+    #[serde(default)]
+    pub audio_device_missing: Option<String>,
+}
+
+fn default_audio_device() -> String {
+    crate::mpv::AUTO_DEVICE.to_string()
 }
 
 impl Default for MpvStatus {
@@ -340,9 +350,10 @@ impl Default for MpvStatus {
             loop_file: false,
             muted: false,
             path: None,
-            downloadable: false,
-            downloading: false,
+            expected_files: String::new(),
             error: None,
+            audio_device: default_audio_device(),
+            audio_device_missing: None,
         }
     }
 }
@@ -601,6 +612,16 @@ pub struct AppSettings {
     /// this computer (POST /api/backup/settings); a saved settings object never changes it.
     #[serde(default)]
     pub backup: crate::backup::BackupSettings,
+    /// The audio output mpv plays videos and song audio through, as mpv names it ("auto" = the
+    /// system default; e.g. "wasapi/{...}" for a USB sound card on Windows). Like the OBS folder,
+    /// changed only from the console on this computer (POST /api/mpv/audio-device); a saved
+    /// settings object never changes it.
+    #[serde(default = "default_audio_device")]
+    pub audio_device: String,
+    /// Its description as mpv gave it ("Speakers (USB Audio CODEC)"), to name it while it is
+    /// unplugged.
+    #[serde(default)]
+    pub audio_device_description: String,
 }
 
 fn default_image_bg() -> String {
@@ -677,6 +698,8 @@ impl Default for AppSettings {
             obs_text_files: false,
             obs_text_folder: None,
             backup: Default::default(),
+            audio_device: default_audio_device(),
+            audio_device_description: String::new(),
         }
     }
 }
@@ -808,5 +831,21 @@ mod tests {
         s.shortcuts.insert("next_slide".into(), vec!["Ctrl+Shift+ArrowDown".into(), "PageDown".into()]);
         let back: AppSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.shortcuts, s.shortcuts);
+    }
+
+    #[test]
+    fn audio_output_defaults_to_the_system_one() {
+        let old: AppSettings = serde_json::from_str(r#"{"language":"bg"}"#).unwrap();
+        assert_eq!(old.audio_device, "auto");
+        assert_eq!(old.audio_device_description, "");
+        assert_eq!(AppSettings::default().audio_device, "auto");
+        // A status from before the audio output setting (and with the old download fields).
+        let st: MpvStatus = serde_json::from_str(
+            r#"{"available":false,"playing":false,"paused":false,"file":null,"position":0.0,"duration":0.0,
+                "volume":100.0,"loop_file":false,"muted":false,"downloadable":true,"downloading":false}"#,
+        )
+        .unwrap();
+        assert_eq!(st.audio_device, "auto");
+        assert_eq!(st.audio_device_missing, None);
     }
 }

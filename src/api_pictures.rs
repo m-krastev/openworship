@@ -43,7 +43,6 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/images/{id}/thumb", get(image_thumb))
         .route("/api/presentations", get(lib_tree::<PRESENTATIONS>))
         .route("/api/presentations/status", get(presentations_status))
-        .route("/api/presentations/pdfium/download", post(pdfium_download))
         .route("/api/presentations/pick", post(lib_pick::<PRESENTATIONS>))
         .route("/api/presentations/add", post(lib_add::<PRESENTATIONS>))
         .route("/api/presentations/item", post(presentations_item))
@@ -407,14 +406,6 @@ pub(crate) fn check_client_file(state: &AppState, path: &str) -> Result<(), ApiE
 async fn presentations_status() -> Json<Value> {
     let caps = tokio::task::spawn_blocking(crate::presentations::capabilities).await.ok();
     Json(json!(caps))
-}
-
-async fn pdfium_download(
-    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
-) -> Result<Json<Value>, ApiError> {
-    crate::api::local_only(&addr)?;
-    let status = crate::pdf::download().await.map_err(internal)?;
-    Ok(Json(json!(status)))
 }
 
 /// A presentation as a service item: its pages drawn once (first use can take a while; a

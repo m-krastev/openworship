@@ -34,10 +34,9 @@ urlencoding = "2"
 sha2 = "0.10"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
-# PDFium (PDF pages to pictures) is loaded at run time, so OpenWorship runs without it.
+# PDFium (PDF pages to pictures) is loaded at run time from the package (next to the program),
+# so OpenWorship still runs without it.
 libloading = "0.8"
-# Unpacks the PDFium download (.tgz); already used by the zip crate.
-flate2 = "1"
 # Network access password (src/auth.rs): Argon2id, pure Rust (blake2 + base64ct come along).
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 # Salts, device tokens and pairing codes from the system's random source (already used by uuid).

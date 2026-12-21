@@ -1,7 +1,18 @@
+//! Video and audio through mpv, an independent program OpenWorship starts and controls over
+//! its JSON IPC (a Unix socket, or a named pipe on Windows).
+//!
+//! OpenWorship never downloads mpv: the packages put it next to openworship.exe (mpv.exe and
+//! vulkan-1.dll on Windows, mpv.app on macOS; scripts/package*.sh, scripts/package.ps1).
+//! Where it is looked for: `OPENWORSHIP_MPV`, next to the OpenWorship program (and inside the
+//! macOS app bundle), the folder older versions downloaded it into (so those installs keep
+//! working), the usual install folders, then `PATH`.
+
 use anyhow::{Context, Result, anyhow};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -9,28 +20,43 @@ use tokio::process::{Child, Command};
 
 use crate::model::MpvStatus;
 
-/// Official mpv builds OpenWorship can download for itself, pinned with GitHub's SHA-256 digests.
-const MPV_VERSION: &str = "v0.42.0";
-const MPV_DOWNLOADS: &[(&str, &str, &str, &str)] = &[
-    // (os, arch, asset, sha256)
-    ("windows", "x86_64", "mpv-v0.42.0-x86_64-pc-windows-msvc.zip", "8dd69cbab079086765fa5d873c09513b2834b85d146c1301718a757e8c0595ef"),
-    ("windows", "aarch64", "mpv-v0.42.0-aarch64-pc-windows-msvc.zip", "8e7d12a532dea783d891ee97eeee2c3c052be71e5644abad6dffb615396c035d"),
-    ("macos", "aarch64", "mpv-v0.42.0-macos-15-arm.zip", "be1b8d2445e6880860869c080b8710dee189721f1fa4689840db6a2c10d7be69"),
-    ("macos", "x86_64", "mpv-v0.42.0-macos-15-intel.zip", "2d2f34350ff844b6014c35f21ca142937275e19c0c673150a8564fcd2f3bfa14"),
-];
+/// mpv's own name for "the system's default output".
+pub const AUTO_DEVICE: &str = "auto";
 
-fn download_asset() -> Option<(&'static str, &'static str)> {
-    MPV_DOWNLOADS
-        .iter()
-        .find(|(os, arch, _, _)| *os == std::env::consts::OS && *arch == std::env::consts::ARCH)
-        .map(|(_, _, asset, sha)| (*asset, *sha))
+/// The files that make up mpv in the OpenWorship package, for the "mpv not found" message.
+#[cfg(windows)]
+const PACKAGE_FILES: &str = "mpv.exe, vulkan-1.dll";
+#[cfg(target_os = "macos")]
+const PACKAGE_FILES: &str = "mpv.app";
+#[cfg(all(unix, not(target_os = "macos")))]
+const PACKAGE_FILES: &str = "mpv";
+
+/// One audio output as mpv lists it (`audio-device-list`): `name` is what `audio-device` takes
+/// (e.g. "wasapi/{0.0.0.00000000}.{...}"), `description` what people read ("Speakers (USB Audio)").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AudioDevice {
+    pub name: String,
+    pub description: String,
+}
+
+/// The audio output chosen in Settings (`AppSettings::audio_device`).
+#[derive(Debug, Clone)]
+struct AudioChoice {
+    name: String,
+    description: String,
 }
 
 pub struct MpvController {
     ipc_path: String,
-    binary: Mutex<Option<PathBuf>>,
+    binary: Option<PathBuf>,
     child: Mutex<Option<Child>>,
     status: Mutex<MpvStatus>,
+    audio_wanted: Mutex<AudioChoice>,
+    /// The `audio-device` the running mpv was last set to; `None` until it is set (a new mpv may
+    /// have one in its own mpv.conf, so the first check always sets it).
+    audio_applied: Mutex<Option<String>>,
+    /// `request_id` for IPC questions, so the answer can be told from mpv's events.
+    next_request: AtomicU64,
 }
 
 impl MpvController {
@@ -45,17 +71,22 @@ impl MpvController {
         let mut status = MpvStatus::default();
         status.available = binary.is_some();
         status.path = binary.as_ref().map(|p| p.display().to_string());
-        status.downloadable = download_asset().is_some();
+        status.expected_files = PACKAGE_FILES.to_string();
         match &binary {
             Some(p) => tracing::info!("Using mpv at {}", p.display()),
-            None => tracing::info!("mpv not found; media playback needs it (Media tab → Download mpv)"),
+            None => tracing::warn!(
+                "mpv not found: videos and song audio cannot play. The OpenWorship package has it next to the program ({PACKAGE_FILES})"
+            ),
         }
 
         Arc::new(Self {
             ipc_path,
-            binary: Mutex::new(binary),
+            binary,
             child: Mutex::new(None),
             status: Mutex::new(status),
+            audio_wanted: Mutex::new(AudioChoice { name: AUTO_DEVICE.to_string(), description: String::new() }),
+            audio_applied: Mutex::new(None),
+            next_request: AtomicU64::new(1),
         })
     }
 
@@ -63,40 +94,93 @@ impl MpvController {
         self.status.lock().unwrap().clone()
     }
 
-    /// Download the official mpv build for this computer into OpenWorship's own folder
-    /// (checked against its pinned SHA-256) and start using it.
-    pub async fn download(&self) -> Result<MpvStatus> {
-        let (asset, sha) = download_asset().ok_or_else(|| anyhow!("no mpv download for this platform; install mpv with the package manager"))?;
-        let dir = managed_dir().ok_or_else(|| anyhow!("no folder for application data"))?;
-        {
-            let mut st = self.status.lock().unwrap();
-            if st.downloading {
-                return Ok(st.clone());
-            }
-            st.downloading = true;
-            st.error = None;
-        }
-        let result = download_into(asset, sha, &dir).await;
+    /// Remember the audio output chosen in Settings (at start-up, and when it is changed). It
+    /// reaches mpv the next time mpv starts or plays, or now with `apply_audio_device`.
+    pub fn prefer_audio_device(&self, name: &str, description: &str) {
+        let name = if name.trim().is_empty() { AUTO_DEVICE } else { name };
+        *self.audio_wanted.lock().unwrap() = AudioChoice { name: name.to_string(), description: description.to_string() };
         let mut st = self.status.lock().unwrap();
-        st.downloading = false;
-        let path = match result {
-            Ok(p) => p,
-            Err(e) => {
-                st.error = Some(format!("{e:#}"));
-                return Err(e);
+        st.audio_device = name.to_string();
+        if name == AUTO_DEVICE {
+            st.audio_device_missing = None;
+        }
+    }
+
+    /// The audio outputs mpv sees now (starting mpv, without a window, if it isn't running).
+    /// Also re-checks the chosen output: plugged back in, it is used again.
+    pub async fn audio_devices(&self) -> Result<Vec<AudioDevice>> {
+        self.ensure_running().await?;
+        let list = self.query_ipc(json!(["get_property", "audio-device-list"])).await?;
+        let devices = parse_device_list(&list);
+        self.apply_audio_device_from(&devices).await;
+        Ok(devices)
+    }
+
+    /// Send the chosen audio output to mpv now, if mpv is running (a change in Settings). When
+    /// mpv isn't running it gets it when it starts.
+    pub async fn apply_audio_device(&self) {
+        if self.is_running() {
+            self.check_audio_device().await;
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        let mut guard = self.child.lock().unwrap();
+        match guard.as_mut() {
+            Some(c) => matches!(c.try_wait(), Ok(None)),
+            None => false,
+        }
+    }
+
+    /// Point the running mpv at the chosen audio output, or at the system default when that
+    /// output isn't connected (a USB sound card unplugged): mpv would otherwise play into a
+    /// device that isn't there and nobody would hear anything. The status says when that happens.
+    async fn check_audio_device(&self) {
+        let wanted = self.audio_wanted.lock().unwrap().name.clone();
+        if wanted == AUTO_DEVICE {
+            self.apply_audio_device_from(&[]).await;
+            return;
+        }
+        match self.query_ipc(json!(["get_property", "audio-device-list"])).await {
+            Ok(list) => self.apply_audio_device_from(&parse_device_list(&list)).await,
+            // mpv didn't answer: leave its device alone (playing still tries).
+            Err(e) => tracing::warn!("Could not ask mpv for its audio outputs: {e:#}"),
+        }
+    }
+
+    /// `devices`: mpv's current list (only looked at when a device other than "auto" is chosen).
+    async fn apply_audio_device_from(&self, devices: &[AudioDevice]) {
+        let wanted = self.audio_wanted.lock().unwrap().clone();
+        let (target, missing) = choose_device(&wanted.name, devices);
+        let already = self.audio_applied.lock().unwrap().as_deref() == Some(target);
+        if !already {
+            match self.send_ipc(json!({ "command": ["set_property", "audio-device", target] })).await {
+                Ok(()) => *self.audio_applied.lock().unwrap() = Some(target.to_string()),
+                Err(e) => tracing::warn!("Could not set mpv's audio output to {target}: {e:#}"),
             }
+        }
+        let was_missing = {
+            let mut st = self.status.lock().unwrap();
+            let was = st.audio_device_missing.is_some();
+            st.audio_device_missing = missing.then(|| {
+                if wanted.description.trim().is_empty() { wanted.name.clone() } else { wanted.description.clone() }
+            });
+            was
         };
-        st.error = None;
-        tracing::info!("Downloaded mpv {} to {}", MPV_VERSION, path.display());
-        st.available = true;
-        st.path = Some(path.display().to_string());
-        *self.binary.lock().unwrap() = Some(path);
-        Ok(st.clone())
+        if missing && !was_missing {
+            tracing::warn!(
+                "The chosen audio output \"{}\" ({}) is not connected: playing through the system default",
+                wanted.description,
+                wanted.name
+            );
+        } else if !missing && was_missing {
+            tracing::info!("The chosen audio output \"{}\" is connected again", wanted.description);
+        }
     }
 
     async fn ensure_running(&self) -> Result<()> {
-        let Some(binary) = self.binary.lock().unwrap().clone() else {
-            anyhow::bail!("mpv was not found (Media tab → Download mpv)");
+        let Some(binary) = self.binary.clone() else {
+            anyhow::bail!("mpv was not found: the OpenWorship package has it next to the program ({PACKAGE_FILES})");
         };
         let needs_spawn = {
             let mut guard = self.child.lock().unwrap();
@@ -110,7 +194,9 @@ impl MpvController {
             #[cfg(unix)]
             let _ = std::fs::remove_file(&self.ipc_path);
 
-            let child = Command::new(&binary)
+            // Not known for a new mpv (its mpv.conf may name one): the first check always sets it.
+            *self.audio_applied.lock().unwrap() = None;
+            let spawned = Command::new(&binary)
                 .args([
                     "--idle=yes",
                     "--no-terminal",
@@ -129,8 +215,16 @@ impl MpvController {
                 .stderr(Stdio::null())
                 .kill_on_drop(true)
                 .spawn()
-                .with_context(|| format!("starting {}", binary.display()))?;
+                .with_context(|| format!("starting {}", binary.display()));
+            let child = match spawned {
+                Ok(c) => c,
+                Err(e) => {
+                    self.status.lock().unwrap().error = Some(format!("{e:#}"));
+                    return Err(e);
+                }
+            };
             *self.child.lock().unwrap() = Some(child);
+            self.status.lock().unwrap().error = None;
 
             // Give mpv a short moment to bind its IPC socket / pipe.
             for _ in 0..40 {
@@ -169,6 +263,27 @@ impl MpvController {
         Ok(())
     }
 
+    /// Ask mpv something (`command`, e.g. `["get_property", "audio-device-list"]`) and return
+    /// the answer's `data`.
+    async fn query_ipc(&self, command: Value) -> Result<Value> {
+        let id = self.next_request.fetch_add(1, Ordering::Relaxed);
+        let mut line = serde_json::to_string(&json!({ "command": command, "request_id": id }))?;
+        line.push('\n');
+        tokio::time::timeout(Duration::from_secs(3), self.ask(&line, id))
+            .await
+            .map_err(|_| anyhow!("mpv did not answer"))?
+    }
+
+    async fn ask(&self, line: &str, id: u64) -> Result<Value> {
+        #[cfg(unix)]
+        let mut stream = tokio::net::UnixStream::connect(&self.ipc_path).await?;
+        #[cfg(windows)]
+        let mut stream = tokio::net::windows::named_pipe::ClientOptions::new().open(&self.ipc_path)?;
+        stream.write_all(line.as_bytes()).await?;
+        stream.flush().await?;
+        read_reply(stream, id).await
+    }
+
     /// Quit the mpv player (OpenWorship is exiting).
     pub async fn shutdown(&self) {
         let _ = self.send_ipc(json!({ "command": ["quit"] })).await;
@@ -185,6 +300,8 @@ impl MpvController {
     /// Play `path`; videos open fullscreen on `screen` (1 = main screen).
     pub async fn play(&self, path: &str, loop_file: bool, audio_only: bool, screen: u32) -> Result<MpvStatus> {
         self.ensure_running().await?;
+        // Before the file opens its audio output: the chosen device, or the default if it is gone.
+        self.check_audio_device().await;
         let idx = screen.max(1) - 1;
         self.send_ipc(json!({ "command": ["set_property", "fs-screen", idx.to_string()] })).await.ok();
         self.send_ipc(json!({ "command": ["set_property", "screen", idx.to_string()] })).await.ok();
@@ -329,8 +446,9 @@ impl Drop for MpvController {
     }
 }
 
-/// Folder where OpenWorship keeps the mpv it downloads.
-pub fn managed_dir() -> Option<PathBuf> {
+/// Folder where older versions of OpenWorship downloaded mpv to. Nothing is downloaded any more,
+/// but a copy there is still used.
+fn managed_dir() -> Option<PathBuf> {
     dirs::data_local_dir().map(|d| d.join("OpenWorship").join("mpv"))
 }
 
@@ -343,8 +461,8 @@ fn mpv_in(dir: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Where to look for mpv, in order: OPENWORSHIP_MPV, next to the OpenWorship program (a
-/// bundled copy), the copy OpenWorship downloaded, the usual install folders, then PATH.
+/// Where to look for mpv, in order: OPENWORSHIP_MPV, next to the OpenWorship program (the
+/// package's copy), the copy older versions downloaded, the usual install folders, then PATH.
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(p) = std::env::var_os("OPENWORSHIP_MPV") {
@@ -408,69 +526,122 @@ fn runs(binary: &Path) -> bool {
         .unwrap_or(false)
 }
 
-async fn download_into(asset: &str, sha: &str, dir: &Path) -> Result<PathBuf> {
-    use sha2::{Digest, Sha256};
-    let url = format!("https://github.com/mpv-player/mpv/releases/download/{MPV_VERSION}/{asset}");
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).build()?;
-    let resp = client.get(&url).send().await.with_context(|| format!("GET {url}"))?;
-    if !resp.status().is_success() {
-        return Err(anyhow!("{url} answered {}", resp.status()));
-    }
-    let bytes = resp.bytes().await?;
-    let got = format!("{:x}", Sha256::digest(&bytes));
-    if got != sha {
-        return Err(anyhow!("mpv download {asset} has checksum {got}, expected {sha}"));
-    }
-    let dir = dir.to_path_buf();
-    tokio::task::spawn_blocking(move || unpack(&bytes, &dir)).await?
-}
-
-/// Unpack an mpv release zip into `dir`: the Windows zips hold mpv.exe and its DLL, the macOS
-/// zips hold mpv.tar.gz with mpv.app. A fresh folder is filled and then swapped in.
-fn unpack(bytes: &[u8], dir: &Path) -> Result<PathBuf> {
-    let parent = dir.parent().ok_or_else(|| anyhow!("bad mpv folder"))?;
-    std::fs::create_dir_all(parent)?;
-    let staging = parent.join("mpv.download");
-    let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging)?;
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
-    for i in 0..zip.len() {
-        let mut f = zip.by_index(i)?;
-        let Some(name) = f.enclosed_name() else { continue };
-        let out = staging.join(name);
-        if f.is_dir() {
-            std::fs::create_dir_all(&out)?;
+/// Read mpv's answers until the one to request `id` (other lines are events) and return its
+/// `data`; mpv's own error ("property unavailable", ...) becomes an error.
+async fn read_reply<R: tokio::io::AsyncRead + Unpin>(reader: R, id: u64) -> Result<Value> {
+    use tokio::io::AsyncBufReadExt;
+    let mut lines = tokio::io::BufReader::new(reader).lines();
+    while let Some(line) = lines.next_line().await? {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if v.get("request_id").and_then(Value::as_u64) != Some(id) {
             continue;
         }
-        if let Some(p) = out.parent() {
-            std::fs::create_dir_all(p)?;
-        }
-        let mut w = std::fs::File::create(&out)?;
-        std::io::copy(&mut f, &mut w)?;
+        return match v.get("error").and_then(Value::as_str) {
+            Some("success") => Ok(v.get("data").cloned().unwrap_or(Value::Null)),
+            other => Err(anyhow!("mpv answered: {}", other.unwrap_or("no result"))),
+        };
     }
-    let tarball = staging.join("mpv.tar.gz");
-    if tarball.exists() {
-        let status = std::process::Command::new("tar")
-            .arg("-xzf")
-            .arg(&tarball)
-            .arg("-C")
-            .arg(&staging)
-            .status()
-            .context("running tar")?;
-        if !status.success() {
-            return Err(anyhow!("could not unpack mpv.tar.gz"));
-        }
-        let _ = std::fs::remove_file(&tarball);
+    Err(anyhow!("mpv closed the connection without answering"))
+}
+
+/// mpv's `audio-device-list` (`[{"name": ..., "description": ...}, ...]`), "auto" first.
+pub fn parse_device_list(list: &Value) -> Vec<AudioDevice> {
+    let mut out: Vec<AudioDevice> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            let name = d.get("name")?.as_str()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let description = d.get("description").and_then(Value::as_str).unwrap_or("").trim();
+            Some(AudioDevice { name: name.to_string(), description: description.to_string() })
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|d| seen.insert(d.name.clone()));
+    if let Some(i) = out.iter().position(|d| d.name == AUTO_DEVICE) {
+        let auto = out.remove(i);
+        out.insert(0, auto);
     }
-    let binary_in = |d: &Path| mpv_in(d).into_iter().find(|p| p.is_file());
-    if binary_in(&staging).is_none() {
-        return Err(anyhow!("the mpv download did not contain mpv"));
+    out
+}
+
+/// The `audio-device` to give mpv for the chosen output `wanted`, and whether it had to fall
+/// back to "auto" because `wanted` is not in mpv's current list `devices`.
+pub fn choose_device<'a>(wanted: &'a str, devices: &[AudioDevice]) -> (&'a str, bool) {
+    if wanted.is_empty() || wanted == AUTO_DEVICE {
+        (AUTO_DEVICE, false)
+    } else if devices.iter().any(|d| d.name == wanted) {
+        (wanted, false)
+    } else {
+        (AUTO_DEVICE, true)
     }
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::rename(&staging, dir)?;
-    let binary = binary_in(dir).ok_or_else(|| anyhow!("mpv missing after unpacking"))?;
-    if !runs(&binary) {
-        return Err(anyhow!("the downloaded mpv does not start on this computer"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dev(name: &str, description: &str) -> AudioDevice {
+        AudioDevice { name: name.into(), description: description.into() }
     }
-    Ok(binary)
+
+    #[test]
+    fn reads_the_device_list() {
+        let list = json!([
+            { "name": "wasapi/{0.0.0.00000000}.{a1}", "description": "Speakers (Realtek High Definition Audio)" },
+            { "name": "auto", "description": "Autoselect device" },
+            { "name": "wasapi/{0.0.0.00000000}.{b2}", "description": "  Speakers (USB Audio CODEC) " },
+            { "name": "", "description": "nameless" },
+            { "description": "no name" },
+            { "name": "wasapi/{0.0.0.00000000}.{a1}", "description": "twice" },
+            { "name": "openal" }
+        ]);
+        assert_eq!(
+            parse_device_list(&list),
+            vec![
+                dev("auto", "Autoselect device"),
+                dev("wasapi/{0.0.0.00000000}.{a1}", "Speakers (Realtek High Definition Audio)"),
+                dev("wasapi/{0.0.0.00000000}.{b2}", "Speakers (USB Audio CODEC)"),
+                dev("openal", ""),
+            ]
+        );
+        assert!(parse_device_list(&Value::Null).is_empty());
+        assert!(parse_device_list(&json!({ "name": "auto" })).is_empty());
+    }
+
+    #[test]
+    fn falls_back_to_auto_when_the_device_is_gone() {
+        let usb = "wasapi/{0.0.0.00000000}.{b2}";
+        let plugged = vec![dev("auto", "Autoselect device"), dev(usb, "Speakers (USB Audio CODEC)")];
+        assert_eq!(choose_device("auto", &plugged), ("auto", false));
+        assert_eq!(choose_device("", &[]), ("auto", false));
+        assert_eq!(choose_device(usb, &plugged), (usb, false));
+        // Unplugged: the system default, and the status says so.
+        assert_eq!(choose_device(usb, &plugged[..1]), ("auto", true));
+        assert_eq!(choose_device(usb, &[]), ("auto", true));
+    }
+
+    #[tokio::test]
+    async fn waits_for_its_own_answer() {
+        use tokio::io::AsyncWriteExt;
+        let (mut ours, theirs) = tokio::io::duplex(4096);
+        ours.write_all(
+            b"{\"event\":\"idle\"}\nnot json\n{\"data\":1,\"request_id\":6,\"error\":\"success\"}\n{\"data\":[{\"name\":\"auto\"}],\"request_id\":7,\"error\":\"success\"}\n",
+        )
+        .await
+        .unwrap();
+        assert_eq!(read_reply(theirs, 7).await.unwrap(), json!([{ "name": "auto" }]));
+
+        let (mut ours, theirs) = tokio::io::duplex(4096);
+        ours.write_all(b"{\"request_id\":3,\"error\":\"property unavailable\"}\n").await.unwrap();
+        assert!(read_reply(theirs, 3).await.unwrap_err().to_string().contains("property unavailable"));
+
+        let (mut ours, theirs) = tokio::io::duplex(4096);
+        ours.write_all(b"{\"event\":\"idle\"}\n").await.unwrap();
+        drop(ours);
+        assert!(read_reply(theirs, 1).await.is_err(), "mpv went away");
+    }
 }

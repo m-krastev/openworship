@@ -21,10 +21,10 @@ use crate::web::serve_spa;
 
 type Peer = axum::extract::ConnectInfo<std::net::SocketAddr>;
 
-/// Routes that read or write files by a path the client names, start downloads, change
-/// credentials or start programs answer only the computer running OpenWorship (the server
-/// listens on the whole network so phones can use /remote; the network password, when set,
-/// only decides which devices may control, not these).
+/// Routes that read or write files by a path the client names, change credentials or this
+/// computer's own set-up (its audio output), or start programs answer only the computer running
+/// OpenWorship (the server listens on the whole network so phones can use /remote; the network
+/// password, when set, only decides which devices may control, not these).
 pub(crate) fn local_only(addr: &std::net::SocketAddr) -> Result<(), (StatusCode, String)> {
     if crate::auth::is_local(addr.ip()) {
         Ok(())
@@ -102,7 +102,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/macros/{id}/run", post(run_macro))
         // mpv media controller
         .route("/api/mpv/play", post(mpv_play))
-        .route("/api/mpv/download", post(mpv_download))
+        .route("/api/mpv/audio-devices", get(mpv_audio_devices))
+        .route("/api/mpv/audio-device", post(mpv_set_audio_device))
         .route("/api/mpv/toggle-pause", post(mpv_toggle_pause))
         .route("/api/mpv/stop", post(mpv_stop))
         .route("/api/mpv/volume", post(mpv_volume))
@@ -1137,23 +1138,66 @@ async fn mpv_play(
     Ok(Json(state.broadcast_now()))
 }
 
-/// Download the official mpv build into OpenWorship's folder. The snapshot shows "downloading"
-/// while it runs; the console gets the result from the next broadcast.
-async fn mpv_download(
+/// The audio output part of Settings: the chosen output, whether it is connected, and (when
+/// mpv was asked) the outputs to choose from.
+fn audio_device_json(state: &AppState, devices: Option<Result<Vec<crate::mpv::AudioDevice>, String>>) -> Value {
+    let settings = state.get_settings();
+    let mpv = state.mpv.status();
+    let (devices, error) = match devices {
+        Some(Ok(d)) => (Some(d), None),
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, None),
+    };
+    json!({
+        "available": mpv.available,
+        "selected": settings.audio_device,
+        "selected_description": settings.audio_device_description,
+        "missing": mpv.audio_device_missing,
+        "devices": devices,
+        "error": error,
+    })
+}
+
+/// The audio outputs mpv can play through (Settings → General). Only on this computer: it
+/// starts mpv, and only this computer chooses its output.
+async fn mpv_audio_devices(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): Peer,
-) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+) -> Result<Json<Value>, (StatusCode, String)> {
     local_only(&addr)?;
-    let st = Arc::clone(&state);
-    tokio::spawn(async move {
-        if let Err(e) = st.mpv.download().await {
-            tracing::warn!("mpv download failed: {e:#}");
-        }
-        st.broadcast_now();
-    });
-    // Let the "downloading" flag land before answering.
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    Ok(Json(state.broadcast_now()))
+    let devices = if state.mpv.status().available {
+        Some(state.mpv.audio_devices().await.map_err(|e| format!("{e:#}")))
+    } else {
+        None
+    };
+    // The check may have found the chosen output unplugged (or back): tell every console.
+    state.broadcast_now();
+    Ok(Json(audio_device_json(&state, devices)))
+}
+
+#[derive(Deserialize)]
+struct AudioDeviceReq {
+    /// mpv's name for the output; "auto" (or empty) = the system default.
+    name: String,
+    #[serde(default)]
+    description: String,
+}
+
+/// Choose the audio output for videos and song audio. Saved in the settings and sent to a
+/// running mpv straight away. Only from the computer running OpenWorship.
+async fn mpv_set_audio_device(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
+    Json(req): Json<AudioDeviceReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    local_only(&addr)?;
+    if req.name.len() > 1024 || req.description.len() > 1024 || req.name.chars().any(char::is_control) {
+        return Err((StatusCode::BAD_REQUEST, "Not an audio output name".into()));
+    }
+    state.set_audio_device(&req.name, &req.description);
+    state.mpv.apply_audio_device().await;
+    state.broadcast_now();
+    Ok(Json(audio_device_json(&state, None)))
 }
 
 /// Start the live song's background audio again (after Stop).
