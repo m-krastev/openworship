@@ -246,7 +246,11 @@
 
   let showDraftFooter = $derived(!INSTANT_TABS.has(activeTab) || hasDraftChanges);
 
+  // Settings > Integrations keeps its own file; OK / Apply save it too.
+  let integrationsRef = $state(null);
+
   async function save() {
+    await integrationsRef?.saveIfChanged();
     const res = await api.saveSettings(settingsToSave($state.snapshot(base), $state.snapshot(draft), currentSettings));
     // Continue from what was saved (guard against dialog closing while Apply was in flight).
     if (open && res?.settings) {
@@ -972,7 +976,7 @@
           {:else if activeTab === 'integrations'}
             <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
 
-            <IntegrationsSettings {lang} {info} />
+            <IntegrationsSettings bind:this={integrationsRef} {lang} {info} />
 
             <h4 class="ow-sec">Planning Center</h4>
             <div class="ow-card ow-card-pad">

@@ -59,6 +59,17 @@
     return fill('int_map_error', { line: e.line, msg: why });
   }
 
+  // What Save would send, to know whether anything changed (OK / Apply save it too).
+  let loaded = '';
+  function editedJson() {
+    return JSON.stringify([$state.snapshot(cfg), midiText, oscText, allowText, obsPassword, obsClear]);
+  }
+
+  /** Called by the dialog's OK / Apply: saves only when something here changed. */
+  export async function saveIfChanged() {
+    if (cfg && isLocal && editedJson() !== loaded) await save();
+  }
+
   function take(d) {
     data = d;
     cfg = structuredClone(d.config);
@@ -67,6 +78,7 @@
     allowText = (cfg.osc.allow_from || []).join(', ');
     obsPassword = '';
     obsClear = false;
+    loaded = editedJson();
   }
 
   onMount(async () => {
@@ -88,7 +100,7 @@
   }
 
   async function save() {
-    if (lineErrors.length) return;
+    if (lineErrors.length) throw new Error(errorText(lineErrors[0][1]));
     busy = true;
     msg = '';
     try {
@@ -107,6 +119,7 @@
     } catch (e) {
       msg = e.message;
       msgBad = true;
+      throw e;
     } finally {
       busy = false;
     }
@@ -194,7 +207,7 @@
     {#if cfg.openlp_api.enabled}
       <div class="ow-row">
         <span class="ow-row-text"><span class="ow-row-title">{t('int_port')}</span></span>
-        <input class="ow-input num" type="number" min="1024" max="65535" disabled={!isLocal} bind:value={cfg.openlp_api.port} />
+        <input class="ow-input" style="width: 7em; flex: none;" type="number" min="1024" max="65535" disabled={!isLocal} bind:value={cfg.openlp_api.port} />
       </div>
     {/if}
     {#if isLocal}
@@ -204,7 +217,7 @@
           <span class="ow-row-hint">{t('int_key_hint')}</span>
         </div>
         <div class="ow-actions">
-          <input class="ow-input" placeholder={t('int_key_label_ph')} aria-label={t('int_key_label')} bind:value={keyLabel} />
+          <input class="ow-input" style="flex: 1; width: auto; min-width: 12em;" placeholder={t('int_key_label_ph')} aria-label={t('int_key_label')} bind:value={keyLabel} />
           <button class="ow-btn" type="button" disabled={busy} onclick={makeKey}>{t('int_key_make')}</button>
         </div>
         {#if newKey}
@@ -234,8 +247,8 @@
         <div class="grid">
           <span>{t('int_obs_host')}</span>
           <span class="ow-actions">
-            <input class="ow-input" disabled={!isLocal} bind:value={cfg.obs.host} />
-            <input class="ow-input num" type="number" min="1" max="65535" aria-label={t('int_port')} disabled={!isLocal} bind:value={cfg.obs.port} />
+            <input class="ow-input" style="flex: 1; width: auto;" disabled={!isLocal} bind:value={cfg.obs.host} />
+            <input class="ow-input" style="width: 7em; flex: none;" type="number" min="1" max="65535" aria-label={t('int_port')} disabled={!isLocal} bind:value={cfg.obs.port} />
           </span>
           <span>{t('int_obs_password')}</span>
           <span class="ow-actions">
@@ -289,7 +302,7 @@
     {#if cfg.midi.enabled && data.features.midi}
       <div class="ow-row ow-stack">
         <div class="ow-actions">
-          <span>{t('int_midi_port')}</span>
+          <span class="lbl">{t('int_midi_port')}</span>
           <select class="ow-input ow-select" disabled={!isLocal} bind:value={cfg.midi.port}>
             <option value="">{t('int_midi_port_any')}</option>
             {#each midiPorts.includes(cfg.midi.port) || !cfg.midi.port ? midiPorts : [cfg.midi.port, ...midiPorts] as p (p)}
@@ -318,8 +331,8 @@
     {#if cfg.osc.enabled && data.features.osc}
       <div class="ow-row ow-stack">
         <div class="ow-actions">
-          <span>{t('int_port')}</span>
-          <input class="ow-input num" type="number" min="1024" max="65535" disabled={!isLocal} bind:value={cfg.osc.port} />
+          <span class="lbl">{t('int_port')}</span>
+          <input class="ow-input" style="width: 7em; flex: none;" type="number" min="1024" max="65535" disabled={!isLocal} bind:value={cfg.osc.port} />
         </div>
         <span class="ow-row-title">{t('int_osc_allow')}</span>
         <input class="ow-input" disabled={!isLocal} placeholder="192.168.1.20" bind:value={allowText} />
@@ -343,7 +356,7 @@
 
   {#if isLocal}
     <div class="ow-actions" style="margin-top: 10px;">
-      <button class="ow-btn primary" type="button" disabled={busy || lineErrors.length > 0} onclick={save}>{t('int_save')}</button>
+      <button class="ow-btn primary" type="button" disabled={busy || lineErrors.length > 0} onclick={() => save().catch(() => {})}>{t('int_save')}</button>
     </div>
   {/if}
 {/if}
@@ -360,9 +373,8 @@
     width: 100%;
     font-size: 0.85rem;
   }
-  .num {
-    width: 7em;
-    flex: none;
+  .lbl {
+    font-size: 0.85rem;
   }
   .map {
     width: 100%;
