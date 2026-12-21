@@ -873,6 +873,30 @@ impl Overlays {
         Ok(())
     }
 
+    /// Forget the items of a song (Some(id), None) or a custom slide (None, Some(id)) that was
+    /// deleted. Returns whether it had any.
+    pub fn forget(&self, song_id: Option<i64>, custom_id: Option<i64>) -> Result<bool> {
+        let mut st = self.lock();
+        let had = song_id.is_some_and(|id| st.slides.songs.contains_key(&id.to_string()))
+            || custom_id.is_some_and(|id| st.slides.custom.contains_key(&id.to_string()));
+        if !had {
+            return Ok(false);
+        }
+        self.ready_slides(&mut st)?;
+        let mut next = st.slides.clone();
+        if let Some(id) = song_id {
+            next.songs.remove(&id.to_string());
+        }
+        if let Some(id) = custom_id {
+            next.custom.remove(&id.to_string());
+        }
+        next.version = 1;
+        self.save_slides(&next)?;
+        st.slides = next;
+        st.items_version += 1;
+        Ok(true)
+    }
+
     /// A picture chosen in the file dialog on this computer may be shown from now on.
     pub fn allow_picture(&self, path: &str) {
         let mut st = self.lock();

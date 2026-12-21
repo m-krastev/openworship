@@ -715,9 +715,17 @@ async fn delete_song(
         .songs
         .delete_song(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // Its entries in OpenWorship's own files go with it (a new song may get the same id).
     let unstarred = state.db.favourites.set(id, false).unwrap_or(false);
     let unnoted = state.db.slide_notes.forget_song(id).unwrap_or(false);
-    if unstarred || unnoted {
+    let unitemed = state.overlays.forget(Some(id), None).unwrap_or_else(|e| {
+        tracing::warn!("Slide items of deleted song {id}: {e:#}");
+        false
+    });
+    if let Err(e) = state.pco.links.remove_song(id) {
+        tracing::warn!("Planning Center links of deleted song {id}: {e:#}");
+    }
+    if unstarred || unnoted || unitemed {
         state.broadcast_now();
     }
     Ok(StatusCode::NO_CONTENT)
@@ -932,7 +940,12 @@ async fn delete_custom(
         .custom
         .delete(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if state.db.slide_notes.forget_custom(id).unwrap_or(false) {
+    let unnoted = state.db.slide_notes.forget_custom(id).unwrap_or(false);
+    let unitemed = state.overlays.forget(None, Some(id)).unwrap_or_else(|e| {
+        tracing::warn!("Slide items of deleted custom slide {id}: {e:#}");
+        false
+    });
+    if unnoted || unitemed {
         state.broadcast_now();
     }
     Ok(StatusCode::NO_CONTENT)

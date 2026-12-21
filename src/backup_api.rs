@@ -308,6 +308,11 @@ async fn restore(
         state.update_settings(s);
         settings_restored = true;
     }
+    if !settings_restored {
+        // Every console, phone and screen shows the restored favourites, team notes and slide
+        // items now (restoring the settings sent a new snapshot already).
+        state.broadcast_now();
+    }
     tracing::info!("Restored {:?} from {} (safety backup {})", result.changed, req.name, result.safety_backup);
     Ok(Json(json!({
         "safety_backup": result.safety_backup,

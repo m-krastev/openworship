@@ -371,3 +371,51 @@ async fn team_notes_reach_only_the_screens_that_show_them() {
     assert_eq!(next["preview"]["slide_index"], 1);
     assert_eq!(next["team_notes"], live_only);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restoring_songs_shows_the_restored_favourites_everywhere() {
+    let e = env();
+    let folder = e._dir.path().join("Backups");
+    let r = send(&e, LOCAL, "POST", "/api/backup/folder", None, Some(json!({ "action": "set", "folder": folder }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    send(&e, LOCAL, "PUT", "/api/favourites/12", None, Some(json!({ "favourite": true }))).await;
+    let r = send(&e, LOCAL, "POST", "/api/backup/now", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let name = send(&e, LOCAL, "GET", "/api/backups", None, None).await.json()["backups"][0]["name"].as_str().unwrap().to_string();
+    send(&e, LOCAL, "PUT", "/api/favourites/336", None, Some(json!({ "favourite": true }))).await;
+    assert_eq!(e.state.snapshot().favourite_songs, vec![12, 336]);
+
+    let mut rx = e.state.subscribe();
+    let r = send(&e, LOCAL, "POST", "/api/backups/restore", None, Some(json!({ "name": name, "groups": ["songs"] }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let mut last = None;
+    while let Ok(snap) = rx.try_recv() {
+        last = Some(snap);
+    }
+    assert_eq!(last.expect("a snapshot after the restore").favourite_songs, vec![12]);
+}
+
+#[tokio::test]
+async fn deleting_a_song_or_custom_slide_forgets_its_entries_in_our_files() {
+    let e = env();
+    let item = json!([{ "type": "text", "text": "Lights" }]);
+    for body in [
+        json!({ "song_id": 336, "key": "c1", "items": item }),
+        json!({ "song_id": 12, "key": "v1", "items": item }),
+        json!({ "custom_id": 5, "index": 1, "items": item }),
+    ] {
+        let r = send(&e, LOCAL, "PUT", "/api/slide-items", None, Some(body)).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    }
+    let link = |id| crate::pco_links::StoredLink { song_id: id, pco_title: "x".into(), song_title: "x".into(), linked_at: String::new() };
+    e.state.pco.links.set_many(vec![("p336".into(), link(336)), ("p12".into(), link(12))]).unwrap();
+
+    assert_eq!(send(&e, LOCAL, "DELETE", "/api/songs/336", None, None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(send(&e, LOCAL, "DELETE", "/api/custom/5", None, None).await.status, StatusCode::NO_CONTENT);
+    let items: Value = serde_json::from_str(&std::fs::read_to_string(e.data.join(crate::overlays::SLIDE_ITEMS_FILE)).unwrap()).unwrap();
+    assert!(items["songs"].get("336").is_none(), "{items}");
+    assert!(items["songs"].get("12").is_some(), "other songs keep theirs");
+    assert!(items["custom"].get("5").is_none(), "{items}");
+    let links: Vec<String> = e.state.pco.links.all().into_keys().collect();
+    assert_eq!(links, ["p12"]);
+}

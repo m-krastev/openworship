@@ -162,6 +162,20 @@ impl PcoLinkStore {
         self.set_many(vec![(pco_song_id.to_string(), link)])
     }
 
+    /// Forget every link to library song `song_id` (it was deleted). Returns how many went.
+    pub fn remove_song(&self, song_id: i64) -> Result<usize> {
+        if !self.read().map.values().any(|l| l.song_id == song_id) {
+            return Ok(0);
+        }
+        let mut state = self.ready(true)?;
+        let mut next = state.map.clone();
+        next.retain(|_, l| l.song_id != song_id);
+        let gone = state.map.len() - next.len();
+        self.save(&next)?;
+        state.map = next;
+        Ok(gone)
+    }
+
     /// Forget a link. Returns whether there was one.
     pub fn remove(&self, pco_song_id: &str) -> Result<bool> {
         let mut state = self.ready(true)?;
