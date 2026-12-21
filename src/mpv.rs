@@ -52,8 +52,8 @@ pub struct MpvController {
     child: Mutex<Option<Child>>,
     status: Mutex<MpvStatus>,
     audio_wanted: Mutex<AudioChoice>,
-    /// The `audio-device` the running mpv was last set to (a fresh mpv starts on "auto"); `None`
-    /// while no mpv is running.
+    /// The `audio-device` the running mpv was last set to; `None` until it is set (a new mpv may
+    /// have one in its own mpv.conf, so the first check always sets it).
     audio_applied: Mutex<Option<String>>,
     /// `request_id` for IPC questions, so the answer can be told from mpv's events.
     next_request: AtomicU64,

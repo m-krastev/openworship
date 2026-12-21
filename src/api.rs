@@ -21,11 +21,10 @@ use crate::web::serve_spa;
 
 type Peer = axum::extract::ConnectInfo<std::net::SocketAddr>;
 
-/// Routes that read or write files by a path the client names, change credentials or
-/// this computer's own set-up (its audio output) or start programs answer only the computer
-/// running OpenWorship (the server
-/// listens on the whole network so phones can use /remote; the network password, when set,
-/// only decides which devices may control, not these).
+/// Routes that read or write files by a path the client names, change credentials or this
+/// computer's own set-up (its audio output), or start programs answer only the computer running
+/// OpenWorship (the server listens on the whole network so phones can use /remote; the network
+/// password, when set, only decides which devices may control, not these).
 pub(crate) fn local_only(addr: &std::net::SocketAddr) -> Result<(), (StatusCode, String)> {
     if crate::auth::is_local(addr.ip()) {
         Ok(())
