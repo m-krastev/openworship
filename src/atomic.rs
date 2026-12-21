@@ -131,7 +131,8 @@ pub fn move_into_place(from: &Path, to: &Path) -> std::io::Result<()> {
     drop(f);
     let copied = (|| {
         std::fs::copy(from, &tmp)?;
-        std::fs::File::open(&tmp)?.sync_all()?;
+        // Windows flushes only through a handle that may write (FlushFileBuffers).
+        std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
         rename_retrying(&tmp, to)
     })();
     if let Err(e) = copied {

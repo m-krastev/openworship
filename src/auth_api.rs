@@ -256,12 +256,15 @@ async fn login(
     if let Err(wait) = state.auth.login_allowed(peer.ip()) {
         return too_many(wait);
     }
+    // Held until a failure is counted, so the next guess waiting for its turn sees it.
+    let mut turn = None;
     let ok = if body.password.is_empty() || body.password.chars().count() > auth::MAX_PASSWORD {
         false
     } else {
-        let Ok(_permit) = state.auth.hashing.acquire().await else {
+        let Ok(permit) = state.auth.hashing.acquire().await else {
             return refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "Try again");
         };
+        turn = Some(permit);
         // Checked again now that it is this request's turn: many guesses sent at once all
         // passed the first check while they waited, and each must count the failures before it.
         if let Err(wait) = state.auth.login_allowed(peer.ip()) {
@@ -272,6 +275,7 @@ async fn login(
     };
     if !ok {
         let wait = state.auth.login_failed(peer.ip());
+        drop(turn);
         tracing::info!("Network access: wrong password from {}", peer.ip());
         return (
             StatusCode::UNAUTHORIZED,

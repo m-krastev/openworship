@@ -69,7 +69,8 @@
     const mediaName = media ? baseName(item.media_path) || item.title : '';
     const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.mediaName === mediaName;
     const prev = sameItem ? lastCards : [];
-    let changed = prev.length !== slides.length;
+    // Another item (or none) always gives new cards, even an empty list.
+    let changed = !sameItem || prev.length !== slides.length;
     const out = slides.map((sl, idx) => {
       const num = slides.length < 2 || sl.tag === String(idx + 1) ? '' : String(idx + 1);
       const old = prev[idx];
