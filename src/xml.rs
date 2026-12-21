@@ -262,24 +262,85 @@ pub fn build_song_slides(
 
     ordered
         .into_iter()
+        .flat_map(|v| slide_pages(&v.raw_text).into_iter().map(move |page| (v, page)))
         .enumerate()
-        .map(|(idx, v)| {
-            let clean = strip_chords(v.raw_text.trim());
-            Slide {
-                id: format!("song-{}-{}", song_id, idx),
-                tag: v.display_tag(),
-                openlp_key: Some(v.key()),
-                section_type: SectionType::from_openlp_type(&v.verse_type),
-                text: clean,
-                raw_text: v.raw_text.trim().to_string(),
-                footer: footer.clone(),
-                verse_ref: None,
-                bible_meta: None,
-                second_text: None,
-                image: None,
-            }
+        .map(|(idx, (v, page))| Slide {
+            id: format!("song-{}-{}", song_id, idx),
+            tag: v.display_tag(),
+            openlp_key: Some(v.key()),
+            section_type: SectionType::from_openlp_type(&v.verse_type),
+            text: strip_chords(&page),
+            raw_text: page,
+            footer: footer.clone(),
+            verse_ref: None,
+            bible_meta: None,
+            second_text: None,
+            image: None,
         })
         .collect()
+}
+
+/// OpenLP's forced slide split (the song editor's "Split" button), and its optional split.
+pub const FORCED_SPLIT: &str = "[--}{--]";
+pub const OPTIONAL_SPLIT: &str = "[---]";
+/// Lines one slide holds before an optional split is used. OpenLP measures the text against the
+/// theme; OpenWorship has no renderer on the server, so it goes by line count.
+const OPTIONAL_SPLIT_MAX_LINES: usize = 8;
+
+/// The verse's forced-split pieces as stored (`SongMediaItem.generate_slide_data` splits at
+/// `[--}{--]` + newline; a marker without one, e.g. at the very end, splits too).
+fn forced_pieces(raw: &str) -> Vec<&str> {
+    raw.split(FORCED_SPLIT).map(|p| p.strip_prefix('\n').unwrap_or(p)).collect()
+}
+
+/// A forced piece's optional parts grouped into pages: parts are joined while the page stays
+/// within `OPTIONAL_SPLIT_MAX_LINES` lines, like OpenLP joins them while they fit.
+fn optional_pages(piece: &str) -> Vec<String> {
+    let mut pages: Vec<String> = Vec::new();
+    for part in piece.split(OPTIONAL_SPLIT).map(|p| p.trim_matches('\n').trim_end()) {
+        if part.trim().is_empty() {
+            continue;
+        }
+        match pages.last_mut() {
+            Some(last) if last.lines().count() + part.lines().count() <= OPTIONAL_SPLIT_MAX_LINES => {
+                last.push('\n');
+                last.push_str(part);
+            }
+            _ => pages.push(part.to_string()),
+        }
+    }
+    pages
+}
+
+/// The slides one verse shows, markers removed (an empty verse still gives one empty slide).
+pub fn slide_pages(raw: &str) -> Vec<String> {
+    let pages: Vec<String> = forced_pieces(raw.trim()).into_iter().flat_map(optional_pages).collect();
+    if pages.is_empty() { vec![raw.trim().to_string()] } else { pages }
+}
+
+/// `raw` with the slide page equal to `original` replaced by `new`, keeping every other page and
+/// the split markers between them. `None` when no page of `raw` is `original`.
+fn replace_slide_page(raw: &str, original: &str, new: &str) -> Option<String> {
+    let mut found = false;
+    let pieces: Vec<String> = forced_pieces(raw)
+        .into_iter()
+        .map(|piece| {
+            let pages = optional_pages(piece);
+            // Optional splits inside a page that was shown joined are not kept (the page was
+            // edited as one); the others are.
+            match pages.iter().position(|p| !found && p.trim() == original) {
+                Some(i) => {
+                    found = true;
+                    let mut pages = pages;
+                    pages[i] = new.trim_end().to_string();
+                    let tail = if piece.ends_with('\n') { "\n" } else { "" };
+                    format!("{}{tail}", pages.join(&format!("\n{OPTIONAL_SPLIT}\n")))
+                }
+                None => piece.to_string(),
+            }
+        })
+        .collect();
+    found.then(|| pieces.join(&format!("{FORCED_SPLIT}\n")))
 }
 
 /// Update a single verse (by `openlp_key` like `"v1"`) inside OpenLP XML and re-serialize.
@@ -290,8 +351,19 @@ pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str, orig
     let mut verses = parse_openlp_xml(xml);
     let target = openlp_key.to_ascii_lowercase();
     let same_key: Vec<usize> = (0..verses.len()).filter(|&i| verses[i].key() == target).collect();
+    let original = original.map(str::trim);
+    // One slide of a verse that is split into several: only that page changes.
+    if let Some(o) = original.filter(|o| !o.is_empty()) {
+        if !same_key.iter().any(|&i| verses[i].raw_text.trim() == o) {
+            for &i in &same_key {
+                if let Some(updated) = replace_slide_page(&verses[i].raw_text, o, new_raw_text) {
+                    verses[i].raw_text = updated;
+                    return serialize_openlp_xml(&verses);
+                }
+            }
+        }
+    }
     let pick = original
-        .map(str::trim)
         .and_then(|o| same_key.iter().copied().find(|&i| verses[i].raw_text.trim() == o))
         .or_else(|| same_key.first().copied());
     if let Some(i) = pick {
@@ -437,6 +509,55 @@ pub fn serialize_openlp_xml(verses: &[ParsedVerse]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn song_xml(verses: &[(&str, &str, &str)]) -> String {
+        let v: Vec<ParsedVerse> = verses
+            .iter()
+            .map(|(t, l, x)| ParsedVerse { verse_type: t.to_string(), label: l.to_string(), raw_text: x.to_string(), lang: None })
+            .collect();
+        serialize_openlp_xml(&v)
+    }
+
+    #[test]
+    fn forced_split_makes_separate_slides_with_the_same_tag() {
+        // As stored in the church's songs: the marker after a line, or on its own line.
+        let xml = song_xml(&[
+            ("v", "1", "ДОЙДЕ НА СВЕТА,\nТЪМНИНАТА[--}{--]\nНО ТОЙ\nПОБЕДИ"),
+            ("c", "1", "Алилуя\n[--}{--]\nСлава\n[--}{--]\n"),
+        ]);
+        let slides = build_song_slides(7, &xml, "v1 c1 v1", None);
+        let texts: Vec<&str> = slides.iter().map(|s| s.raw_text.as_str()).collect();
+        assert_eq!(texts, vec!["ДОЙДЕ НА СВЕТА,\nТЪМНИНАТА", "НО ТОЙ\nПОБЕДИ", "Алилуя", "Слава", "ДОЙДЕ НА СВЕТА,\nТЪМНИНАТА", "НО ТОЙ\nПОБЕДИ"]);
+        assert_eq!(slides[1].openlp_key.as_deref(), Some("v1"));
+        let ids: std::collections::HashSet<_> = slides.iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids.len(), slides.len(), "slide ids stay unique");
+        assert!(slides.iter().all(|s| !s.text.contains("[--") && !s.raw_text.contains("[--")));
+    }
+
+    #[test]
+    fn optional_split_joins_short_text_and_splits_long_text() {
+        // Song 492's shape: 2 + 4 lines with an optional split fit on one slide.
+        assert_eq!(slide_pages("a\nb\n[---]\nc\nd\ne\nf"), vec!["a\nb\nc\nd\ne\nf"]);
+        let long = "1\n2\n3\n4\n5\n[---]\n6\n7\n8\n9";
+        assert_eq!(slide_pages(long), vec!["1\n2\n3\n4\n5", "6\n7\n8\n9"]);
+        assert_eq!(slide_pages("plain\ntext"), vec!["plain\ntext"]);
+        assert_eq!(slide_pages(""), vec![""]);
+    }
+
+    #[test]
+    fn quick_edit_of_one_split_slide_changes_only_that_slide() {
+        let xml = song_xml(&[("v", "1", "first\nslide[--}{--]\nsecond\nslide"), ("c", "1", "chorus")]);
+        let out = update_verse_in_xml(&xml, "v1", "SECOND\nSLIDE", Some("second\nslide"));
+        let v = parse_openlp_xml(&out);
+        assert_eq!(v[0].raw_text, "first\nslide[--}{--]\nSECOND\nSLIDE");
+        assert_eq!(v[1].raw_text, "chorus");
+        // Editing the first piece keeps the marker and the second piece.
+        let out = update_verse_in_xml(&xml, "v1", "FIRST", Some("first\nslide"));
+        assert_eq!(parse_openlp_xml(&out)[0].raw_text, "FIRST[--}{--]\nsecond\nslide");
+        // An unsplit verse is still replaced whole.
+        let out = update_verse_in_xml(&xml, "c1", "new chorus", Some("chorus"));
+        assert_eq!(parse_openlp_xml(&out)[1].raw_text, "new chorus");
+    }
 
     #[test]
     fn strips_chordpro_preserves_cyrillic() {
