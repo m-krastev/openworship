@@ -363,6 +363,7 @@ pub fn import(
     bytes: &[u8],
     layout: crate::model::BibleLayoutStyle,
     metrics: &crate::db::bibles::SlideBoxMetrics,
+    add_missing_songs: bool,
 ) -> Result<ImportedService> {
     let mut archive = if bytes.starts_with(b"PK") {
         Some(zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?)
@@ -420,13 +421,18 @@ pub fn import(
                 let authors = h["data"]["authors"].as_str().unwrap_or("");
                 let mut local = db.songs.find_for_service(st, authors).ok().flatten()
                     .and_then(|id| db.songs.get_service_item(id).ok().flatten());
-                if local.is_none() {
+                if local.is_none() && add_missing_songs {
                     // Not in the library: add it from the OpenLyrics copy, as OpenLP's
-                    // SongMediaItem.service_load does (setting "add song from service", on by default).
-                    local = add_song_from_service(db, h["xml_version"].as_str().unwrap_or(""), &title);
-                    if local.is_some() {
-                        out.added_songs.push(title.clone());
-                    }
+                    // SongMediaItem.service_load does (setting "Add missing songs when opening
+                    // service", on by default). Off: the service's own text is used.
+                    local = match add_song_from_service(db, h["xml_version"].as_str().unwrap_or(""), &title) {
+                        Some((it, true)) => {
+                            out.added_songs.push(title.clone());
+                            Some(it)
+                        }
+                        Some((it, false)) => Some(it),
+                        None => None,
+                    };
                 }
                 match local {
                     Some(mut it) => {
@@ -522,7 +528,11 @@ pub fn import(
 
 /// Save a service song that isn't in the library to `songs.sqlite` (OpenLP's
 /// `OpenLyrics.xml_to_song`) and return it as a service item.
-fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Option<ServiceItem> {
+/// The library song for a service song that `find_for_service` didn't match, added from the
+/// service's OpenLyrics copy. `true` = newly added; `false` = a song with the same title and
+/// lyrics was already there (e.g. added by an earlier opening of this service), so it is used
+/// instead of adding the song a second time.
+fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Option<(ServiceItem, bool)> {
     let song = match crate::songimport::openlyrics::parse_service_xml(xml_version) {
         Ok(Some(s)) => s,
         Ok(None) => return None,
@@ -531,11 +541,16 @@ fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Optio
             return None;
         }
     };
+    let (_, search_lyrics) = crate::db::songs::song_lyrics_and_search(&song);
+    let search_title = crate::db::songs::song_search_title(&song);
+    if let Some(id) = db.songs.find_identical(&search_title, &search_lyrics).ok().flatten() {
+        return db.songs.get_service_item(id).ok().flatten().map(|it| (it, false));
+    }
     match db.songs.import_songs(std::slice::from_ref(&song)) {
         Ok(results) => match results.into_iter().next() {
             Some(Ok(id)) => {
                 tracing::info!("Added song \"{}\" (id {id}) to the library from the service file", song.title);
-                db.songs.get_service_item(id).ok().flatten()
+                db.songs.get_service_item(id).ok().flatten().map(|it| (it, true))
             }
             Some(Err(e)) => {
                 tracing::warn!("Service song \"{title}\" not added to the library: {e}");

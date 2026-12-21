@@ -8,12 +8,9 @@ use std::collections::HashSet;
 use anyhow::Result;
 use rusqlite::{Connection, params};
 
-use super::{SongStore, normalize_author_type, table_exists};
+use super::{AUTHOR_UNKNOWN, SongStore, normalize_author_type, openlp_now, table_exists};
 use crate::songimport::ImportedSong;
 use crate::xml::{openlp_clean_string, openlp_search_lyrics, parse_openlp_xml, serialize_openlp_xml};
-
-/// OpenLP's `SongStrings().AuthorUnknown` (an English OpenLP writes this name).
-const AUTHOR_UNKNOWN: &str = "Author Unknown";
 
 /// OpenLP's `CONTROL_CHARS` = [\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F].
 fn strip_control(s: &str) -> String {
@@ -44,6 +41,13 @@ pub fn song_lyrics_and_search(song: &ImportedSong) -> (String, String) {
     };
     let search_lyrics = openlp_search_lyrics(&parse_openlp_xml(&lyrics));
     (lyrics, search_lyrics)
+}
+
+/// The search_title OpenLP's clean_song computes for this song.
+pub fn song_search_title(song: &ImportedSong) -> String {
+    let title = clean_title(&song.title);
+    let alternate_title = clean_title(song.alternate_title.as_deref().unwrap_or(""));
+    format!("{}@{}", openlp_clean_string(&title), openlp_clean_string(&alternate_title))
 }
 
 impl SongStore {
@@ -116,11 +120,10 @@ fn write_song(tx: &Connection, song: &ImportedSong) -> Result<i64> {
         anyhow::bail!("err:incomplete");
     }
     let alternate_title = clean_title(song.alternate_title.as_deref().unwrap_or(""));
-    let search_title = format!("{}@{}", openlp_clean_string(&title), openlp_clean_string(&alternate_title));
+    let search_title = song_search_title(song);
     let (lyrics, search_lyrics) = song_lyrics_and_search(song);
     let copyright = song.copyright.as_ref().map(|c| if c.is_empty() { c.clone() } else { strip_control(c).trim().to_string() });
-    // SQLAlchemy's func.now() on SQLite: CURRENT_TIMESTAMP, UTC, whole seconds.
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let now = openlp_now();
     tx.execute(
         "INSERT INTO songs (title, alternate_title, lyrics, verse_order, copyright, comments, ccli_number,
                             theme_name, search_title, search_lyrics, create_date, last_modified, \"temporary\")
