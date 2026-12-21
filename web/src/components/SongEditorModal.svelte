@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
@@ -31,13 +32,18 @@
     if (open) {
       tab = 'lyrics';
       error = '';
-      loadDraft();
+      // Untracked: a new song's draft is made (and read back) synchronously, which would make
+      // this effect depend on the draft it writes and loop ("effect_update_depth_exceeded").
+      void songId; // another song opened in the editor loads again
+      untrack(loadDraft);
       api.songLibraryMeta().then((m) => (library = m)).catch(() => {});
     }
   });
 
   async function loadDraft() {
     if (songId != null) {
+      // Not the song edited last time while this one loads: what's typed into it would be lost.
+      draft = null;
       try {
         const data = await api.getEditableSong(songId);
         const authors = (data.authors || []).map((name, i) => ({ name, type: data.author_types?.[i] ?? '' }));

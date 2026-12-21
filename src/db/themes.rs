@@ -83,7 +83,13 @@ impl ThemeStore {
                     format!("/api/themes/{}/thumb?v={}", urlencoding_path(&t.theme.name), mtime_secs(p))
                 }),
                 bg_url: t.theme.bg_url.clone(),
-                background_color: t.theme.background_color.clone(),
+                // The colour of the swatch shown without a thumbnail: a gradient theme's own
+                // background_color is usually OpenLP's unused black.
+                background_color: if t.theme.background_type == "gradient" {
+                    t.theme.background_start_color.clone()
+                } else {
+                    t.theme.background_color.clone()
+                },
             })
             .collect()
     }

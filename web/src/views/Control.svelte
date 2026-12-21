@@ -4594,6 +4594,7 @@
     font-size: 0.92em;
   }
   .default-tag {
+    margin-left: 0.3em;
     font-style: normal;
     font-weight: 400;
     color: var(--muted, #9aa3b2);

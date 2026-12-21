@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import SlideCanvas from './SlideCanvas.svelte';
   import { tr } from '../lib/i18n.js';
@@ -46,12 +47,16 @@
   $effect(() => {
     if (open) {
       error = '';
-      loadTheme();
+      // Untracked: a new theme's draft is made and read back synchronously (see SongEditorModal).
+      void themeName;
+      untrack(loadTheme);
     }
   });
 
   async function loadTheme() {
     if (themeName) {
+      // Not the theme edited last time while this one loads (edits typed into it were lost).
+      draft = null;
       try {
         draft = await api.getTheme(themeName);
       } catch (e) {
