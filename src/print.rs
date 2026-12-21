@@ -66,23 +66,40 @@ fn cache() -> &'static Mutex<LengthCache> {
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
+#[cfg(test)]
+pub fn probed_paths() -> Vec<String> {
+    cache().lock().unwrap().keys().cloned().collect()
+}
+
 #[derive(Deserialize)]
 pub struct LengthsReq {
     paths: Vec<String>,
 }
 
-/// `POST /api/print/media-lengths {paths}` → `{path: seconds or null}`.
+/// Probes running at once, over all requests (each one is an mpv or ffprobe process).
+static PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+/// `POST /api/print/media-lengths {paths}` → `{path: seconds or null}`. Only the media items of
+/// the current service are probed (what the Print Service sheet lists); any other path is
+/// answered with null without being looked at, so a client can't make the server open files.
 pub async fn media_lengths(
     State(state): State<Arc<AppState>>,
     Json(req): Json<LengthsReq>,
 ) -> Json<HashMap<String, Option<f64>>> {
+    let snap = state.snapshot();
+    let in_service: std::collections::HashSet<&str> = snap
+        .service
+        .iter()
+        .filter(|i| i.kind == ServiceItemKind::Media)
+        .filter_map(|i| i.media_path.as_deref())
+        .collect();
     let mpv = state.mpv.status().path.map(PathBuf::from);
     let mut out = HashMap::new();
     for path in req.paths.into_iter().take(200) {
         if out.contains_key(&path) {
             continue;
         }
-        let len = media_length(mpv.as_deref(), &path).await;
+        let len = if in_service.contains(path.as_str()) { media_length(mpv.as_deref(), &path).await } else { None };
         out.insert(path, len);
     }
     Json(out)
@@ -98,6 +115,7 @@ pub async fn media_length(mpv: Option<&Path>, path: &str) -> Option<f64> {
             return *len;
         }
     }
+    let _slot = PROBES.acquire().await.ok()?;
     let mut len = None;
     if let Some(mpv) = mpv {
         len = probe_with_mpv(mpv, path).await;

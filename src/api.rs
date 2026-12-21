@@ -19,6 +19,19 @@ use crate::model::*;
 use crate::state::AppState;
 use crate::web::serve_spa;
 
+type Peer = axum::extract::ConnectInfo<std::net::SocketAddr>;
+
+/// Routes that read or write files by a path the client names, start downloads, change
+/// credentials or start programs answer only the computer running OpenWorship (the server
+/// listens on the whole network so phones can use /remote, and has no login).
+pub(crate) fn local_only(addr: &std::net::SocketAddr) -> Result<(), (StatusCode, String)> {
+    if addr.ip().is_loopback() {
+        Ok(())
+    } else {
+        Err((StatusCode::FORBIDDEN, "Only on the computer running OpenWorship".into()))
+    }
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         // WebSocket hub
@@ -377,8 +390,10 @@ struct MediaAddReq {
 /// Add files by path (a typed path, or files dropped from somewhere that knows paths).
 async fn media_add(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Json(req): Json<MediaAddReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    local_only(&addr)?;
     let added = add_media(&state, req.paths).await?;
     Ok(Json(json!({ "added": added })))
 }
@@ -476,6 +491,7 @@ struct ImportOszParams {
 /// Open an OpenLP `.osz` (raw file bytes in the body).
 async fn service_import_osz(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Query(p): Query<ImportOszParams>,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, (StatusCode, String)> {
@@ -487,6 +503,20 @@ async fn service_import_osz(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let mut imported = imported;
+    if local_only(&addr).is_err() {
+        // A file sent from another device may not point the service at files elsewhere on this
+        // computer (a "lite" service lists original paths): those items are left out.
+        let st = Arc::clone(&state);
+        let items = std::mem::take(&mut imported.items);
+        let (kept, refused) = tokio::task::spawn_blocking(move || {
+            items.into_iter().partition::<Vec<_>, _>(|i| crate::api_pictures::check_item_files(&st, i).is_ok())
+        })
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        imported.items = kept;
+        imported.skipped.extend(refused.into_iter().map(|i| format!("{} (files not on this computer's lists)", i.title)));
+    }
     let count = imported.items.len();
     let replace = p.mode.as_deref() != Some("append");
     state.service_replace_or_append(imported.items, replace);
@@ -809,11 +839,26 @@ struct ItemSlideReq {
     service_index: Option<usize>,
 }
 
+/// A service item sent by a console on another device may only name files OpenWorship already
+/// knows (see `api_pictures::check_item_files`); the computer running OpenWorship may name any.
+async fn check_client_item(state: &Arc<AppState>, addr: &std::net::SocketAddr, item: &ServiceItem) -> Result<(), (StatusCode, String)> {
+    if local_only(addr).is_ok() || !crate::api_pictures::names_files(item) {
+        return Ok(());
+    }
+    let st = Arc::clone(state);
+    let item = item.clone();
+    tokio::task::spawn_blocking(move || crate::api_pictures::check_item_files(&st, &item))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+}
+
 async fn set_preview(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Json(req): Json<ItemSlideReq>,
-) -> Json<AppSnapshot> {
-    Json(state.set_preview(req.item, req.slide_index))
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    check_client_item(&state, &addr, &req.item).await?;
+    Ok(Json(state.set_preview(req.item, req.slide_index)))
 }
 
 async fn set_preview_slide(
@@ -825,9 +870,11 @@ async fn set_preview_slide(
 
 async fn set_live(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Json(req): Json<ItemSlideReq>,
-) -> Json<AppSnapshot> {
-    Json(state.go_live(req.item, req.slide_index, req.service_index))
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    check_client_item(&state, &addr, &req.item).await?;
+    Ok(Json(state.go_live(req.item, req.slide_index, req.service_index)))
 }
 
 async fn preview_to_live(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
@@ -922,9 +969,11 @@ async fn update_stage(
 
 async fn service_add(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Json(item): Json<ServiceItem>,
-) -> Json<AppSnapshot> {
-    Json(state.service_add(item))
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    check_client_item(&state, &addr, &item).await?;
+    Ok(Json(state.service_add(item)))
 }
 
 #[derive(Deserialize)]
@@ -935,9 +984,11 @@ struct ServiceInsertReq {
 
 async fn service_insert(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Json(req): Json<ServiceInsertReq>,
-) -> Json<AppSnapshot> {
-    Json(state.service_insert(req.index, req.item))
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    check_client_item(&state, &addr, &req.item).await?;
+    Ok(Json(state.service_insert(req.index, req.item)))
 }
 
 #[derive(Deserialize)]
@@ -1023,8 +1074,17 @@ struct MpvPlayReq {
 
 async fn mpv_play(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Json(req): Json<MpvPlayReq>,
 ) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    if local_only(&addr).is_err() {
+        // Other devices play what is in the media library or the service, not any path.
+        let st = Arc::clone(&state);
+        let path = req.path.clone();
+        tokio::task::spawn_blocking(move || crate::api_pictures::check_client_file(&st, &path))
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    }
     state
         .mpv
         .play(&req.path, req.loop_file, req.audio_only, state.get_settings().effective_video_screen())
@@ -1035,7 +1095,11 @@ async fn mpv_play(
 
 /// Download the official mpv build into OpenWorship's folder. The snapshot shows "downloading"
 /// while it runs; the console gets the result from the next broadcast.
-async fn mpv_download(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+async fn mpv_download(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    local_only(&addr)?;
     let st = Arc::clone(&state);
     tokio::spawn(async move {
         if let Err(e) = st.mpv.download().await {
@@ -1045,7 +1109,7 @@ async fn mpv_download(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
     });
     // Let the "downloading" flag land before answering.
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    Json(state.broadcast_now())
+    Ok(Json(state.broadcast_now()))
 }
 
 /// Start the live song's background audio again (after Stop).
@@ -1186,19 +1250,23 @@ async fn pco_status(State(state): State<Arc<AppState>>) -> Json<crate::pco::PcoS
 struct PcoConfigReq {
     app_id: String,
     secret: String,
-    base_url: Option<String>,
 }
 
+/// Connect Planning Center (only from this computer: it replaces the church's credentials).
+/// The API address is not taken from the request (it would let a client point the server, with
+/// those credentials, at any address); PCO_BASE_URL can set it for testing.
 async fn pco_save_config(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Json(req): Json<PcoConfigReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    local_only(&addr)?;
     if req.app_id.trim().is_empty() || req.secret.trim().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Въведи Application ID и Secret.".into()));
     }
     state
         .pco
-        .save_config(req.app_id, req.secret, req.base_url)
+        .save_config(req.app_id, req.secret, std::env::var("PCO_BASE_URL").ok())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let types = state
@@ -1213,9 +1281,13 @@ async fn pco_save_config(
     })))
 }
 
-async fn pco_clear_config(State(state): State<Arc<AppState>>) -> Json<crate::pco::PcoStatus> {
+async fn pco_clear_config(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
+) -> Result<Json<crate::pco::PcoStatus>, (StatusCode, String)> {
+    local_only(&addr)?;
     state.pco.clear_config();
-    Json(state.pco.status())
+    Ok(Json(state.pco.status()))
 }
 
 async fn pco_service_types(
@@ -1229,10 +1301,15 @@ async fn pco_service_types(
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))
 }
 
+fn pco_ids(ids: &[&str]) -> Result<(), (StatusCode, String)> {
+    crate::pco_api::check_ids(ids).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid Planning Center id".to_string()))
+}
+
 async fn pco_plans(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<crate::pco::PcoPlan>>, (StatusCode, String)> {
+    pco_ids(&[&id])?;
     state
         .pco
         .list_plans(&id)
@@ -1263,6 +1340,7 @@ async fn pco_sync(
     State(state): State<Arc<AppState>>,
     Json(req): Json<PcoSyncReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    pco_ids(&[&req.service_type_id, &req.plan_id])?;
     let title = if req.plan_title.trim().is_empty() {
         format!("Plan {}", req.plan_id)
     } else {

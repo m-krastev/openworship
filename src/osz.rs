@@ -552,7 +552,7 @@ fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Optio
 
 /// Where song audio from service files is kept: OpenWorship's own folder (never OpenLP's Data
 /// folder), named by content hash like OpenLP does, so a saved service still finds it later.
-fn service_audio_dir() -> std::path::PathBuf {
+pub(crate) fn service_audio_dir() -> std::path::PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("OpenWorship")

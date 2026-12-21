@@ -9,6 +9,8 @@ mod api_pictures;
 mod bgcache;
 mod db;
 mod display_launch;
+#[cfg(test)]
+mod lan_guard_tests;
 mod file_picker;
 mod model;
 mod mpv;
