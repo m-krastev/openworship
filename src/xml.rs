@@ -1,6 +1,5 @@
 use quick_xml::events::Event;
 use quick_xml::Reader;
-use std::collections::HashMap;
 
 use crate::model::{SectionType, Slide};
 
@@ -233,17 +232,23 @@ pub fn build_song_slides(
     footer: Option<String>,
 ) -> Vec<Slide> {
     let parsed = parse_openlp_xml(xml);
-    let mut by_key: HashMap<String, &ParsedVerse> = HashMap::new();
-    for v in &parsed {
-        by_key.entry(v.key()).or_insert(v);
-    }
 
     let ordered: Vec<&ParsedVerse> = if !verse_order.trim().is_empty() {
+        // As OpenLP's SongMediaItem.generate_slide_data: each verse-order entry adds every verse
+        // of that type and label, in lyrics order (several verses may share a label, e.g. a
+        // verse continued on a second slide), or every verse of that type when the entry has
+        // no number ("v").
         let mut list = Vec::new();
         for tok in verse_order.split_whitespace() {
-            let key = tok.to_ascii_lowercase();
-            if let Some(v) = by_key.get(&key) {
-                list.push(*v);
+            let tok = tok.to_lowercase();
+            let mut chars = tok.chars();
+            let Some(kind) = chars.next() else { continue };
+            let label = chars.as_str();
+            for v in &parsed {
+                let same_kind = v.verse_type.chars().next().is_some_and(|c| c.to_lowercase().eq(std::iter::once(kind)));
+                if same_kind && (label.is_empty() || v.label.to_lowercase() == label) {
+                    list.push(v);
+                }
             }
         }
         if list.is_empty() {
@@ -360,6 +365,23 @@ mod tests {
         assert_eq!(slides[1].tag, "C1");
         assert_eq!(slides[1].section_type, SectionType::Chorus);
         assert_eq!(slides[2].tag, "V1");
+    }
+
+    #[test]
+    fn verse_order_shows_every_verse_with_that_label_like_openlp() {
+        // Two verses labelled v1 (EasyWorship, or a verse continued on a second slide): OpenLP
+        // shows both wherever the order says v1. "v" alone means every verse.
+        let xml = r#"<?xml version='1.0' encoding='UTF-8'?>
+<song version="1.0"><lyrics><verse type="v" label="1"><![CDATA[Първи]]></verse><verse type="c" label="1"><![CDATA[Припев]]></verse><verse type="v" label="1"><![CDATA[Втори]]></verse><verse type="v" label="2"><![CDATA[Трети]]></verse></lyrics></song>"#;
+        let texts = |order: &str| build_song_slides(1, xml, order, None).into_iter().map(|s| s.text).collect::<Vec<_>>();
+        assert_eq!(texts("v1 c1 c1"), ["Първи", "Втори", "Припев", "Припев"]);
+        assert_eq!(texts("V1 C1"), ["Първи", "Втори", "Припев"]);
+        assert_eq!(texts("c v"), ["Припев", "Първи", "Втори", "Трети"]);
+        assert_eq!(texts(""), ["Първи", "Припев", "Втори", "Трети"]);
+        assert_eq!(texts("x9"), ["Първи", "Припев", "Втори", "Трети"], "nothing matches: all verses");
+        let slides = build_song_slides(7, xml, "v1 c1", None);
+        let ids: std::collections::HashSet<_> = slides.iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids.len(), slides.len(), "slide ids stay unique");
     }
 
     #[test]
