@@ -1,4 +1,5 @@
 import { PICTURE_STRINGS } from './i18n_pictures.js';
+import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 
 const STRINGS = {
   en: {
@@ -1519,6 +1520,9 @@ const STRINGS = {
 // Images / Presentations strings live in their own file.
 Object.assign(STRINGS.en, PICTURE_STRINGS.en);
 Object.assign(STRINGS.bg, PICTURE_STRINGS.bg);
+// Planning Center song links live in their own file.
+Object.assign(STRINGS.en, PCO_LINK_STRINGS.en);
+Object.assign(STRINGS.bg, PCO_LINK_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

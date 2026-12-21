@@ -1,0 +1,309 @@
+<script>
+  // The link of one Planning Center song to a library song, in the Planning Center panel's
+  // details: linked (Change / Unlink), broken, suggestions (Link), or a picker that searches
+  // the song library.
+  import { api } from '../lib/api.js';
+  import { linkState, songLabel, pickerQuery } from '../lib/pcoLinks.js';
+  import Icon from './Icon.svelte';
+  import { mdiLink, mdiLinkOff, mdiLinkPlus, mdiMagnify } from '@mdi/js';
+
+  let { t, song, disabled = false, onlink = () => {}, onunlink = () => {} } = $props();
+
+  let picking = $state(false);
+  let query = $state('');
+  let results = $state([]);
+  let searching = $state(false);
+  let pickerSeq = 0;
+  let timer = null;
+  let inputEl = $state(null);
+
+  let st = $derived(linkState(song));
+  let suggestions = $derived((song?.suggestions || []).filter((c) => c.song_id !== song?.link?.song_id || song?.link?.broken));
+
+  // A different Planning Center song: close the picker.
+  let forId = '';
+  $effect(() => {
+    if (song?.id !== forId) {
+      forId = song?.id || '';
+      picking = false;
+      results = [];
+    }
+  });
+
+  function why(c) {
+    return (c.reasons || [])
+      .map((r) => {
+        const key = `pcol_why_${r}`;
+        const s = t(key);
+        return s === key ? '' : s;
+      })
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  function openPicker() {
+    picking = true;
+    query = pickerQuery(song?.title || '');
+    search();
+    setTimeout(() => inputEl?.focus(), 0);
+  }
+
+  function onInput() {
+    clearTimeout(timer);
+    timer = setTimeout(search, 220);
+  }
+
+  async function search() {
+    clearTimeout(timer);
+    const my = ++pickerSeq;
+    const q = query.trim();
+    searching = true;
+    try {
+      // A number alone is a songbook entry ("79" -> Песни 79, Песнарка 79).
+      const mode = /^\d{1,4}$/.test(q) ? 'songbook' : 'all';
+      const list = await api.searchSongs(q, 20, mode);
+      if (my === pickerSeq) results = list;
+    } catch {
+      if (my === pickerSeq) results = [];
+    } finally {
+      if (my === pickerSeq) searching = false;
+    }
+  }
+
+  function pick(songId) {
+    picking = false;
+    onlink(songId);
+  }
+
+  function pickerKey(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      picking = false;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (results[0]) pick(results[0].id);
+    }
+  }
+</script>
+
+<div class="linkbox">
+  {#if st === 'linked'}
+    <div class="state linked" title={t('pcol_linked_hint')}>
+      <Icon path={mdiLink} size={14} />
+      <span class="what">{t('pcol_linked_to')} <strong>{songLabel(song.link)}</strong></span>
+    </div>
+    <div class="acts">
+      <button class="btn small" {disabled} onclick={openPicker}>{t('pcol_change')}</button>
+      <button class="btn small subtle" {disabled} onclick={onunlink}>{t('pcol_unlink')}</button>
+    </div>
+  {:else}
+    {#if st === 'broken'}
+      <div class="state broken">
+        <Icon path={mdiLinkOff} size={14} />
+        <span class="what">{t('pcol_broken').replace('{title}', song.link.title)}</span>
+      </div>
+    {/if}
+    {#each suggestions.slice(0, 3) as c, i (c.song_id)}
+      <div class="sugg" class:first={i === 0}>
+        {#if i === 0}<Icon path={mdiLinkPlus} size={14} />{:else}<span class="ind"></span>{/if}
+        <span class="what">
+          {i === 0 ? t(c.strong ? 'pcol_suggested' : 'pcol_possible') : t('pcol_or')}
+          <strong>{songLabel(c)}</strong>
+          {#if why(c)}<span class="why">· {why(c)}</span>{/if}
+        </span>
+        <button class="btn small" {disabled} onclick={() => onlink(c.song_id)}>{t('pcol_link')}</button>
+      </div>
+    {/each}
+    {#if st === 'none'}<div class="muted">{t('pcol_not_linked')}</div>{/if}
+    <div class="acts">
+      {#if st === 'broken'}<button class="btn small subtle" {disabled} onclick={onunlink}>{t('pcol_unlink')}</button>{/if}
+      <button class="btn small" {disabled} onclick={openPicker}>{t('pcol_link_pick')}</button>
+    </div>
+  {/if}
+
+  {#if picking}
+    <div class="picker">
+      <div class="pick-search">
+        <Icon path={mdiMagnify} size={14} />
+        <input
+          class="input"
+          type="search"
+          bind:this={inputEl}
+          bind:value={query}
+          placeholder={t('pcol_pick_placeholder')}
+          oninput={onInput}
+          onkeydown={pickerKey}
+        />
+        <button class="btn small subtle" onclick={() => (picking = false)}>{t('pcol_cancel')}</button>
+      </div>
+      <div class="pick-list">
+        {#if searching && results.length === 0}
+          <div class="muted pad">{t('pco_searching')}</div>
+        {:else if results.length === 0}
+          <div class="muted pad">{t('pcol_pick_none')}</div>
+        {/if}
+        {#each results as r (r.id)}
+          <button class="pick-row" class:current={r.id === song?.link?.song_id} {disabled} onclick={() => pick(r.id)}>
+            <span class="pt">{r.title}</span>
+            {#if r.songbooks}<span class="pb">{r.songbooks.replaceAll(' #', ' ')}</span>{/if}
+          </button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .linkbox {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .state,
+  .sugg {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 7px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel-2);
+  }
+  .state.linked {
+    border-color: #065f46;
+    background: rgba(16, 185, 129, 0.08);
+    color: var(--text);
+  }
+  .state.linked :global(svg) {
+    color: var(--ok);
+    flex-shrink: 0;
+  }
+  .state.broken {
+    border-color: #7c2d12;
+    background: rgba(245, 158, 11, 0.08);
+  }
+  .state.broken :global(svg) {
+    color: var(--preview);
+    flex-shrink: 0;
+  }
+  .sugg:not(.first) {
+    background: transparent;
+  }
+  .sugg :global(svg) {
+    color: var(--accent-2);
+    flex-shrink: 0;
+  }
+  .ind {
+    width: 14px;
+    flex-shrink: 0;
+  }
+  .what {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .why {
+    color: var(--muted);
+    font-size: 0.74rem;
+  }
+  .acts {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .pad {
+    padding: 6px 8px;
+  }
+  .btn {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .btn.small {
+    padding: 3px 9px;
+    font-size: 0.76rem;
+  }
+  .btn:hover:not(:disabled) {
+    background: #232d42;
+    border-color: #3a4a6b;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn.subtle {
+    color: var(--muted);
+  }
+  .picker {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .pick-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .input {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-size: 0.82rem;
+    outline: none;
+    color: var(--text);
+  }
+  .input:focus {
+    border-color: var(--accent);
+  }
+  .pick-list {
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .pick-row {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+    align-items: baseline;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid #161c29;
+    padding: 4px 8px;
+    text-align: left;
+    font-size: 0.8rem;
+    color: var(--text);
+  }
+  .pick-row:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.07);
+  }
+  .pick-row.current {
+    background: rgba(16, 185, 129, 0.1);
+  }
+  .pt {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pb {
+    color: var(--muted);
+    font-size: 0.74rem;
+    white-space: nowrap;
+  }
+</style>

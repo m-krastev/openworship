@@ -58,7 +58,13 @@ export const pco = {
     call(`/api/pco/songs/${enc(songId)}/import`, {
       method: 'POST',
       body: JSON.stringify({ arrangement_id })
-    })
+    }),
+  // Planning Center song -> library song links (openworship_pco_links.json).
+  links: () => call('/api/pco/links'),
+  link: (pcoSongId, song_id, pco_title = '') =>
+    call(`/api/pco/links/${enc(pcoSongId)}`, { method: 'PUT', body: JSON.stringify({ song_id, pco_title }) }),
+  linkMany: (links) => call('/api/pco/links', { method: 'POST', body: JSON.stringify({ links }) }),
+  unlink: (pcoSongId) => call(`/api/pco/links/${enc(pcoSongId)}`, { method: 'DELETE' })
 };
 
 /** Seconds -> "m:ss" (or "h:mm:ss"). */
