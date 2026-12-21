@@ -73,6 +73,20 @@ test('projector page: screenshot of a live song', async ({ page, api, context },
   await expect(display).toHaveScreenshot('display.png');
 });
 
+test('chords: on the stage and chords pages only, never on the projector', async ({ page, api, context }, ti) => {
+  behaviourOnly(ti);
+  await api.addSongs('Хвала с акорди');
+  await api.goLive(0);
+  const display = await openDisplay(context);
+  await expect(display.locator('.main-text')).toContainText('Хвалете с радост Божия Цар');
+  await expect(display.locator('.main-text')).not.toContainText('[');
+  await expect(display.locator('.main-text')).not.toContainText('Em');
+  // The console's switch shows them on /stage for every device that follows it.
+  await api.patchSettings({ stage_show_chords: true });
+  await page.goto('/stage');
+  await expect(page.locator('.chord-line .chord', { hasText: 'Em' }).first()).toBeVisible();
+});
+
 test('alerts: F7, type, show on the projector, clear', async ({ page, api, lang, t, context }, ti) => {
   await openConsole(page, lang);
   await page.keyboard.press('F7');

@@ -8,6 +8,7 @@ import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
 import { AUTH_STRINGS } from './i18n_auth.js';
 import { EXTRAS_STRINGS } from './i18n_extras.js';
+import { STAGE_TOOLS_STRINGS } from './i18n_stage_tools.js';
 
 const STRINGS = {
   en: {
@@ -1768,6 +1769,9 @@ Object.assign(STRINGS.bg, MEDIA_STRINGS.bg);
 // Footer alignment, song favourites, team notes on slides, even line wrapping.
 Object.assign(STRINGS.en, EXTRAS_STRINGS.en);
 Object.assign(STRINGS.bg, EXTRAS_STRINGS.bg);
+// Built-in macro and background preset names (Tools > Stage · Layers · Macros).
+Object.assign(STRINGS.en, STAGE_TOOLS_STRINGS.en);
+Object.assign(STRINGS.bg, STAGE_TOOLS_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

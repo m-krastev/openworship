@@ -3350,14 +3350,14 @@
     <div class="modal" onclick={(e) => e.stopPropagation()}>
       <div class="row-gap" style="justify-content: space-between;">
         <h3>{t('stage_modal_title')}</h3>
-        <button class="btn subtle" onclick={() => (stageModalOpen = false)}>×</button>
+        <button class="btn subtle" title={t('close')} aria-label={t('close')} onclick={() => (stageModalOpen = false)}>×</button>
       </div>
 
       <div class="sub-label">{t('macros_label')}</div>
       <div class="row-gap wrap">
         {#each macros as m}
           <button class="macro-btn" style="--mc: {m.color};" onclick={() => api.runMacro(m.id)}>
-            {m.name}
+            {t(`macro_${m.id}`) === `macro_${m.id}` ? m.name : t(`macro_${m.id}`)}
           </button>
         {/each}
       </div>
@@ -3409,7 +3409,7 @@
       <div class="sub-label">{t('default_bg_label')}</div>
       <div class="chip-wrap">
         {#each bgPresets as preset}
-          <button class="chip" onclick={() => applyBgPreset(preset)}>{preset.name}</button>
+          <button class="chip" onclick={() => applyBgPreset(preset)}>{t(`bg_preset_${preset.name}`)}</button>
         {/each}
       </div>
       <label class="row-gap">
