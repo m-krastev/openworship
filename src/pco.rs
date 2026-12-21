@@ -1286,7 +1286,12 @@ fn editable_song_from_pco(song_attrs: &Value, arr_attrs: Option<&Value>) -> Edit
 /// instrumental) are left out. Anything else (the library numbers its verses differently, keeps
 /// a chorus as v4, or splits a section over two slides) keeps the song's own order, so a wrong
 /// guess never reorders a song on the projector.
-pub fn order_from_pco_sequence(local: &[EditableVerse], pco_lyrics: &str, sequence: &[String]) -> Option<String> {
+///
+/// The library's intro, ending and "other" sections (a title slide as i1 or o1) that the
+/// sequence doesn't name stay where the song's own order (`local_order`, or the verses' order
+/// when it is empty) has them: before the first section the sequence names, or after the last.
+/// One between named sections has no clear place, so the song's own order is kept.
+pub fn order_from_pco_sequence(local: &[EditableVerse], local_order: &str, pco_lyrics: &str, sequence: &[String]) -> Option<String> {
     if sequence.is_empty() || pco_lyrics.trim().is_empty() || local.is_empty() {
         return None;
     }
@@ -1317,7 +1322,34 @@ pub fn order_from_pco_sequence(local: &[EditableVerse], pco_lyrics: &str, sequen
         }
         keys.push(pco_key);
     }
-    (!keys.is_empty()).then(|| keys.join(" "))
+    if keys.is_empty() {
+        return None;
+    }
+    // The library's own order, as keys.
+    let own: Vec<String> = if local_order.split_whitespace().next().is_some() {
+        local_order.split_whitespace().map(str::to_lowercase).collect()
+    } else {
+        local.iter().map(|v| format!("{}{}", v.verse_type.to_lowercase(), v.label.to_lowercase())).collect()
+    };
+    let named = |k: &String| keys.contains(k);
+    let first = own.iter().position(named);
+    let last = own.iter().rposition(named);
+    let (mut before, mut after): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    for (i, k) in own.iter().enumerate() {
+        if named(k) || !matches!(k.chars().next(), Some('i' | 'e' | 'o')) {
+            continue;
+        }
+        let side = match (first, last) {
+            (Some(f), _) if i < f => &mut before,
+            (_, Some(l)) if i > l => &mut after,
+            // Between named sections, or the sequence names nothing the library order shows.
+            _ => return None,
+        };
+        if !side.contains(k) {
+            side.push(k.clone());
+        }
+    }
+    Some(before.into_iter().chain(keys).chain(after).collect::<Vec<_>>().join(" "))
 }
 
 fn word_dice(a: &[String], b: &[String]) -> f32 {
@@ -1353,7 +1385,7 @@ fn linked_song_item(db: &Database, song_id: i64, arr_attrs: Option<&Value>, cust
             .get_editable(song_id)
             .ok()
             .flatten()
-            .and_then(|ed| order_from_pco_sequence(&ed.verses, &lyrics, &sequence).filter(|o| o.as_str() != ed.verse_order.trim()))
+            .and_then(|ed| order_from_pco_sequence(&ed.verses, &ed.verse_order, &lyrics, &sequence).filter(|o| o.as_str() != ed.verse_order.trim()))
     };
     match order {
         Some(o) => db.songs.get_service_item_with_order(song_id, Some(&o)).ok().flatten(),
@@ -1578,14 +1610,14 @@ mod tests {
             verse("c", "1", "На вечния Цар да бъде слава, на Божия Син"),
             verse("v", "2", "Ти си Цар на царете"),
         ];
-        assert_eq!(order_from_pco_sequence(&local, pco, &seq).as_deref(), Some("v1 c1 v2 c1"));
+        assert_eq!(order_from_pco_sequence(&local, "", pco, &seq).as_deref(), Some("v1 c1 v2 c1"));
         // The library keeps the chorus as v4 (and a title slide as v1): its own order stays.
         let local = vec![
             verse("v", "1", "ИЗГРЯВА ЗОРАТА"),
             verse("v", "2", "ИЗГРЯВА ЗОРАТА И ПЕЕ ЗЕМЯТА ХВАЛА\nСЪЗДАТЕЛ НА ВСИЧКО"),
             verse("v", "3", "НА ВЕЧНИЯ ЦАР ДА БЪДЕ СЛАВА\nНА БОЖИЯ СИН"),
         ];
-        assert_eq!(order_from_pco_sequence(&local, pco, &seq), None);
+        assert_eq!(order_from_pco_sequence(&local, "", pco, &seq), None);
         // Planning Center's "Verse" is the library's two slides v2+v3, v1 only the title: kept.
         let pco = "VERSE 1\nАЗ СЪМ СЪЗДАДЕН ЗА ДА СЕ ПОКЛАНЯМ\nПРЕД ТВОЯТА ЦАРСТВЕНОСТ\nДА ИЗЯВЯ ДЕЛАТА ТИ";
         let local = vec![
@@ -1593,9 +1625,37 @@ mod tests {
             verse("v", "2", "АЗ СЪМ СЪЗДАДЕН, ЗА ДА СЕ ПОКЛАНЯМ"),
             verse("v", "3", "ПРЕД ТВОЯТА ЦАРСТВЕНОСТ – ДА ИЗЯВЯ ДЕЛАТА ТИ"),
         ];
-        assert_eq!(order_from_pco_sequence(&local, pco, &["Verse".to_string()]), None);
+        assert_eq!(order_from_pco_sequence(&local, "", pco, &["Verse".to_string()]), None);
         // No words from Planning Center: nothing to confirm with.
-        assert_eq!(order_from_pco_sequence(&local, "", &seq), None);
+        assert_eq!(order_from_pco_sequence(&local, "", "", &seq), None);
+    }
+
+    #[test]
+    fn pco_sequence_keeps_the_library_title_and_ending_slides() {
+        // Planning Center's "Intro" has no words; the library has a title slide i1 (or o1).
+        let pco = "VERSE 1\nИЗГРЯВА ЗОРАТА И ПЕЕ ЗЕМЯТА ХВАЛА\n\nCHORUS\nНА ВЕЧНИЯ ЦАР ДА БЪДЕ СЛАВА\n\nVERSE 2\nТИ СИ ЦАР НА ЦАРЕТЕ";
+        let seq: Vec<String> = ["Intro", "Verse 1", "Chorus", "Verse 2", "Chorus", "Ending"].iter().map(|s| s.to_string()).collect();
+        let body = |first: (&str, &str)| {
+            vec![
+                verse(first.0, first.1, "ИЗГРЯВА ЗОРАТА"),
+                verse("v", "1", "Изгрява зората и пее земята хвала"),
+                verse("c", "1", "На вечния Цар да бъде слава"),
+                verse("v", "2", "Ти си Цар на царете"),
+            ]
+        };
+        assert_eq!(order_from_pco_sequence(&body(("i", "1")), "", pco, &seq).as_deref(), Some("i1 v1 c1 v2 c1"));
+        assert_eq!(order_from_pco_sequence(&body(("o", "1")), "", pco, &seq).as_deref(), Some("o1 v1 c1 v2 c1"));
+        // The song's own order decides where they go, and leaves out what it leaves out.
+        let mut local = body(("i", "1"));
+        local.push(verse("e", "1", "АМИН"));
+        assert_eq!(order_from_pco_sequence(&local, "i1 v1 c1 v2 c1 e1", pco, &seq).as_deref(), Some("i1 v1 c1 v2 c1 e1"));
+        assert_eq!(order_from_pco_sequence(&local, "v1 c1 v2 c1", pco, &seq).as_deref(), Some("v1 c1 v2 c1"));
+        // Leading verses the sequence skips are the leader's choice: still left out.
+        let mut local = body(("i", "1"));
+        local.insert(1, verse("v", "3", "Друг куплет"));
+        assert_eq!(order_from_pco_sequence(&local, "i1 v3 v1 c1 v2", pco, &seq).as_deref(), Some("i1 v1 c1 v2 c1"));
+        // An "other" section between named ones has no clear place: the song's own order stays.
+        assert_eq!(order_from_pco_sequence(&body(("o", "1")), "v1 o1 c1 v2", pco, &seq), None);
     }
 
     /// An OpenLP Data folder with two Песни songs, one of them with linked audio.
