@@ -28,16 +28,21 @@ function tagPairs(customTags) {
  */
 export function splitTaggedLines(text, customTags = []) {
   if (!text) return [];
+  text = text.replace(/\r\n?/g, '\n'); // Windows line ends are one break, not two
   const { pairs, ends, keys, first } = tagPairs(customTags);
   const lines = [];
   const open = []; // start tags open at this point, outermost first
   let current = '';
   let prefix = '';
+  let visible = false; // the current line has text, not only tags
+  let lastVisible = false;
   const finish = () => {
     const closing = [...open].reverse().map((s) => pairs.get(s)).join('');
     lines.push(prefix + current + closing);
     prefix = open.join('');
     current = '';
+    lastVisible = visible;
+    visible = false;
   };
   for (let i = 0; i < text.length; ) {
     if (text[i] === '\n') {
@@ -63,11 +68,13 @@ export function splitTaggedLines(text, customTags = []) {
       continue;
     }
     current += text[i];
+    visible = true;
     i += 1;
   }
   finish();
-  // A break at the very end shows no extra line in the browser either.
-  if (lines.length > 1 && /\n$|\{br\}$/.test(text)) lines.pop();
+  // A break at the very end shows no extra line in the browser either, also when
+  // only closing tags follow it ("{y}hello\n{/y}").
+  if (lines.length > 1 && !lastVisible) lines.pop();
   return lines;
 }
 

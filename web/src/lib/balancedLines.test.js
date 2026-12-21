@@ -36,3 +36,18 @@ test('custom tags and stray end tags', () => {
 test('text is still escaped', () => {
   assert.equal(renderBalancedLines('<b>&'), '<div class="ow-line">&lt;b&gt;&amp;</div>');
 });
+
+test('Windows line ends are one break', () => {
+  assert.deepEqual(splitTaggedLines('a\r\nb\r\n'), ['a', 'b']);
+  assert.deepEqual(splitTaggedLines('a\r\n\r\nb'), ['a', '', 'b']);
+  assert.equal(renderBalancedLines('one\r\ntwo'), '<div class="ow-line">one</div><div class="ow-line">two</div>');
+});
+
+test('a break followed only by closing tags adds no blank line', () => {
+  assert.deepEqual(splitTaggedLines('{y}hello\n{/y}'), ['{y}hello{/y}']);
+  assert.deepEqual(splitTaggedLines('{y}hello{br}{/y}'), ['{y}hello{/y}']);
+  assert.deepEqual(splitTaggedLines('{y}a\n\n{/y}'), ['{y}a{/y}', '{y}{/y}']);
+  assert.equal(renderBalancedLines('{y}hello\n{/y}').match(/ow-line/g).length, 1);
+  // a blank line in the middle still counts
+  assert.deepEqual(splitTaggedLines('{y}a\n\nb{/y}'), ['{y}a{/y}', '{y}{/y}', '{y}b{/y}']);
+});

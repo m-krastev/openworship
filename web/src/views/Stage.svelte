@@ -16,11 +16,17 @@
   let { chordsPage = false } = $props();
 
   let now = $state(new Date());
+  // A landscape tablet or TV: the song in two columns, each scrolling on its own.
+  const TWO_COLS = '(min-width: 1100px) and (orientation: landscape)';
+  let twoCols = $state(typeof matchMedia === 'function' && matchMedia(TWO_COLS).matches);
 
   onMount(() => {
     const id = setInterval(() => {
       now = new Date();
     }, 250);
+    const mq = matchMedia(TWO_COLS);
+    const onMq = () => (twoCols = mq.matches);
+    mq.addEventListener('change', onMq);
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target?.closest?.('input, textarea, select')) return;
@@ -43,6 +49,7 @@
     return () => {
       clearInterval(id);
       window.removeEventListener('keydown', onKey);
+      mq.removeEventListener('change', onMq);
     };
   });
 
@@ -50,8 +57,10 @@
   // chords page: a guitarist transposing on a tablet changes nobody else's.
   const TRANSPOSE_KEY = 'ow.chords.transpose';
   const VIEW_KEY = 'ow.stage.chordView';
-  // Lyrics or chords, chosen on this device. Until it chooses, it follows the
-  // console's "Chords" switch (a TV with no keyboard can't choose).
+  // Lyrics or chords, chosen on this device for /stage. Without a choice (or
+  // after "Auto") it follows the console's "Chords" switch (a TV with no
+  // keyboard can't choose). /chords is chords by its address and saves nothing,
+  // so opening it once does not change what /stage shows on this device.
   const MODE_KEY = 'ow.stage.mode';
 
   function loadJson(name, fallback) {
@@ -74,25 +83,26 @@
   }
   function saveChoice(name, v) {
     try {
-      localStorage.setItem(name, v);
+      if (v == null) localStorage.removeItem(name);
+      else localStorage.setItem(name, v);
     } catch {}
   }
 
+  /** 'lyrics', 'chords', or null = follow the console. */
   // svelte-ignore state_referenced_locally
   let mode = $state(chordsPage ? 'chords' : loadChoice(MODE_KEY, ['lyrics', 'chords']));
-  // svelte-ignore state_referenced_locally
-  if (chordsPage) saveChoice(MODE_KEY, 'chords');
   // A device that picked chords is a musician's: the whole song by default.
   // One that follows the console keeps the big current/next boxes.
-  let view = $state(loadChoice(VIEW_KEY, ['slide', 'song']) ?? (mode === 'chords' ? 'song' : 'slide'));
+  let viewChoice = $state(loadChoice(VIEW_KEY, ['slide', 'song']));
+  let view = $derived(viewChoice ?? (mode === 'chords' ? 'song' : 'slide'));
 
   function setMode(m) {
     mode = m;
-    saveChoice(MODE_KEY, m);
+    if (!chordsPage) saveChoice(MODE_KEY, m);
   }
 
   function setView(v) {
-    view = v;
+    viewChoice = v;
     saveChoice(VIEW_KEY, v);
   }
 
@@ -162,10 +172,14 @@
   // The whole song in order. Slides that repeat earlier ones (the chorus again)
   // become one line pointing back, so the sheet stays short. A verse written
   // without chords (often only verse 1 has them) points to the verse that has.
+  // Rows of one part (a verse over two slides) form a group that is never split
+  // between the two columns.
   let sheet = $derived.by(() => {
     const slides = item?.slides || [];
     const first = new Map();
     const rows = [];
+    let section = -1;
+    let pos = 0;
     slides.forEach((slide, i) => {
       const body = (slide.raw_text || '').trim();
       const repeatOf = body && first.has(body) ? first.get(body) : null;
@@ -174,21 +188,32 @@
         const last = rows[rows.length - 1];
         if (last?.repeat && last.slide.tag === slide.tag) {
           last.members.push(i);
+          last.sources.push(repeatOf);
           return;
         }
-        rows.push({ i, slide, repeat: true, members: [i], repeatOf });
+        // `sources[k]` is the slide that members[k] repeats.
+        rows.push({ i, slide, repeat: true, members: [i], sources: [repeatOf] });
         return;
       }
       const prev = slides[i - 1];
       const showTag = i === 0 || prev.tag !== slide.tag || rows[rows.length - 1]?.repeat;
+      if (showTag) {
+        section += 1;
+        pos = 0;
+      } else pos += 1;
       let chordsFrom = null;
       if (hasChords && body && !rawHasChord(body)) {
         const src = rows.find(
           (r) => !r.repeat && r.chorded && r.slide.section_type === slide.section_type && r.slide.tag !== slide.tag
         );
-        if (src) chordsFrom = src;
+        // The second slide of V2 plays like the second slide of V1.
+        if (src) chordsFrom = rows.find((r) => !r.repeat && r.section === src.section && r.pos === pos) ?? src;
       }
-      rows.push({ i, slide, repeat: false, members: [i], showTag, chorded: rawHasChord(body), chordsFrom });
+      const above = rows[rows.length - 1];
+      // Say "chords as V1" once per part, not again on its next slides.
+      const showBorrow =
+        !!chordsFrom && (showTag || !above?.chordsFrom || above.chordsFrom.section !== chordsFrom.section);
+      rows.push({ i, slide, repeat: false, members: [i], section, pos, showTag, chorded: rawHasChord(body), chordsFrom, showBorrow });
     });
     return rows;
   });
@@ -198,35 +223,86 @@
     return m;
   });
   let currentRow = $derived(rowOf.get(slideIdx) ?? null);
-  /** Rows to outline besides the current one: the verse it repeats, or its chord source. */
+  /** For a repeat line: the slide it repeats that is being sung now. */
+  let currentSource = $derived(
+    currentRow?.repeat ? currentRow.sources[Math.max(0, currentRow.members.indexOf(slideIdx))] : null
+  );
+  /** Rows to outline besides the current one: the slide it repeats, or its chord source. */
   let echoes = $derived.by(() => {
     const set = new Set();
     if (!currentRow) return set;
     if (currentRow.repeat) {
-      set.add(currentRow.repeatOf);
+      set.add(currentSource);
       // the repeated chorus may itself borrow its chords
-      const src = rowOf.get(currentRow.repeatOf)?.chordsFrom;
+      const src = rowOf.get(currentSource)?.chordsFrom;
       if (src) set.add(src.i);
     } else if (currentRow.chordsFrom) set.add(currentRow.chordsFrom.i);
     return set;
   });
-  let playing = $derived(currentRow ? (currentRow.repeat ? currentRow.repeatOf : currentRow.i) : 0);
+  let playing = $derived(currentRow ? (currentRow.repeat ? currentSource : currentRow.i) : 0);
+
+  /** Rough height of a group in lines, to balance the two columns. */
+  function groupWeight(rows) {
+    let w = 0;
+    for (const r of rows) {
+      if (r.repeat) {
+        w += 1.4;
+        continue;
+      }
+      w += r.showTag || r.showBorrow ? 1.6 : 0.4;
+      for (const line of (r.slide.raw_text || '').split('\n')) w += rawHasChord(line) ? 1.6 : line.trim() ? 1 : 0.5;
+    }
+    return w;
+  }
+  let groups = $derived.by(() => {
+    const out = [];
+    for (const r of sheet) {
+      const last = out[out.length - 1];
+      if (!r.repeat && !r.showTag && last && !last.repeat) last.rows.push(r);
+      else out.push({ key: r.i, repeat: r.repeat, rows: [r] });
+    }
+    return out;
+  });
+  // Two columns split between parts, as even as the parts allow.
+  let columns = $derived.by(() => {
+    if (!twoCols || groups.length < 2) return [groups];
+    const w = groups.map((g) => groupWeight(g.rows));
+    const total = w.reduce((a, b) => a + b, 0);
+    let best = 1;
+    let bestMax = Infinity;
+    let left = 0;
+    for (let k = 1; k < groups.length; k++) {
+      left += w[k - 1];
+      const m = Math.max(left, total - left);
+      if (m < bestMax) {
+        bestMax = m;
+        best = k;
+      }
+    }
+    return [groups.slice(0, best), groups.slice(best)];
+  });
 
   let sheetEl = $state(null);
   $effect(() => {
-    // Keep the slide being played (or the verse it repeats) in view.
+    // Keep the slide being played (or the one it repeats) in view, in its own
+    // column: the other column stays where it is.
     const target = playing;
     void item?.id;
+    void columns;
     if (view !== 'song' || !showChords || !sheetEl) return;
     const el = sheetEl.querySelector(`[data-i="${target}"]`);
-    if (!el) return;
-    // Scroll only when it is not comfortably in view: a song that fits stays still.
-    const box = sheetEl.getBoundingClientRect();
+    const col = el?.closest('.sheet-col');
+    if (!el || !col) return;
+    // Scroll only when it is not wholly in view, and only as far as needed: a
+    // song that fits stays still, and the part before stays on screen if it can.
+    const box = col.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    const h = sheetEl.clientHeight;
-    if (r.top >= box.top && r.bottom <= box.top + h * 0.9) return;
-    const top = sheetEl.scrollTop + (r.top - box.top) - h * 0.12;
-    sheetEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    const h = col.clientHeight;
+    if (r.top >= box.top && r.bottom <= box.top + h) return;
+    const toTop = r.top - box.top - h * 0.12; // its top near the top
+    // Below: bring it up with a little of what follows, never past `toTop`.
+    const delta = r.top < box.top ? toTop : Math.min(toTop, r.bottom - box.top - h * 0.9);
+    col.scrollTo({ top: Math.max(0, col.scrollTop + delta), behavior: 'smooth' });
   });
 
   let clockStr = $derived(
@@ -263,8 +339,9 @@
     </div>
     <div class="chord-tools">
       <div class="view-switch" role="group" aria-label={t('stage_mode')}>
-        <button class="tool" class:active={!showChords} aria-pressed={!showChords} onclick={() => setMode('lyrics')}>{t('stage_mode_lyrics')}</button>
-        <button class="tool" class:active={showChords} aria-pressed={showChords} onclick={() => setMode('chords')}>{t('chords')}</button>
+        <button class="tool" class:active={!mode} aria-pressed={!mode} title={t('stage_mode_auto_hint')} onclick={() => setMode(null)}>{t('stage_mode_auto')}</button>
+        <button class="tool" class:active={mode === 'lyrics'} class:follows={!mode && !showChords} aria-pressed={mode === 'lyrics'} onclick={() => setMode('lyrics')}>{t('stage_mode_lyrics')}</button>
+        <button class="tool" class:active={mode === 'chords'} class:follows={!mode && showChords} aria-pressed={mode === 'chords'} onclick={() => setMode('chords')}>{t('chords')}</button>
       </div>
       {#if showChords}
         {#if hasChords}
@@ -325,40 +402,47 @@
   {/snippet}
 
   {#if showChords && view === 'song'}
-    <main class="sheet" bind:this={sheetEl}>
+    <main class="sheet" class:two={columns.length === 2} bind:this={sheetEl}>
       {#if !item}
         <div class="empty">—</div>
       {/if}
-      <div class="sheet-cols">
-      {#each sheet as row (row.i)}
-        {#if row.repeat}
-          <div class="sheet-repeat" class:current={row === currentRow} data-i={row.i}>
-            <span class="sheet-tag">{row.slide.tag}</span>
-            <span class="repeat-note">↻ {t('chords_repeat')}</span>
-            {#if row.members.some((i) => liveNotes[i])}<span class="team-note small">{liveNotes[row.members.find((i) => liveNotes[i])]}</span>{/if}
-          </div>
-        {:else}
-          <section
-            class="sheet-block"
-            class:current={row === currentRow}
-            class:echo={echoes.has(row.i)}
-            class:continued={!row.showTag}
-            data-i={row.i}
-          >
-            {#if row.showTag || row.chordsFrom}
-              <div class="sheet-head">
-                {#if row.showTag}<span class="sheet-tag">{row.slide.tag}</span>{/if}
-                {#if row.chordsFrom}<span class="borrow-note">{t('chords_as')} {row.chordsFrom.slide.tag}</span>{/if}
-              </div>
-            {/if}
-            {#if row.slide.verse_ref}<div class="verse-ref">{row.slide.verse_ref}</div>{/if}
-            {@render chordBlock(row.slide.raw_text, 'small')}
-            {#if liveNotes[row.i]}<div class="team-note small">{liveNotes[row.i]}</div>{/if}
-          </section>
-        {/if}
+      {#each item ? columns : [] as col, c (c)}
+        <div class="sheet-col">
+          {#each col as group (group.key)}
+            <div class="sheet-group">
+              {#each group.rows as row (row.i)}
+                {#if row.repeat}
+                  <div class="sheet-repeat" class:current={row === currentRow} data-i={row.i}>
+                    <span class="sheet-tag">{row.slide.tag}</span>
+                    <span class="repeat-note">↻ {t('chords_repeat')}</span>
+                    {#if row.members.some((i) => liveNotes[i])}<span class="team-note small">{liveNotes[row.members.find((i) => liveNotes[i])]}</span>{/if}
+                  </div>
+                {:else}
+                  <section
+                    class="sheet-block"
+                    class:current={row === currentRow}
+                    class:echo={echoes.has(row.i)}
+                    class:continued={!row.showTag}
+                    data-i={row.i}
+                  >
+                    {#if row.showTag || row.showBorrow}
+                      <div class="sheet-head">
+                        {#if row.showTag}<span class="sheet-tag">{row.slide.tag}</span>{/if}
+                        {#if row.showBorrow}<span class="borrow-note">{t('chords_as')} {row.chordsFrom.slide.tag}</span>{/if}
+                      </div>
+                    {/if}
+                    {#if row.slide.verse_ref}<div class="verse-ref">{row.slide.verse_ref}</div>{/if}
+                    {@render chordBlock(row.slide.raw_text, 'small')}
+                    {#if liveNotes[row.i]}<div class="team-note small">{liveNotes[row.i]}</div>{/if}
+                  </section>
+                {/if}
+              {/each}
+            </div>
+          {/each}
+          <!-- Room to bring the last part up to the top. -->
+          <div class="sheet-spacer"></div>
+        </div>
       {/each}
-      </div>
-      <div class="sheet-spacer"></div>
     </main>
   {:else}
     <main class="stage-body">
@@ -415,11 +499,27 @@
   }
 
   .title-area {
-    display: flex;
+    /* A grid so that a long title gives way (…) before the clock is pushed
+       to a new row; the tag and counter stay right after it. */
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: auto minmax(0, max-content);
+    grid-auto-columns: max-content;
+    justify-content: start;
     align-items: center;
     gap: 12px;
     font-size: 1.5rem;
     font-weight: 700;
+    flex: 1 1 0;
+    min-width: 9em;
+    max-width: max-content;
+  }
+  .title-area > * {
+    white-space: nowrap;
+  }
+  .item-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .dot {
@@ -591,6 +691,8 @@
     font-size: 1.9vw;
     font-weight: 800;
     line-height: 1.1;
+    /* two chords over a short syllable must not run together */
+    padding-right: 0.3em;
   }
 
   .lyric {
@@ -657,6 +759,10 @@
     border-color: #3b82f6;
     color: #fff;
   }
+  /* "Auto" is on: what the console's switch shows now. */
+  .tool.follows {
+    border-color: #3b82f6;
+  }
   .tool.reset {
     font-size: 0.95rem;
     color: #94a3b8;
@@ -708,46 +814,54 @@
   .sheet {
     flex: 1;
     min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2vw;
+  }
+  .sheet.two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .sheet-col {
+    min-height: 0;
     overflow-y: auto;
     scroll-behavior: smooth;
   }
-  .sheet-cols > * {
+  /* One part (a verse over two slides) stays together. */
+  .sheet-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2vh;
     margin-bottom: 1.2vh;
     break-inside: avoid;
   }
-  /* Room to bring the last verse up to the top. */
   .sheet-spacer {
     height: 60vh;
-  }
-  /* A landscape tablet or TV: the song in two columns, most songs then fit whole. */
-  @media (min-width: 1100px) and (orientation: landscape) {
-    .sheet-cols {
-      column-count: 2;
-      column-gap: 2vw;
-    }
   }
 
   .sheet-block,
   .sheet-repeat {
-    border-left: 4px solid transparent;
+    border: 1px solid transparent;
     padding: 1vh 1.4vw;
     border-radius: 10px;
     background: #0b1019;
     color: #cbd5e1;
   }
   .sheet-block.continued {
-    margin-top: -1vh;
     border-top-left-radius: 0;
     border-top-right-radius: 0;
+  }
+  .sheet-group > :not(:last-child) {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
   }
   .sheet-block.current,
   .sheet-repeat.current {
     background: #111a2e;
-    border-left-color: #3b82f6;
+    border-color: #3b82f6;
     color: #fff;
   }
   .sheet-block.echo {
-    border-left-color: #64748b;
+    border-color: #475569;
     color: #fff;
   }
 
