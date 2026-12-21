@@ -53,22 +53,43 @@
 
   let gridEl = $state(null);
 
+  // Cards are rebuilt only for slides that changed. The console keeps unchanged parts of the
+  // server's state as the same objects (keepEqual in lib/showLayout.js), so a Live step or any
+  // other state update hands this grid the same slide objects: their cards are reused, and when
+  // none changed the very same list is returned, so Svelte doesn't touch the cards at all. With
+  // the whole service in the Show layout (~250 cards) this is what keeps a Live step cheap.
+  let lastCards = [];
+  let lastFor = null;
   let cards = $derived.by(() => {
     const slides = item?.slides ?? [];
     const media = item?.kind === 'media';
     // Cards are kept per item: another item gets new cards (a reused card would show the last
     // item's picture until the new one loads), the same item keeps them across state updates.
     const itemKey = item?.id ?? '';
-    return slides.map((sl, idx) => ({
-      key: `${itemKey}|${idx}`,
-      sl,
-      picture: sl.image ? pictureUrl(sl.image, CARD_PICTURE_WIDTH) : null,
-      media,
-      text: media || sl.image ? '' : stripOpenLpTags(sl.text, customFormatTags),
-      name: media ? baseName(item.media_path) || item.title : sl.image ? sl.text : '',
-      color: sectionColor(sl.section_type),
-      num: slides.length < 2 || sl.tag === String(idx + 1) ? '' : String(idx + 1)
-    }));
+    const mediaName = media ? baseName(item.media_path) || item.title : '';
+    const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.mediaName === mediaName;
+    const prev = sameItem ? lastCards : [];
+    let changed = prev.length !== slides.length;
+    const out = slides.map((sl, idx) => {
+      const num = slides.length < 2 || sl.tag === String(idx + 1) ? '' : String(idx + 1);
+      const old = prev[idx];
+      if (old && old.sl === sl && old.num === num) return old;
+      changed = true;
+      return {
+        key: `${itemKey}|${idx}`,
+        sl,
+        picture: sl.image ? pictureUrl(sl.image, CARD_PICTURE_WIDTH) : null,
+        media,
+        text: media || sl.image ? '' : stripOpenLpTags(sl.text, customFormatTags),
+        name: media ? mediaName : sl.image ? sl.text : '',
+        color: sectionColor(sl.section_type),
+        num
+      };
+    });
+    lastFor = { itemKey, tags: customFormatTags, mediaName };
+    if (!changed) return lastCards;
+    lastCards = out;
+    return out;
   });
 
   // One background for all text cards of the item, set once on the grid (not per card).
@@ -94,10 +115,15 @@
     });
   });
 
+  // The scrolling area found last time: looking it up walks the ancestors with
+  // getComputedStyle, which is not free on every Live step.
+  let scrollBox = null;
   function scrollParent(el) {
+    if (scrollBox?.isConnected && scrollBox.contains(el) && scrollBox.scrollHeight > scrollBox.clientHeight) return scrollBox;
+    scrollBox = null;
     for (let p = el.parentElement; p; p = p.parentElement) {
       const o = getComputedStyle(p).overflowY;
-      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return (scrollBox = p);
     }
     return null;
   }

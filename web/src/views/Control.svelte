@@ -1,5 +1,5 @@
 <script>
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import { api, pictureUrl } from '../lib/api.js';
   import { authApi } from '../lib/auth.js';
@@ -13,6 +13,7 @@
   import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref, saveSlidePref } from '../lib/slideGrid.js';
   import {
     itemThemeName,
+    keepEqual,
     liveServiceIndex,
     loadLayout,
     nextSlide,
@@ -49,6 +50,13 @@
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
+
+  // The server's state, with the parts that didn't change since the last snapshot kept as the
+  // same objects (lib/showLayout.js keepEqual). A Live step then changes only the live slide,
+  // and the service, themes and settings (with every card and row drawn from them) are left as
+  // they are instead of being rebuilt on every step.
+  let lastSnap = null;
+  let snap = $derived.by(() => (lastSnap = keepEqual(lastSnap, $snapshot)));
 
   // Menu bar & modals
   let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
@@ -304,7 +312,7 @@
     if (alertDraft.id === a.id) alertDraft = { id: null, text: '' };
     savedAlerts = await api.listAlerts();
   }
-  let serviceModified = $derived($snapshot?.service_modified ?? false);
+  let serviceModified = $derived(snap?.service_modified ?? false);
   $effect(() => {
     document.title = `${serviceModified ? '* ' : ''}OpenWorship`;
   }); // theme picked in the Theme Manager (not the default)
@@ -313,7 +321,7 @@
   let songs = $state([]);
   // Song favourites: stars from the snapshot, and the "Favourites" filter (lib/favourites.js).
   let favouritesOnly = $state(loadFavouritesOnly());
-  let favSet = $derived(favouriteSet($snapshot?.favourite_songs));
+  let favSet = $derived(favouriteSet(snap?.favourite_songs));
   let listSongs = $derived(filterFavourites(songs, favSet, favouritesOnly));
   async function toggleFavourite(s) {
     try {
@@ -416,38 +424,39 @@
   let pcoMsg = $state('');
 
   // Derived snapshot state
-  let layers = $derived($snapshot?.layers);
-  let preview = $derived($snapshot?.preview);
+  let layers = $derived(snap?.layers);
+  let preview = $derived(snap?.preview);
   let live = $derived(layers?.slide);
-  let service = $derived($snapshot?.service || []);
-  let activeServiceIdx = $derived($snapshot?.active_service_index);
-  let macros = $derived($snapshot?.macros || []);
-  let recentPassages = $derived($snapshot?.recent_passages || []);
-  let mpv = $derived($snapshot?.mpv);
+  let service = $derived(snap?.service || []);
+  let activeServiceIdx = $derived(snap?.active_service_index);
+  let macros = $derived(snap?.macros || []);
+  let recentPassages = $derived(snap?.recent_passages || []);
+  let mpv = $derived(snap?.mpv);
   let mask = $derived(layers?.mask || 'normal');
-  let canUndo = $derived($snapshot?.can_undo || false);
-  let usageTracking = $derived($snapshot?.song_usage_tracking ?? true);
-  let stage = $derived($snapshot?.stage);
-  let defaultTheme = $derived($snapshot?.default_theme ?? null);
-  let liveTheme = $derived($snapshot?.live_theme ?? null);
-  let previewTheme = $derived($snapshot?.preview_theme ?? null);
-  let settings = $derived($snapshot?.settings);
+  let canUndo = $derived(snap?.can_undo || false);
+  let usageTracking = $derived(snap?.song_usage_tracking ?? true);
+  let stage = $derived(snap?.stage);
+  let defaultTheme = $derived(snap?.default_theme ?? null);
+  let liveTheme = $derived(snap?.live_theme ?? null);
+  let previewTheme = $derived(snap?.preview_theme ?? null);
+  let settings = $derived(snap?.settings);
   let lang = $derived(settings?.language || 'en');
   const t = (key) => tr(lang, key);
   let allCaps = $derived(settings?.all_caps ?? false);
-  let customFormatTags = $derived(settings?.custom_format_tags ?? []);
+  const NO_TAGS = [];
+  let customFormatTags = $derived(settings?.custom_format_tags ?? NO_TAGS);
   let showLibrary = $derived(settings?.show_library ?? true);
   let showPreview = $derived(settings?.show_preview ?? true);
   let showLive = $derived(settings?.show_live ?? true);
   let showService = $derived(settings?.show_service ?? true);
   let showThemes = $derived(settings?.show_themes ?? true);
-  let autoLoop = $derived($snapshot?.auto_loop ?? { enabled: false, interval_secs: 8 });
+  let autoLoop = $derived(snap?.auto_loop ?? { enabled: false, interval_secs: 8 });
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
 
   // Overlays and slide layouts (LayoutEditor, OverlayPanel; src/overlays.rs).
   let layoutEditor = $state(null); // { mode: 'slide', item, index, theme } | { mode: 'overlay', overlay }
-  let ovSnap = $derived($snapshot?.overlays ?? null);
+  let ovSnap = $derived(snap?.overlays ?? null);
   let clockOffset = $derived(ovSnap?.now_ms ? ovSnap.now_ms - Date.now() : 0);
   let liveSlideItems = $derived(ovSnap?.live_items?.length ? { items: ovSnap.live_items, since: ovSnap.live_since_ms } : null);
   let previewSlideItems = $derived(ovSnap?.preview_items?.length ? { items: ovSnap.preview_items, since: null } : null);
@@ -474,7 +483,7 @@
     openContextMenu(e, 'slide', { item, idx, where, theme, serviceIndex, sl: item.slides?.[idx] });
   }
   // Team notes on slides (lib/slideNotes.js): shown here and on /stage, never on the projector.
-  let teamNotes = $derived($snapshot?.team_notes);
+  let teamNotes = $derived(snap?.team_notes);
   let previewNotes = $derived(notesAt(teamNotes, 'preview'));
   let liveNotes = $derived(notesAt(teamNotes, 'live'));
   let filteredThemes = $derived.by(() => {
@@ -1231,26 +1240,45 @@
 
   // Card backgrounds and text colours in the Show grid come from each item's own theme (as the
   // server resolves it), fetched once per theme name in use; edited themes are fetched again.
+  // The list of names is kept as the same array while it doesn't change, so the fetch below runs
+  // when the service or the themes change, not on every Live step. A theme that fails to load
+  // (deleted, renamed) is not asked for again until the theme list changes.
   let showThemeCache = $state({});
   let themeNameSet = $derived(new Set(themes.map((th) => th.name)));
-  let showItemThemes = $derived(
-    layout === 'show' ? service.map((it) => itemThemeName(it, settings, (n) => themeNameSet.has(n))) : []
-  );
-  $effect(() => {
-    void themes;
-    showThemeCache = {};
+  let lastShowThemeNames = [];
+  let showItemThemes = $derived.by(() => {
+    const names = layout === 'show' ? service.map((it) => itemThemeName(it, settings, (n) => themeNameSet.has(n))) : [];
+    return (lastShowThemeNames = keepEqual(lastShowThemeNames, names));
   });
   const showThemeRequests = new Set();
+  let showThemeFailed = new Set();
+  let showThemesOf = null; // the theme list the cache belongs to
   $effect(() => {
-    for (const n of showItemThemes) {
-      if (!n || showThemeCache[n] || showThemeRequests.has(n)) continue;
-      showThemeRequests.add(n);
-      api
-        .getTheme(n)
-        .then((th) => (showThemeCache = { ...showThemeCache, [n]: th }))
-        .catch(() => {})
-        .finally(() => showThemeRequests.delete(n));
-    }
+    const names = showItemThemes;
+    const list = themes;
+    untrack(() => {
+      if (list !== showThemesOf) {
+        showThemesOf = list;
+        showThemeCache = {};
+        showThemeFailed = new Set();
+        showThemeRequests.clear();
+      }
+      for (const n of names) {
+        if (!n || showThemeCache[n] || showThemeRequests.has(n) || showThemeFailed.has(n)) continue;
+        showThemeRequests.add(n);
+        api
+          .getTheme(n)
+          .then((th) => {
+            if (showThemesOf === list) showThemeCache = { ...showThemeCache, [n]: th };
+          })
+          .catch(() => {
+            if (showThemesOf === list) showThemeFailed.add(n);
+          })
+          .finally(() => {
+            if (showThemesOf === list) showThemeRequests.delete(n);
+          });
+      }
+    });
   });
   function showThemeFor(row) {
     if (row === liveRow && liveTheme) return liveTheme;

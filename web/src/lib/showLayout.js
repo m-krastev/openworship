@@ -149,3 +149,38 @@ export function showBlockHeight(width, count, minCard, { gap = 8, pad = 8, head 
   const rows = Math.ceil(n / cols);
   return Math.round(head + 2 * pad + rows * cardH + (rows - 1) * gap);
 }
+
+/**
+ * `next` with every part that equals the same part of `prev` replaced by `prev`'s object
+ * (structural sharing, as React Query's replaceEqualDeep). Every WebSocket snapshot is a freshly
+ * parsed copy of the whole state, so without this each Live step hands the console new service
+ * items, settings and themes, and everything drawn from them (every card of the Show grid, the
+ * Classic lists) is rebuilt although nothing in them changed. With it, only what really changed
+ * gets a new object, and Svelte skips the rest by reference. Plain JSON values only (objects,
+ * arrays, strings, numbers, booleans, null).
+ */
+export function keepEqual(prev, next) {
+  if (prev === next) return prev;
+  if (!prev || !next || typeof prev !== 'object' || typeof next !== 'object') return next;
+  const arr = Array.isArray(next);
+  if (arr !== Array.isArray(prev)) return next;
+  let same = true;
+  if (arr) {
+    if (prev.length !== next.length) same = false;
+    for (let i = 0; i < next.length; i++) {
+      const v = keepEqual(prev[i], next[i]);
+      if (v !== prev[i] || i >= prev.length) same = false;
+      next[i] = v;
+    }
+    return same ? prev : next;
+  }
+  const keys = Object.keys(next);
+  if (keys.length !== Object.keys(prev).length) same = false;
+  for (const k of keys) {
+    const had = Object.prototype.hasOwnProperty.call(prev, k);
+    const v = had ? keepEqual(prev[k], next[k]) : next[k];
+    if (!had || v !== prev[k]) same = false;
+    next[k] = v;
+  }
+  return same ? prev : next;
+}

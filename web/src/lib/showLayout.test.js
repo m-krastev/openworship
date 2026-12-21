@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   LAYOUTS,
   itemThemeName,
+  keepEqual,
   liveServiceIndex,
   loadLayout,
   nextSlide,
@@ -155,4 +156,44 @@ test('every Show string is in English and Bulgarian, and reaches tr()', () => {
     assert.equal(tr('en', k), SHOW_STRINGS.en[k]);
   }
   assert.notEqual(SHOW_STRINGS.bg.mask_black, SHOW_STRINGS.en.mask_black);
+});
+
+test('keepEqual keeps unchanged parts of a new snapshot by reference', () => {
+  const a = { layers: { slide: { item: song('s1', ['V1', 'C1']), slide_index: 0 } }, service: [song('s1', ['V1', 'C1']), song('s2', ['V1'])], settings: { x: [1, 2] }, n: null };
+  const b = JSON.parse(JSON.stringify(a));
+  b.layers.slide.slide_index = 1;
+  const r = keepEqual(a, b);
+  assert.notEqual(r, a, 'something changed: a new top object');
+  assert.equal(r.layers.slide.slide_index, 1);
+  assert.equal(r.service, a.service, 'service unchanged: the same array');
+  assert.equal(r.settings, a.settings);
+  assert.equal(r.layers.slide.item, a.layers.slide.item, 'the live item is the same object');
+  assert.notEqual(r.layers.slide, a.layers.slide);
+  // Nothing changed at all: the previous object itself.
+  assert.equal(keepEqual(a, JSON.parse(JSON.stringify(a))), a);
+});
+
+test('keepEqual gives new objects only where something changed', () => {
+  const a = { service: [song('s1', ['V1', 'C1']), song('s2', ['V1', 'V2'])] };
+  const b = JSON.parse(JSON.stringify(a));
+  b.service[1].slides[1].text = 'edited';
+  const r = keepEqual(a, b);
+  assert.equal(r.service[0], a.service[0], 'the untouched item is kept');
+  assert.notEqual(r.service[1], a.service[1]);
+  assert.equal(r.service[1].slides[0], a.service[1].slides[0], 'its untouched slide is kept');
+  assert.equal(r.service[1].slides[1].text, 'edited');
+  // Added, removed and reordered entries, keys and type changes.
+  assert.deepEqual(keepEqual([1, 2], [1, 2, 3]), [1, 2, 3]);
+  assert.deepEqual(keepEqual([1, 2, 3], [1, 2]), [1, 2]);
+  assert.deepEqual(keepEqual({ a: 1 }, { a: 1, b: 2 }), { a: 1, b: 2 });
+  assert.deepEqual(keepEqual({ a: 1, b: 2 }, { a: 1 }), { a: 1 });
+  assert.deepEqual(keepEqual({ a: 1, b: 2 }, { a: 1, c: 2 }), { a: 1, c: 2 });
+  assert.deepEqual(keepEqual({ a: [1] }, { a: { 0: 1 } }), { a: { 0: 1 } });
+  assert.equal(keepEqual({ a: 1 }, null), null);
+  assert.equal(keepEqual(null, 5), 5);
+  const x = [song('a', ['V1']), song('b', ['V1'])];
+  const y = JSON.parse(JSON.stringify([x[1], x[0]]));
+  const ry = keepEqual(x, y);
+  assert.equal(ry[0].id, 'b');
+  assert.notEqual(ry, x);
 });

@@ -4,7 +4,7 @@
 //   node scripts/show-layout/perf.mjs [base] [out.json]
 //
 // Server on a COPY of the church data; replaces its service with ~25 songs / ~250 slides.
-// For each layout (and Show without content-visibility, to check that choice), 3 runs of:
+// For each layout (VARIANTS, default classic,show), RUNS (default 3) runs of:
 //   load    page load until the service is on screen (Show: every item block; Classic: every
 //           service row) and the live monitor is drawn, then one more frame. Wall time from
 //           navigation start, plus CDP main-thread totals (Task/Script/Layout/Style), DOM nodes
@@ -12,7 +12,8 @@
 //   scroll  scrolling the whole service from top to bottom, 240 px a frame (Show: the slide grid;
 //           Classic: the service manager with every item expanded, OpenLP's whole-service view):
 //           wall time, frames, mean/max frame and frames over 50 ms, CDP main-thread total.
-//   step    20 Live steps (ArrowDown) 250 ms apart: main-thread time per step.
+//   step    20 Live steps (ArrowDown/ArrowUp) 250 ms apart: main-thread, script and
+//           layout + style time per step.
 // Medians are printed as a table.
 import { writeFileSync } from 'node:fs';
 import { buildService } from './build-service.mjs';
@@ -21,6 +22,8 @@ const BASE = process.argv[2] || 'http://127.0.0.1:4503';
 const OUT = process.argv[3] || 'show-layout-perf.json';
 const RATE = Number(process.env.RATE || 4);
 const RUNS = Number(process.env.RUNS || 3);
+// show-no-cv: Show with any content-visibility forced off (kept for comparison; the app no longer uses it).
+const VARIANTS = (process.env.VARIANTS || 'classic,show').split(',');
 const PW = process.env.PW || '/private/tmp/claude-501/s/919150317624/scratchpad/pw/node_modules/playwright-core/index.mjs';
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const { chromium } = await import(PW);
@@ -143,7 +146,13 @@ async function run(browser, variant) {
     await page.waitForTimeout(250);
   }
   const k1 = await metrics(cdp);
-  const step = { steps, task_ms_per_step: +((k1.TaskDuration - k0.TaskDuration) * 1000 / steps).toFixed(1) };
+  const per = (k) => +(((k1[k] - k0[k]) * 1000) / steps).toFixed(1);
+  const step = {
+    steps,
+    task_ms_per_step: per('TaskDuration'),
+    script_ms_per_step: per('ScriptDuration'),
+    layout_style_ms_per_step: +(per('LayoutDuration') + per('RecalcStyleDuration')).toFixed(1)
+  };
 
   await ctx.close();
   return { load, scroll, step };
@@ -156,7 +165,7 @@ const median = (xs) => {
 
 const browser = await chromium.launch({ executablePath: CHROME, headless: true });
 const all = {};
-for (const variant of ['classic', 'show', 'show-no-cv']) {
+for (const variant of VARIANTS) {
   all[variant] = [];
   for (let i = 0; i < RUNS; i++) {
     await putSongLive();
@@ -180,10 +189,13 @@ const rows = [
   ['scroll: worst frame (ms)', (r) => r.scroll.max_frame_ms],
   ['scroll: frames > 50 ms', (r) => r.scroll.frames_over_50ms],
   ['scroll: main thread (ms)', (r) => r.scroll.task_ms],
-  ['Live step: main thread (ms/step)', (r) => r.step.task_ms_per_step]
+  ['Live step: main thread (ms/step)', (r) => r.step.task_ms_per_step],
+  ['Live step: script (ms/step)', (r) => r.step.script_ms_per_step],
+  ['Live step: layout + style (ms/step)', (r) => r.step.layout_style_ms_per_step]
 ];
-let table = `| ${RATE}x CPU throttle, median of ${RUNS} | Classic | Show | Show, no content-visibility |\n|---|---|---|---|\n`;
-for (const [name, f] of rows) table += `| ${name} | ${['classic', 'show', 'show-no-cv'].map((v) => median(all[v].map(f))).join(' | ')} |\n`;
+const TITLES = { classic: 'Classic', show: 'Show', 'show-no-cv': 'Show, no content-visibility' };
+let table = `| ${RATE}x CPU throttle, median of ${RUNS} | ${VARIANTS.map((v) => TITLES[v]).join(' | ')} |\n|---|${VARIANTS.map(() => '---').join('|')}|\n`;
+for (const [name, f] of rows) table += `| ${name} | ${VARIANTS.map((v) => median(all[v].map(f))).join(' | ')} |\n`;
 console.log(`\n${table}`);
 writeFileSync(OUT, JSON.stringify({ rate: RATE, runs: RUNS, service: built, results: all, table }, null, 2));
 console.log(`wrote ${OUT}`);
