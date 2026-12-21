@@ -26,7 +26,13 @@
     }
     loading = false;
   }
-  load();
+  // Listing the outputs starts mpv in the background, so it happens only when the operator
+  // asks to change the output, not every time Settings opens (the X200s pays for each start).
+  let listing = $state(false);
+  function startChanging() {
+    listing = true;
+    load();
+  }
 
   let selected = $derived(info?.selected ?? settings?.audio_device ?? AUTO_DEVICE);
   let selectedDescription = $derived(info?.selected_description ?? settings?.audio_device_description ?? '');
@@ -56,14 +62,21 @@
   {#if info && !info.available}
     <p class="hint">{t('audio_device_no_mpv')}</p>
   {:else}
-    <div class="ao-row">
-      <select class="ao-select" disabled={loading || saving} onchange={choose}>
-        {#each options as o (o.value)}
-          <option value={o.value} selected={o.value === selected}>{o.label}</option>
-        {/each}
-      </select>
-      <button class="btn-sm" disabled={loading || saving} onclick={load}>{t('audio_device_refresh')}</button>
-    </div>
+    {#if listing}
+      <div class="ao-row">
+        <select class="ao-select" disabled={loading || saving} onchange={choose}>
+          {#each options as o (o.value)}
+            <option value={o.value} selected={o.value === selected}>{o.label}</option>
+          {/each}
+        </select>
+        <button class="btn-sm" disabled={loading || saving} onclick={load}>{t('audio_device_refresh')}</button>
+      </div>
+    {:else}
+      <div class="ao-row">
+        <span class="ao-current">{chosenLabel}</span>
+        <button class="btn-sm" onclick={startChanging}>{t('audio_device_change')}</button>
+      </div>
+    {/if}
     {#if loading}<p class="hint">{t('audio_device_loading')}</p>{/if}
   {/if}
 {:else}
@@ -120,6 +133,10 @@
   }
   .btn-sm:disabled {
     opacity: 0.55;
+  }
+  .ao-current {
+    font-size: 0.86rem;
+    color: #e2e8f0;
   }
   .ao-error {
     color: #fca5a5;

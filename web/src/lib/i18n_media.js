@@ -14,6 +14,7 @@ export const MEDIA_STRINGS = {
     audio_device_missing_status:
       'The chosen audio output ({name}) is not connected: sound plays through the system default until it is plugged in again.',
     audio_device_refresh: 'Look again',
+    audio_device_change: 'Change…',
     audio_device_loading: 'Looking for audio outputs…',
     audio_device_local_only: 'Only the computer running OpenWorship can choose its audio output.',
     audio_device_current: 'Chosen: {name}',
@@ -32,6 +33,7 @@ export const MEDIA_STRINGS = {
     audio_device_missing_status:
       'Избраният аудио изход ({name}) не е свързан: звукът върви през системния изход по подразбиране, докато не бъде свързан отново.',
     audio_device_refresh: 'Провери отново',
+    audio_device_change: 'Промени…',
     audio_device_loading: 'Търсят се аудио изходи…',
     audio_device_local_only: 'Само компютърът, на който работи OpenWorship, може да избира своя аудио изход.',
     audio_device_current: 'Избран: {name}',
