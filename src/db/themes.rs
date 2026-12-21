@@ -137,78 +137,46 @@ impl ThemeStore {
         std::fs::create_dir_all(&dir)?;
         let json_path = dir.join(format!("{}.json", safe_name));
 
-        let existed = json_path.exists();
-        let mut doc: serde_json::Map<String, Value> = std::fs::read_to_string(&json_path)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_else(new_theme_template);
+        // The theme's fields in the order of its file (OpenLP's), so the file is written back
+        // the way OpenLP writes it, and not at all when nothing changed.
+        let original: Option<Vec<(String, Value)>> =
+            std::fs::read(&json_path).ok().and_then(|raw| crate::otz::parse_ordered(&raw).ok());
+        let existed = original.is_some();
+        let mut doc: Vec<(String, Value)> =
+            original.clone().unwrap_or_else(|| new_theme_template().into_iter().collect());
+        let get = |doc: &[(String, Value)], k: &str| doc.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
 
-        let fields = json!({
-            "theme_name": safe_name,
-            "background_type": theme.background_type,
-            "background_color": theme.background_color,
-            "background_start_color": theme.background_start_color,
-            "background_end_color": theme.background_end_color,
-            "background_direction": theme.background_direction,
-            "display_horizontal_align": theme.horizontal_align,
-            "display_vertical_align": theme.vertical_align,
-            "display_horizontal_align_footer": theme.horizontal_align_footer,
-            "display_vertical_align_footer": theme.vertical_align_footer,
-            "font_main_name": theme.font_main_name,
-            "font_main_size": theme.font_main_size,
-            "font_main_color": theme.font_main_color,
-            "font_main_bold": theme.font_main_bold,
-            "font_main_italics": theme.font_main_italics,
-            "font_main_line_adjustment": theme.font_main_line_adjustment,
-            "font_main_letter_adjustment": theme.font_main_letter_adjustment,
-            "font_main_override": theme.font_main_override,
-            "font_main_x": theme.font_main_x,
-            "font_main_y": theme.font_main_y,
-            "font_main_width": theme.font_main_width,
-            "font_main_height": theme.font_main_height,
-            "font_main_outline": theme.font_main_outline,
-            "font_main_outline_color": theme.font_main_outline_color,
-            "font_main_outline_size": theme.font_main_outline_size,
-            "font_main_shadow": theme.font_main_shadow,
-            "font_main_shadow_color": theme.font_main_shadow_color,
-            "font_main_shadow_size": theme.font_main_shadow_size,
-            "font_footer_name": theme.font_footer_name,
-            "font_footer_size": theme.font_footer_size,
-            "font_footer_color": theme.font_footer_color,
-            "font_footer_bold": theme.font_footer_bold,
-            "font_footer_italics": theme.font_footer_italics,
-            "font_footer_override": theme.font_footer_override,
-            "font_footer_x": theme.font_footer_x,
-            "font_footer_y": theme.font_footer_y,
-            "font_footer_width": theme.font_footer_width,
-            "font_footer_height": theme.font_footer_height,
-            "font_footer_outline": theme.font_footer_outline,
-            "font_footer_outline_color": theme.font_footer_outline_color,
-            "font_footer_outline_size": theme.font_footer_outline_size,
-            "font_footer_shadow": theme.font_footer_shadow,
-            "font_footer_shadow_color": theme.font_footer_shadow_color,
-            "font_footer_shadow_size": theme.font_footer_shadow_size
-        });
+        let fields = theme_fields(theme, &safe_name);
+        // What OpenWorship read from the file: a field missing from it that the editor sends
+        // back unchanged (OpenWorship's default) is not added.
+        let loaded = if existed { self.get(&safe_name).map(|t| theme_fields(&t, &safe_name)) } else { None };
         if let Value::Object(map) = fields {
             for (k, v) in map {
                 // Don't add OpenWorship-only fields to an OpenLP theme unless they're actually used.
                 let is_default = matches!(&v, Value::Null | Value::Bool(false))
                     || v.as_f64() == Some(0.0);
-                if existed && !doc.contains_key(&k) && is_default {
+                let old = get(&doc, &k);
+                let as_loaded = loaded.as_ref().and_then(|l| l.get(&k)) == Some(&v);
+                if existed && old.is_none() && (is_default || as_loaded) {
                     continue;
                 }
                 // OpenLP's float (972.0) stays as it was when the editor didn't change it.
-                let same_float = matches!((doc.get(&k), v.as_i64()), (Some(Value::Number(old)), Some(new))
+                let same_float = matches!((&old, v.as_i64()), (Some(Value::Number(old)), Some(new))
                     if old.as_i64().is_none() && old.as_f64().is_some_and(|f| f.round() as i64 == new));
                 if same_float {
                     continue;
                 }
-                doc.insert(k, v);
+                match doc.iter_mut().find(|(key, _)| *key == k) {
+                    Some(slot) => slot.1 = v,
+                    None => doc.push((k, v)),
+                }
             }
         }
 
-        write_atomic(&json_path, serde_json::to_string_pretty(&Value::Object(doc))?.as_bytes())?;
+        if original.as_ref() != Some(&doc) {
+            // Python's json.dumps, as OpenLP's Theme.export_theme writes it.
+            write_atomic(&json_path, crate::otz::py_json_dumps(&doc).as_bytes())?;
+        }
         self.reload()?;
         self.get(&safe_name)
             .ok_or_else(|| anyhow::anyhow!("Failed to reload saved theme"))
@@ -697,4 +665,54 @@ mod tests {
         let parsed: OpenLpTheme = serde_json::from_value(body).unwrap();
         assert_eq!((parsed.horizontal_align_footer, parsed.vertical_align_footer), (0, 0));
     }
+}
+
+/// The theme JSON fields OpenWorship's editor sets, from its theme.
+fn theme_fields(theme: &OpenLpTheme, safe_name: &str) -> Value {
+    json!({
+        "theme_name": safe_name,
+        "background_type": theme.background_type,
+        "background_color": theme.background_color,
+        "background_start_color": theme.background_start_color,
+        "background_end_color": theme.background_end_color,
+        "background_direction": theme.background_direction,
+        "display_horizontal_align": theme.horizontal_align,
+        "display_vertical_align": theme.vertical_align,
+        "display_horizontal_align_footer": theme.horizontal_align_footer,
+        "display_vertical_align_footer": theme.vertical_align_footer,
+        "font_main_name": theme.font_main_name,
+        "font_main_size": theme.font_main_size,
+        "font_main_color": theme.font_main_color,
+        "font_main_bold": theme.font_main_bold,
+        "font_main_italics": theme.font_main_italics,
+        "font_main_line_adjustment": theme.font_main_line_adjustment,
+        "font_main_letter_adjustment": theme.font_main_letter_adjustment,
+        "font_main_override": theme.font_main_override,
+        "font_main_x": theme.font_main_x,
+        "font_main_y": theme.font_main_y,
+        "font_main_width": theme.font_main_width,
+        "font_main_height": theme.font_main_height,
+        "font_main_outline": theme.font_main_outline,
+        "font_main_outline_color": theme.font_main_outline_color,
+        "font_main_outline_size": theme.font_main_outline_size,
+        "font_main_shadow": theme.font_main_shadow,
+        "font_main_shadow_color": theme.font_main_shadow_color,
+        "font_main_shadow_size": theme.font_main_shadow_size,
+        "font_footer_name": theme.font_footer_name,
+        "font_footer_size": theme.font_footer_size,
+        "font_footer_color": theme.font_footer_color,
+        "font_footer_bold": theme.font_footer_bold,
+        "font_footer_italics": theme.font_footer_italics,
+        "font_footer_override": theme.font_footer_override,
+        "font_footer_x": theme.font_footer_x,
+        "font_footer_y": theme.font_footer_y,
+        "font_footer_width": theme.font_footer_width,
+        "font_footer_height": theme.font_footer_height,
+        "font_footer_outline": theme.font_footer_outline,
+        "font_footer_outline_color": theme.font_footer_outline_color,
+        "font_footer_outline_size": theme.font_footer_outline_size,
+        "font_footer_shadow": theme.font_footer_shadow,
+        "font_footer_shadow_color": theme.font_footer_shadow_color,
+        "font_footer_shadow_size": theme.font_footer_shadow_size
+    })
 }

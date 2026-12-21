@@ -14,6 +14,8 @@ mod autostart;
 mod backup;
 mod backup_api;
 mod bgcache;
+#[cfg(test)]
+mod compat_tests;
 mod db;
 mod display_launch;
 #[cfg(test)]

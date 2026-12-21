@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use std::path::{Path, PathBuf};
 
 use crate::model::{CustomSummary, SectionType, ServiceItem, ServiceItemKind, Slide};
-use crate::xml::{ParsedVerse, parse_openlp_xml, serialize_openlp_xml, strip_chords};
+use crate::xml::{parse_openlp_xml, serialize_custom_xml, strip_chords};
 
 pub struct CustomStore {
     db_path: PathBuf,
@@ -148,17 +148,8 @@ impl CustomStore {
 
     pub fn create(&self, title: &str, slide_texts: &[String], credits: Option<&str>, theme_name: Option<&str>) -> Result<i64> {
         let conn = self.open_conn(false)?;
-        let verses: Vec<ParsedVerse> = slide_texts
-            .iter()
-            .enumerate()
-            .map(|(i, t)| ParsedVerse {
-                verse_type: "custom".to_string(),
-                label: (i + 1).to_string(),
-                raw_text: t.trim().to_string(),
-                lang: None,
-            })
-            .collect();
-        let xml = serialize_openlp_xml(&verses);
+        let slides: Vec<String> = slide_texts.iter().map(|t| t.trim().to_string()).collect();
+        let xml = serialize_custom_xml(&slides);
         conn.execute(
             "INSERT INTO custom_slide (title, text, credits, theme_name) VALUES (?1, ?2, ?3, ?4)",
             params![title.trim(), xml, credits.unwrap_or(""), theme_name.unwrap_or("")],
@@ -168,17 +159,18 @@ impl CustomStore {
 
     pub fn update(&self, id: i64, title: &str, slide_texts: &[String], credits: Option<&str>, theme_name: Option<&str>) -> Result<()> {
         let conn = self.open_conn(false)?;
-        let verses: Vec<ParsedVerse> = slide_texts
-            .iter()
-            .enumerate()
-            .map(|(i, t)| ParsedVerse {
-                verse_type: "custom".to_string(),
-                label: (i + 1).to_string(),
-                raw_text: t.trim().to_string(),
-                lang: None,
-            })
-            .collect();
-        let xml = serialize_openlp_xml(&verses);
+        let slides: Vec<String> = slide_texts.iter().map(|t| t.trim().to_string()).collect();
+        // Slides saved as they were (the editor shows them trimmed) keep the stored text as it
+        // is, byte for byte; otherwise it is written as OpenLP's custom slide editor does.
+        let old: Option<String> = conn.query_row("SELECT text FROM custom_slide WHERE id=?1", params![id], |r| r.get(0)).ok();
+        let same_slides = old.as_deref().is_some_and(|x| {
+            let v = parse_openlp_xml(x);
+            v.len() == slides.len() && v.iter().zip(&slides).all(|(a, b)| a.raw_text.trim() == b)
+        });
+        let xml = match old {
+            Some(x) if same_slides => x,
+            _ => serialize_custom_xml(&slides),
+        };
         conn.execute(
             "UPDATE custom_slide SET title=?1, text=?2, credits=?3, theme_name=?4 WHERE id=?5",
             params![

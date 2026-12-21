@@ -331,29 +331,55 @@ pub fn slide_pages(raw: &str) -> Vec<String> {
     if pages.is_empty() { vec![String::new()] } else { pages }
 }
 
-/// `raw` with the slide page equal to `original` replaced by `new`, keeping every other page and
-/// the split markers between them. `None` when no page of `raw` is `original`.
+/// `raw` with the slide page equal to `original` replaced by `new`. Everything else stays as
+/// it was stored, byte for byte: the other pages, the split markers, line breaks (Windows or
+/// not) and spaces. Only when the edited page was shown as several optional-split parts joined
+/// together do the markers inside it go (the page was edited as one). `None` when no page of
+/// `raw` is `original`.
 fn replace_slide_page(raw: &str, original: &str, new: &str) -> Option<String> {
-    let mut found = false;
-    let pieces: Vec<String> = forced_pieces(raw)
-        .into_iter()
-        .map(|piece| {
-            let pages = optional_pages(piece);
-            // Optional splits inside a page that was shown joined are not kept (the page was
-            // edited as one); the others are.
-            match pages.iter().position(|p| !found && p.trim() == original) {
-                Some(i) => {
-                    found = true;
-                    let mut pages = pages;
-                    pages[i] = new.trim_end().to_string();
-                    let tail = if piece.ends_with('\n') { "\n" } else { "" };
-                    format!("{}{tail}", pages.join(&format!("\n{OPTIONAL_SPLIT}\n")))
-                }
-                None => piece.to_string(),
+    let mut pieces: Vec<String> = raw.split(FORCED_SPLIT).map(String::from).collect();
+    for piece in pieces.iter_mut() {
+        // As in `forced_pieces`: the line break after a marker isn't part of the piece.
+        let skip = if piece.starts_with("\r\n") { 2 } else if piece.starts_with('\n') { 1 } else { 0 };
+        let (head, body) = piece.split_at(skip);
+        if let Some(body) = replace_in_piece(body, original, new) {
+            *piece = format!("{head}{body}");
+            return Some(pieces.join(FORCED_SPLIT));
+        }
+    }
+    None
+}
+
+/// One forced piece with its page `original` replaced (pages grouped as `optional_pages` does).
+fn replace_in_piece(piece: &str, original: &str, new: &str) -> Option<String> {
+    let parts: Vec<&str> = piece.split(OPTIONAL_SPLIT).collect();
+    // (page text, first part, one past the last part)
+    let mut pages: Vec<(String, usize, usize)> = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        let norm = part.replace("\r\n", "\n");
+        let text = norm.trim_matches(['\n', '\r']).trim_end();
+        if text.trim().is_empty() {
+            continue;
+        }
+        match pages.last_mut() {
+            Some(last) if last.0.lines().count() + text.lines().count() <= OPTIONAL_SPLIT_MAX_LINES => {
+                last.0.push('\n');
+                last.0.push_str(text);
+                last.2 = i + 1;
             }
-        })
-        .collect();
-    found.then(|| pieces.join(&format!("{FORCED_SPLIT}\n")))
+            _ => pages.push((text.to_string(), i, i + 1)),
+        }
+    }
+    let (_, first, end) = pages.into_iter().find(|p| p.0.trim() == original)?;
+    // Keep the line breaks before the page and the spaces / line breaks after it.
+    let lead = &parts[first][..parts[first].len() - parts[first].trim_start_matches(['\n', '\r']).len()];
+    let last = parts[end - 1];
+    let tail = &last[last.trim_end().len()..];
+    let edited = format!("{lead}{}{tail}", new.trim_end());
+    let mut out: Vec<&str> = parts[..first].to_vec();
+    out.push(&edited);
+    out.extend_from_slice(&parts[end..]);
+    Some(out.join(OPTIONAL_SPLIT))
 }
 
 /// Update a single verse (by `openlp_key` like `"v1"`) inside OpenLP XML and re-serialize.
@@ -365,6 +391,15 @@ pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str, orig
     let target = openlp_key.to_ascii_lowercase();
     let same_key: Vec<usize> = (0..verses.len()).filter(|&i| verses[i].key() == target).collect();
     let original = original.map(str::trim);
+    // Saved without a change (Quick Edit opened and closed with OK): the song stays exactly as
+    // stored, optional splits and spaces included.
+    let unchanged = match original {
+        Some(o) => o == new_raw_text.trim(),
+        None => same_key.first().is_some_and(|&i| verses[i].raw_text.trim() == new_raw_text.trim()),
+    };
+    if unchanged && !same_key.is_empty() {
+        return xml.to_string();
+    }
     // One slide of a verse that is split into several: only that page changes.
     if let Some(o) = original.filter(|o| !o.is_empty()) {
         if !same_key.iter().any(|&i| verses[i].raw_text.trim() == o) {
@@ -501,10 +536,25 @@ pub fn openlp_lyrics_readable(xml: &str) -> bool {
 /// slicing off its first 38 characters), then `<song version="1.0"><lyrics><verse …><![CDATA[…]]>`.
 /// Characters XML can't hold are left out (lxml would refuse the whole song).
 pub fn serialize_openlp_xml(verses: &[ParsedVerse]) -> String {
+    serialize_lyrics("<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics>", verses)
+}
+
+/// Custom slides the way OpenLP's CustomXML writes them (`custom_slide.text`): its own header
+/// (encoding in lower case) and `<lyrics language="en">`, one `type="custom"` verse per slide.
+pub fn serialize_custom_xml(slides: &[String]) -> String {
+    let verses: Vec<ParsedVerse> = slides
+        .iter()
+        .enumerate()
+        .map(|(i, t)| ParsedVerse { verse_type: "custom".into(), label: (i + 1).to_string(), raw_text: t.clone(), lang: None })
+        .collect();
+    serialize_lyrics("<?xml version='1.0' encoding='utf-8'?>\n<song version=\"1.0\"><lyrics language=\"en\">", &verses)
+}
+
+fn serialize_lyrics(head: &str, verses: &[ParsedVerse]) -> String {
     fn attr(s: &str) -> String {
         xml_safe_text(s).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
     }
-    let mut out = String::from("<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics>");
+    let mut out = String::from(head);
     for v in verses {
         out.push_str(&format!("<verse type=\"{}\" label=\"{}\"", attr(&v.verse_type), attr(&v.label)));
         if let Some(lang) = v.lang.as_deref().filter(|l| !l.is_empty()) {
@@ -568,9 +618,10 @@ mod tests {
         let xml = song_xml(&[("v", "1", "[--}{--]\n[---]")]);
         let slides = build_song_slides(1, &xml, "", None);
         assert_eq!(slides.iter().map(|s| s.raw_text.as_str()).collect::<Vec<_>>(), vec![""]);
-        // Quick Edit of the second piece of a "\r\n" verse finds it and keeps the first.
+        // Quick Edit of the second piece of a "\r\n" verse finds it and keeps the first (and
+        // the line break as stored).
         let raw = "first[--}{--]\r\nsecond";
-        assert_eq!(replace_slide_page(raw, "second", "SECOND").as_deref(), Some("first[--}{--]\nSECOND"));
+        assert_eq!(replace_slide_page(raw, "second", "SECOND").as_deref(), Some("first[--}{--]\r\nSECOND"));
     }
 
     #[test]
@@ -586,6 +637,29 @@ mod tests {
         // An unsplit verse is still replaced whole.
         let out = update_verse_in_xml(&xml, "c1", "new chorus", Some("chorus"));
         assert_eq!(parse_openlp_xml(&out)[1].raw_text, "new chorus");
+    }
+
+    #[test]
+    fn quick_edit_keeps_everything_it_did_not_change() {
+        // Found by the OpenLP compatibility run on the church's songs: Quick Edit saved with
+        // the same text dropped an optional split, and a space before a forced split.
+        let raw = "ДОБРО,\nСУЕТА.\n[---]\nИ КОГАТО\nСАМ[--}{--]\nдал. \n[--}{--]\nкрай";
+        let xml = song_xml(&[("v", "1", raw), ("c", "1", "припев")]);
+        for page in slide_pages(raw) {
+            assert_eq!(update_verse_in_xml(&xml, "v1", &page, Some(&page)), xml, "unchanged save of {page:?}");
+        }
+        // Editing one page keeps the other pages, their markers and their spaces as stored.
+        let out = update_verse_in_xml(&xml, "v1", "КРАЙ", Some("край"));
+        assert_eq!(parse_openlp_xml(&out)[0].raw_text, "ДОБРО,\nСУЕТА.\n[---]\nИ КОГАТО\nСАМ[--}{--]\nдал. \n[--}{--]\nКРАЙ");
+        let out = update_verse_in_xml(&xml, "v1", "дал!", Some("дал."));
+        assert_eq!(parse_openlp_xml(&out)[0].raw_text, "ДОБРО,\nСУЕТА.\n[---]\nИ КОГАТО\nСАМ[--}{--]\nдал! \n[--}{--]\nкрай");
+        // Pages of a long verse: editing the second keeps the first page's own split.
+        let long = "1\n2\n[---]\n3\n4\n[---]\n5\n6\n7\n8\n9";
+        assert_eq!(slide_pages(long), vec!["1\n2\n3\n4", "5\n6\n7\n8\n9"]);
+        assert_eq!(replace_slide_page(long, "5\n6\n7\n8\n9", "x").as_deref(), Some("1\n2\n[---]\n3\n4\n[---]\nx"));
+        // Without the slide's original text: the same text as the verse is no change either.
+        let xml = song_xml(&[("v", "1", "a \nb")]);
+        assert_eq!(update_verse_in_xml(&xml, "v1", "a \nb", None), xml);
     }
 
     #[test]

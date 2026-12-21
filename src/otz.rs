@@ -876,7 +876,7 @@ impl<'de> Deserialize<'de> for Ordered {
     }
 }
 
-fn parse_ordered(bytes: &[u8]) -> Result<Vec<(String, Value)>> {
+pub(crate) fn parse_ordered(bytes: &[u8]) -> Result<Vec<(String, Value)>> {
     Ok(serde_json::from_slice::<Ordered>(strip_bom(bytes))?.0)
 }
 

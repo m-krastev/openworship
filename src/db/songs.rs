@@ -516,6 +516,11 @@ impl SongStore {
                 |r| r.get(0),
             )?;
             let new_xml = update_verse_in_xml(&current_xml, openlp_key, new_raw_text, original_raw_text);
+            if new_xml == current_xml {
+                // Nothing changed: leave the row (and its last_modified) alone.
+                drop(disk);
+                return self.get_service_item(song_id);
+            }
             let verses = parse_openlp_xml(&new_xml);
             let search_lyrics = openlp_search_lyrics(&verses);
             let now = openlp_now();
@@ -693,33 +698,61 @@ impl SongStore {
             let mut disk = self.open_disk(false)?;
             let tx = disk.transaction()?;
             let id = if let Some(existing_id) = song.id {
-                tx.execute(
-                    // Empty optional fields that were NULL stay NULL, like OpenLP leaves them.
-                    "UPDATE songs SET title=?1,
-                            alternate_title = CASE WHEN ?2 = '' AND alternate_title IS NULL THEN NULL ELSE ?2 END,
-                            lyrics=?3,
-                            verse_order = CASE WHEN ?4 = '' AND verse_order IS NULL THEN NULL ELSE ?4 END,
-                            copyright = CASE WHEN ?5 = '' AND copyright IS NULL THEN NULL ELSE ?5 END,
-                            comments = CASE WHEN ?6 = '' AND comments IS NULL THEN NULL ELSE ?6 END,
-                            ccli_number = CASE WHEN ?7 = '' AND ccli_number IS NULL THEN NULL ELSE ?7 END,
-                            theme_name = CASE WHEN ?8 = '' AND theme_name IS NULL THEN NULL ELSE ?8 END,
-                            search_title=?9, search_lyrics=?10, last_modified=?11
-                     WHERE id=?12",
-                    params![
-                        song.title.trim(),
-                        song.alternate_title.as_deref().unwrap_or(""),
-                        xml,
-                        song.verse_order.trim(),
-                        song.copyright.as_deref().unwrap_or(""),
-                        song.comments.as_deref().unwrap_or(""),
-                        song.ccli_number.as_deref().unwrap_or(""),
-                        song.theme_name.as_deref().unwrap_or(""),
-                        search_title,
-                        search_lyrics,
-                        now,
-                        existing_id
-                    ],
-                )?;
+                // The row as it would be written (empty optional fields that were NULL stay
+                // NULL). Saved without a change, it isn't written at all, so last_modified keeps
+                // telling when the song really changed (OpenLP's editor doesn't touch it either).
+                let current: Option<[Option<String>; 10]> = tx
+                    .query_row(
+                        "SELECT title, alternate_title, lyrics, verse_order, copyright, comments, ccli_number, theme_name,
+                                search_title, search_lyrics FROM songs WHERE id=?1",
+                        params![existing_id],
+                        |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?]),
+                    )
+                    .ok();
+                let keep_null = |new: &str, old: &Option<String>| if new.is_empty() && old.is_none() { None } else { Some(new.to_string()) };
+                let unchanged = current.as_ref().is_some_and(|c| {
+                    *c == [
+                        Some(song.title.trim().to_string()),
+                        keep_null(song.alternate_title.as_deref().unwrap_or(""), &c[1]),
+                        Some(xml.clone()),
+                        keep_null(song.verse_order.trim(), &c[3]),
+                        keep_null(song.copyright.as_deref().unwrap_or(""), &c[4]),
+                        keep_null(song.comments.as_deref().unwrap_or(""), &c[5]),
+                        keep_null(song.ccli_number.as_deref().unwrap_or(""), &c[6]),
+                        keep_null(song.theme_name.as_deref().unwrap_or(""), &c[7]),
+                        Some(search_title.clone()),
+                        Some(search_lyrics.clone()),
+                    ]
+                });
+                if !unchanged {
+                    tx.execute(
+                        // Empty optional fields that were NULL stay NULL, like OpenLP leaves them.
+                        "UPDATE songs SET title=?1,
+                                alternate_title = CASE WHEN ?2 = '' AND alternate_title IS NULL THEN NULL ELSE ?2 END,
+                                lyrics=?3,
+                                verse_order = CASE WHEN ?4 = '' AND verse_order IS NULL THEN NULL ELSE ?4 END,
+                                copyright = CASE WHEN ?5 = '' AND copyright IS NULL THEN NULL ELSE ?5 END,
+                                comments = CASE WHEN ?6 = '' AND comments IS NULL THEN NULL ELSE ?6 END,
+                                ccli_number = CASE WHEN ?7 = '' AND ccli_number IS NULL THEN NULL ELSE ?7 END,
+                                theme_name = CASE WHEN ?8 = '' AND theme_name IS NULL THEN NULL ELSE ?8 END,
+                                search_title=?9, search_lyrics=?10, last_modified=?11
+                         WHERE id=?12",
+                        params![
+                            song.title.trim(),
+                            song.alternate_title.as_deref().unwrap_or(""),
+                            xml,
+                            song.verse_order.trim(),
+                            song.copyright.as_deref().unwrap_or(""),
+                            song.comments.as_deref().unwrap_or(""),
+                            song.ccli_number.as_deref().unwrap_or(""),
+                            song.theme_name.as_deref().unwrap_or(""),
+                            search_title,
+                            search_lyrics,
+                            now,
+                            existing_id
+                        ],
+                    )?;
+                }
                 // Remember each author's existing role(s) so a client that doesn't send roles
                 // doesn't wipe OpenLP's Words/Music/Translation information.
                 {
