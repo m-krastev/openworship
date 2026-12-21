@@ -1,4 +1,5 @@
 import { PICTURE_STRINGS } from './i18n_pictures.js';
+import { OBS_STRINGS } from './i18n_obs.js';
 
 const STRINGS = {
   en: {
@@ -1519,6 +1520,9 @@ const STRINGS = {
 // Images / Presentations strings live in their own file.
 Object.assign(STRINGS.en, PICTURE_STRINGS.en);
 Object.assign(STRINGS.bg, PICTURE_STRINGS.bg);
+// OBS output strings (Settings > OBS) live in their own file too.
+Object.assign(STRINGS.en, OBS_STRINGS.en);
+Object.assign(STRINGS.bg, OBS_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

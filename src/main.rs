@@ -14,6 +14,8 @@ mod lan_guard_tests;
 mod file_picker;
 mod model;
 mod mpv;
+mod obs_api;
+mod obs_text;
 mod osz;
 mod osz_pictures;
 mod otz;
@@ -153,6 +155,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let app_state = state::AppState::new(database, mpv, args.port);
     let open_on_start = app_state.get_settings().open_on_start;
     let quit_state = Arc::clone(&app_state);
+    let obs_state = Arc::clone(&app_state);
     let app = api::router(app_state);
 
     let ip = local_ip_address::local_ip()
@@ -185,6 +188,8 @@ async fn run(args: Args) -> anyhow::Result<()> {
         .await?;
     // Don't leave the mpv player running (and a video on the projector) after OpenWorship exits.
     mpv_for_shutdown.shutdown().await;
+    // OBS text files: don't leave the last slide on the stream.
+    let _ = tokio::task::spawn_blocking(move || obs_state.obs_text.blank_and_flush()).await;
     display_launch::close_launched();
     Ok(())
 }

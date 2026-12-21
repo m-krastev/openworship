@@ -105,6 +105,40 @@ async fn downloads_and_credentials_are_local_only() {
 }
 
 #[tokio::test]
+async fn only_this_computer_chooses_where_obs_text_files_go() {
+    let e = env();
+    let base = e.secret.parent().unwrap();
+    let (chosen, elsewhere) = (base.join("chosen"), base.join("elsewhere"));
+    let set = |dir: &Path| json!({ "action": "set", "folder": dir });
+    let (status, _) = call(&e, LAN, "POST", "/api/obs/text/folder", Some(set(&elsewhere))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&e, LAN, "POST", "/api/obs/text/folder", Some(json!({ "action": "pick" }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "no dialog for other devices either");
+    // The console on this computer chooses the folder (before anything is switched on, so this
+    // test never writes into the real app-data folder).
+    let (status, body) = call(&e, LOCAL, "POST", "/api/obs/text/folder", Some(set(&chosen))).await;
+    assert_eq!(status, StatusCode::OK);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["folder"], json!(chosen.display().to_string()));
+    let (status, _) = call(&e, LOCAL, "POST", "/api/obs/text/folder", Some(json!({ "action": "set", "folder": "relative/dir" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Saving the settings from a phone (with the folder changed in them) switches the files on,
+    // but leaves the folder alone; so does the console here (only the folder route changes it).
+    let mut settings: Value = serde_json::from_slice(&call(&e, LAN, "GET", "/api/settings", None).await.1).unwrap();
+    settings["obs_text_files"] = json!(true);
+    settings["obs_text_folder"] = json!(elsewhere);
+    for peer in [LAN, LOCAL] {
+        assert_eq!(call(&e, peer, "PUT", "/api/settings", Some(settings.clone())).await.0, StatusCode::OK);
+        let saved = e.state.get_settings();
+        assert!(saved.obs_text_files);
+        assert_eq!(saved.obs_text_folder.as_deref(), Some(chosen.to_str().unwrap()));
+    }
+    e.state.obs_text.blank_and_flush();
+    assert!(chosen.join("current.txt").exists());
+    assert!(!elsewhere.exists());
+}
+
+#[tokio::test]
 async fn pco_ids_must_be_ids() {
     let e = env();
     let (status, _) = call(&e, LAN, "GET", "/api/pco/browse/service-types/../plans", None).await;
