@@ -4587,8 +4587,7 @@
     font-weight: 800;
     color: #fff;
     background: color-mix(in srgb, var(--pc) 24%, var(--panel-2));
-    border: 1px solid color-mix(in srgb, var(--pc) 55%, var(--border));
-    border-bottom: 3px solid var(--pc);
+    border: 1px solid var(--pc);
     touch-action: manipulation;
   }
   .section-btn:hover {
