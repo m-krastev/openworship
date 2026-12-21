@@ -12,7 +12,7 @@
   import { renderOpenLpTags, stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
 
-  /** /chords: the musicians' page, chords always on (OpenLP's chords view). */
+  /** /chords is /stage opened in chords mode (the link for musicians). */
   let { chordsPage = false } = $props();
 
   let now = $state(new Date());
@@ -22,12 +22,20 @@
       now = new Date();
     }, 250);
     const onKey = (e) => {
-      if (!showChords || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target?.closest?.('input, textarea, select')) return;
+      if (!showChords) {
+        if (e.key === 'c' || e.key === 'C') {
+          setMode('chords');
+          e.preventDefault();
+        }
+        return;
+      }
       if (e.key === '+' || e.key === '=') shift(1);
       else if (e.key === '-' || e.key === '_') shift(-1);
       else if (e.key === '0') resetKey();
       else if (e.key === 's' || e.key === 'S') setView(view === 'song' ? 'slide' : 'song');
+      else if (e.key === 'c' || e.key === 'C') setMode('lyrics');
       else return;
       e.preventDefault();
     };
@@ -41,9 +49,10 @@
   // Each device keeps its own key per song and its own view, like OpenLP's
   // chords page: a guitarist transposing on a tablet changes nobody else's.
   const TRANSPOSE_KEY = 'ow.chords.transpose';
-  // The page never switches between /stage and /chords, so the first value is the value.
-  // svelte-ignore state_referenced_locally
-  const VIEW_KEY = chordsPage ? 'ow.chords.view' : 'ow.stage.chordView';
+  const VIEW_KEY = 'ow.stage.chordView';
+  // Lyrics or chords, chosen on this device. Until it chooses, it follows the
+  // console's "Chords" switch (a TV with no keyboard can't choose).
+  const MODE_KEY = 'ow.stage.mode';
 
   function loadJson(name, fallback) {
     try {
@@ -55,21 +64,36 @@
   }
 
   let transposeMap = $state(loadJson(TRANSPOSE_KEY, {}));
-  let view = $state(
-    (() => {
-      try {
-        const v = localStorage.getItem(VIEW_KEY);
-        if (v === 'slide' || v === 'song') return v;
-      } catch {}
-      return chordsPage ? 'song' : 'slide';
-    })()
-  );
+  function loadChoice(name, allowed) {
+    try {
+      const v = localStorage.getItem(name);
+      return allowed.includes(v) ? v : null;
+    } catch {
+      return null;
+    }
+  }
+  function saveChoice(name, v) {
+    try {
+      localStorage.setItem(name, v);
+    } catch {}
+  }
+
+  // svelte-ignore state_referenced_locally
+  let mode = $state(chordsPage ? 'chords' : loadChoice(MODE_KEY, ['lyrics', 'chords']));
+  // svelte-ignore state_referenced_locally
+  if (chordsPage) saveChoice(MODE_KEY, 'chords');
+  // A device that picked chords is a musician's: the whole song by default.
+  // One that follows the console keeps the big current/next boxes.
+  let view = $state(loadChoice(VIEW_KEY, ['slide', 'song']) ?? (mode === 'chords' ? 'song' : 'slide'));
+
+  function setMode(m) {
+    mode = m;
+    saveChoice(MODE_KEY, m);
+  }
 
   function setView(v) {
     view = v;
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {}
+    saveChoice(VIEW_KEY, v);
   }
 
   function setSteps(n) {
@@ -101,7 +125,7 @@
   let lang = $derived($snapshot?.settings?.language || 'en');
   const t = (key) => tr(lang, key);
 
-  let showChords = $derived(chordsPage || !!stage?.show_chords);
+  let showChords = $derived(mode ? mode === 'chords' : !!stage?.show_chords);
   let rawTexts = $derived((item?.slides || []).map((s) => s.raw_text || ''));
   let german = $derived(usesGermanNotation(rawTexts));
   let key = $derived(songKey(rawTexts, german));
@@ -234,8 +258,12 @@
         <span class="mask-badge">{mask.toUpperCase()}</span>
       {/if}
     </div>
-    {#if showChords}
-      <div class="chord-tools">
+    <div class="chord-tools">
+      <div class="view-switch" role="group" aria-label={t('stage_mode')}>
+        <button class="tool" class:active={!showChords} aria-pressed={!showChords} onclick={() => setMode('lyrics')}>{t('stage_mode_lyrics')}</button>
+        <button class="tool" class:active={showChords} aria-pressed={showChords} onclick={() => setMode('chords')}>{t('chords')}</button>
+      </div>
+      {#if showChords}
         {#if hasChords}
           <div class="transpose" role="group" aria-label={t('chords_transpose')}>
             <button class="tool" onclick={() => shift(-1)} title={t('chords_down')} aria-label={t('chords_down')}>−</button>
@@ -255,8 +283,8 @@
           <button class="tool" class:active={view === 'slide'} aria-pressed={view === 'slide'} onclick={() => setView('slide')}>{t('chords_view_slide')}</button>
           <button class="tool" class:active={view === 'song'} aria-pressed={view === 'song'} onclick={() => setView('song')}>{t('chords_view_song')}</button>
         </div>
-      </div>
-    {/if}
+      {/if}
+    </div>
     <div class="time-area">
       {#if timerInfo}
         <div class="timer {timerInfo.level}">
