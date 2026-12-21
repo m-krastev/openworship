@@ -180,7 +180,8 @@ OpenWorship for Windows (64-bit Windows 10)
 Starting
 1. Unzip the whole folder to a place where it can stay, for example C:\OpenWorship.
    Keep all the files together: don't run openworship.exe from inside the zip.
-2. Double-click openworship.exe. The console opens in the browser (Chrome or Edge).
+2. Close OpenLP (OpenWorship works on OpenLP's own data in %APPDATA%\openlp\data), then
+   double-click openworship.exe. The console opens in the browser (Chrome or Edge).
    - If Windows says "Windows protected your PC", choose More info, then Run anyway.
    - If Windows Firewall asks, allow private networks, so phones can use the remote.
 3. View > Show display on screen opens the projector window. After that it opens there by
@@ -206,7 +207,8 @@ OpenWorship за Windows (64-битов Windows 10)
 Стартиране
 1. Разархивирайте цялата папка на място, където ще остане, например C:\OpenWorship.
    Дръжте всички файлове заедно: не пускайте openworship.exe от вътрешността на zip файла.
-2. Щракнете два пъти върху openworship.exe. Пултът се отваря в браузъра (Chrome или Edge).
+2. Затворете OpenLP (OpenWorship работи със самите данни на OpenLP в %APPDATA%\openlp\data),
+   после щракнете два пъти върху openworship.exe. Пултът се отваря в браузъра (Chrome или Edge).
    - Ако Windows каже „Windows protected your PC“, изберете More info, после Run anyway.
    - Ако защитната стена на Windows попита, разрешете частните мрежи, за да работи
      дистанционното от телефон.
