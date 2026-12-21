@@ -74,7 +74,11 @@
     background: transparent; border: 0; padding: 6px 12px; cursor: pointer; min-height: 36px;
   }
   .lang button + button { border-left: 1px solid var(--border); }
+  .lang button:hover { color: var(--text); }
   .lang button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); }
+  @media (pointer: coarse) { .lang button { min-height: 44px; min-width: 48px; } .sec { min-height: 44px; } }
+  .keys-hint { display: none; }
+  @media (hover: hover) and (pointer: fine) { .keys-hint { display: inline; } }
 
   /* First viewport: the pitch and the download, the console at work beside it. */
   .hero { display: grid; grid-template-columns: minmax(0, 5.6fr) minmax(0, 6.4fr); gap: 56px; align-items: center; padding-block: 40px 88px; }
@@ -93,6 +97,7 @@
   .btn svg { width: 22px; height: 22px; flex: none; }
   .btn small { display: block; font-weight: 500; font-size: 0.8rem; margin-top: 1px; }
   .get-meta { color: var(--muted); font-size: 0.92rem; margin: 14px 0 0; }
+  .get-meta > span { white-space: nowrap; }
   .get-meta > span:not([hidden]) ~ span::before { content: "·"; margin: 0 8px; color: var(--muted); }
 
   /* The console miniature: the app's Live panel, its slide and its section bar. */
@@ -210,12 +215,12 @@
   <section class="wrap hero">
     <div>
       <h1>
-        <span lang="bg">Прожекция за богослужение, която отваря данните на OpenLP</span>
-        <span lang="en">Worship projection that opens your OpenLP data</span>
+        <span lang="bg">Прожекция върху данните на OpenLP</span>
+        <span lang="en">Worship projection on your OpenLP data</span>
       </h1>
       <p class="lede">
-        <span lang="bg">Песните, Библиите, темите и службите ви остават там, където са. <strong>OpenWorship работи директно с тях, а OpenLP продължава да ги отваря.</strong> Проекторът, сценичният монитор и телефонът са страници в мрежата на църквата.</span>
-        <span lang="en">Your songs, Bibles, themes and services stay where they are. <strong>OpenWorship works on them directly, and OpenLP still opens them.</strong> The projector, the stage monitor and your phone are pages on the church Wi-Fi.</span>
+        <span lang="bg">Песните, Библиите, темите и службите на църквата остават там, където са: <strong>OpenWorship работи директно с тях, а OpenLP продължава да ги отваря.</strong></span>
+        <span lang="en">Your church's songs, Bibles, themes and services stay where they are: <strong>OpenWorship works on them directly, and OpenLP still opens them.</strong></span>
       </p>
       <a class="btn" id="download" href="https://github.com/m-krastev/openworship/releases/latest/download/OpenWorship-Setup.exe">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
@@ -251,8 +256,8 @@
         </div>
       </div>
       <figcaption>
-        <span lang="bg">Конзолата с песен на екрана. Песента е измислена за примера: натиснете частите ѝ или клавишите 1, 2, C, B.</span>
-        <span lang="en">The console with a song on screen. The song is made up for this example: press its parts or the keys 1, 2, C, B.</span>
+        <span lang="bg">Конзолата с песен на екрана. Песента е измислена за примера: натиснете частите ѝ<span class="keys-hint">, клавишите 1, 2, C, B или стрелките</span>.</span>
+        <span lang="en">The console with a song on screen. The song is made up for this example: press its parts<span class="keys-hint">, the keys 1, 2, C, B or the arrows</span>.</span>
       </figcaption>
     </figure>
   </section>
@@ -267,11 +272,11 @@
       <ol class="steps">
         <li>
           <h3><span lang="bg">Изтеглете инсталатора</span><span lang="en">Download the installer</span></h3>
-          <p><span lang="bg">Файлът е <span class="ui">OpenWorship-Setup.exe</span>. Отворете го от папката за изтегляния.</span><span lang="en">The file is <span class="ui">OpenWorship-Setup.exe</span>. Open it from your Downloads folder.</span></p>
+          <p><span lang="bg">Файлът е <span class="ui">OpenWorship-Setup.exe</span>. Ако Edge каже, че файлът не се изтегля често, отворете менюто <span class="ui">…</span> до него, изберете да го запазите (<span class="ui">Keep</span>), после <span class="ui">Show more</span> и <span class="ui">Keep anyway</span>.</span><span lang="en">The file is <span class="ui">OpenWorship-Setup.exe</span>. If Edge says it isn't commonly downloaded, open the <span class="ui">…</span> menu next to it, choose <span class="ui">Keep</span>, then <span class="ui">Show more</span> and <span class="ui">Keep anyway</span>.</span></p>
         </li>
         <li>
           <h3><span lang="bg">Минете през предупреждението</span><span lang="en">Get past the warning</span></h3>
-          <p><span lang="bg">Windows може да покаже син прозорец, че е защитил компютъра. Натиснете връзката под текста, <span class="ui">More info</span>, а после бутона <span class="ui">Run anyway</span>. Програмата още не е подписана, затова това става при всяка нова версия.</span><span lang="en">Windows may show a blue window saying it protected your PC. Click the link under the text, <span class="ui">More info</span>, then the <span class="ui">Run anyway</span> button. The program is not signed yet, so this happens once for each new version.</span></p>
+          <p><span lang="bg">Windows може да покаже син прозорец, че е защитил компютъра. Натиснете връзката под текста (<span class="ui">More info</span> на английски Windows), а после бутона, който се появява долу (<span class="ui">Run anyway</span>). Програмата още не е подписана, затова това става при всяка нова версия.</span><span lang="en">Windows may show a blue window saying it protected your PC. Click the link under the text, <span class="ui">More info</span>, then the <span class="ui">Run anyway</span> button. The program is not signed yet, so this happens once for each new version.</span></p>
         </li>
         <li>
           <h3><span lang="bg">Изберете и готово</span><span lang="en">Choose and finish</span></h3>
@@ -319,7 +324,7 @@
           <h3><span lang="bg">Работи с това, което имате</span><span lang="en">Works with what you have</span></h3>
           <ul>
             <li><span lang="bg"><strong>Песните</strong> с подредбата на куплетите и акордите</span><span lang="en"><strong>Songs</strong> with their verse order and chords</span></li>
-            <li><span lang="bg"><strong>Библиите</strong>, включително две преводи една до друга</span><span lang="en"><strong>Bibles</strong>, two translations side by side included</span></li>
+            <li><span lang="bg"><strong>Библиите</strong>, включително два превода един до друг</span><span lang="en"><strong>Bibles</strong>, two translations side by side included</span></li>
             <li><span lang="bg"><strong>Темите</strong> и файловете <span class="ui">.otz</span></span><span lang="en"><strong>Themes</strong> and <span class="ui">.otz</span> files</span></li>
             <li><span lang="bg"><strong>Службите</strong> във файлове <span class="ui">.osz</span></span><span lang="en"><strong>Services</strong> in <span class="ui">.osz</span> files</span></li>
             <li><span lang="bg"><strong>Planning Center</strong>: плановете стават служба</span><span lang="en"><strong>Planning Center</strong>: plans become a service</span></li>
@@ -381,9 +386,11 @@
         B1: 'There is no darkness\nthat can hide You,\nthere is no storm\nthat can stop You.'
       }
     };
-    var ORDER = ['V1', 'C1', 'V2', 'B1'];
+    // The song as the operator sings it; one button per section, as in the app.
+    var ORDER = ['V1', 'C1', 'V2', 'C1', 'B1', 'C1'];
     var KEYS = { '1': 'V1', '2': 'V2', c: 'C1', b: 'B1', KeyC: 'C1', KeyB: 'B1' };
-    var part = 'V2';
+    var at = 2; // V2
+    var part = ORDER[at];
     var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     var text = document.querySelector('[data-slide-text]');
 
@@ -393,7 +400,7 @@
       var s = SONG[lang()];
       document.querySelector('[data-song-title]').textContent = s.title;
       document.querySelector('[data-slide-foot]').textContent = s.title;
-      document.querySelector('[data-count]').textContent = (ORDER.indexOf(part) + 1) + ' / ' + ORDER.length;
+      document.querySelector('[data-count]').textContent = (at + 1) + ' / ' + ORDER.length;
       document.querySelectorAll('.sec').forEach(function (b) {
         b.setAttribute('aria-pressed', b.getAttribute('data-part') === part ? 'true' : 'false');
       });
@@ -402,10 +409,20 @@
       setTimeout(function () { text.textContent = s[part]; text.classList.remove('swap'); }, 160);
     }
 
-    function go(p) {
-      if (p === part) return;
-      part = p;
+    function show(i) {
+      if (i < 0 || i >= ORDER.length || i === at) return;
+      at = i;
+      part = ORDER[i];
       paint(true);
+    }
+    // As the console: the closest repetition at or before this slide, unless the next slide
+    // starts that section; none before: the first one.
+    function go(p) {
+      if (ORDER[at + 1] === p && ORDER[at] !== p) return show(at + 1);
+      for (var i = at; i >= 0; i--) {
+        if (ORDER[i] === p && (i === 0 || ORDER[i - 1] !== p)) return show(i);
+      }
+      show(ORDER.indexOf(p));
     }
 
     document.querySelectorAll('.sec').forEach(function (b) {
@@ -414,6 +431,10 @@
     // The console's own keys: 1 and 2 for the verses, C for the chorus, B for the bridge.
     document.addEventListener('keydown', function (e) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Arrows step slides only while the console has focus: elsewhere they scroll the page.
+      var inConsole = e.target && e.target.closest && e.target.closest('.console');
+      if (inConsole && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) { e.preventDefault(); return show(at + 1); }
+      if (inConsole && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) { e.preventDefault(); return show(at - 1); }
       var p = KEYS[e.key.toLowerCase()] || KEYS[e.code];
       if (p) go(p);
     });
