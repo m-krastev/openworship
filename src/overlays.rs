@@ -44,6 +44,7 @@ pub const MAX_PATH: usize = 1024;
 pub const MAX_DURATION: f64 = 24.0 * 3600.0;
 /// A countdown's time of day this long before it starts means that time the next day.
 const TOMORROW_AFTER_MS: i64 = 12 * 3600 * 1000;
+#[cfg(test)]
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
 pub const ITEM_TYPES: [&str; 5] = ["text", "countdown", "clock", "image", "ticker"];
@@ -379,14 +380,24 @@ pub fn now_ms() -> i64 {
 /// The moment (ms) a time of day means for a countdown started at `since_ms`: that time on the
 /// same (local) day, or the next day when that was over 12 hours earlier.
 pub fn time_of_day_ms(time: &str, since_ms: i64) -> Option<i64> {
+    time_of_day_in(&chrono::Local, time, since_ms)
+}
+
+/// [`time_of_day_ms`] in time zone `tz`. "The next day" is the next calendar day at that time,
+/// 23 or 25 hours later across a daylight-saving change, not 24. A time the clocks skip that
+/// day (02:30 when they go from 02:00 to 03:00) counts as one hour later, as browsers count
+/// it; a time that comes twice (when they go back) is the first one.
+fn time_of_day_in<Tz: TimeZone>(tz: &Tz, time: &str, since_ms: i64) -> Option<i64> {
     let (h, m, s) = parse_time_of_day(time)?;
-    let since = chrono::Local.timestamp_millis_opt(since_ms).single()?;
-    let naive = since.date_naive().and_hms_opt(h, m, s)?;
-    let mut target = chrono::Local.from_local_datetime(&naive).earliest()?.timestamp_millis();
-    if target < since_ms - TOMORROW_AFTER_MS {
-        target += DAY_MS;
-    }
-    Some(target)
+    let since = tz.timestamp_millis_opt(since_ms).single()?;
+    let at = |day: chrono::NaiveDate| -> Option<i64> {
+        let naive = day.and_hms_opt(h, m, s)?;
+        let t = tz.from_local_datetime(&naive).earliest().or_else(|| tz.from_local_datetime(&(naive + chrono::Duration::hours(1))).earliest())?;
+        Some(t.timestamp_millis())
+    };
+    let day = since.date_naive();
+    let target = at(day)?;
+    if target < since_ms - TOMORROW_AFTER_MS { at(day.succ_opt()?) } else { Some(target) }
 }
 
 pub fn countdown_end_ms(c: &Countdown, since_ms: i64) -> Option<i64> {
@@ -1100,6 +1111,56 @@ mod tests {
         assert_eq!(time_of_day_ms("10:00", at(9, 30)), Some(at(10, 0)));
         assert_eq!(time_of_day_ms("10:00", at(10, 5)), Some(at(10, 0)), "a few minutes late: ended");
         assert_eq!(time_of_day_ms("00:30", at(23, 0)), Some(at(0, 30) + DAY_MS), "after midnight");
+    }
+
+    /// Sofia in 2026 (EET/EEST): summer time from 29 March 01:00 UTC (03:00 -> 04:00) to
+    /// 25 October 01:00 UTC (04:00 -> 03:00).
+    #[derive(Clone, Copy, Debug)]
+    struct Sofia;
+    impl chrono::TimeZone for Sofia {
+        type Offset = chrono::FixedOffset;
+        fn from_offset(_: &chrono::FixedOffset) -> Self {
+            Sofia
+        }
+        fn offset_from_local_date(&self, local: &chrono::NaiveDate) -> chrono::LocalResult<chrono::FixedOffset> {
+            self.offset_from_local_datetime(&local.and_hms_opt(12, 0, 0).unwrap())
+        }
+        fn offset_from_local_datetime(&self, local: &chrono::NaiveDateTime) -> chrono::LocalResult<chrono::FixedOffset> {
+            let (winter, summer) = (chrono::FixedOffset::east_opt(2 * 3600).unwrap(), chrono::FixedOffset::east_opt(3 * 3600).unwrap());
+            let as_winter = self.offset_from_utc_datetime(&(*local - chrono::Duration::hours(2))) == winter;
+            let as_summer = self.offset_from_utc_datetime(&(*local - chrono::Duration::hours(3))) == summer;
+            match (as_summer, as_winter) {
+                (true, true) => chrono::LocalResult::Ambiguous(summer, winter),
+                (true, false) => chrono::LocalResult::Single(summer),
+                (false, true) => chrono::LocalResult::Single(winter),
+                (false, false) => chrono::LocalResult::None,
+            }
+        }
+        fn offset_from_utc_date(&self, utc: &chrono::NaiveDate) -> chrono::FixedOffset {
+            self.offset_from_utc_datetime(&utc.and_hms_opt(0, 0, 0).unwrap())
+        }
+        fn offset_from_utc_datetime(&self, utc: &chrono::NaiveDateTime) -> chrono::FixedOffset {
+            let at = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap().and_hms_opt(1, 0, 0).unwrap();
+            let hours = if (at(3, 29)..at(10, 25)).contains(utc) { 3 } else { 2 };
+            chrono::FixedOffset::east_opt(hours * 3600).unwrap()
+        }
+    }
+
+    #[test]
+    fn time_of_day_countdowns_across_daylight_saving_changes() {
+        let utc = |m, d, h, min| chrono::Utc.with_ymd_and_hms(2026, m, d, h, min, 0).unwrap().timestamp_millis();
+        let local = |m, d, h, min| Sofia.with_ymd_and_hms(2026, m, d, h, min, 0).earliest().unwrap().timestamp_millis();
+        // Shown at 22:00 on Saturday, counting to 09:00: Sunday 09:00 summer time (06:00 UTC),
+        // 23 hours after Saturday 09:00, not 24.
+        assert_eq!(time_of_day_in(&Sofia, "09:00", local(3, 28, 22, 0)), Some(utc(3, 29, 6, 0)));
+        // Back to winter time: 25 hours.
+        assert_eq!(time_of_day_in(&Sofia, "09:00", local(10, 24, 22, 0)), Some(utc(10, 25, 7, 0)));
+        // A time the clocks skip (03:30 on 29 March): 04:30 summer time.
+        assert_eq!(time_of_day_in(&Sofia, "03:30", local(3, 29, 1, 0)), Some(utc(3, 29, 1, 30)));
+        // A time that comes twice (03:30 on 25 October): the first one.
+        assert_eq!(time_of_day_in(&Sofia, "03:30", local(10, 25, 1, 0)), Some(utc(10, 25, 0, 30)));
+        // An ordinary day.
+        assert_eq!(time_of_day_in(&Sofia, "10:00", local(12, 20, 9, 30)), Some(utc(12, 20, 8, 0)));
     }
 
     #[test]
