@@ -129,7 +129,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         // OpenLP Themes & Persistent Settings
         .route("/api/themes", get(list_themes).post(create_theme))
         .route("/api/themes/default", post(set_default_theme))
-        .route("/api/themes/{name}", get(get_theme).put(save_theme_named))
+        .route("/api/themes/{name}", get(get_theme).put(save_theme_named).delete(delete_theme))
         .route("/api/themes/{name}/duplicate", post(duplicate_theme))
         .route("/api/themes/{name}/thumb", get(get_theme_thumb))
         .route("/api/themes/{name}/bg", get(get_theme_bg))
@@ -1777,6 +1777,36 @@ async fn save_theme_named(
         state.theme_renamed(&name, theme.name.trim());
     }
     save_theme(State(state), Json(theme)).await
+}
+
+/// DELETE /api/themes/{name}: OpenLP's Delete Theme. Like OpenLP it refuses the default theme
+/// and a theme that songs, custom slides or the Bible settings use (409, with what uses it).
+async fn delete_theme(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<AppSnapshot>, (StatusCode, Json<Value>)> {
+    let Some(theme) = state.db.themes.get(&name) else {
+        return Err((StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))));
+    };
+    let name = theme.name;
+    let settings = state.get_settings();
+    let songs = state.db.songs.theme_ref_count(&name).unwrap_or(0);
+    let custom = state.db.custom.theme_ref_count(&name).unwrap_or(0);
+    let is_default = settings.default_theme.as_deref() == Some(name.as_str());
+    let bibles = settings.bible_theme.as_deref() == Some(name.as_str());
+    let images = settings.image_theme.as_deref() == Some(name.as_str());
+    if is_default || songs > 0 || custom > 0 || bibles || images {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "theme_in_use", "default": is_default, "songs": songs, "custom": custom, "bibles": bibles, "images": images })),
+        ));
+    }
+    state
+        .db
+        .themes
+        .delete_theme(&name)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": "failed", "message": e.to_string() }))))?;
+    Ok(Json(state.broadcast_now()))
 }
 
 #[derive(Deserialize)]

@@ -199,6 +199,17 @@ impl CustomStore {
             .ok())
     }
 
+    /// How many custom slides use theme `name`.
+    pub fn theme_ref_count(&self, name: &str) -> Result<usize> {
+        if !self.db_path.exists() {
+            return Ok(0);
+        }
+        let n: i64 = self
+            .open_conn(true)?
+            .query_row("SELECT COUNT(*) FROM custom_slide WHERE theme_name = ?1", params![name], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
     /// Point custom slides that used theme `old` at `new`.
     pub fn rename_theme_refs(&self, old: &str, new: &str) -> Result<usize> {
         if !self.db_path.exists() {

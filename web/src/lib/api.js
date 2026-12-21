@@ -211,6 +211,14 @@ export const api = {
   /** Save an existing theme; renames it if `theme.name` differs from `name`. */
   updateTheme: (name, theme) =>
     req(`/api/themes/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(theme) }),
+  /** Delete Theme: { ok } or { ok: false, in_use: { default, songs, custom, bibles, images } }. */
+  deleteTheme: async (name) => {
+    const res = await fetch(`/api/themes/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (res.ok) return { ok: true };
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 409) return { ok: false, in_use: body };
+    throw new Error(body.message || body.error || `HTTP ${res.status}`);
+  },
   duplicateTheme: (name, new_name) =>
     req(`/api/themes/${encodeURIComponent(name)}/duplicate`, {
       method: 'POST',

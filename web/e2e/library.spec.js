@@ -108,12 +108,35 @@ test('theme: create, edit, duplicate, set as default', async ({ page, api, lang,
 
   // Duplicate and default.
   await row.click();
-  await panel.locator('.deck-head .icon-btn').nth(2).click();
+  await panel.locator(`.deck-head .icon-btn[title="${t('duplicate_theme')}"]`).click();
   await expect(panel.locator('.theme-row', { hasText: name })).toHaveCount(2);
   await row.click();
-  await panel.locator('.deck-head .icon-btn').nth(3).click();
+  await panel.locator(`.deck-head .icon-btn[title="${t('set_default_theme')}"]`).click();
   await expect(row.locator('.default-tag')).toBeVisible();
   await expect.poll(async () => (await api.settings()).default_theme).toBe(name);
+
+  // Delete (OpenLP's Delete Theme): the default theme can't be deleted, the copy can.
+  const del = panel.locator('.deck-head .theme-delete');
+  await expect(del).toBeDisabled();
+  const copy = panel.locator('.theme-row', { hasText: t('copy_suffix') }).filter({ hasText: name });
+  await copy.click();
+  await del.click();
+  await expect(copy).toHaveCount(0);
+  expect((await api.get('/api/themes')).some((th) => th.name.startsWith(name) && th.name !== name)).toBe(false);
+  // A theme a song uses is refused, with the reason.
+  const song = (await api.get('/api/songs?q=&limit=500')).find((x) => x.title === 'Песен 08');
+  const ed = await api.get(`/api/songs/${song.id}/edit`);
+  await api.put(`/api/songs/${song.id}`, { ...ed, theme_name: 'Синя тема' });
+  const alerts = [];
+  page.removeAllListeners('dialog');
+  page.on('dialog', (d) => { if (d.type() === 'alert') alerts.push(d.message()); d.accept(); });
+  await panel.locator('.theme-row', { hasText: 'Синя тема' }).click();
+  await del.click();
+  await expect.poll(() => alerts.length).toBe(1);
+  expect(alerts[0]).toContain(t('theme_in_use_songs').replace('{n}', '1'));
+  await expect(panel.locator('.theme-row', { hasText: 'Синя тема' })).toHaveCount(1);
+  await api.put(`/api/songs/${song.id}`, { ...ed, theme_name: '' });
+  await api.post('/api/themes/default', { theme_name: 'Default' });
 });
 
 test('Bible: look up a passage, preview, live, add to the service', async ({ page, api, lang }, ti) => {

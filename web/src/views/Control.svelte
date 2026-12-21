@@ -921,6 +921,31 @@
     }
   }
 
+  /** OpenLP's Delete Theme: asks first; the default theme and themes in use are refused. */
+  async function deleteTheme(name) {
+    if (!name || !confirm(t('confirm_delete_theme').replace('{name}', name))) return;
+    try {
+      const r = await api.deleteTheme(name);
+      if (!r.ok) {
+        const u = r.in_use || {};
+        const why = [
+          u.default && t('theme_in_use_default'),
+          u.songs && t('theme_in_use_songs').replace('{n}', String(u.songs)),
+          u.custom && t('theme_in_use_custom').replace('{n}', String(u.custom)),
+          u.bibles && t('theme_in_use_bibles'),
+          u.images && t('theme_in_use_images')
+        ].filter(Boolean);
+        alert([t('theme_in_use').replace('{name}', name), ...why].join('\n'));
+        return;
+      }
+      if (selectedThemeName === name) selectedThemeName = null;
+      themeMulti = themeMulti.filter((n) => n !== name);
+      themes = await api.listThemes();
+    } catch (e) {
+      alert(`${t('delete_theme')}: ${e.message}`);
+    }
+  }
+
   async function duplicateSelectedTheme(name) {
     const newName = prompt(t('duplicate_theme_prompt'), `${name} ${t('copy_suffix')}`);
     if (!newName || !newName.trim()) return;
@@ -2085,6 +2110,14 @@
                 <Icon path={icons.mdiContentCopy} size={15} />
               </button>
             {/if}
+            <button
+              class="icon-btn theme-delete"
+              title={t('delete_theme')}
+              disabled={!selectedThemeName || selectedThemeName === defaultTheme}
+              onclick={() => deleteTheme(selectedThemeName)}
+            >
+              <Icon path={icons.mdiDeleteOutline} size={15} />
+            </button>
             <button
               class="icon-btn"
               title={t('set_default_theme')}
@@ -3665,6 +3698,7 @@
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; openThemeEditor(th.name); }}>{t('edit_theme')}…</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(th.name); }}>{t('duplicate_theme')}…</button>
       <button onclick={() => { ctxMenu = null; openThemeEditor(null); }}>{t('new_theme')}…</button>
+      <button class="danger-item" disabled={ctxMenu.target.name === defaultTheme} onclick={() => { const th = ctxMenu.target; ctxMenu = null; deleteTheme(th.name); }}>{t('delete_theme')}…</button>
       <div class="sep"></div>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; exportSelectedThemes(th.name); }}>{t('export_theme')}{themeMulti.length > 1 && themeMulti.includes(ctxMenu.target.name) ? ` (${themeMulti.length})` : ''}</button>
       <button onclick={() => { ctxMenu = null; importThemeFiles(); }}>{t('import_theme')}</button>

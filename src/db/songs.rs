@@ -1104,6 +1104,17 @@ impl SongStore {
         out
     }
 
+    /// How many songs use theme `name` (OpenLP won't delete a theme that songs use).
+    pub fn theme_ref_count(&self, name: &str) -> Result<usize> {
+        if !self.db_path.exists() {
+            return Ok(0);
+        }
+        let n: i64 = self
+            .open_disk(true)?
+            .query_row("SELECT COUNT(*) FROM songs WHERE theme_name = ?1", params![name], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
     /// Point songs that used theme `old` at `new` (OpenLP does this when a theme is renamed).
     pub fn rename_theme_refs(&self, old: &str, new: &str) -> Result<usize> {
         if !self.db_path.exists() {

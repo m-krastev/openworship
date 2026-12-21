@@ -234,6 +234,23 @@ impl ThemeStore {
         self.reload()
     }
 
+    /// Delete a theme the way OpenLP's Delete Theme does: its folder (JSON and background) and
+    /// its thumbnails go. Today's backup is made first. Callers check that nothing uses it.
+    pub fn delete_theme(&self, name: &str) -> Result<()> {
+        let safe = sanitize_theme_name(name)?;
+        let dir = self.themes_dir.join(&safe);
+        if self.get(name).is_none() || !dir.is_dir() {
+            anyhow::bail!("Theme \"{}\" not found", safe);
+        }
+        crate::backup::before_write();
+        std::fs::remove_dir_all(&dir)?;
+        let png = format!("{safe}.png");
+        for p in [self.themes_dir.join(&png), self.themes_dir.join("thumbnails").join(&png)] {
+            let _ = std::fs::remove_file(p);
+        }
+        self.reload()
+    }
+
     /// Copy a theme under a new name: its whole JSON (every OpenLP field), background file and
     /// thumbnail, with the name and background path pointed at the new folder.
     pub fn duplicate_theme(&self, source_name: &str, new_name: &str) -> Result<OpenLpTheme> {
@@ -670,6 +687,30 @@ mod tests {
         body.as_object_mut().unwrap().remove("vertical_align_footer");
         let parsed: OpenLpTheme = serde_json::from_value(body).unwrap();
         assert_eq!((parsed.horizontal_align_footer, parsed.vertical_align_footer), (0, 0));
+    }
+
+    #[test]
+    fn a_deleted_theme_leaves_its_folder_and_thumbnails_and_nothing_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        let themes = tmp.path().join("themes");
+        for name in ["Default", "Синя"] {
+            std::fs::create_dir_all(themes.join(name)).unwrap();
+            std::fs::write(themes.join(name).join(format!("{name}.json")), format!(r#"{{"theme_name": "{name}", "background_type": "solid"}}"#)).unwrap();
+            std::fs::write(themes.join(format!("{name}.png")), b"png").unwrap();
+        }
+        std::fs::create_dir_all(themes.join("thumbnails")).unwrap();
+        std::fs::write(themes.join("thumbnails").join("Синя.png"), b"png").unwrap();
+        let store = ThemeStore::open(&themes).unwrap();
+        store.delete_theme("Синя").unwrap();
+        assert!(!themes.join("Синя").exists());
+        assert!(!themes.join("Синя.png").exists());
+        assert!(!themes.join("thumbnails").join("Синя.png").exists());
+        assert!(store.get("Синя").is_none());
+        assert!(themes.join("Default").join("Default.json").exists() && themes.join("Default.png").exists());
+        // A name that isn't a theme, or that leaves the themes folder, deletes nothing.
+        assert!(store.delete_theme("Синя").is_err());
+        assert!(store.delete_theme("../themes").is_err());
+        assert_eq!(store.count(), 1);
     }
 }
 
