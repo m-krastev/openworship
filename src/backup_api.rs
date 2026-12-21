@@ -288,6 +288,7 @@ async fn restore(
         }
         state.pco.links.reload();
         state.db.favourites.reload();
+        state.db.slide_notes.reload();
     }
     if result.changed.iter().any(|p| matches!(p, Part::Themes | Part::ThemeFiles)) {
         let _ = state.db.themes.reload();

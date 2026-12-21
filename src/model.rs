@@ -788,6 +788,22 @@ pub struct AppSnapshot {
     /// Starred songs (openworship_favourites.json), so every console and phone shows the star.
     #[serde(default)]
     pub favourite_songs: Vec<i64>,
+    /// Team notes of the slides in Preview, Live and the service (openworship_slide_notes.json).
+    /// Shown in the console and on /stage; /display and /obs never draw them.
+    #[serde(default)]
+    pub team_notes: TeamNotes,
+}
+
+/// Slide index -> note, per place an item is shown.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamNotes {
+    #[serde(default)]
+    pub preview: std::collections::BTreeMap<usize, String>,
+    #[serde(default)]
+    pub live: std::collections::BTreeMap<usize, String>,
+    /// One map per service item, in service order.
+    #[serde(default)]
+    pub service: Vec<std::collections::BTreeMap<usize, String>>,
 }
 
 #[cfg(test)]

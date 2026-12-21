@@ -1,6 +1,7 @@
-//! HTTP routes for song favourites (openworship_favourites.json). Changing them needs the
-//! same access as every other change: the guard in src/auth_api.rs lets only this computer
-//! and logged-in devices (console, phone on /remote) through; read-only screens can't.
+//! HTTP routes for song favourites (openworship_favourites.json) and team notes on slides
+//! (openworship_slide_notes.json). Changing them needs the same access as every other change:
+//! the guard in src/auth_api.rs lets only this computer and logged-in devices (console, phone
+//! on /remote) through; read-only screens (/stage, /display, /obs) can't.
 
 use axum::{
     Json, Router,
@@ -20,6 +21,7 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/favourites", get(list_favourites))
         .route("/api/favourites/{id}", put(set_favourite))
+        .route("/api/slide-notes", put(set_slide_note))
 }
 
 async fn list_favourites(State(st): State<Arc<AppState>>) -> Json<Value> {
@@ -49,4 +51,43 @@ async fn set_favourite(
         st.broadcast_now();
     }
     Ok(Json(json!({ "song_ids": st.db.favourites.ids() })))
+}
+
+#[derive(Deserialize)]
+struct SlideNoteReq {
+    /// "preview", "live" or "service".
+    #[serde(rename = "where")]
+    place: String,
+    #[serde(default)]
+    service_index: Option<usize>,
+    slide_index: usize,
+    /// Empty removes the note.
+    #[serde(default)]
+    note: String,
+}
+
+/// Note for the team on one slide of the item shown in Preview, Live or the service. Where it
+/// is kept (song verse, custom slide, or this service item) follows from the slide itself.
+async fn set_slide_note(State(st): State<Arc<AppState>>, Json(req): Json<SlideNoteReq>) -> ApiResult<Value> {
+    let snap = st.snapshot();
+    let item = match req.place.as_str() {
+        "preview" => snap.preview.item,
+        "live" => snap.layers.slide.item,
+        "service" => req.service_index.and_then(|i| snap.service.get(i).cloned()),
+        other => return Err((StatusCode::BAD_REQUEST, format!("unknown place {other:?}"))),
+    };
+    let Some(item) = item else {
+        return Err((StatusCode::NOT_FOUND, "No item there".into()));
+    };
+    let Some(key) = crate::db::slide_notes::key_for(&item, req.slide_index) else {
+        return Err((StatusCode::NOT_FOUND, "No such slide".into()));
+    };
+    let note = st
+        .db
+        .slide_notes
+        .set(&key, &req.note)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")))?;
+    // Every console, phone and stage screen gets the notes with the next snapshot.
+    st.broadcast_now();
+    Ok(Json(json!({ "note": note, "scope": key.scope() })))
 }

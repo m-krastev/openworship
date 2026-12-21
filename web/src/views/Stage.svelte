@@ -119,6 +119,9 @@
   let item = $derived(layers?.slide?.item);
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
   let currentSlide = $derived(item?.slides?.[slideIdx] ?? null);
+  // Team notes ("band repeats the chorus twice"): the stage shows them, the projector never.
+  let liveNotes = $derived($snapshot?.team_notes?.live ?? {});
+  let currentNote = $derived(liveNotes[slideIdx] || '');
   let nextSlide = $derived(item?.slides?.[slideIdx + 1] ?? null);
   let mask = $derived(layers?.mask || 'normal');
   let allCaps = $derived($snapshot?.all_caps ?? false);
@@ -332,6 +335,7 @@
           <div class="sheet-repeat" class:current={row === currentRow} data-i={row.i}>
             <span class="sheet-tag">{row.slide.tag}</span>
             <span class="repeat-note">↻ {t('chords_repeat')}</span>
+            {#if row.members.some((i) => liveNotes[i])}<span class="team-note small">{liveNotes[row.members.find((i) => liveNotes[i])]}</span>{/if}
           </div>
         {:else}
           <section
@@ -349,6 +353,7 @@
             {/if}
             {#if row.slide.verse_ref}<div class="verse-ref">{row.slide.verse_ref}</div>{/if}
             {@render chordBlock(row.slide.raw_text, 'small')}
+            {#if liveNotes[row.i]}<div class="team-note small">{liveNotes[row.i]}</div>{/if}
           </section>
         {/if}
       {/each}
@@ -368,6 +373,7 @@
           {:else}
             <div class="current-text" style={allCaps ? 'text-transform: uppercase;' : ''}>{@html renderOpenLpTags(currentSlide.text)}</div>
           {/if}
+          {#if currentNote}<div class="team-note">{currentNote}</div>{/if}
         {:else}
           <div class="empty">—</div>
         {/if}
@@ -536,6 +542,25 @@
     margin-bottom: 0.8vh;
   }
 
+  /* Team note under the slide (from the console's "Note for the team…"). */
+  .team-note {
+    align-self: flex-start;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 1.4vh;
+    padding: 0.5vh 1vw;
+    font-size: 1.7vw;
+    font-weight: 700;
+    line-height: 1.3;
+    color: #fcd34d;
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.4);
+    border-radius: 8px;
+  }
+  .team-note.small {
+    margin-top: 0.6vh;
+    font-size: 1.1rem;
+  }
   .current-text {
     font-size: 3.6vw;
     font-weight: 700;

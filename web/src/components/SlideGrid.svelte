@@ -32,7 +32,10 @@
     onselect = () => {},
     /** Double-click / Enter (Preview: send that slide live). */
     onactivate = null,
+    /** Right-click on a card: (event, slide, index). */
     oncardmenu = null,
+    /** Team notes, slide index -> note (lib/slideNotes.js); shown under the card. */
+    notes = null,
     emptyText = '',
     /** Show layout: a coloured strip of the slide's section under each picture. */
     strip = false,
@@ -147,7 +150,7 @@
         title={hint}
         onclick={() => onselect(idx)}
         ondblclick={() => activate(idx)}
-        oncontextmenu={oncardmenu ? (e) => oncardmenu(e, c.sl) : undefined}
+        oncontextmenu={oncardmenu ? (e) => oncardmenu(e, c.sl, idx) : undefined}
       >
         <span class="sg-face" class:pic={c.picture} class:media={c.media}>
           {#if c.picture}
@@ -164,6 +167,7 @@
           {#if c.name}<span class="sg-name">{c.name}</span>{/if}
           {#if c.num}<span class="sg-num">{c.num}</span>{/if}
         </span>
+        {#if notes?.[idx]}<span class="sg-note" title={notes[idx]}>{notes[idx]}</span>{/if}
       </button>
     {/each}
   </div>
@@ -322,6 +326,22 @@
     color: #fff;
   }
 
+  /* Team note (operator / band only): one line, the whole note in the tooltip. */
+  .sg-note {
+    display: block;
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #fcd34d;
+    background: rgba(251, 191, 36, 0.1);
+    border: 1px solid rgba(251, 191, 36, 0.3);
+    border-radius: 3px;
+  }
   .sg-empty {
     flex: 1;
     padding: 18px;

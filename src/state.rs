@@ -135,6 +135,18 @@ impl AppState {
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
         let backup = crate::backup::BackupService::new(db.data_dir.clone(), inner.settings.backup.clone());
         let obs_text = crate::obs_text::ObsTextOutput::new();
+        // Team notes kept by service item: only those of items still in the service, Preview or
+        // Live are kept (a saved .osz carries its own copy).
+        {
+            let ids: std::collections::HashSet<String> = inner
+                .service
+                .iter()
+                .chain(inner.preview.item.iter())
+                .chain(inner.layers.slide.item.iter())
+                .map(|i| i.id.clone())
+                .collect();
+            db.slide_notes.prune(None, None, Some(&ids));
+        }
         // The restored live slide, if the OBS text files are on.
         obs_text.update(&inner.layers, &inner.settings);
         Arc::new_cyclic(|me| Self {
@@ -240,6 +252,11 @@ impl AppState {
             settings: st.settings.clone(),
             auto_loop: st.auto_loop.clone(),
             favourite_songs: self.db.favourites.ids(),
+            team_notes: TeamNotes {
+                preview: st.preview.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),
+                live: st.layers.slide.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),
+                service: st.service.iter().map(|i| self.db.slide_notes.item_notes(i)).collect(),
+            },
         }
     }
 

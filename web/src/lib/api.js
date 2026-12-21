@@ -30,6 +30,9 @@ export const api = {
   createSong: (song) => req('/api/songs', { method: 'POST', body: JSON.stringify(song) }),
   updateSong: (id, song) => req(`/api/songs/${id}`, { method: 'PUT', body: JSON.stringify(song) }),
   deleteSong: (id) => fetch(`/api/songs/${id}`, { method: 'DELETE' }),
+  /** Team note on a slide of the item in Preview, Live or the service ('' removes it). */
+  setSlideNote: (where, slide_index, note, service_index = null) =>
+    req('/api/slide-notes', { method: 'PUT', body: JSON.stringify({ where, service_index, slide_index, note }) }),
   /** Star or unstar a song (openworship_favourites.json). */
   setFavourite: (id, favourite) =>
     req(`/api/favourites/${id}`, { method: 'PUT', body: JSON.stringify({ favourite: !!favourite }) }),

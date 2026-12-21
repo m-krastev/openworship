@@ -167,3 +167,123 @@ fn favourites_of_songs_deleted_elsewhere_are_pruned_at_start() {
     let saved = std::fs::read_to_string(data.join("openworship_favourites.json")).unwrap();
     assert!(!saved.contains("\"77\""));
 }
+
+#[tokio::test]
+async fn team_notes_follow_the_verse_and_reach_stage_but_need_a_login_to_change() {
+    let e = env();
+    let before = songs_sqlite_bytes(&e);
+    let cookie = phone_logged_in(&e).await;
+    let song = send(&e, LOCAL, "GET", "/api/songs/336", None, None).await.json();
+    let keys: Vec<&str> = song["slides"].as_array().unwrap().iter().map(|s| s["openlp_key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["v1", "c1", "v2", "c1"]);
+    assert_eq!(send(&e, LOCAL, "POST", "/api/preview", None, Some(json!({ "item": song, "slide_index": 0 }))).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LOCAL, "POST", "/api/service/add", None, Some(song.clone())).await.status, StatusCode::OK);
+
+    // Not logged in: refused.
+    let body = json!({ "where": "preview", "slide_index": 1, "note": "Band repeats\nthe chorus twice" });
+    assert_eq!(send(&e, LAN, "PUT", "/api/slide-notes", None, Some(body.clone())).await.status, StatusCode::UNAUTHORIZED);
+    // Logged in: saved on the chorus of song 336, cleaned to one line.
+    let r = send(&e, LAN, "PUT", "/api/slide-notes", Some(&cookie), Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(r.json(), json!({ "note": "Band repeats the chorus twice", "scope": "song" }));
+
+    // Every chorus in Preview and in the service shows it; the other verses don't.
+    let snap = send(&e, LOCAL, "GET", "/api/state", None, None).await.json();
+    let both = json!({ "1": "Band repeats the chorus twice", "3": "Band repeats the chorus twice" });
+    assert_eq!(snap["team_notes"]["preview"], both);
+    assert_eq!(snap["team_notes"]["service"][0], both);
+    // Another song live: its own notes (none).
+    let other = send(&e, LOCAL, "GET", "/api/songs/12", None, None).await.json();
+    send(&e, LOCAL, "POST", "/api/live", None, Some(json!({ "item": other, "slide_index": 0 }))).await;
+    let snap = send(&e, LOCAL, "GET", "/api/state", None, None).await.json();
+    assert_eq!(snap["team_notes"]["live"], json!({}));
+
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(e.data.join("openworship_slide_notes.json")).unwrap()).unwrap();
+    assert_eq!(saved["songs"]["336"]["c1"], "Band repeats the chorus twice");
+    assert_eq!(songs_sqlite_bytes(&e), before, "OpenLP's database is untouched");
+
+    // A slide that isn't there, a place that doesn't exist.
+    let r = send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(json!({ "where": "preview", "slide_index": 9, "note": "x" }))).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(json!({ "where": "display", "slide_index": 0, "note": "x" }))).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    // An empty note removes it.
+    let r = send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(json!({ "where": "service", "service_index": 0, "slide_index": 3, "note": "" }))).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let snap = send(&e, LOCAL, "GET", "/api/state", None, None).await.json();
+    assert_eq!(snap["team_notes"]["preview"], json!({}));
+}
+
+#[tokio::test]
+async fn custom_slide_and_item_notes() {
+    let e = env();
+    let custom = send(&e, LOCAL, "GET", "/api/custom/5", None, None).await.json();
+    assert_eq!(custom["slides"].as_array().unwrap().len(), 2);
+    send(&e, LOCAL, "POST", "/api/preview", None, Some(json!({ "item": custom, "slide_index": 0 }))).await;
+    let r = send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(json!({ "where": "preview", "slide_index": 1, "note": "Lights down" }))).await;
+    assert_eq!(r.json()["scope"], "custom");
+    // The same custom slide fetched again (a new service item id) keeps the note.
+    let again = send(&e, LOCAL, "GET", "/api/custom/5", None, None).await.json();
+    assert_ne!(again["id"], custom["id"]);
+    send(&e, LOCAL, "POST", "/api/service/add", None, Some(again)).await;
+    let snap = send(&e, LOCAL, "GET", "/api/state", None, None).await.json();
+    assert_eq!(snap["team_notes"]["service"][0], json!({ "1": "Lights down" }));
+    // Deleting the custom slide forgets its notes.
+    assert_eq!(send(&e, LOCAL, "DELETE", "/api/custom/5", None, None).await.status, StatusCode::NO_CONTENT);
+    let saved = std::fs::read_to_string(e.data.join("openworship_slide_notes.json")).unwrap();
+    assert!(!saved.contains("Lights down"));
+}
+
+/// Notes of items that aren't in the libraries travel in the .osz under a header key OpenLP
+/// ignores; everything OpenLP reads is unchanged.
+#[test]
+fn item_notes_travel_in_the_service_file() {
+    use crate::db::slide_notes::{NoteKey, OSZ_HEADER_KEY};
+    let e = env();
+    let db = &e.state.db;
+    let mut song = db.songs.get_service_item(336).unwrap().unwrap();
+    song.id = "song-item".into();
+    db.slide_notes.set(&NoteKey::Song { song_id: 336, verse: "c1".into() }, "Twice").unwrap();
+    // A custom slide that isn't in this library (came with a service): kept by item.
+    let mut loose = db.custom.get_service_item(5).unwrap().unwrap();
+    loose.id = "loose-item".into();
+    loose.source_id = None;
+    loose.title = "Не от библиотеката".into();
+    db.slide_notes.set(&NoteKey::Item { item_id: "loose-item".into(), slide: 0 }, "Read slowly").unwrap();
+
+    let (cursor, _) = crate::osz::export_to(db, &[song.clone(), loose.clone()], None, std::io::Cursor::new(Vec::new())).unwrap();
+    let bytes = cursor.into_inner();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+    let mut osj = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("service_data.osj").unwrap(), &mut osj).unwrap();
+    let list: Value = serde_json::from_str(&osj).unwrap();
+    let h_song = &list[1]["serviceitem"]["header"];
+    let h_loose = &list[2]["serviceitem"]["header"];
+    assert_eq!(h_song[OSZ_HEADER_KEY], json!({ "1": "Twice", "3": "Twice" }));
+    assert_eq!(h_loose[OSZ_HEADER_KEY], json!({ "0": "Read slowly" }));
+    // What OpenLP's set_from_service reads is all still there.
+    for key in ["title", "name", "type", "theme", "footer", "audit", "notes", "from_plugin", "capabilities"] {
+        assert!(h_loose.get(key).is_some(), "{key}");
+    }
+    assert!(list[2]["serviceitem"]["data"].as_array().unwrap()[0]["raw_slide"].is_string());
+
+    // Opened again in a fresh library: the loose item gets its notes under its new id.
+    let dir2 = tempfile::tempdir().unwrap();
+    let data2 = make_data(dir2.path());
+    let db2 = crate::db::Database::open(data2).unwrap();
+    let metrics = e.state.bible_box_metrics();
+    let imported = crate::osz::import(&db2, std::io::Cursor::new(bytes), crate::model::BibleLayoutStyle::VersePerSlide, &metrics, false, false).unwrap();
+    let loose2 = imported.items.iter().find(|i| i.title == "Не от библиотеката").unwrap();
+    assert_ne!(loose2.id, "loose-item");
+    assert_eq!(loose2.source_id, None);
+    assert_eq!(db2.slide_notes.item_notes(loose2).get(&0).map(String::as_str), Some("Read slowly"));
+    // A song that matched this library's song 336 has this library's notes (none here); one
+    // that didn't match is kept by item and gets the service file's notes.
+    let song2 = imported.items.iter().find(|i| i.kind == crate::model::ServiceItemKind::Song).unwrap();
+    let got = db2.slide_notes.item_notes(song2);
+    if song2.source_id.is_some() {
+        assert!(got.is_empty(), "{got:?}");
+    } else {
+        assert_eq!(got.len(), 2, "{got:?}");
+    }
+}

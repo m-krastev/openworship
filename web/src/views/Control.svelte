@@ -37,6 +37,7 @@
   import { mdiWrenchOutline } from '@mdi/js';
   import { mdiStar, mdiStarOutline } from '@mdi/js';
   import { favouriteSet, filterFavourites, loadFavouritesOnly, saveFavouritesOnly, toggledValue } from '../lib/favourites.js';
+  import { MAX_NOTE_CHARS, noteOf, noteScope, notesAt } from '../lib/slideNotes.js';
   import ThemeTransfer from '../components/ThemeTransfer.svelte';
   import PcoPanel from '../components/PcoPanel.svelte';
   import { mdiCalendarCheckOutline } from '@mdi/js';
@@ -89,6 +90,7 @@
   // Right-click context menu ({ x, y, kind: 'song'|'service'|'custom'|'theme', target })
   let ctxMenu = $state(null);
   let noteModal = $state(null); // { index, title, notes }
+  let slideNoteModal = $state(null); // { where, serviceIndex, idx, tag, title, note, had, scope } (team note on a slide)
   let printOpen = $state(false); // File → Print Service
 
   // Drag-and-drop state (songs, custom slides, bible hits, recent passages, service rows, themes)
@@ -438,6 +440,10 @@
   let autoLoop = $derived($snapshot?.auto_loop ?? { enabled: false, interval_secs: 8 });
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
+  // Team notes on slides (lib/slideNotes.js): shown here and on /stage, never on the projector.
+  let teamNotes = $derived($snapshot?.team_notes);
+  let previewNotes = $derived(notesAt(teamNotes, 'preview'));
+  let liveNotes = $derived(notesAt(teamNotes, 'live'));
   let filteredThemes = $derived.by(() => {
     // The default theme sits at the top of the Themes panel (OpenLP marks it "(default)").
     const q = themeQuery.trim().toLowerCase();
@@ -619,6 +625,7 @@
       quick_search: omniOpen,
       quick_edit: !!editModal,
       note: !!noteModal,
+      slide_note: !!slideNoteModal,
       qr: qrOpen,
       pco: pcoOpen,
       stage: stageModalOpen,
@@ -1219,9 +1226,29 @@
     const n = showItemThemes[row];
     return n ? (showThemeCache[n] ?? null) : null;
   }
-  /** Right-click on a Preview slide (list row or grid card): Quick Edit for song verses. */
-  function previewSlideMenu(e, sl) {
-    if (preview?.item?.kind === 'song' && sl.openlp_key) { e.preventDefault(); openQuickEdit(preview.item, sl); }
+  /** Right-click on a Preview slide (list row or grid card): Quick Edit for song verses, and
+      the team note. */
+  function previewSlideMenu(e, sl, idx) {
+    openContextMenu(e, 'slide', { where: 'preview', item: preview?.item, sl, idx });
+  }
+  /** Right-click on a Live slide (list row or grid card): the team note. */
+  function liveSlideMenu(e, sl, idx) {
+    openContextMenu(e, 'slide', { where: 'live', item: live?.item, sl, idx });
+  }
+  function openSlideNote({ where, item, sl, idx, serviceIndex = null }) {
+    if (!item) return;
+    const notes = where === 'preview' ? previewNotes : where === 'live' ? liveNotes : notesAt(teamNotes, where, serviceIndex);
+    slideNoteModal = { where, serviceIndex, idx, tag: sl?.tag || String(idx + 1), title: item.title, note: noteOf(notes, idx), had: !!noteOf(notes, idx), scope: noteScope(item, idx) };
+  }
+  async function saveSlideNote(note = slideNoteModal?.note ?? '') {
+    if (!slideNoteModal) return;
+    const m = slideNoteModal;
+    try {
+      await api.setSlideNote(m.where, m.idx, note, m.serviceIndex);
+      slideNoteModal = null;
+    } catch (e) {
+      alert(`${t('team_note_failed')}: ${e.message}`);
+    }
   }
 
   // Quick Edit
@@ -1682,7 +1709,9 @@
         {lang}
         live
         emptyText="← / →"
+        notes={liveNotes}
         onselect={(idx) => api.liveSelectSlide(idx)}
+        oncardmenu={liveSlideMenu}
       />
       {:else}
       <div class="slides-grid">
@@ -1692,10 +1721,11 @@
               class="slide-card live-slide-btn"
               class:selected={live.slide_index === idx}
               onclick={() => api.liveSelectSlide(idx)}
+              oncontextmenu={(e) => liveSlideMenu(e, sl, idx)}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
-              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
+              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if liveNotes[idx]}<span class="team-note" title={t('team_note')}>{liveNotes[idx]}</span>{/if}</span>
             </button>
           {/each}
         {:else}
@@ -2254,6 +2284,7 @@
         onselect={(idx) => api.setPreviewSlide(idx)}
         onactivate={(idx) => api.setLive(preview.item, idx)}
         oncardmenu={previewSlideMenu}
+        notes={previewNotes}
       />
       {:else}
       <div class="slides-grid">
@@ -2264,12 +2295,12 @@
               class:selected={preview.slide_index === idx}
               onclick={() => api.setPreviewSlide(idx)}
               ondblclick={() => api.setLive(preview.item, idx)}
-              oncontextmenu={(e) => previewSlideMenu(e, sl)}
+              oncontextmenu={(e) => previewSlideMenu(e, sl, idx)}
               title={preview.item.kind === 'song' ? t('slide_row_hint') : ''}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
-              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
+              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if previewNotes[idx]}<span class="team-note" title={t('team_note')}>{previewNotes[idx]}</span>{/if}</span>
             </button>
           {/each}
         {:else}
@@ -2654,6 +2685,7 @@
               flow
               strip
               hint={t('show_slide_hint')}
+              notes={liveNotes}
               onselect={(idx) => api.liveSelectSlide(idx)}
             />
           </div>
@@ -2694,7 +2726,9 @@
               strip
               hint={t('show_slide_hint')}
               emptyText="—"
+              notes={notesAt(teamNotes, 'service', row)}
               onselect={(idx) => showSelect(row, idx)}
+              oncardmenu={(e, sl, idx) => openContextMenu(e, 'slide', { where: 'service', serviceIndex: row, item, sl, idx })}
             />
           </div>
         {/each}
@@ -3144,6 +3178,11 @@
       <div class="sep"></div>
       <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; editCustom(c.id); }}>{t('edit_custom')}…</button>
       <button class="danger-item" onclick={() => { const c = ctxMenu.target; ctxMenu = null; removeCustom(c); }}>{t('delete_custom')}</button>
+    {:else if ctxMenu.kind === 'slide'}
+      {#if ctxMenu.target.where === 'preview' && ctxMenu.target.item?.kind === 'song' && ctxMenu.target.item?.source_id && ctxMenu.target.sl?.openlp_key}
+        <button onclick={() => { const { item, sl } = ctxMenu.target; ctxMenu = null; openQuickEdit(item, sl); }}>{t('quick_edit_slide')}…</button>
+      {/if}
+      <button onclick={() => { const target = ctxMenu.target; ctxMenu = null; openSlideNote(target); }}>{t('team_note_menu')}</button>
     {:else if ctxMenu.kind === 'theme'}
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</button>
@@ -3306,6 +3345,36 @@
       <div class="row-gap end">
         <button class="btn subtle" onclick={() => (noteModal = null)}>{t('cancel')}</button>
         <button class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Team note on a slide (shown here and on /stage, never on the projector) -->
+{#if slideNoteModal}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop">
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <h3>{t('team_note_title')} — {slideNoteModal.title} · {slideNoteModal.tag}</h3>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        class="input"
+        type="text"
+        maxlength={MAX_NOTE_CHARS}
+        autofocus
+        placeholder={t('team_note_placeholder')}
+        bind:value={slideNoteModal.note}
+        onkeydown={(e) => {
+          // Handled here: the console's shortcuts (Escape = Show Desktop) must not see these keys.
+          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); saveSlideNote(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); slideNoteModal = null; }
+        }}
+      />
+      <p class="hint">{t(`team_note_scope_${slideNoteModal.scope || 'item'}`)}</p>
+      <div class="row-gap end">
+        <button class="btn subtle" onclick={() => (slideNoteModal = null)}>{t('cancel')}</button>
+        <button class="btn" disabled={!slideNoteModal.had} onclick={() => saveSlideNote('')}>{t('team_note_remove')}</button>
+        <button class="btn primary" onclick={() => saveSlideNote()}>{t('save')}</button>
       </div>
     </div>
   </div>
@@ -4355,6 +4424,22 @@
     font-size: 0.85rem;
     line-height: 1.35;
     color: var(--text);
+  }
+  /* Team note under a slide's text (operator / band only, never on the projector). */
+  .team-note {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 4px;
+    padding: 1px 6px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: normal;
+    color: #fcd34d;
+    background: rgba(251, 191, 36, 0.1);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    border-radius: 4px;
   }
 
   .service-row {

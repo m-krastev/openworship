@@ -659,7 +659,9 @@ async fn delete_song(
         .songs
         .delete_song(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if state.db.favourites.set(id, false).unwrap_or(false) {
+    let unstarred = state.db.favourites.set(id, false).unwrap_or(false);
+    let unnoted = state.db.slide_notes.forget_song(id).unwrap_or(false);
+    if unstarred || unnoted {
         state.broadcast_now();
     }
     Ok(StatusCode::NO_CONTENT)
@@ -874,6 +876,9 @@ async fn delete_custom(
         .custom
         .delete(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if state.db.slide_notes.forget_custom(id).unwrap_or(false) {
+        state.broadcast_now();
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

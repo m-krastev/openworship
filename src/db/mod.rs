@@ -5,6 +5,7 @@ pub mod favourites;
 pub mod library;
 pub mod media;
 pub mod sidecar;
+pub mod slide_notes;
 pub mod songs;
 pub mod themes;
 pub mod usage;
@@ -16,6 +17,7 @@ use self::bibles::BibleStore;
 use self::custom::CustomStore;
 use self::favourites::Favourites;
 use self::library::FolderLibrary;
+use self::slide_notes::SlideNotes;
 use self::media::MediaLibrary;
 use self::songs::SongStore;
 use self::themes::ThemeStore;
@@ -36,6 +38,8 @@ pub struct Database {
     pub presentations: FolderLibrary,
     /// Starred songs (openworship_favourites.json; OpenLP doesn't read it).
     pub favourites: Favourites,
+    /// Team notes on slides (openworship_slide_notes.json; OpenLP doesn't read it).
+    pub slide_notes: SlideNotes,
 }
 
 impl Database {
@@ -53,6 +57,20 @@ impl Database {
         let favourites = Favourites::open(&data_dir);
         // Songs deleted while OpenWorship wasn't running (in OpenLP, say) lose their star.
         favourites.prune(songs.count(), |ids| songs.song_briefs(ids).into_keys().collect());
+        let slide_notes = SlideNotes::open(&data_dir);
+        {
+            // Notes of songs / custom slides deleted elsewhere go too; a library that can't be
+            // read (or is empty) keeps its notes. Service items are pruned by AppState.
+            let noted = slide_notes.song_ids();
+            let song_ids: Option<std::collections::HashSet<i64>> =
+                (songs.count() > 0).then(|| songs.song_briefs(&noted).into_keys().collect());
+            let custom_ids: Option<std::collections::HashSet<i64>> = custom
+                .list("")
+                .ok()
+                .filter(|l| !l.is_empty())
+                .map(|l| l.into_iter().map(|c| c.id).collect());
+            slide_notes.prune(song_ids.as_ref(), custom_ids.as_ref(), None);
+        }
 
         Ok(Self {
             data_dir,
@@ -66,6 +84,7 @@ impl Database {
             images,
             presentations,
             favourites,
+            slide_notes,
         })
     }
 }

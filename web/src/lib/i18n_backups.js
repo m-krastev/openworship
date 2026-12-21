@@ -26,7 +26,7 @@ export const BACKUP_STRINGS = {
     bk_keep_hint: 'Older backups are deleted, oldest first. Only OpenWorship’s own backup files in this folder are ever deleted.',
     bk_what_title: 'What',
     bk_what_hint:
-      'Songs, custom slides, themes, Bibles, the other OpenLP libraries, and OpenWorship’s settings, arrangements and Planning Center links. Pictures, videos and presentations added to OpenLP’s libraries are listed, not copied. Planning Center passwords are left out.',
+      'Songs, custom slides, themes, Bibles, the other OpenLP libraries, and OpenWorship’s settings, arrangements, Planning Center links, favourites and team notes. Pictures, videos and presentations added to OpenLP’s libraries are listed, not copied. Planning Center passwords are left out.',
     bk_theme_files: 'Include theme pictures and videos ({size})',
     bk_heavy_hint:
       'Bibles ({bibles}), song audio ({audio}) and theme pictures go into a backup only when they changed. Later backups point to the one that holds them, and that one is kept.',
@@ -74,7 +74,7 @@ export const BACKUP_STRINGS = {
     bk_restore: 'Restore…',
     bk_restore_title: 'Restore from the backup of {date}',
     bk_restore_what: 'What to put back:',
-    bk_g_songs: 'Songs (with their audio files, arrangements and Planning Center links)',
+    bk_g_songs: 'Songs (with their audio files, arrangements, Planning Center links, favourites and team notes)',
     bk_g_custom: 'Custom slides',
     bk_g_themes: 'Themes',
     bk_g_bibles: 'Bibles',
@@ -125,7 +125,7 @@ export const BACKUP_STRINGS = {
     bk_keep_hint: 'По-старите копия се изтриват, като се започва от най-старото. Изтриват се само файловете с резервни копия на OpenWorship в тази папка.',
     bk_what_title: 'Какво',
     bk_what_hint:
-      'Песни, потребителски слайдове, теми, Библии, другите библиотеки на OpenLP и настройките, подредбите и връзките с Planning Center на OpenWorship. Картините, видеата и презентациите в библиотеките на OpenLP се записват като списък, без самите файлове. Паролите за Planning Center не се включват.',
+      'Песни, потребителски слайдове, теми, Библии, другите библиотеки на OpenLP и настройките, подредбите, връзките с Planning Center, любимите песни и бележките за екипа на OpenWorship. Картините, видеата и презентациите в библиотеките на OpenLP се записват като списък, без самите файлове. Паролите за Planning Center не се включват.',
     bk_theme_files: 'Включване на картините и видеата на темите ({size})',
     bk_heavy_hint:
       'Библиите ({bibles}), аудиото към песните ({audio}) и картините на темите влизат в копие само когато са променени. Следващите копия сочат към копието, в което са, и то се пази.',
@@ -172,7 +172,7 @@ export const BACKUP_STRINGS = {
     bk_restore: 'Възстанови…',
     bk_restore_title: 'Възстановяване от копието от {date}',
     bk_restore_what: 'Какво да се върне:',
-    bk_g_songs: 'Песни (с аудио файловете, подредбите и връзките с Planning Center)',
+    bk_g_songs: 'Песни (с аудио файловете, подредбите, връзките с Planning Center, любимите и бележките за екипа)',
     bk_g_custom: 'Потребителски слайдове',
     bk_g_themes: 'Теми',
     bk_g_bibles: 'Библии',
