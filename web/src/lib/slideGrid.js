@@ -76,6 +76,25 @@ export const CARD_PICTURE_WIDTH = 320;
 
 const CARD_SHADE = 'rgba(0, 0, 0, 0.3)';
 
+// A colour as themes have it: #rgb / #rgba / #rrggbb / #rrggbbaa (OpenLP and the theme editor
+// write #RRGGBB), rgb()/rgba()/hsl()/hsla() with plain numbers, or a colour name.
+const NUM = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:%|deg|grad|rad|turn)?';
+const CSS_COLOR = new RegExp(
+  `^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\\(\\s*${NUM}(?:\\s*[,/]?\\s*${NUM}){2,3}\\s*\\)|[a-z]{3,32})$`,
+  'i'
+);
+
+/**
+ * `value` when it is a plain CSS colour, else `fallback`. Theme colours come from theme files and
+ * any console on the network; they go into an inline style, where anything else (a `;`, a
+ * url(), a comment) could add CSS of its own.
+ */
+export function cssColor(value, fallback = '#000000') {
+  const v = typeof value === 'string' ? value.trim() : '';
+  // (No colour is longer; the cap also keeps the pattern quick on a long string.)
+  return v.length <= 48 && CSS_COLOR.test(v) ? v : fallback;
+}
+
 /**
  * The CSS `background` of a text slide's card under `theme`: its colour, its gradient, or its
  * picture as a small cached still. A video theme shows its fallback colour: a card never plays
@@ -83,7 +102,7 @@ const CARD_SHADE = 'rgba(0, 0, 0, 0.3)';
  */
 export function cardBackground(theme) {
   if (!theme) return '#000000';
-  const color = theme.background_color || '#000000';
+  const color = cssColor(theme.background_color);
   switch (theme.background_type) {
     case 'image':
       if (!theme.bg_url) return color;
@@ -91,8 +110,8 @@ export function cardBackground(theme) {
       // (shadows are slow to draw without a GPU).
       return `linear-gradient(${CARD_SHADE}, ${CARD_SHADE}), ${color} ${cssUrl(`${theme.bg_url}${theme.bg_url.includes('?') ? '&' : '?'}w=${CARD_PICTURE_WIDTH}`)} center / cover no-repeat`;
     case 'gradient': {
-      const a = theme.background_start_color || color;
-      const b = theme.background_end_color || color;
+      const a = cssColor(theme.background_start_color, color);
+      const b = cssColor(theme.background_end_color, color);
       if (theme.background_direction === 'circular') return `radial-gradient(circle, ${a}, ${b})`;
       const dir =
         { horizontal: '90deg', leftTop: '135deg', leftBottom: '45deg' }[theme.background_direction] || '180deg';
@@ -105,7 +124,7 @@ export function cardBackground(theme) {
 
 /** The text colour of a card under `theme` (white when there is none). */
 export function cardTextColor(theme) {
-  return theme?.font_main_color || '#ffffff';
+  return cssColor(theme?.font_main_color, '#ffffff');
 }
 
 /** The file name at the end of a Windows or POSIX path. */

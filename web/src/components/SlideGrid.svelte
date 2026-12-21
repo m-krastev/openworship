@@ -13,7 +13,7 @@
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
-  import { CARD_PICTURE_WIDTH, baseName, cardBackground, cardTextColor, gridColumns, gridMove } from '../lib/slideGrid.js';
+  import { CARD_PICTURE_WIDTH, baseName, cardBackground, cardTextColor, cssColor, gridColumns, gridMove } from '../lib/slideGrid.js';
 
   let {
     item = null,
@@ -56,7 +56,7 @@
   // One background for all text cards of the item, set once on the grid (not per card).
   let gridStyle = $derived.by(() => {
     const pictures = cards.some((c) => c.picture);
-    const bg = pictures && !theme ? imageBackground || '#000000' : cardBackground(theme);
+    const bg = pictures && !theme ? cssColor(imageBackground) : cardBackground(theme);
     return `--sg-bg: ${bg}; --sg-fg: ${cardTextColor(theme)};`;
   });
 
