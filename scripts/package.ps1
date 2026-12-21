@@ -3,16 +3,15 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 #   -> dist\openworship-windows-<arch>\openworship.exe + mpv.exe
 #
-# Needs Rust (rustup, MSVC toolchain), Node.js and tar.exe, which means Windows 10 (1803) or
-# later on the build machine: current Rust and Node.js don't run on older Windows anyway.
-# The package is 64-bit (x86_64 or ARM64): mpv publishes no 32-bit Windows build.
+# Needs Windows 10 (1803 or later, for its built-in tar.exe and Windows PowerShell 5.1),
+# Rust (rustup, MSVC toolchain) and Node.js. OpenWorship targets 64-bit Windows 10 only, so
+# the package is x86_64 (or ARM64).
 # Keep the versions and checksums in step with src/mpv.rs and src/pdf.rs.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
-# GitHub only accepts TLS 1.2+, which Windows PowerShell 5.1 doesn't offer by default.
-# (3072 = Tls12, written as a number so older .NET versions without the name accept it.)
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+# GitHub only accepts TLS 1.2+, which Windows PowerShell 5.1 doesn't always offer by default.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # $ErrorActionPreference doesn't cover programs like npm, cargo and tar: check their exit code.
 function Invoke-Checked {
@@ -25,15 +24,15 @@ if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
   throw 'tar.exe not found: it comes with Windows 10 (1803) and later. It unpacks the PDFium download.'
 }
 
-# Package for what cargo builds here (its host target), not for the shell's own bitness: a
-# 32-bit PowerShell on 64-bit Windows still builds a 64-bit OpenWorship, and vice versa.
+# Package for what cargo builds here (its host target), not for the shell's own bitness
+# (PROCESSOR_ARCHITECTURE says x86 in the 32-bit PowerShell of 64-bit Windows).
 $hostLine = (& rustc -vV | Select-String '^host: ').Line
 if ($LASTEXITCODE -ne 0 -or -not $hostLine) { throw 'rustc not found: install Rust from https://rustup.rs' }
 $target = $hostLine.Substring(6).Trim()
 $arch = switch -Wildcard ($target) {
   'x86_64-*'  { 'x86_64' }
   'aarch64-*' { 'aarch64' }
-  default     { throw "Rust builds for $target here: only 64-bit packages are made (mpv has no 32-bit Windows build). Install the x86_64-pc-windows-msvc toolchain: rustup default stable-x86_64-pc-windows-msvc" }
+  default     { throw "Rust builds for $target here; OpenWorship packages are 64-bit. Use: rustup default stable-x86_64-pc-windows-msvc" }
 }
 
 $MpvVersion = 'v0.42.0'

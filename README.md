@@ -40,8 +40,8 @@ scripts/package.sh                                        # macOS -> dist/openwo
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # Windows -> dist\openworship-windows-<arch>\
 ```
 
-The Windows script needs Rust (MSVC toolchain), Node.js and `tar.exe`, so Windows 10 (1803) or later on the build
-machine, and it makes 64-bit packages only (mpv publishes no 32-bit Windows build).
+OpenWorship targets 64-bit Windows 10. The Windows script needs Windows 10 (1803 or later, for its built-in
+`tar.exe`), Rust (MSVC toolchain) and Node.js, and makes a 64-bit package.
 
 OpenWorship looks for mpv next to its own program first, then in the copy it downloads itself (Media tab →
 Download mpv, kept in the user's app-data folder), then the usual install folders and `PATH`; `OPENWORSHIP_MPV`
