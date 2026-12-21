@@ -861,8 +861,7 @@ pub fn item_verse_keys(item: &ServiceItem) -> Vec<[i64; 3]> {
     let mut keys: Vec<[i64; 3]> = Vec::new();
     for s in &item.slides {
         if let Some(m) = &s.bible_meta {
-            let first = m.start_verse.unwrap_or(m.verse).min(m.verse);
-            for v in first..=m.verse {
+            for v in slide_verses(m, &s.raw_text) {
                 let k = [m.book_id, m.chapter, v];
                 if keys.last() != Some(&k) && !keys.contains(&k) {
                     keys.push(k);
@@ -871,6 +870,26 @@ pub fn item_verse_keys(item: &ServiceItem) -> Vec<[i64; 3]> {
         }
     }
     keys
+}
+
+/// The verses on one Bible slide. A Continuous slide can hold verses with a gap between them
+/// (14 and 16 of "13-14, 16"): its verse numbers ({su}16{/su}) say which, plus the verse it
+/// starts in. Without numbers, every verse from the first to the last.
+fn slide_verses(m: &BibleVerseRef, text: &str) -> Vec<i64> {
+    let first = m.start_verse.unwrap_or(m.verse).min(m.verse);
+    let mut marked: Vec<i64> = text
+        .split("{su}")
+        .skip(1)
+        .filter_map(|p| p.split("{/su}").next()?.trim().parse::<i64>().ok())
+        .filter(|v| (first..=m.verse).contains(v))
+        .collect();
+    if marked.is_empty() {
+        return (first..=m.verse).collect();
+    }
+    marked.push(first);
+    marked.sort_unstable();
+    marked.dedup();
+    marked
 }
 
 /// Title for an existing item, rebuilt from its slides' verse metadata.
@@ -933,11 +952,15 @@ fn build_bible_slides(
     let mut slides = Vec::new();
     let mut i = 0;
     while i < rows.len() {
+        // A run is one chapter's consecutive verses. Continuous flows the whole chapter part of
+        // the passage as one stream, also across verses the reference leaves out (2-3, 6, 8-9),
+        // so slides break only where the theme's box is full.
+        let continuous = layout == BibleLayoutStyle::Continuous;
         let mut j = i + 1;
         while j < rows.len()
             && rows[j].book_id == rows[i].book_id
             && rows[j].chapter == rows[i].chapter
-            && rows[j].verse == rows[j - 1].verse + 1
+            && (continuous || rows[j].verse == rows[j - 1].verse + 1)
         {
             j += 1;
         }
@@ -1088,18 +1111,14 @@ fn build_run_slides(
                     }
                 }
             }
-            let chunks = split_tokens_to_fit(&tokens, metrics);
-            for (idx, (s_v, e_v, text)) in chunks.into_iter().enumerate() {
-                let reference = if s_v == e_v {
-                    format!("{} {}:{}", book_name, chapter, s_v)
-                } else {
-                    format!("{} {}:{}-{}", book_name, chapter, s_v, e_v)
-                };
-                let tag = if s_v == e_v {
-                    format!("{}:{}", chapter, s_v)
-                } else {
-                    format!("{}:{}-{}", chapter, s_v, e_v)
-                };
+            let words: Vec<&str> = tokens.iter().map(|(_, w)| w.as_str()).collect();
+            for (idx, (s, e)) in fill_ranges(&words, |t| metrics.text_fits(t)).into_iter().enumerate() {
+                let (s_v, e_v, text) = (tokens[s].0, tokens[e - 1].0, words[s..e].join(" "));
+                let mut verses: Vec<i64> = tokens[s..e].iter().map(|(v, _)| *v).collect();
+                verses.dedup();
+                let list = verse_list(&verses);
+                let reference = format!("{} {}:{}", book_name, chapter, list);
+                let tag = format!("{}:{}", chapter, list);
                 slides.push(Slide {
                     id: format!("bible-{}-{}-{}-{}-{}", bible.id, book_id, chapter, s_v, idx),
                     tag,
@@ -1128,16 +1147,6 @@ fn build_run_slides(
     slides
 }
 
-/// Flow a continuous stream of `(verse_num, word)` tokens across as few slides as fit the theme
-/// box, breaking between words, with the words spread evenly over those slides.
-fn split_tokens_to_fit(tokens: &[(i64, String)], metrics: &SlideBoxMetrics) -> Vec<(i64, i64, String)> {
-    let words: Vec<&str> = tokens.iter().map(|(_, w)| w.as_str()).collect();
-    even_ranges(&words, |t| metrics.text_fits(t))
-        .into_iter()
-        .map(|(s, e)| (tokens[s].0, tokens[e - 1].0, words[s..e].join(" ")))
-        .collect()
-}
-
 /// Split overflowing text into as few slides as fit `metrics`, breaking between words, with the
 /// words spread evenly over those slides.
 fn split_text_to_fit(text: &str, metrics: &SlideBoxMetrics) -> Vec<String> {
@@ -1147,6 +1156,43 @@ fn split_text_to_fit(text: &str, metrics: &SlideBoxMetrics) -> Vec<String> {
     }
     let words: Vec<&str> = trimmed.split_whitespace().collect();
     even_ranges(&words, |t| metrics.text_fits(t)).into_iter().map(|(s, e)| words[s..e].join(" ")).collect()
+}
+
+/// Word ranges `[start, end)` covering `words`, each slide as full as `fits` allows (a word too
+/// long to fit alone still gets a slide of its own). Continuous Bible text flows like this.
+fn fill_ranges(words: &[&str], fits: impl Fn(&str) -> bool) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < words.len() {
+        let (mut lo, mut hi, mut best) = (start + 1, words.len(), start + 1);
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            if fits(&words[start..mid].join(" ")) {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        out.push((start, best));
+        start = best;
+    }
+    out
+}
+
+/// "13-14, 16" for verses 13, 14 and 16 (ascending, no repeats).
+fn verse_list(verses: &[i64]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < verses.len() {
+        let mut j = i;
+        while j + 1 < verses.len() && verses[j + 1] == verses[j] + 1 {
+            j += 1;
+        }
+        parts.push(if i == j { verses[i].to_string() } else { format!("{}-{}", verses[i], verses[j]) });
+        i = j + 1;
+    }
+    parts.join(", ")
 }
 
 /// Word ranges `[start, end)` covering `words`, each fitting by `fits` (a word too long to fit
@@ -1647,6 +1693,29 @@ mod tests {
         assert_eq!(format_passage_title([v(3, 16), v(3, 17), v(3, 18), v(3, 20)]), "Йоан 3:16-18, 20");
         assert_eq!(format_passage_title([v(3, 36), v(4, 1), v(4, 2)]), "Йоан 3:36; 4:1-2");
         assert_eq!(format_passage_title([v(3, 16)]), "Йоан 3:16");
+    }
+
+    #[test]
+    fn continuous_fills_each_slide_and_lists_its_verses() {
+        // Continuous fills word by word: the last slide holds what is left, however little.
+        let words = ["aaaa", "bbbb", "cccc", "dddd", "eeee", "ff"];
+        assert_eq!(fill_ranges(&words, |t| t.chars().count() <= 24), vec![(0, 5), (5, 6)]);
+        assert_eq!(verse_list(&[13, 14, 16]), "13-14, 16");
+        assert_eq!(verse_list(&[9]), "9");
+        // The verses of a slide that runs on from 14 into 16 (15 is not in the passage).
+        let m = BibleVerseRef {
+            bible_id: "b".into(),
+            bible_name: "B".into(),
+            book_id: 1,
+            book_name: "Битие".into(),
+            chapter: 19,
+            verse: 16,
+            start_verse: Some(14),
+            second_bible_id: None,
+        };
+        assert_eq!(slide_verses(&m, "шегува. {su}16{/su}\u{00A0}Но той се бавеше"), vec![14, 16]);
+        // Without verse numbers: first to last.
+        assert_eq!(slide_verses(&m, "plain"), vec![14, 15, 16]);
     }
 
     #[test]
