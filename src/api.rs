@@ -179,7 +179,59 @@ async fn ws_handler(
     let is_display = q.role.as_deref() == Some("display");
     // Set by the guard (src/auth_api.rs), which already refused devices without access.
     let access = access.map(|a| a.0).unwrap_or(crate::auth::Access::Local);
-    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access))
+    let notes = NotesFor::of(&access, q.role.as_deref());
+    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access, notes))
+}
+
+/// Which team notes a WebSocket gets. They are for the band and the operators, not for the
+/// congregation: the projector and OBS (drawn for everybody) get none, the stage and chord
+/// screens only the live item's (what they show), consoles and phones all of them.
+///
+/// The role is whatever the page asked for, so the rule also looks at who is asking: a screen
+/// opened without logging in (`Viewer`) never gets more than the live notes, whatever role it
+/// names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotesFor {
+    None,
+    Live,
+    All,
+}
+
+impl NotesFor {
+    pub(crate) fn of(access: &crate::auth::Access, role: Option<&str>) -> Self {
+        use crate::auth::Access;
+        let wanted = match role {
+            Some("display" | "obs") => NotesFor::None,
+            Some("stage" | "chords") => NotesFor::Live,
+            _ => NotesFor::All,
+        };
+        let most = match access {
+            Access::Local | Access::Open | Access::Device(_) => NotesFor::All,
+            Access::Viewer => NotesFor::Live,
+            Access::None => NotesFor::None,
+        };
+        match (wanted, most) {
+            (NotesFor::None, _) | (_, NotesFor::None) => NotesFor::None,
+            (NotesFor::Live, _) | (_, NotesFor::Live) => NotesFor::Live,
+            _ => NotesFor::All,
+        }
+    }
+
+    pub(crate) fn apply(self, snap: &mut AppSnapshot) {
+        match self {
+            NotesFor::All => {}
+            NotesFor::Live => {
+                snap.team_notes.preview.clear();
+                snap.team_notes.service.clear();
+            }
+            NotesFor::None => snap.team_notes = TeamNotes::default(),
+        }
+    }
+}
+
+fn snapshot_json(mut snap: AppSnapshot, notes: NotesFor) -> serde_json::Result<String> {
+    notes.apply(&mut snap);
+    serde_json::to_string(&snap)
 }
 
 /// Counts a connected projector window for as long as its socket lives.
@@ -193,7 +245,7 @@ impl Drop for DisplayGuard {
 /// The WebSocket only sends state snapshots out: it never takes commands (everything that changes
 /// something is a REST route behind the guard), so a read-only screen's socket can't control
 /// anything. It closes when its device loses access (removed, password set, viewing switched off).
-async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access) {
+async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access, notes: NotesFor) {
     let _display_guard = is_display.then(|| {
         state.display_clients.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         DisplayGuard(Arc::clone(&state))
@@ -202,7 +254,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
     let mut rx = state.subscribe();
 
     // Immediately send current full snapshot on connect/reconnect (<100ms resync)
-    if let Ok(json) = serde_json::to_string(&state.snapshot()) {
+    if let Ok(json) = snapshot_json(state.snapshot(), notes) {
         if sender.send(Message::Text(json.into())).await.is_err() {
             return;
         }
@@ -212,7 +264,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
         loop {
             match rx.recv().await {
                 Ok(snap) => {
-                    if let Ok(json) = serde_json::to_string(&snap) {
+                    if let Ok(json) = snapshot_json(snap, notes) {
                         if sender.send(Message::Text(json.into())).await.is_err() {
                             break;
                         }
