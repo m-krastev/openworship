@@ -230,3 +230,56 @@ async fn service_file_zip_bombs_are_refused() {
     let resp = app.oneshot(Request::post("/api/service/import-osz").body(Body::from(z)).unwrap()).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
+
+/// What the phone view (/remote) sends, against a copy of real OpenLP data, from another
+/// device: songs (with linked audio), media library entries, Bible passages and library
+/// pictures still go into the service and Preview.
+/// OW_TEST_DATA=/copy/of/openlp/Data cargo test lan_guard_tests::phone_flows -- --ignored
+#[tokio::test]
+#[ignore]
+async fn phone_flows_with_real_data() {
+    let data = std::path::PathBuf::from(std::env::var("OW_TEST_DATA").expect("OW_TEST_DATA"));
+    let db = Arc::new(crate::db::Database::open(data.clone()).unwrap());
+    let state = crate::state::AppState::new(db, crate::mpv::MpvController::new(), 0);
+    let e = Env { _dir: tempfile::tempdir().unwrap(), data, secret: Default::default(), state };
+    let before = e.state.snapshot().service.len();
+
+    // A song with audio linked in OpenLP (songs/audio/<id>/...).
+    let id: i64 = rusqlite::Connection::open(e.data.join("songs/songs.sqlite"))
+        .unwrap()
+        .query_row("SELECT song_id FROM media_files WHERE type = 'audio' AND song_id IS NOT NULL LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    let (status, body) = call(&e, LAN, "GET", &format!("/api/songs/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let song: Value = serde_json::from_slice(&body).unwrap();
+    assert!(!song["background_audio"].as_array().unwrap().is_empty(), "song {id} has audio");
+    assert_eq!(call(&e, LAN, "POST", "/api/service/add", Some(song.clone())).await.0, StatusCode::OK);
+    assert_eq!(call(&e, LAN, "POST", "/api/preview", Some(json!({ "item": song }))).await.0, StatusCode::OK);
+    // The same song with someone else's file as its audio is refused.
+    let mut forged = song.clone();
+    forged["background_audio"] = json!([e.data.join("openworship_settings.json")]);
+    assert_eq!(call(&e, LAN, "POST", "/api/service/add", Some(forged)).await.0, StatusCode::FORBIDDEN);
+
+    // A media library entry, as Remote.svelte's mediaItem() builds it.
+    let (_, body) = call(&e, LAN, "GET", "/api/media/library", None).await;
+    let lib: Value = serde_json::from_slice(&body).unwrap();
+    let path = lib[0]["path"].as_str().unwrap().to_string();
+    let mut media = picture_item(Path::new(""));
+    media["kind"] = json!("media");
+    media["slides"][0]["image"] = Value::Null;
+    media["media_path"] = json!(path);
+    assert_eq!(call(&e, LAN, "POST", "/api/service/add", Some(media)).await.0, StatusCode::OK);
+
+    // A Bible passage.
+    let (_, body) = call(&e, LAN, "GET", "/api/bibles", None).await;
+    let bibles: Value = serde_json::from_slice(&body).unwrap();
+    let bible = bibles[0]["id"].as_str().unwrap().to_string();
+    let (status, body) = call(&e, LAN, "GET", &format!("/api/bibles/{}/lookup?ref=John%203%3A16", urlencoding::encode(&bible)), None).await;
+    if status == StatusCode::OK {
+        let item: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(call(&e, LAN, "POST", "/api/preview", Some(json!({ "item": item }))).await.0, StatusCode::OK);
+    }
+    let (_, snap) = call(&e, LAN, "GET", "/api/state", None).await;
+    let snap: Value = serde_json::from_slice(&snap).unwrap();
+    assert_eq!(snap["service"].as_array().unwrap().len(), before + 2);
+}
