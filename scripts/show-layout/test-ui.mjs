@@ -152,9 +152,8 @@ try {
   );
   check('a click in the Show grid puts that item and slide live (/api/state)', true, `row ${songRow}, slide 1`);
   await page.waitForSelector(`.show-block[data-row="${songRow}"].live-block .sg-card.selected[data-idx="1"]`);
-  check('the live card is outlined', true);
-  const outline = await page.locator(`.show-block[data-row="${songRow}"] .sg-card.selected`).evaluate((el) => getComputedStyle(el).outlineStyle);
-  check('the live outline is drawn', outline === 'solid', outline);
+  const dot = await page.locator(`.show-block[data-row="${songRow}"] .sg-card.selected`).evaluate((el) => getComputedStyle(el, '::after').backgroundColor);
+  check('the live card has the red live dot', /^rgb\(239, 68, 68/.test(dot), dot);
 
   // A second click in the same item only steps the live slide.
   const card3 = page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="3"]`);

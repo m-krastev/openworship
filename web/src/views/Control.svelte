@@ -1790,6 +1790,7 @@
       <div class="deck-head live-head">
         <div class="row-gap deck-title">
           <Icon path={icons.mdiMonitor} size={15} />
+          {#if live?.item}<span class="live-dot" title={t('live')}></span>{/if}
           <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
         </div>
         <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
@@ -2904,6 +2905,7 @@
       <div class="deck-head live-head">
         <div class="row-gap deck-title">
           <Icon path={icons.mdiMonitor} size={15} />
+          {#if live?.item}<span class="live-dot" title={t('live')}></span>{/if}
           <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
         </div>
       </div>
@@ -4160,9 +4162,6 @@
     background: #000;
   }
 
-  .live-monitor {
-    border-color: rgba(239, 68, 68, 0.55);
-  }
 
   .theme-chip {
     font-size: 0.72rem;
@@ -4383,8 +4382,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .live-panel {
-    border-color: rgba(239, 68, 68, 0.45);
+  /* Live is marked by a red dot by its title, not a red frame round the panel. */
+  .live-dot {
+    width: 9px;
+    height: 9px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--live);
   }
 
   .pills-bar {
@@ -5051,9 +5055,9 @@
     border-bottom: 1px solid var(--border);
     font-size: 0.86rem;
   }
+  /* The live item: a faint tint and the LIVE badge, no outline. */
   .show-block.live-block .show-item-head {
-    background: rgba(239, 68, 68, 0.14);
-    box-shadow: inset 0 0 0 1px var(--live);
+    background: rgba(239, 68, 68, 0.1);
   }
   .show-item-title {
     min-width: 0;
@@ -5075,10 +5079,21 @@
   .show-scroll :global(.sg-card) {
     scroll-margin-block: 48px;
   }
-  /* The live slide: a red outline (the console's live colour) as well as the grid's own blue. */
+  /* The live slide: the grid's own blue plus a red live dot in its corner. */
   .show-scroll :global(.sg-card.selected) {
-    outline: 3px solid var(--live);
-    outline-offset: 1px;
+    position: relative;
+  }
+  .show-scroll :global(.sg-card.selected)::after {
+    content: '';
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--live);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
   }
   .show-empty {
     padding: 32px 18px;

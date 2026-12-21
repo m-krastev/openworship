@@ -543,7 +543,7 @@
     color: #94a3b8;
   }
   .sm-count.zero {
-    color: #64748b;
+    color: #94a3b8;
     font-style: italic;
   }
   .sm-empty,

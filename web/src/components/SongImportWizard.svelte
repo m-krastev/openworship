@@ -463,7 +463,7 @@
     margin: 0 auto 0 8px;
     padding: 0;
     font-size: 0.74rem;
-    color: #64748b;
+    color: #94a3b8;
   }
   .wz-steps li {
     padding: 3px 8px;
@@ -530,7 +530,7 @@
   .format-ext {
     margin-left: auto;
     font-size: 0.72rem;
-    color: #64748b;
+    color: #94a3b8;
     font-family: monospace;
     text-align: right;
   }
@@ -583,7 +583,7 @@
   }
   .empty,
   .center {
-    color: #64748b;
+    color: #94a3b8;
     font-size: 0.84rem;
     margin: 0;
   }
@@ -686,7 +686,7 @@
   }
   .pv-count {
     font-size: 0.7rem;
-    color: #64748b;
+    color: #94a3b8;
   }
   .pv-detail {
     padding: 10px;
@@ -707,7 +707,7 @@
     margin: 8px 0;
   }
   .meta-list dt {
-    color: #64748b;
+    color: #94a3b8;
   }
   .meta-list dd {
     margin: 0;

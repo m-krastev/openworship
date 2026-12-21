@@ -34,6 +34,13 @@
   let liveInService = $derived(activeService != null && !!liveItem && service[activeService]?.id === liveItem.id);
 
   let tab = $state(sessionStorage.getItem('ow-remote-tab') || 'live');
+  // Per phone: the slide list alone leaves more room on a small screen.
+  let showPreview = $state(localStorage.getItem('ow.remote.preview') !== 'off');
+  function togglePreview() {
+    showPreview = !showPreview;
+    if (showPreview) localStorage.removeItem('ow.remote.preview');
+    else localStorage.setItem('ow.remote.preview', 'off');
+  }
   $effect(() => sessionStorage.setItem('ow-remote-tab', tab));
   let searchKind = $state(sessionStorage.getItem('ow-remote-search') || 'songs');
   $effect(() => sessionStorage.setItem('ow-remote-search', searchKind));
@@ -275,20 +282,23 @@
     {#if mask !== 'normal'}
       <span class="badge">{mask === 'black' ? t('remote_black') : mask === 'theme' ? t('remote_theme') : t('remote_desktop')}</span>
     {/if}
+    {#if liveItem}
+      <span class="position">{liveSlide?.tag ?? ''} · {liveIdx + 1}/{slideCount}{liveInService ? ` · ${t('remote_item_n').replace('{n}', String(activeService + 1)).replace('{total}', String(service.length))}` : ''}</span>
+    {/if}
+    {#if tab === 'live'}
+      <button class="hdr-btn" aria-pressed={showPreview} aria-label={showPreview ? t('remote_preview_hide') : t('remote_preview_show')} title={showPreview ? t('remote_preview_hide') : t('remote_preview_show')} onclick={togglePreview}>
+        <Icon path={showPreview ? icons.mdiImageOutline : icons.mdiImageOffOutline} size={20} />
+      </button>
+    {/if}
   </header>
-
-  <nav class="tabs">
-    <button class:on={tab === 'live'} onclick={() => (tab = 'live')}><Icon path={icons.mdiMonitor} size={18} /><span>{t('remote_tab_live')}</span></button>
-    <button class:on={tab === 'service'} onclick={() => (tab = 'service')}><Icon path={icons.mdiPlaylistPlay} size={18} /><span>{t('remote_tab_service')}</span></button>
-    <button class:on={tab === 'search'} onclick={() => (tab = 'search')}><Icon path={icons.mdiMagnify} size={18} /><span>{t('remote_tab_search')}</span></button>
-    <button class:on={tab === 'alerts'} onclick={() => (tab = 'alerts')}><Icon path={icons.mdiBullhornOutline} size={18} /><span>{t('remote_tab_alerts')}</span></button>
-  </nav>
 
   <main>
     {#if tab === 'live'}
-      <div class="preview">
-        <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
-      </div>
+      {#if showPreview}
+        <div class="preview">
+          <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
+        </div>
+      {/if}
       {#if liveItem}
         <div class="slides" bind:this={slideListEl}>
           {#each liveItem.slides as sl, i (sl.id + i)}
@@ -501,10 +511,14 @@
         <button class="ctl" aria-label={t('remote_last')} title={t('remote_last')} disabled={!liveItem || liveIdx >= slideCount - 1} onclick={last}><Icon path={icons.mdiPageLast} size={24} /></button>
         <button class="ctl" aria-label={t('remote_next_item')} title={t('remote_next_item')} disabled={!canNextItem} onclick={() => serviceStep(1)}><Icon path={icons.mdiSkipNext} size={24} /></button>
       </div>
-      {#if liveItem}
-        <div class="position">{liveSlide?.tag ?? ''} · {liveIdx + 1}/{slideCount}{liveInService ? ` · ${t('remote_item_n').replace('{n}', String(activeService + 1)).replace('{total}', String(service.length))}` : ''}</div>
-      {/if}
     </div>
+
+  <nav class="tabs" aria-label={t('remote_tabs')}>
+    <button class:on={tab === 'live'} aria-current={tab === 'live' ? 'page' : undefined} onclick={() => (tab = 'live')}><Icon path={icons.mdiMonitor} size={22} /><span>{t('remote_tab_live')}</span></button>
+    <button class:on={tab === 'service'} aria-current={tab === 'service' ? 'page' : undefined} onclick={() => (tab = 'service')}><Icon path={icons.mdiPlaylistPlay} size={22} /><span>{t('remote_tab_service')}</span></button>
+    <button class:on={tab === 'search'} aria-current={tab === 'search' ? 'page' : undefined} onclick={() => (tab = 'search')}><Icon path={icons.mdiMagnify} size={22} /><span>{t('remote_tab_search')}</span></button>
+    <button class:on={tab === 'alerts'} aria-current={tab === 'alerts' ? 'page' : undefined} onclick={() => (tab = 'alerts')}><Icon path={icons.mdiBullhornOutline} size={22} /><span>{t('remote_tab_alerts')}</span></button>
+  </nav>
   {/if}
 
 
@@ -842,7 +856,7 @@
     margin: 0;
   }
   .controls {
-    padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+    padding: 8px 10px;
     border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -912,31 +926,48 @@
     color: #fff;
   }
   .position {
-    text-align: center;
-    font-size: 12px;
+    flex-shrink: 0;
+    font-size: 13px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .hdr-btn {
+    flex-shrink: 0;
+    width: 36px;
+    height: 32px;
+    margin: -4px -6px -4px 0;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
     color: var(--muted);
   }
+  .hdr-btn[aria-pressed='false'] {
+    color: var(--accent);
+  }
+  /* At the bottom, in thumb reach, like a phone app's tab bar. */
   .tabs {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    border-bottom: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border);
     background: var(--panel);
   }
   .tabs button {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    height: 42px;
+    gap: 2px;
+    height: 52px;
     background: transparent;
     border: none;
-    border-bottom: 2px solid transparent;
     color: var(--muted);
-    font-size: 13px;
+    font-size: 11px;
   }
   .tabs button.on {
     color: var(--accent);
-    border-bottom-color: var(--accent);
   }
   .toast {
     position: fixed;

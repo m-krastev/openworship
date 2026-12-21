@@ -396,7 +396,7 @@
   .sc-reset {
     background: transparent;
     border: none;
-    color: #64748b;
+    color: #94a3b8;
     padding: 2px 4px;
     font-size: 0.95rem;
     line-height: 1;

@@ -1,10 +1,11 @@
 :root {
-  --bg: #161618;
-  --panel: #1e1e21;
-  --panel-2: #26262b;
-  --border: #34343c;
+  --bg: #121214;
+  --panel: #1d1d21;
+  --panel-2: #2a2a30;
+  /* Borders and secondary text are set for a dim room and a TN laptop panel viewed off-axis. */
+  --border: #45454f;
   --text: #f4f4f5;
-  --muted: #a1a1aa;
+  --muted: #b9b9c3;
   --accent: #3b82f6;
   --accent-2: #60a5fa;
   --live: #ef4444;
@@ -14,7 +15,11 @@
   --chorus: #d97706;
   --bridge: #7c3aed;
   --other: #52525b;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* The system UI font: Segoe UI on Windows, San Francisco on a Mac. Nothing to download. */
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The page is lang="bg": without this, Chrome draws Bulgarian letter shapes (д, и, т like g, u, m),
+     which Windows and OpenLP don't show. Keep the shapes the church already sees. */
+  font-feature-settings: "locl" 0;
 }
 
 * {
