@@ -2,12 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LAYOUTS,
+  SPLITS,
+  clampSplit,
   itemThemeName,
   keepEqual,
   liveServiceIndex,
   loadLayout,
+  loadSplit,
   nextSlide,
   saveLayout,
+  saveSplit,
   sectionButtons,
   sectionKeyAt,
   showBlockHeight,
@@ -196,4 +200,28 @@ test('keepEqual gives new objects only where something changed', () => {
   const ry = keepEqual(x, y);
   assert.equal(ry[0].id, 'b');
   assert.notEqual(ry, x);
+});
+
+test('Show splits: defaults, clamped, remembered per device', () => {
+  const st = memoryStorage();
+  assert.equal(loadSplit('library', st), SPLITS.library);
+  assert.equal(loadSplit('preview', st), SPLITS.preview);
+  saveSplit('library', 0.3, st);
+  assert.equal(loadSplit('library', st), 0.3);
+  assert.equal(loadSplit('preview', st), SPLITS.preview);
+  // Neither pane can be dragged away.
+  saveSplit('preview', 0.99, st);
+  assert.equal(loadSplit('preview', st), 0.8);
+  saveSplit('library', -1, st);
+  assert.equal(loadSplit('library', st), 0.2);
+  // Junk in storage, an unknown split, storage that throws: the default.
+  st.setItem('ow_show_split_library', 'abc');
+  assert.equal(loadSplit('library', st), SPLITS.library);
+  saveSplit('nope', 0.5, st);
+  assert.equal(st.m.has('ow_show_split_nope'), false);
+  const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+  assert.equal(loadSplit('preview', broken), SPLITS.preview);
+  assert.doesNotThrow(() => saveSplit('preview', 0.5, broken));
+  assert.equal(clampSplit('x'), null);
+  assert.equal(clampSplit(0.4567), 0.457);
 });
