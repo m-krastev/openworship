@@ -3,6 +3,7 @@
   import { renderOpenLpTags } from '../lib/formatTags.js';
   import { pictureUrl } from '../lib/api.js';
   import { cssUrl } from '../lib/cssUrl.js';
+  import ItemLayer from './ItemLayer.svelte';
 
   let {
     slide = null,
@@ -19,7 +20,14 @@
     /** OpenLP alert look: { location: top|middle|bottom, background, color, size } */
     alertStyle = null,
     /** Colour around a picture slide that doesn't fill the screen (OpenLP Images setting). */
-    imageBackground = '#000000'
+    imageBackground = '#000000',
+    /** Items on this slide (src/overlays.rs): { items, since } (since: server ms, or null). */
+    slideItems = null,
+    /** Overlays that are on: [{ id, items, since_ms, hide_when_done }]. They stay up when the
+        text is cleared or blanked to the theme; Black (and Desktop on the projector) covers them. */
+    overlays = null,
+    /** Server clock minus this page's clock (ms). */
+    clockOffset = 0
   } = $props();
 
   let alertCss = $derived.by(() => {
@@ -349,6 +357,10 @@
       {#if showFooter}
         <div class="footer-box" style={footerBoxStyle}>{slide.footer}</div>
       {/if}
+      <!-- Items placed on this slide (they belong to its text: hidden with it) -->
+      {#if slideItems?.items?.length}
+        <ItemLayer items={slideItems.items} since={slideItems.since} offset={clockOffset} {scale} z={2} />
+      {/if}
     {/if}
 
     <!-- Layer 3: Props -->
@@ -365,6 +377,13 @@
       {#if propsLayer?.alert_text}
         <div class="prop-alert" style={alertCss}>{propsLayer.alert_text}</div>
       {/if}
+    {/if}
+
+    <!-- Overlays: above the slide and its props, below alerts; under the black mask. -->
+    {#if overlays?.length}
+      {#each overlays as ov (ov.id)}
+        <ItemLayer items={ov.items} since={ov.since_ms} offset={clockOffset} {scale} hideWhenDone={ov.hide_when_done} z={3} />
+      {/each}
     {/if}
 
     <!-- Layer 4: Black / Desktop Mask -->
