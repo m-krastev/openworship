@@ -62,6 +62,8 @@ struct LocalSong {
     books: Vec<(String, String)>,
     /// Folded titles to compare with: title (number and `en_` removed), alternate title, first line.
     keys: Vec<String>,
+    /// `bigram_mask` of each key, for a quick "can't be similar" test.
+    masks: Vec<u128>,
     /// Leading number of the title, used only when the song has no songbook entry.
     title_number: Option<String>,
     ccli: String,
@@ -79,7 +81,7 @@ pub struct LibraryIndex {
 
 impl LibraryIndex {
     /// Reads `songs_meta` / `songs_books_idx` of the in-memory search index.
-    pub fn load(fts: &Connection, with_lyrics: bool) -> rusqlite::Result<Self> {
+    pub fn load(fts: &Connection) -> rusqlite::Result<Self> {
         let mut books: HashMap<i64, Vec<(String, String)>> = HashMap::new();
         {
             let mut st = fts.prepare("SELECT song_id, book_name, entry FROM songs_books_idx ORDER BY rowid")?;
@@ -88,12 +90,8 @@ impl LibraryIndex {
                 books.entry(id).or_default().push((name, entry));
             }
         }
-        let sql = if with_lyrics {
-            "SELECT song_id, title, COALESCE(alternate_title, ''), snippet, ccli, lyrics_lc FROM songs_meta ORDER BY song_id"
-        } else {
-            "SELECT song_id, title, COALESCE(alternate_title, ''), snippet, ccli, '' FROM songs_meta ORDER BY song_id"
-        };
-        let mut st = fts.prepare(sql)?;
+        // With the lyrics: their first lines are titles too.
+        let mut st = fts.prepare("SELECT song_id, title, COALESCE(alternate_title, ''), snippet, ccli, lyrics_lc FROM songs_meta ORDER BY song_id")?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
@@ -145,7 +143,9 @@ impl LibraryIndex {
         let folded_title = fold_homoglyphs(&q.title);
         let (number, rest) = split_leading_number(&folded_title);
         let number = number.and_then(|n| normalize_number(&n));
-        let key = fold_title(&rest);
+        // "Честит тоз ден (П)": a short note in brackets at the end isn't part of the title.
+        let key = fold_title(strip_short_suffix(&rest));
+        let key_mask = bigram_mask(&key);
         let ccli = q.ccli.as_deref().map(str::trim).filter(|c| !c.is_empty() && *c != "0").map(str::to_string);
         let q_words = if q.lyrics.trim().is_empty() { HashMap::new() } else { word_bag(&q.lyrics) };
 
@@ -170,12 +170,25 @@ impl LibraryIndex {
             let tsim = if key.is_empty() {
                 0.0
             } else if by_number || same_ccli {
-                s.keys.iter().map(|k| title_similarity(&key, k)).fold(0.0, f32::max)
+                let t = s.keys.iter().map(|k| title_similarity(&key, k)).fold(0.0, f32::max);
+                // Titled by a line further in (often the refrain): the words are in the song.
+                // One word ("619. Благодаря (П)"): the song starts with it.
+                let in_song = if key.contains(' ') {
+                    key.len() >= 8 && fold_title(&s.lyrics_lc).contains(key.as_str())
+                } else {
+                    key.len() >= 5 && s.keys.iter().any(|k| k.strip_prefix(key.as_str()).is_some_and(|r| r.starts_with(' ')))
+                };
+                if t < 0.6 && in_song {
+                    0.9
+                } else {
+                    t
+                }
             } else {
                 s.keys
                     .iter()
-                    .filter(|k| length_ratio(&key, k) >= 0.5)
-                    .map(|k| title_similarity(&key, k))
+                    .zip(&s.masks)
+                    .filter(|(k, m)| may_be_similar(key_mask, **m) && length_ratio(&key, k) >= 0.5)
+                    .map(|(k, _)| title_similarity(&key, k))
                     .fold(0.0, f32::max)
             };
             let mut reasons = Vec::new();
@@ -194,6 +207,11 @@ impl LibraryIndex {
                 }
             } else if tsim >= 0.75 {
                 score = score.max(0.85 * tsim);
+                // Planning Center names a number this song doesn't have in any of its books:
+                // the same title, quite possibly another song ("321. Осанна (П)" vs Песни 45).
+                if number.is_some() && !s.books.is_empty() && !same_ccli {
+                    score -= 0.15;
+                }
                 reasons.push("title");
             }
             if score == 0.0 && !number_only && q_words.is_empty() {
@@ -289,23 +307,39 @@ impl LocalSong {
         let folded = fold_homoglyphs(bare);
         let (title_number, rest) = split_leading_number(&folded);
         let mut keys = Vec::new();
-        for k in [fold_title(&rest), fold_title(&split_leading_number(&fold_homoglyphs(alt)).1), first_line_key(snippet)] {
+        // Songs titled by slug start with a title slide; the next line is how the song begins.
+        let mut lines = lyrics_lc.lines().map(str::trim).filter(|l| !l.is_empty()).take(2).map(first_line_key);
+        let (line1, line2) = (lines.next().unwrap_or_else(|| first_line_key(snippet)), lines.next().unwrap_or_default());
+        for k in [fold_title(&rest), fold_title(&split_leading_number(&fold_homoglyphs(alt)).1), line1, line2] {
             if !k.is_empty() && !keys.contains(&k) {
                 keys.push(k);
             }
         }
         let bilingual = bilingual_title || books.iter().any(|(b, _)| is_bilingual_book(b));
+        let masks = keys.iter().map(|k| bigram_mask(k)).collect();
         Self {
             id,
             title,
             books,
             keys,
+            masks,
             title_number: title_number.and_then(|n| normalize_number(&n)),
             ccli: ccli.trim().to_string(),
             bilingual,
             lyrics_lc,
         }
     }
+}
+
+/// "Милост Божия (П)" -> "Милост Божия"; longer brackets ("(БИМ, БАМ, БИМ)") stay.
+fn strip_short_suffix(title: &str) -> &str {
+    let t = title.trim_end();
+    if let Some(open) = t.rfind('(') {
+        if t.ends_with(')') && t[open + 1..t.len() - 1].chars().count() <= 3 && open > 0 {
+            return t[..open].trim_end();
+        }
+    }
+    t
 }
 
 fn is_bilingual_book(name: &str) -> bool {
@@ -453,7 +487,8 @@ fn translit(c: char) -> Option<&'static str> {
 pub fn fold_title(s: &str) -> String {
     let lower = s.to_lowercase();
     let mut latin = String::with_capacity(lower.len() + 8);
-    for c in lower.chars() {
+    // Apostrophes go, as in OpenLP's clean_string ("обещан`я").
+    for c in lower.chars().filter(|c| !matches!(c, '\'' | '`' | '’' | 'ʻ' | '′')) {
         match translit(c) {
             Some(t) => latin.push_str(t),
             None => latin.push(c),
@@ -482,25 +517,39 @@ pub fn fold_title(s: &str) -> String {
     out.trim_end().to_string()
 }
 
+/// The letter pairs of a folded title, hashed into 128 bits.
+fn bigram_mask(s: &str) -> u128 {
+    let b = s.as_bytes();
+    let mut m = 0u128;
+    for w in b.windows(2) {
+        let h = (w[0] as u32).wrapping_mul(131).wrapping_add(w[1] as u32);
+        m |= 1u128 << (h % 127);
+    }
+    m
+}
+
+/// Titles that share fewer than a third of their letter pairs are never 0.75 alike: skip the
+/// edit distance for them (most of the library, for any one title).
+fn may_be_similar(a: u128, b: u128) -> bool {
+    let small = a.count_ones().min(b.count_ones());
+    small == 0 || (a & b).count_ones() * 3 >= small
+}
+
 fn length_ratio(a: &str, b: &str) -> f32 {
     let (la, lb) = (a.chars().count() as f32, b.chars().count() as f32);
     if la == 0.0 || lb == 0.0 { 0.0 } else { la.min(lb) / la.max(lb) }
 }
 
-/// Edit distance where the letters slugs swap for "ъ"/"й"/"ь" (a, y, i) cost less.
-fn weighted_levenshtein(a: &[char], b: &[char]) -> f32 {
+/// Edit distance where the letters slugs swap for "ъ"/"й"/"ь" (a, y, i) cost less. Folded
+/// titles are almost always ASCII, so this works on bytes then (no allocation per character).
+fn weighted_levenshtein<T: Copy + PartialEq>(a: &[T], b: &[T], cheap: impl Fn(T, T) -> bool) -> f32 {
     let mut prev: Vec<f32> = (0..=b.len()).map(|j| j as f32).collect();
     let mut cur = vec![0.0f32; b.len() + 1];
     for i in 1..=a.len() {
         cur[0] = i as f32;
         for j in 1..=b.len() {
-            let sub = if a[i - 1] == b[j - 1] {
-                0.0
-            } else if matches!((a[i - 1], b[j - 1]), ('a', 'y') | ('y', 'a') | ('i', 'y') | ('y', 'i')) {
-                0.4
-            } else {
-                1.0
-            };
+            let (x, y) = (a[i - 1], b[j - 1]);
+            let sub = if x == y { 0.0 } else if cheap(x, y) { 0.4 } else { 1.0 };
             cur[j] = (prev[j - 1] + sub).min(prev[j] + 1.0).min(cur[j - 1] + 1.0);
         }
         std::mem::swap(&mut prev, &mut cur);
@@ -509,12 +558,22 @@ fn weighted_levenshtein(a: &[char], b: &[char]) -> f32 {
 }
 
 fn char_ratio(a: &str, b: &str) -> f32 {
+    if a.is_ascii() && b.is_ascii() {
+        let (x, y) = (a.as_bytes(), b.as_bytes());
+        let longest = x.len().max(y.len());
+        if longest == 0 {
+            return 0.0;
+        }
+        let cheap = |p: u8, q: u8| matches!((p, q), (b'a', b'y') | (b'y', b'a') | (b'i', b'y') | (b'y', b'i'));
+        return 1.0 - weighted_levenshtein(x, y, cheap) / longest as f32;
+    }
     let (ac, bc): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let longest = ac.len().max(bc.len());
     if longest == 0 {
         return 0.0;
     }
-    1.0 - weighted_levenshtein(&ac, &bc) / longest as f32
+    let cheap = |p: char, q: char| matches!((p, q), ('a', 'y') | ('y', 'a') | ('i', 'y') | ('y', 'i'));
+    1.0 - weighted_levenshtein(&ac, &bc, cheap) / longest as f32
 }
 
 /// 0..1 for two folded titles: edit-distance ratio, or (for a title that is a shortened form
@@ -526,17 +585,19 @@ pub fn title_similarity(a: &str, b: &str) -> f32 {
     if a == b {
         return 1.0;
     }
-    let ratio = char_ratio(a, b);
-    let (short, long) = if a.chars().count() <= b.chars().count() { (a, b) } else { (b, a) };
-    let short_words: Vec<&str> = short.split(' ').collect();
-    let long_words: Vec<&str> = long.split(' ').collect();
+    let lr = length_ratio(a, b);
+    // The ratio can't be above the length ratio: below 0.6 it can't count anyway.
+    let ratio = if lr >= 0.6 { char_ratio(a, b) } else { 0.0 };
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let mut contained = 0.0;
-    if short_words.len() >= 2
-        && short_words
-            .iter()
-            .all(|w| long_words.iter().any(|l| *l == *w || (w.chars().count() >= 4 && char_ratio(w, l) >= 0.75)))
-    {
-        contained = 0.6 + 0.3 * length_ratio(short, long);
+    if short.contains(' ') {
+        let long_words: Vec<&str> = long.split(' ').collect();
+        let all_in = short
+            .split(' ')
+            .all(|w| long_words.iter().any(|l| *l == w || (w.len() >= 4 && length_ratio(w, l) >= 0.6 && char_ratio(w, l) >= 0.75)));
+        if all_in {
+            contained = 0.6 + 0.3 * lr;
+        }
     }
     ratio.max(contained)
 }
@@ -605,7 +666,7 @@ mod tests {
             song(124, "185-spasitel-moshten-e-bog", &[("Песни", "185")], "СПАСИТЕЛ МОЩЕН Е БОГ", "СПАСИТЕЛ МОЩЕН Е БОГ\nОТ МИЛОСТ ВСЕКИ СЕ НУЖДАЕ, ОТ ЛЮБОВ НЕПРОМЕНИМА"),
             song(156, "211-az-sam-sazdaden", &[("Песни", "211")], "АЗ СЪМ СЪЗДАДЕН", "АЗ СЪМ СЪЗДАДЕН"),
             song(162, "215-shte-hvalq-svqtoto", &[("Песни", "215")], "ЩЕ ХВАЛЯ СВЯТОТО ТИ ИМЕ", "ЩЕ ХВАЛЯ СВЯТОТО ТИ ИМЕ"),
-            song(194, "248", &[("Песнарка", "248")], "1. [G]Милостта блещи от [C]горе,", "1. Милостта блещи от горе, От небесния престол"),
+            song(194, "248", &[("Песнарка", "248")], "1. [G]Милостта блещи от [C]горе,", "1. Милостта блещи от горе,\nОт небесния престол;\nБрате, запали свещта си,\nДай спасителни зари!"),
             song(332, "75-isus-naj-divno-ime", &[("Песни", "75")], "ИСУС – НАЙ-ДИВНО ИМЕ", "ИСУС – НАЙ-ДИВНО ИМЕ"),
             song(336, "79-mrazen-i-syden", &[("Песни", "79")], "МРАЗЕН И СЪДЕН", "МРАЗЕН И СЪДЕН\nМРАЗЕН И СЪДЕН /2 НЕСПРАВЕДЛИВО, /2 СТРАДАШЕ МНОГО"),
             song(348, "89-ot-nebeto-doyde", &[("Песни", "89")], "ОТ НЕБЕТО ДОЙДЕ", "ОТ НЕБЕТО ДОЙДЕ"),
@@ -662,6 +723,26 @@ mod tests {
     }
 
     #[test]
+    fn titled_by_the_refrain_in_the_other_book() {
+        // Planning Center's "(П)" songs are from Песнарка, titled by a line further into the song.
+        let mut lib = library();
+        let got = lib.suggest(&[q("248. Брате, запали свещта си (П)")], 3).remove(0);
+        assert_eq!(got.first().map(|c| (c.song_id, c.songbook.as_str(), c.strong)), Some((194, "Песнарка 248", true)), "{got:?}");
+        assert!(!got.iter().any(|c| c.song_id == 484));
+        let mut lib = LibraryIndex::from_songs(vec![
+            song(305, "619", &[("Песнарка", "619")], "1. [G]Благодаря, за тази [D]чудна сутрин,", "1. Благодаря, за тази чудна сутрин,"),
+            song(314, "667", &[("Песнарка", "667")], "[A]Вси обещан`я [E]докрай пребъдват,", "Вси обещан`я докрай пребъдват,"),
+            song(203, "3-dushata-mi-izdiga-teb.", &[("Песни", "3")], "ДУШАТА МИ ИЗДИГА ТЕБ", "ДУШАТА МИ ИЗДИГА ТЕБ"),
+        ]);
+        let got = lib.suggest(&[q("619. Благодаря (П)"), q("667. Вси обещания (П)"), q("3. ЦЯЛАТА ХВАЛА")], 3);
+        assert_eq!(got[0].first().map(|c| c.song_id), Some(305), "{got:?}");
+        assert_eq!(got[1].first().map(|c| c.song_id), Some(314), "{got:?}");
+        assert!(got[2].is_empty(), "the same number, another song: {got:?}");
+        assert_eq!(strip_short_suffix("Милост Божия (П)"), "Милост Божия");
+        assert_eq!(strip_short_suffix("РОЖДЕСТВО (БИМ, БАМ, БИМ)"), "РОЖДЕСТВО (БИМ, БАМ, БИМ)");
+    }
+
+    #[test]
     fn lyrics_confirm_and_find() {
         let mut lib = library();
         let lyrics = crate::xml::openlp_clean_string("МРАЗЕН И СЪДЕН 2 НЕСПРАВЕДЛИВО 2 СТРАДАШЕ МНОГО 2 НО ТОЙ ПРОСТИ");
@@ -681,6 +762,44 @@ mod tests {
         let got = lib.suggest(&[PcoQuery { title: "Something".into(), ccli: Some("123".into()), lyrics: String::new() }], 3).remove(0);
         assert_eq!(got[0].song_id, 5);
         assert_eq!(got[0].reasons, vec!["ccli"]);
+    }
+
+    /// The two real plans against a copy of the church's library, and how long it takes.
+    /// OW_TEST_DATA=/copy/of/openlp/Data cargo test --release real_library -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_library() {
+        let data = std::path::PathBuf::from(std::env::var("OW_TEST_DATA").expect("OW_TEST_DATA"));
+        let store = crate::db::songs::SongStore::open(&data.join("songs").join("songs.sqlite")).unwrap();
+        let want: [(&str, i64); 11] = [
+            ("248. ИЗГРЯВА ЗОРАТА", 484),
+            ("79.MРАЗЕН И СЪДЕН", 336),
+            ("185. СПАСИТЕЛ МОЩЕН Е БОГ", 124),
+            ("89. ОТ НЕБЕТО ДОЙДЕ", 348),
+            ("138.ГОСПОД ЦАРУВА", 67),
+            ("149. ИДВАМЕ ПРИ ТЕБЕ С ПЕСЕН", 79),
+            ("211. АЗ СЪМ СЪЗДАДЕН", 156),
+            ("100.  С ЛЮБОВ И СИЛА", 19),
+            ("75. ИСУС НАЙ-ДИВНО ИМЕ", 332),
+            ("250. ЙЕШУА", 483),
+            ("215.ЩЕ ХВАЛЯ СВЯТОТО ТИ ИМЕ", 162),
+        ];
+        let queries: Vec<PcoQuery> = want.iter().map(|(t, _)| q(t)).collect();
+        let started = std::time::Instant::now();
+        let got = store.suggest_pco_links(&queries, 4);
+        let took = started.elapsed();
+        for ((title, id), cands) in want.iter().zip(&got) {
+            println!("{title} -> {cands:?}");
+            assert_eq!(cands.first().map(|c| (c.song_id, c.strong)), Some((*id, true)), "{title}");
+        }
+        // A page of Planning Center's song list (25 titles).
+        let page: Vec<PcoQuery> = (0..25).map(|i| q(want[i % want.len()].0)).collect();
+        let started = std::time::Instant::now();
+        let _ = store.suggest_pco_links(&page, 4);
+        let page_took = started.elapsed();
+        let started = std::time::Instant::now();
+        let _ = store.suggest_pco_links(&page[..1], 4);
+        println!("11 titles: {took:?}; 25 titles: {page_took:?}; 1 title: {:?}", started.elapsed());
     }
 
     #[test]

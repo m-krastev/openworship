@@ -995,9 +995,8 @@ impl SongStore {
         if queries.is_empty() {
             return Vec::new();
         }
-        let with_lyrics = queries.iter().any(|q| !q.lyrics.trim().is_empty());
         let fts = self.fts.lock().unwrap();
-        let index = pco_match::LibraryIndex::load(&fts, with_lyrics);
+        let index = pco_match::LibraryIndex::load(&fts);
         drop(fts);
         match index {
             Ok(mut idx) => idx.suggest(queries, max),
