@@ -12,10 +12,12 @@
   let picking = $state(false);
   let query = $state('');
   let results = $state([]);
+  let resultsFor = null; // the query `results` are for
   let searching = $state(false);
   let pickerSeq = 0;
   let timer = null;
   let inputEl = $state(null);
+  let boxEl = $state(null);
 
   let st = $derived(linkState(song));
   let suggestions = $derived((song?.suggestions || []).filter((c) => c.song_id !== song?.link?.song_id || song?.link?.broken));
@@ -25,8 +27,9 @@
   $effect(() => {
     if (song?.id !== forId) {
       forId = song?.id || '';
-      picking = false;
+      closePicker();
       results = [];
+      resultsFor = null;
     }
   });
 
@@ -58,44 +61,68 @@
     const my = ++pickerSeq;
     const q = query.trim();
     searching = true;
+    let list = [];
     try {
       // A number alone is a songbook entry ("79" -> Песни 79, Песнарка 79).
       const mode = /^\d{1,4}$/.test(q) ? 'songbook' : 'all';
-      const list = await api.searchSongs(q, 20, mode);
-      if (my === pickerSeq) results = list;
+      list = await api.searchSongs(q, 20, mode);
     } catch {
-      if (my === pickerSeq) results = [];
-    } finally {
-      if (my === pickerSeq) searching = false;
+      list = [];
     }
+    if (my !== pickerSeq) return false;
+    results = list;
+    resultsFor = q;
+    searching = false;
+    return true;
+  }
+
+  // Enter links the first result of what is typed now: while the search for it is still to run
+  // (the 220 ms pause) or on its way, it waits for that search, never using the last query's list.
+  async function pickFirst() {
+    const q = query.trim();
+    if (resultsFor !== q && !(await search())) return;
+    if (picking && query.trim() === q && results[0]) pick(results[0].id);
+  }
+
+  function closePicker() {
+    picking = false;
+    clearTimeout(timer);
+    pickerSeq++;
+    searching = false;
   }
 
   function pick(songId) {
-    picking = false;
+    closePicker();
     onlink(songId);
   }
 
+  // Escape closes the picker from anywhere in it (the search field or a result row).
   function pickerKey(e) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      picking = false;
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (results[0]) pick(results[0].id);
-    }
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const wasInside = boxEl?.contains(document.activeElement);
+    closePicker();
+    // Keep the keyboard here: back on the button that opened the picker.
+    if (wasInside) setTimeout(() => boxEl?.querySelector('.acts .opener')?.focus(), 0);
+  }
+
+  function inputKey(e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    pickFirst();
   }
 </script>
 
-<div class="linkbox">
+<div class="linkbox" bind:this={boxEl}>
   {#if st === 'linked'}
     <div class="state linked" title={t('pcol_linked_hint')}>
       <Icon path={mdiLink} size={14} />
       <span class="what">{t('pcol_linked_to')} <strong>{songLabel(song.link)}</strong></span>
     </div>
     <div class="acts">
-      <button class="btn small" {disabled} onclick={openPicker}>{t('pcol_change')}</button>
+      <button class="btn small opener" {disabled} onclick={openPicker}>{t('pcol_change')}</button>
       <button class="btn small subtle" {disabled} onclick={onunlink}>{t('pcol_unlink')}</button>
     </div>
   {:else}
@@ -119,12 +146,13 @@
     {#if st === 'none'}<div class="muted">{t('pcol_not_linked')}</div>{/if}
     <div class="acts">
       {#if st === 'broken'}<button class="btn small subtle" {disabled} onclick={onunlink}>{t('pcol_unlink')}</button>{/if}
-      <button class="btn small" {disabled} onclick={openPicker}>{t('pcol_link_pick')}</button>
+      <button class="btn small opener" {disabled} onclick={openPicker}>{t('pcol_link_pick')}</button>
     </div>
   {/if}
 
   {#if picking}
-    <div class="picker">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="picker" onkeydown={pickerKey}>
       <div class="pick-search">
         <Icon path={mdiMagnify} size={14} />
         <input
@@ -134,9 +162,9 @@
           bind:value={query}
           placeholder={t('pcol_pick_placeholder')}
           oninput={onInput}
-          onkeydown={pickerKey}
+          onkeydown={inputKey}
         />
-        <button class="btn small subtle" onclick={() => (picking = false)}>{t('pcol_cancel')}</button>
+        <button class="btn small subtle" onclick={closePicker}>{t('pcol_cancel')}</button>
       </div>
       <div class="pick-list">
         {#if searching && results.length === 0}
