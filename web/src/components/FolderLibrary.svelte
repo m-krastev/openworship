@@ -15,7 +15,9 @@
     startDrag = () => {},
     endDrag = () => {},
     /** Optional block under the toolbar (e.g. PDF support status). */
-    header = null
+    header = null,
+    /** Adds one item to the service where the console's layout puts it (Show: after the live one). */
+    addToService = (item) => api.serviceAdd(item)
   } = $props();
 
   let tree = $state({ folders: [], items: [] });
@@ -149,7 +151,7 @@
       if (!items.length) return;
       if (where === 'preview') await api.setPreview(items[0], 0);
       else if (where === 'live') await api.setLive(items[0], 0);
-      else for (const it of items) await api.serviceAdd(it);
+      else for (const it of items) await addToService(it);
     } catch (e) {
       status = e.message;
     } finally {

@@ -801,9 +801,32 @@
     else await api.setPreview(item, 0);
   }
 
+  // What the library adds to the service. Classic appends, as OpenLP does. Show puts it right
+  // after the live service item (or the selected one when nothing from the service is live), so
+  // it comes up next; adding more while the same item is live places each after the one added
+  // before it, so they keep the order they were added in.
+  let showAddedAfter = null; // { anchor: id of the live/selected item, id: id of the last added }
+  async function addToService(item) {
+    const base = layout === 'show' ? (liveRow >= 0 ? liveRow : (selectedServiceIdx ?? -1)) : -1;
+    if (base < 0 || base >= service.length) {
+      showAddedAfter = null;
+      return api.serviceAdd(item);
+    }
+    const anchor = service[base].id;
+    let pos = base + 1;
+    if (showAddedAfter?.anchor === anchor) {
+      const at = service.findIndex((s) => s.id === showAddedAfter.id);
+      if (at >= pos) pos = at + 1;
+    }
+    const snap = pos >= service.length ? await api.serviceAdd(item) : await api.serviceInsert(pos, item);
+    const added = snap?.service?.[Math.min(pos, (snap?.service?.length ?? 1) - 1)];
+    showAddedAfter = added ? { anchor, id: added.id } : null;
+    return snap;
+  }
+
   async function addSongToService(id) {
     const item = await api.getSong(id);
-    await api.serviceAdd(item);
+    await addToService(item);
   }
 
   function openSongEditor(id = null) {
@@ -1066,7 +1089,7 @@
     const item = await buildItemFromBibleSelection(fallbackIdx);
     if (!item) return;
     if (mode === 'live') await api.setLive(item, 0);
-    else if (mode === 'service') await api.serviceAdd(item);
+    else if (mode === 'service') await addToService(item);
     else await api.setPreview(item, 0);
   }
 
@@ -1135,7 +1158,7 @@
     if (!selectedBible || !q) return;
     try {
       const item = await api.lookupBibleRef(selectedBible, q, secondBible);
-      await api.serviceAdd(item);
+      await addToService(item);
       bibleStatus = `${t('added')}: ${item.title}`;
     } catch {
       bibleStatus = t('bible_invalid_ref');
@@ -1218,7 +1241,7 @@
 
   async function addCustomToService(id) {
     const item = await api.getCustom(id);
-    await api.serviceAdd(item);
+    await addToService(item);
   }
 
   // Omni-search handlers
@@ -2409,12 +2432,12 @@
           {/each}
         </div>
       {:else if tab === 'images'}
-        <FolderLibrary kind="images" {t} {startDrag} {endDrag} />
+        <FolderLibrary kind="images" {t} {startDrag} {endDrag} {addToService} />
       {:else if tab === 'presentations'}
         {#snippet presHeader()}
           <PresentationSupport {t} />
         {/snippet}
-        <FolderLibrary kind="presentations" {t} {startDrag} {endDrag} header={presHeader} />
+        <FolderLibrary kind="presentations" {t} {startDrag} {endDrag} {addToService} header={presHeader} />
       {:else if tab === 'media'}
         <div class="panel-pad col-gap">
           <div class="hint" title={mpv?.path || ''}>
@@ -2478,7 +2501,7 @@
             <button class="btn" onclick={() => api.mpvSeek(10)}>+10s</button>
             <button class="btn" onclick={() => api.mpvFadeOut(1500)}>{t('media_fade_out')}</button>
             <button class="btn danger" onclick={() => api.mpvStop()}>■ {t('media_stop')}</button>
-            <button class="btn" disabled={!mpvPath.trim()} onclick={() => api.serviceAdd(mediaItem(mpvPath))}>+ {t('add_to_service')}</button>
+            <button class="btn" disabled={!mpvPath.trim()} onclick={() => addToService(mediaItem(mpvPath))}>+ {t('add_to_service')}</button>
           </div>
           <label class="col-gap">
             <span class="sub-label">{t('media_volume')}: {Math.round(mpv?.volume ?? 100)}%</span>
@@ -2646,7 +2669,7 @@
               class:pv-add={labelled}
               title={t('add_to_service')}
               aria-label={labelled ? t('add_to_service') : undefined}
-              onclick={() => api.serviceAdd(preview.item)}
+              onclick={() => addToService(preview.item)}
             >
               {#if labelled}
                 <span class="tb-icon"><Icon path={icons.mdiPlusCircleOutline} size={16} /></span>
