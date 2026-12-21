@@ -15,6 +15,7 @@
 // survives a reload; the jump bar stays one row on a narrow screen; no page errors.
 import { buildService } from './build-service.mjs';
 import { sectionButtons } from '../../web/src/lib/showLayout.js';
+import { tr } from '../../web/src/lib/i18n.js';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:4503';
 const PW = process.env.PW || '/private/tmp/claude-501/s/919150317624/scratchpad/pw/node_modules/playwright-core/index.mjs';
@@ -296,6 +297,24 @@ try {
       const s = await state();
       check(`Escape (${where}) closes the drawer`, (await page.locator('.show-drawer').count()) === 0);
       check(`Escape (${where}) with the drawer open leaves the projector alone`, s.layers.mask === 'normal', s.layers.mask);
+    }
+    // The Show grid's slide menu offers Quick edit for a song, with that slide's own text.
+    {
+      const lang = (await api('/api/settings')).language || 'en';
+      const label = tr(lang, 'quick_edit_slide');
+      await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="1"]`).click({ button: 'right' });
+      await page.waitForSelector('.ctx-menu');
+      const qe = page.locator('.ctx-menu button', { hasText: label });
+      check('Show grid: the slide menu of a song has Quick edit', (await qe.count()) === 1);
+      if (await qe.count()) {
+        await qe.click();
+        await page.waitForSelector('.modal textarea');
+        const want = (await state()).service[songRow].slides[1].raw_text;
+        const got = await page.locator('.modal textarea').inputValue();
+        check('Show grid: Quick edit opens on the right-clicked slide', got === want, `${JSON.stringify(got.slice(0, 30))} vs ${JSON.stringify(want.slice(0, 30))}`);
+        await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+        await page.waitForSelector('.modal textarea', { state: 'detached' });
+      }
     }
     // A slide menu open: Escape closes it and nothing else.
     await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="0"]`).click({ button: 'right' });

@@ -477,10 +477,11 @@
     const r = slideRefFor(item, idx);
     return !!r && slideItemKeys.has(slideRefKey(r));
   }
-  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (Preview songs), Edit layout
-      and the team note. */
+  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (songs in the Preview and
+      the Show grid), Edit layout and the team note. `where` is 'preview', 'live' or 'service' (a
+      Show grid item, with its row as serviceIndex). */
   function slideMenu(e, item, idx, where, theme, serviceIndex = null) {
-    if (!item || idx < 0) return;
+    if (!item || !(idx >= 0)) return;
     openContextMenu(e, 'slide', { item, idx, where, theme, serviceIndex, sl: item.slides?.[idx] });
   }
   // Team notes on slides (lib/slideNotes.js): shown here and on /stage, never on the projector.
@@ -1327,12 +1328,12 @@
   /** Right-click on a Preview slide (list row or grid card): the slide menu. */
   function previewSlideMenu(e, sl, idx) {
     if (!preview?.item) return;
-    slideMenu(e, preview.item, idx ?? preview.item.slides.indexOf(sl), 'preview', previewTheme);
+    slideMenu(e, preview.item, idx, 'preview', previewTheme);
   }
   /** Right-click on a Live slide (list row or grid card): the slide menu. */
   function liveSlideMenu(e, sl, idx) {
     if (!live?.item) return;
-    slideMenu(e, live.item, idx ?? live.item.slides.indexOf(sl), 'live', liveTheme);
+    slideMenu(e, live.item, idx, 'live', liveTheme);
   }
   function openSlideNote({ where, item, sl, idx, serviceIndex = null }) {
     if (!item) return;
@@ -2807,7 +2808,7 @@
               hint={t('show_slide_hint')}
               notes={liveNotes}
               onselect={(idx) => api.liveSelectSlide(idx)}
-              oncardmenu={(e, sl) => slideMenu(e, live.item, live.item.slides.indexOf(sl), 'live', liveTheme)}
+              oncardmenu={(e, sl, idx) => slideMenu(e, live.item, idx, 'live', liveTheme)}
               marked={(idx) => slideHasLayout(live.item, idx)}
               markHint={t('le_has_layout')}
             />
@@ -2856,7 +2857,7 @@
               emptyText="—"
               notes={notesAt(teamNotes, 'service', row)}
               onselect={(idx) => showSelect(row, idx)}
-              oncardmenu={(e, sl, idx) => slideMenu(e, item, idx ?? item.slides.indexOf(sl), 'service', showThemeFor(row), row)}
+              oncardmenu={(e, sl, idx) => slideMenu(e, item, idx, 'service', showThemeFor(row), row)}
               marked={(idx) => slideHasLayout(item, idx)}
               markHint={t('le_has_layout')}
             />
@@ -3338,7 +3339,9 @@
     {:else if ctxMenu.kind === 'slide'}
       {@const tg = ctxMenu.target}
       {@const sl = tg.item.slides?.[tg.idx]}
-      {#if tg.where === 'preview' && tg.item.kind === 'song' && tg.item.source_id && sl?.openlp_key}
+      <!-- Quick edit: a song's slide in the Preview or in the Show grid (a service item). Saving
+           updates that song wherever it is (Preview, Live, service), as from the Preview. -->
+      {#if (tg.where === 'preview' || tg.where === 'service') && tg.item.kind === 'song' && tg.item.source_id && sl?.openlp_key}
         <button onclick={() => { const { item } = tg; const slide = sl; ctxMenu = null; openQuickEdit(item, slide); }}>{t('quick_edit_slide')}…</button>
       {/if}
       <button
