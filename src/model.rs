@@ -778,6 +778,9 @@ pub struct AppSnapshot {
     pub all_caps: bool,
     pub settings: AppSettings,
     pub auto_loop: LoopState,
+    /// Overlays that are on, and the items of the live and Preview slides (src/overlays.rs).
+    #[serde(default)]
+    pub overlays: crate::overlays::OverlaySnapshot,
 }
 
 #[cfg(test)]

@@ -307,7 +307,10 @@ fn may_serve(state: &AppState, path: &str) -> bool {
     if !real.is_file() || !crate::pictures::is_picture(&real) {
         return false;
     }
-    in_our_folders(state, &real) || state.uses_picture(path) || state.db.images.contains_path(p)
+    in_our_folders(state, &real)
+        || state.uses_picture(path)
+        || state.overlays.uses_picture(path)
+        || state.db.images.contains_path(p)
 }
 
 /// Folders OpenWorship makes or copies files into itself (service files, scaled pictures,

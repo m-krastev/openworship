@@ -148,6 +148,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::api_pictures::routes())
         // Network access: login, pairing, devices (src/auth_api.rs)
         .merge(crate::auth_api::routes())
+        // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
+        // (src/overlays_api.rs)
+        .merge(crate::overlays_api::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
