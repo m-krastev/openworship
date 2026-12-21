@@ -1,0 +1,242 @@
+// Headless browser test of the console's Show layout and section jump bar.
+//
+//   node scripts/show-layout/test-ui.mjs [base]        (default http://127.0.0.1:4503)
+//
+// Needs a running server on a COPY of the church data, e.g.
+//   OPENWORSHIP_DISPLAY_BROWSER=/usr/bin/true ./target/release/openworship \
+//     --data-dir <copy> --port 4503 --host 127.0.0.1 --no-open
+// Playwright comes from PW (default: the scratchpad install); Chrome runs headless.
+// It replaces the server's service with ~25 real songs (build-service.mjs).
+//
+// Checks: switching layouts from the View menu; a click on a slide in the Show grid makes that
+// item and slide live (read back from /api/state); the grid follows the live slide; keyboard
+// stepping; the jump bar jumps and lights the live section (Show and Classic); Show / Black /
+// Theme / Clear are on screen and work; the library drawer adds to the service; the choice
+// survives a reload; the jump bar stays one row on a narrow screen; no page errors.
+import { buildService } from './build-service.mjs';
+import { sectionButtons } from '../../web/src/lib/showLayout.js';
+
+const BASE = process.argv[2] || 'http://127.0.0.1:4503';
+const PW = process.env.PW || '/private/tmp/claude-501/s/919150317624/scratchpad/pw/node_modules/playwright-core/index.mjs';
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const { chromium } = await import(PW);
+
+const results = [];
+let failed = 0;
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+
+const api = async (url, opts = {}) => {
+  const r = await fetch(BASE + url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  if (!r.ok) throw new Error(`${url}: ${r.status} ${await r.text()}`);
+  return r.json();
+};
+const state = () => api('/api/state');
+async function waitState(pred, what, timeout = 5000) {
+  const t0 = Date.now();
+  let st;
+  while (Date.now() - t0 < timeout) {
+    st = await state();
+    if (pred(st)) return st;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+const upper = (s) => String(s).replace(/[a-z]+/g, (m) => m.toUpperCase());
+const firstIndexOfTag = (item, tag) => item.slides.findIndex((s) => upper(s.tag) === upper(tag));
+
+// ---------------------------------------------------------------- setup
+const built = await buildService(BASE, 25, 250);
+console.log(`service: ${built.items} items, ${built.slides} slides`);
+await api('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode: 'normal' }) });
+let st = await state();
+// A row whose song has three or more sections, for the jump bar.
+const songRow = st.service.findIndex((it) => sectionButtons(it).length >= 3);
+check('the test service has a song with 3+ sections', songRow >= 0, `row ${songRow}`);
+const farRow = Math.min(st.service.length - 2, 20);
+
+const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+const page = await context.newPage();
+const pageErrors = [];
+page.on('pageerror', (e) => pageErrors.push(String(e)));
+page.on('console', (m) => {
+  if (m.type() === 'error') pageErrors.push(`console: ${m.text()}`);
+});
+
+async function dismissNotice() {
+  const notice = page.locator('.display-notice button').last();
+  if (await notice.isVisible().catch(() => false)) await notice.click();
+}
+async function chooseLayout(which) {
+  await page.locator('.menu-left .menu-item').nth(1).locator('.menu-trigger').click();
+  await page.locator(`.dropdown .layout-${which}`).click();
+}
+/** Is the element's box inside the box of `container` (or of the window)? */
+async function insideBox(sel, containerSel = null) {
+  return page.evaluate(
+    ([s, c]) => {
+      const el = document.querySelector(s);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      const b = c ? document.querySelector(c).getBoundingClientRect() : { top: 0, left: 0, bottom: innerHeight, right: innerWidth };
+      return r.width > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.left >= b.left - 1 && r.right <= b.right + 1;
+    },
+    [sel, containerSel]
+  );
+}
+
+try {
+  // ------------------------------------------------------------ Classic by default
+  await page.goto(`${BASE}/control`);
+  await page.waitForSelector('.workspace');
+  await dismissNotice();
+  check('Classic is the default layout', (await page.locator('.show-workspace').count()) === 0 && (await page.locator('.workspace .library-panel').count()) === 1);
+
+  // ------------------------------------------------------------ switch to Show
+  await chooseLayout('show');
+  await page.waitForSelector('.show-workspace');
+  check('View > Layout > Show switches the layout', await page.locator('.show-workspace').isVisible());
+  check('the choice is saved on this device', (await page.evaluate(() => localStorage.getItem('ow_console_layout'))) === 'show');
+  const blocks = await page.locator('.show-block[data-row]').count();
+  const cards = await page.locator('.show-block[data-row] .sg-card').count();
+  check('one block per service item', blocks === built.items, `${blocks} blocks`);
+  check('every slide is a card', cards === built.slides, `${cards} cards`);
+  check('cards carry a section strip', (await page.locator('.show-block .sg-card .sg-strip').count()) === built.slides);
+
+  // ------------------------------------------------------------ click a slide: that item goes live
+  const card = page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="1"]`);
+  await card.scrollIntoViewIfNeeded();
+  await card.click();
+  st = await waitState(
+    (s) => s.active_service_index === songRow && s.layers.slide.slide_index === 1 && s.layers.slide.item?.id === s.service[songRow].id,
+    'the clicked slide to be live'
+  );
+  check('a click in the Show grid puts that item and slide live (/api/state)', true, `row ${songRow}, slide 1`);
+  await page.waitForSelector(`.show-block[data-row="${songRow}"].live-block .sg-card.selected[data-idx="1"]`);
+  check('the live card is outlined', true);
+  const outline = await page.locator(`.show-block[data-row="${songRow}"] .sg-card.selected`).evaluate((el) => getComputedStyle(el).outlineStyle);
+  check('the live outline is drawn', outline === 'solid', outline);
+
+  // A second click in the same item only steps the live slide.
+  const card3 = page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="3"]`);
+  await card3.click();
+  st = await waitState((s) => s.layers.slide.slide_index === 3 && s.active_service_index === songRow, 'slide 3 live');
+  check('a click in the live item steps it', true);
+
+  // ------------------------------------------------------------ keyboard stepping stays
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('ArrowDown');
+  st = await waitState((s) => s.layers.slide.slide_index === 4, 'ArrowDown to step live');
+  check('ArrowDown still steps Live', true);
+  await page.keyboard.press('ArrowUp');
+  st = await waitState((s) => s.layers.slide.slide_index === 3, 'ArrowUp to step back');
+  check('ArrowUp still steps back', true);
+
+  // ------------------------------------------------------------ the grid follows the live slide
+  await page.locator('.show-scroll').evaluate((el) => (el.scrollTop = 0));
+  await api(`/api/service/${farRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+  await api('/api/live/slide/2', { method: 'POST' });
+  await page.waitForSelector(`.show-block[data-row="${farRow}"] .sg-card.selected[data-idx="2"]`);
+  await page.waitForTimeout(400);
+  check('the grid scrolls to a live slide changed elsewhere', await insideBox(`.show-block[data-row="${farRow}"] .sg-card.selected`, '.show-scroll'), `row ${farRow}`);
+
+  // ------------------------------------------------------------ jump bar in Show
+  await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="0"]`).click();
+  st = await waitState((s) => s.active_service_index === songRow && s.layers.slide.slide_index === 0, 'song back live');
+  const bar = '.show-side .section-bar';
+  await page.waitForSelector(`${bar} .section-btn`);
+  const tags = await page.locator(`${bar} .section-btn`).allTextContents();
+  const expectTags = sectionButtons(st.layers.slide.item).map((b) => b.tag);
+  check('jump bar: one button per section, in order', JSON.stringify(tags.map((x) => x.trim())) === JSON.stringify(expectTags), tags.join(' '));
+  check('jump bar: the live section is lit', (await page.locator(`${bar} .section-btn.active`).innerText()).trim() === expectTags[0]);
+  const target = expectTags[expectTags.length - 1];
+  await page.locator(`${bar} .section-btn`, { hasText: target }).first().click();
+  const want = firstIndexOfTag(st.layers.slide.item, target);
+  st = await waitState((s) => s.layers.slide.slide_index === want, `jump to ${target}`);
+  check(`jump bar: ${target} jumps live to its first slide`, true, `slide ${want}`);
+  await page.waitForFunction((t) => document.querySelector('.show-side .section-bar .section-btn.active')?.textContent.trim() === t, target);
+  check('jump bar: the new section is lit', (await page.locator(`${bar} .section-btn[aria-pressed="true"]`).count()) === 1);
+
+  // ------------------------------------------------------------ Show / Black / Theme / Clear
+  for (const [cls, mode] of [['mask-black', 'black'], ['mask-theme', 'theme'], ['mask-clear', 'clear_text'], ['mask-show', 'normal']]) {
+    check(`${cls} is on screen at 1280x800`, await insideBox(`.show-side .${cls}`));
+    await page.locator(`.show-side .${cls}`).click();
+    await waitState((s) => s.layers.mask === mode, `mask ${mode}`);
+    await page.waitForSelector(`.show-side .${cls}.on`);
+    check(`${cls} sets the mask to ${mode}`, true);
+  }
+  // Black again toggles back to the slide, as the "." key does.
+  await page.locator('.show-side .mask-black').click();
+  await waitState((s) => s.layers.mask === 'black', 'black');
+  await page.locator('.show-side .mask-black').click();
+  await waitState((s) => s.layers.mask === 'normal', 'black toggled off');
+  check('Black toggles back to the slide', true);
+
+  // ------------------------------------------------------------ next slide
+  check('the next slide is shown', (await page.locator('.show-next .sg-card').count()) === 1);
+
+  // ------------------------------------------------------------ library drawer
+  await page.locator('.show-lib-btn').click();
+  await page.waitForSelector('.show-drawer .library-panel');
+  check('the Library button opens the library drawer', await page.locator('.show-drawer .library-panel').isVisible());
+  check('the drawer has the Preview panel', (await page.locator('.show-drawer .deck-panel').count()) === 1);
+  const before = (await state()).service.length;
+  await page.waitForSelector('.show-drawer .library-panel .compact-row');
+  await page.locator('.show-drawer .library-panel .compact-row').first().click();
+  await page.locator('.show-drawer .library-panel .lib-toolbar button').nth(6).click(); // Add to service
+  st = await waitState((s) => s.service.length === before + 1, 'a song added from the drawer');
+  check('the drawer adds a song to the service', true);
+  await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before + 1);
+  check('the new item appears in the Show grid', true);
+  await api(`/api/service/remove/${before}`, { method: 'POST' });
+  await page.locator('.show-lib-btn').click();
+  check('the Library button closes the drawer', (await page.locator('.show-drawer').count()) === 0);
+  check('Blank/Black stay on screen with the drawer closed', await insideBox('.show-side .mask-black'));
+
+  // ------------------------------------------------------------ survives a reload
+  await page.reload();
+  await page.waitForSelector('.workspace');
+  check('Show survives a reload', (await page.locator('.show-workspace').count()) === 1);
+
+  // ------------------------------------------------------------ narrow screen: one row that scrolls
+  await page.setViewportSize({ width: 700, height: 1000 });
+  await page.waitForTimeout(300);
+  const rows = await page.evaluate(() => {
+    const b = document.querySelector('.show-side .section-bar');
+    if (!b) return null;
+    const tops = new Set([...b.querySelectorAll('.section-btn')].map((x) => x.offsetTop));
+    return { rows: tops.size, overflowX: getComputedStyle(b).overflowX };
+  });
+  check('narrow screen: the jump bar is one row that scrolls sideways', rows && rows.rows === 1 && rows.overflowX === 'auto', JSON.stringify(rows));
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // ------------------------------------------------------------ back to Classic
+  await chooseLayout('classic');
+  await page.waitForSelector('.workspace .library-panel');
+  check('View > Layout > Classic switches back', (await page.locator('.show-workspace').count()) === 0);
+  check('Classic is saved', (await page.evaluate(() => localStorage.getItem('ow_console_layout'))) === 'classic');
+  const cbar = '.live-panel .section-bar';
+  await page.waitForSelector(`${cbar} .section-btn`);
+  const ctags = (await page.locator(`${cbar} .section-btn`).allTextContents()).map((x) => x.trim());
+  check('Classic: the jump bar sits in the Live panel', ctags.length >= 3, ctags.join(' '));
+  const ctarget = ctags[1];
+  await page.locator(`${cbar} .section-btn`).nth(1).click();
+  st = await waitState((s) => s.layers.slide.slide_index === firstIndexOfTag(s.layers.slide.item, ctarget), `Classic jump to ${ctarget}`);
+  await page.waitForFunction((t) => document.querySelector('.live-panel .section-bar .section-btn.active')?.textContent.trim() === t, ctarget);
+  check(`Classic: ${ctarget} jumps and lights`, true);
+  await page.reload();
+  await page.waitForSelector('.workspace .library-panel');
+  check('Classic survives a reload', (await page.locator('.show-workspace').count()) === 0);
+} catch (e) {
+  check('test run', false, e.message);
+} finally {
+  check('no page errors', pageErrors.length === 0, pageErrors.slice(0, 5).join(' | '));
+  await browser.close();
+}
+
+console.log(`\n${results.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
