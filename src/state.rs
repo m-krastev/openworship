@@ -73,6 +73,8 @@ pub struct AppState {
     pub backup: Arc<crate::backup::BackupService>,
     /// Overlays and slide items (src/overlays.rs).
     pub overlays: crate::overlays::Overlays,
+    /// Companion / OpenLP API / OBS scenes / MIDI / OSC (src/integrations), all off by default.
+    pub integrations: crate::integrations::Integrations,
 }
 
 impl AppState {
@@ -184,6 +186,7 @@ impl AppState {
             auth: crate::auth::Auth::open(crate::auth::default_store_path()),
             backup,
             overlays,
+            integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
             db,
             mpv,
             pco,

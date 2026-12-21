@@ -41,6 +41,18 @@ libloading = "0.8"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 # Salts, device tokens and pairing codes from the system's random source (already used by uuid).
 getrandom = "0.2"
+# OBS WebSocket v5 client for scene switching (src/integrations/obs_ws.rs). The same tungstenite
+# axum's WebSocket uses; no TLS (OBS is on this computer or the church network).
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+# MIDI input for the `midi` feature (src/integrations/midi.rs).
+midir = { version = "0.10", optional = true }
+
+[features]
+default = []
+# MIDI notes / controls / program changes as triggers (src/integrations/midi.rs).
+midi = ["dep:midir"]
+# OSC messages over UDP as triggers (src/integrations/osc.rs); no extra libraries.
+osc = []
 
 # The computer's own name, for the Host check (src/auth.rs); Windows reads %COMPUTERNAME%.
 [target.'cfg(unix)'.dependencies]
@@ -54,8 +66,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [dev-dependencies]
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
-# A real WebSocket client for the tests of what each screen's socket receives (axum's own).
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
 # Property tests for the parsers that read files and requests from outside (malformed input
 # must give an error, never a panic).
 proptest = { version = "1", default-features = false, features = ["std"] }

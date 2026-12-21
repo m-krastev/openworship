@@ -148,6 +148,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::otz_api::routes())
         // OBS text files: status and folder (src/obs_api.rs)
         .merge(crate::obs_api::routes())
+        // Companion / Stream Deck control and the integrations settings (src/integrations)
+        .merge(crate::integrations::companion::routes())
         // Backups: status, folder, back up now, restore (src/backup_api.rs)
         .merge(crate::backup_api::routes())
         // File > Import > Songs

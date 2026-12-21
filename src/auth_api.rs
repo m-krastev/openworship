@@ -44,9 +44,15 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/auth/devices/{id}", put(rename_device).delete(remove_device))
 }
 
+/// The device token: the cookie of a logged-in browser, or `Authorization: Bearer <key>` from a
+/// Stream Deck / Companion / script given a key in Settings → Integrations (src/integrations).
 fn token(headers: &HeaderMap) -> Option<String> {
     let cookies: Vec<&str> = headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).collect();
-    auth::token_from_cookies(&cookies)
+    auth::token_from_cookies(&cookies).or_else(|| {
+        let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+        let (scheme, key) = v.split_once(' ')?;
+        Some(key.trim().to_string()).filter(|k| scheme.eq_ignore_ascii_case("bearer") && !k.is_empty())
+    })
 }
 
 fn trimmed(path: &str) -> &str {

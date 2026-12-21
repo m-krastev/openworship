@@ -27,6 +27,7 @@ mod file_picker;
 mod fuzz_tests;
 #[cfg(test)]
 mod fuzz_util;
+mod integrations;
 mod model;
 mod mpv;
 mod obs_api;
@@ -241,6 +242,9 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // Daily backups: before the first song/custom-slide write of each day, and on a schedule.
     backup::install_hook(Arc::clone(&app_state.backup));
     backup::start(Arc::clone(&app_state.backup));
+    // Companion's OpenLP API, OBS scenes, MIDI, OSC: only what Settings switched on.
+    integrations::start(&app_state, &args.host);
+    let integrations_state = Arc::clone(&app_state);
     let app = api::router(app_state);
 
     let ip = local_ip_address::local_ip()
@@ -273,6 +277,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
             }
         })
         .await?;
+    integrations::stop(&integrations_state);
     // Don't leave the mpv player running (and a video on the projector) after OpenWorship exits.
     mpv_for_shutdown.shutdown().await;
     // OBS text files: don't leave the last slide on the stream.
