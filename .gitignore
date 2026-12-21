@@ -5,3 +5,5 @@
 .DS_Store
 openworship_state.json
 /dist
+# mpv and PDFium downloads for scripts/package-windows.sh (checked by SHA-256 on every run)
+/vendor-cache

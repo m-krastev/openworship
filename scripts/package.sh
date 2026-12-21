@@ -5,11 +5,12 @@
 #
 # macOS: mpv.app from the mpv project's GitHub release, checked against its SHA-256.
 # Linux: mpv has no official Linux binary; the package needs the system mpv (apt install mpv).
-# Keep MPV_VERSION and the checksums in step with src/mpv.rs.
+# Versions and checksums: scripts/deps.env (shared with package-windows.sh and package.ps1).
+# The Windows package is built with scripts/package-windows.sh (on this Mac) or package.ps1.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/deps.env
 
-MPV_VERSION=v0.42.0
 os=$(uname -s)
 # Package for what cargo builds (rustc's host), not the shell's: a Terminal running under
 # Rosetta says x86_64 on an Apple-silicon Mac whose Rust builds arm64.
@@ -22,8 +23,8 @@ esac
 asset=""
 sha=""
 case "$os-$arch" in
-  Darwin-arm64)  asset=mpv-v0.42.0-macos-15-arm.zip;   sha=be1b8d2445e6880860869c080b8710dee189721f1fa4689840db6a2c10d7be69 ;;
-  Darwin-x86_64) asset=mpv-v0.42.0-macos-15-intel.zip; sha=2d2f34350ff844b6014c35f21ca142937275e19c0c673150a8564fcd2f3bfa14 ;;
+  Darwin-arm64)  asset=$MPV_MAC_ARM64_ASSET; sha=$MPV_MAC_ARM64_SHA256 ;;
+  Darwin-x86_64) asset=$MPV_MAC_X64_ASSET;   sha=$MPV_MAC_X64_SHA256 ;;
 esac
 
 (cd web && npm ci && npm run build)
@@ -47,14 +48,13 @@ else
 fi
 
 # PDFium (PDF pages for the Presentations tab), from pdfium-binaries, checked against its
-# SHA-256. Keep PDFIUM_RELEASE and the checksums in step with src/pdf.rs.
-PDFIUM_RELEASE=chromium/8218
+# SHA-256 (PDFIUM_* in scripts/deps.env).
 pdf_asset=""
 pdf_sha=""
 case "$os-$arch" in
-  Darwin-arm64)  pdf_asset=pdfium-mac-arm64.tgz;   pdf_sha=2252fbdd084c6691da6b53629c2c512fcbe04cd20baae1eae3c4fb573e59f18f ;;
-  Darwin-x86_64) pdf_asset=pdfium-mac-x64.tgz;     pdf_sha=29112f4f2ea351b8285ca62dacbcbd825f184f914cbe8486b1de4a4c85013082 ;;
-  Linux-x86_64)  pdf_asset=pdfium-linux-x64.tgz;   pdf_sha=56a043d7a70a28d990a6dad6a72c84f7587d41c5ed763c830da58e06e3fcbc3b ;;
+  Darwin-arm64)  pdf_asset=$PDFIUM_MAC_ARM64_ASSET; pdf_sha=$PDFIUM_MAC_ARM64_SHA256 ;;
+  Darwin-x86_64) pdf_asset=$PDFIUM_MAC_X64_ASSET;   pdf_sha=$PDFIUM_MAC_X64_SHA256 ;;
+  Linux-x86_64)  pdf_asset=$PDFIUM_LINUX_X64_ASSET; pdf_sha=$PDFIUM_LINUX_X64_SHA256 ;;
 esac
 if [ -n "$pdf_asset" ]; then
   ptmp=$(mktemp -d)
@@ -65,7 +65,7 @@ if [ -n "$pdf_asset" ]; then
   cp "$ptmp/LICENSE" "$out/PDFIUM-LICENSE.txt"
   rm -rf "$ptmp"
 else
-  echo "No PDFium download for $os-$arch: PDF presentations need PDFium (see README)."
+  echo "No PDFium build for $os-$arch: PDF presentations need PDFium next to the program (see README)."
 fi
 
 cat > "$out/MPV-LICENSE.txt" <<EOF
