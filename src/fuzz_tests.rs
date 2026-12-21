@@ -417,3 +417,63 @@ async fn a_lock_poisoned_by_a_panic_does_not_wedge_the_api() {
     let r = app.oneshot(Request::get("/api/state").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Songs the import wizard commits (sent by the browser as JSON, so anything)
+
+fn odd_text() -> impl Strategy<Value = String> {
+    prop_oneof![
+        3 => mutated(&["Слава на Бог", "Amazing Grace", "", " ", "a]]>b", "<x>&amp;", "line\nline\r\nline"], &[]),
+        1 => any::<String>(),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 60, failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn committed_songs_are_stored_as_openlp_reads_them(
+        songs in proptest::collection::vec(
+            (odd_text(), proptest::option::of(odd_text()), proptest::collection::vec((odd_text(), odd_text()), 0..3),
+             proptest::collection::vec((odd_text(), odd_text(), odd_text()), 0..4), proptest::option::of(odd_text()),
+             proptest::option::of(odd_text()), proptest::option::of(odd_text()), proptest::collection::vec(odd_text(), 0..2)),
+            1..4),
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = crate::extras_tests::make_data(dir.path());
+        let db = crate::db::Database::open(data.clone()).unwrap();
+        let input: Vec<crate::songimport::ImportedSong> = songs.into_iter().map(|(title, alt, authors, verses, order, copyright, raw, topics)| {
+            crate::songimport::ImportedSong {
+                title,
+                alternate_title: alt,
+                authors: authors.into_iter().map(|(name, author_type)| crate::songimport::ImportedAuthor { name, author_type }).collect(),
+                topics,
+                verses: verses.into_iter().map(|(verse_type, label, text)| crate::songimport::ImportedVerse { verse_type, label, text, lang: None }).collect(),
+                verse_order: order,
+                copyright,
+                raw_lyrics: raw,
+                ..Default::default()
+            }
+        }).collect();
+        let results = db.songs.import_songs(&input).unwrap();
+        prop_assert_eq!(results.len(), input.len());
+        let c = rusqlite::Connection::open(data.join("songs/songs.sqlite")).unwrap();
+        let ok: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+        prop_assert_eq!(ok, "ok");
+        for id in results.iter().filter_map(|r| r.as_ref().ok()) {
+            let (title, lyrics, st, sl): (String, String, String, String) = c.query_row(
+                "SELECT title, lyrics, search_title, search_lyrics FROM songs WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+            prop_assert!(!title.trim().is_empty());
+            prop_assert!(crate::xml::openlp_lyrics_readable(&lyrics), "{:?}", lyrics);
+            prop_assert!(st.contains('@'));
+            let _ = sl;
+            // Every author link points at an author, and the author has a display name.
+            let orphans: i64 = c.query_row(
+                "SELECT COUNT(*) FROM authors_songs a LEFT JOIN authors b ON b.id = a.author_id WHERE a.song_id = ?1 AND (b.id IS NULL OR b.display_name IS NULL OR b.display_name = '')", [id], |r| r.get(0)).unwrap();
+            prop_assert_eq!(orphans, 0);
+            let editable = db.songs.get_editable(*id).unwrap();
+            prop_assert!(editable.is_some());
+            prop_assert!(db.songs.get_service_item(*id).unwrap().is_some());
+        }
+    }
+}
