@@ -9,7 +9,8 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex, OnceLock};
+use crate::sync::Mutex;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use crate::db::songs::maintenance::{DuplicateProgress, DuplicateSong, EditOutcome, EntryInput, Kind};

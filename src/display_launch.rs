@@ -95,7 +95,7 @@ pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bo
 }
 
 /// Projector windows this OpenWorship opened, closed again when it quits.
-static LAUNCHED: std::sync::Mutex<Vec<std::process::Child>> = std::sync::Mutex::new(Vec::new());
+static LAUNCHED: crate::sync::Mutex<Vec<std::process::Child>> = crate::sync::Mutex::new(Vec::new());
 
 /// Close the projector windows we opened (on quit), so no frozen slide stays on the projector.
 pub fn close_launched() {

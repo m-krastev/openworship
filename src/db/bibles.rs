@@ -259,9 +259,9 @@ pub struct BibleStore {
     bibles: Vec<LoadedBible>,
     by_id: HashMap<String, usize>,
     /// Web Bible chapters already downloaded (or tried) since start-up: `(bible_id, book_id, chapter)`.
-    web_tried: std::sync::Mutex<std::collections::HashSet<(String, i64, i64)>>,
+    web_tried: crate::sync::Mutex<std::collections::HashSet<(String, i64, i64)>>,
     /// The Default Bible chosen in Settings (used by Planning Center import and the like).
-    preferred: std::sync::RwLock<Option<String>>,
+    preferred: crate::sync::RwLock<Option<String>>,
 }
 
 impl BibleStore {
@@ -309,7 +309,7 @@ impl BibleStore {
             by_id.insert(b.info.id.clone(), idx);
         }
 
-        Ok(Self { bibles, by_id, web_tried: Default::default(), preferred: std::sync::RwLock::new(None) })
+        Ok(Self { bibles, by_id, web_tried: Default::default(), preferred: crate::sync::RwLock::new(None) })
     }
 
     /// Web Bible chapters that `reference` needs and that should be downloaded now.

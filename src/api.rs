@@ -170,7 +170,24 @@ pub fn router(state: Arc<AppState>) -> Router {
         // aren't this computer's (Host, against DNS rebinding) and, with a password set, devices
         // that haven't logged in.
         .layer(axum::middleware::from_fn_with_state(Arc::clone(&state), crate::auth_api::guard))
+        .layer(catch_panics())
         .with_state(state)
+}
+
+/// A bug that panics in one request answers that request with a 500 (and is logged) instead
+/// of dropping the connection; the server, and every screen on it, carries on. Locks a panic
+/// leaves behind are not poisoned (src/sync.rs).
+pub fn catch_panics() -> tower_http::catch_panic::CatchPanicLayer<fn(Box<dyn std::any::Any + Send + 'static>) -> axum::response::Response> {
+    fn answer(err: Box<dyn std::any::Any + Send + 'static>) -> axum::response::Response {
+        let what = err
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| err.downcast_ref::<&str>().copied())
+            .unwrap_or("unknown panic");
+        tracing::error!("A request failed with an internal error (panic): {what}");
+        (StatusCode::INTERNAL_SERVER_ERROR, "Internal error (see the log)").into_response()
+    }
+    tower_http::catch_panic::CatchPanicLayer::custom(answer as fn(_) -> _)
 }
 
 #[derive(Deserialize)]

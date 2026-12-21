@@ -372,3 +372,48 @@ proptest! {
         });
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Server robustness: a panicking handler and a poisoned lock
+
+#[tokio::test]
+async fn a_panicking_handler_answers_500_and_the_server_carries_on() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let app = axum::Router::new()
+        .route("/boom", axum::routing::get(|| async { if true { panic!("index out of bounds") } else { "never" } }))
+        .route("/ok", axum::routing::get(|| async { "ok" }))
+        .layer(crate::api::catch_panics());
+    let r = app.clone().oneshot(Request::get("/boom").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let r = app.oneshot(Request::get("/ok").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_lock_poisoned_by_a_panic_does_not_wedge_the_api() {
+    use axum::body::Body;
+    use axum::extract::connect_info::MockConnectInfo;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let env = crate::extras_tests::env();
+    *env.state.display_launched_at.lock().unwrap() = Some(std::time::Instant::now());
+    // A handler that panics while holding the lock, as a bug would.
+    let st = Arc::clone(&env.state);
+    let _ = std::thread::spawn(move || {
+        let _g = st.display_launched_at.lock().unwrap();
+        panic!("bug while holding the lock");
+    })
+    .join();
+    let app = crate::api::router(Arc::clone(&env.state)).layer(MockConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 5000))));
+    // This route locks it again (and, launched a moment ago, opens no window).
+    let req = Request::post("/api/display/launch")
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"left":0,"top":0,"width":800,"height":600,"auto":true}"#))
+        .unwrap();
+    let r = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = app.oneshot(Request::get("/api/state").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+}

@@ -2,7 +2,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use crate::sync::RwLock;
 
 use crate::model::{OpenLpTheme, ThemeSummary};
 

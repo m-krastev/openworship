@@ -1,7 +1,7 @@
 use anyhow::Result;
 use rusqlite::{Connection, OpenFlags, params};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 use crate::model::{
     EditableSong, EditableVerse, SectionType, ServiceItem, ServiceItemKind, Slide,

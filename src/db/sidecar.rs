@@ -12,7 +12,8 @@ use anyhow::Result;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use crate::sync::Mutex;
+use std::sync::MutexGuard;
 use std::time::{Duration, Instant};
 
 /// How often reads try again to load a file that could not be read.

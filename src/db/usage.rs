@@ -2,7 +2,7 @@ use anyhow::Result;
 use chrono::Local;
 use rusqlite::{Connection, OpenFlags, params};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::model::{ServiceItem, SongUsageRecord};

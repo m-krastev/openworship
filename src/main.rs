@@ -48,6 +48,7 @@ mod songimport;
 mod state;
 mod server_port;
 mod streaming;
+mod sync;
 mod web;
 mod webbible;
 mod xml;
