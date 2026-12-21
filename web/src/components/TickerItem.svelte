@@ -2,19 +2,19 @@
   // One scrolling ticker item. It moves with a CSS transform only (one composited layer, no
   // layout or paint per frame), so it stays cheap on the church laptop's old GPU. Its text is
   // measured once per text change; the crossing time follows from the item's width and speed.
-  import { itemBoxStyle, tickerSeconds, CANVAS_H, CANVAS_W } from '../lib/layoutItems.js';
+  // Resizing the item (the editor's handles, a new font size) only updates the run's ends and
+  // duration in place; the run starts again from the right only for new text, speed or loop.
+  import { itemBoxStyle, tickerRun, CANVAS_H, CANVAS_W } from '../lib/layoutItems.js';
 
   let { item } = $props();
 
   let textW = $state(0);
-  let boxPx = $derived.by(() => {
-    const pad = ((item.style?.padding ?? 1) / 100) * CANVAS_H;
-    return Math.max(0, (item.w / 100) * CANVAS_W - 2 * pad);
-  });
-  let secs = $derived(tickerSeconds(boxPx, textW, item.ticker?.speed));
+  let padPx = $derived(((item.style?.padding ?? 1) / 100) * CANVAS_H);
+  let boxPx = $derived(Math.max(0, (item.w / 100) * CANVAS_W - 2 * padPx));
   let loop = $derived(item.ticker?.loop !== false);
-  // A new text or speed starts the run again from the right edge.
-  let runKey = $derived(`${item.text}|${secs}|${loop}`);
+  let run = $derived(tickerRun(boxPx, padPx, textW, item.ticker?.speed, loop));
+  // Only what the operator changes on purpose restarts the run, never a measured size.
+  let runKey = $derived(`${item.text}|${item.ticker?.speed}|${loop}`);
 </script>
 
 <div class="ow-item ow-ticker" style={itemBoxStyle(item)}>
@@ -23,7 +23,7 @@
       class="ow-ticker-text"
       class:run={textW > 0}
       bind:offsetWidth={textW}
-      style="--ow-from: {boxPx}px; --ow-to: {-textW}px; animation-duration: {secs}s; animation-iteration-count: {loop ? 'infinite' : 1};"
+      style="--ow-from: {run.from}px; --ow-to: {run.to}px; animation-duration: {run.secs}s; animation-iteration-count: {loop ? 'infinite' : 1};"
     >{item.text}</span>
   {/key}
 </div>
