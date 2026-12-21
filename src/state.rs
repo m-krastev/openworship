@@ -292,6 +292,8 @@ impl AppState {
             settings: st.settings.clone(),
             auto_loop: st.auto_loop.clone(),
             overlays,
+            outputs_version: self.outputs.version(),
+            prop_targets: self.outputs.targets(),
             favourite_songs: self.db.favourites.ids(),
             team_notes: TeamNotes {
                 preview: st.preview.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),

@@ -992,6 +992,14 @@ pub struct AppSnapshot {
     /// Overlays that are on, and the items of the live and Preview slides (src/overlays.rs).
     #[serde(default)]
     pub overlays: crate::overlays::OverlaySnapshot,
+    /// Bumped when the named outputs or the overlays' outputs change (src/outputs.rs): the
+    /// console reloads its list.
+    #[serde(default)]
+    pub outputs_version: u64,
+    /// Overlay id -> the outputs it shows on (absent: all), so the console's Live picture
+    /// shows only what the projector shows.
+    #[serde(default)]
+    pub prop_targets: std::collections::BTreeMap<String, Vec<String>>,
     /// Starred songs (openworship_favourites.json), so every console and phone shows the star.
     #[serde(default)]
     pub favourite_songs: Vec<i64>,

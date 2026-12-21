@@ -4,6 +4,7 @@
   // saved at once and open output pages follow it.
   import { tr } from '../lib/i18n.js';
   import { outputsApi } from '../lib/outputsApi.js';
+  import { snapshot } from '../lib/ws.js';
   import { idFromName, MAIN, OUTPUT_PRESETS, outputPath, outputPreset, parseResolution } from '../lib/outputs.js';
 
   let { themes = [], info = null, lang = 'en' } = $props();
@@ -25,7 +26,10 @@
   let origin = $derived((info?.urls?.display || `${location.origin}/display`).replace(/\/display\/?$/, ''));
   const urlOf = (o) => `${origin}${outputPath(o.id)}`;
 
+  // Loaded when opened, and again when another console changes the outputs.
+  let version = $derived($snapshot?.outputs_version ?? 0);
   $effect(() => {
+    void version;
     load();
   });
 
@@ -122,7 +126,7 @@
     >
       <span class="ow-row-text">
         <span class="ow-row-title">
-          {o.id === MAIN ? (o.name === 'Projector' ? t('out_projector') : o.name) : o.name}
+          {o.id === MAIN ? o.name || t('out_projector') : o.name}
           {#if o.mode === 'lower_third'}<span class="out-tag">{t('out_mode_lower')}</span>{/if}
         </span>
         <code class="out-url">{urlOf(o)}</code>
@@ -145,11 +149,11 @@
 
 {#if current}
   {#key current.id}
-    <h4 class="ow-sec">{isMain ? t('out_projector') : current.name}</h4>
+    <h4 class="ow-sec">{isMain ? current.name || t('out_projector') : current.name}</h4>
     <div class="ow-card" data-output-form={current.id}>
       <div class="ow-row">
         <span class="ow-row-text"><span class="ow-row-title">{t('out_name')}</span></span>
-        <input class="ow-input ow-select" value={current.name} maxlength="60" onchange={(e) => change({ name: e.currentTarget.value })} />
+        <input class="ow-input ow-select" value={current.name} placeholder={isMain ? t('out_projector') : ''} maxlength="60" onchange={(e) => change({ name: e.currentTarget.value })} />
       </div>
       {#if !isMain}
         <div class="ow-row">
@@ -160,7 +164,7 @@
           </select>
         </div>
       {/if}
-      {#if !lower}
+      {#if !lower && !isMain}
         <div class="ow-row">
           <span class="ow-row-text"><span class="ow-row-title">{t('out_theme')}</span></span>
           <select class="ow-input ow-select" value={current.theme ?? ''} onchange={(e) => change({ theme: e.currentTarget.value || null })} data-field="theme">
@@ -189,13 +193,16 @@
           </span>
         </div>
       {/if}
+      {#if isMain}
+        <p class="ow-note out-main-note">{t('out_main_note')}</p>
+      {:else}
       <div class="ow-row ow-stack">
         <span class="ow-row-text">
           <span class="ow-row-title">{t('out_layers')}</span>
           {#if !lower}<span class="ow-row-hint">{t('out_layers_hint')}</span>{/if}
         </span>
         <span class="out-layers">
-          {#if !lower && !isMain}
+          {#if !lower}
             <label><input type="checkbox" class="ow-switch" checked={current.slides} onchange={(e) => change({ slides: e.currentTarget.checked })} data-layer="slides" />{t('out_layer_slides')}</label>
           {/if}
           {#if !lower}
@@ -205,6 +212,7 @@
           <label><input type="checkbox" class="ow-switch" checked={current.overlays} onchange={(e) => change({ overlays: e.currentTarget.checked })} data-layer="overlays" />{t('out_layer_overlays')}</label>
         </span>
       </div>
+      {/if}
       {#if lower}
         <div class="ow-row">
           <span class="ow-row-text"><span class="ow-row-title">{t('out_lt_pos')}</span></span>
@@ -314,6 +322,11 @@
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 5px;
     background: transparent;
+  }
+  .out-main-note {
+    margin: 0;
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   }
   .out-err {
     color: #f87171;

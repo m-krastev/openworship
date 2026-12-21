@@ -525,6 +525,14 @@
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
 
+  // The overlays the projector shows: an overlay meant for other outputs only (a lobby TV,
+  // the stream; src/outputs.rs) is not in the Live picture.
+  let projectorOverlays = $derived(
+    ($snapshot?.overlays?.active ?? []).filter((o) => {
+      const ids = $snapshot?.prop_targets?.[o.id];
+      return !ids?.length || ids.includes('main');
+    })
+  );
   // Overlays and slide layouts (LayoutEditor, OverlayPanel; src/overlays.rs).
   let layoutEditor = $state(null); // { mode: 'slide', item, index, theme } | { mode: 'overlay', overlay }
   let ovSnap = $derived(snap?.overlays ?? null);
@@ -2952,7 +2960,7 @@
             showProps={true}
             imageBackground={settings?.image_background_color}
             slideItems={liveSlideItems}
-            overlays={ovSnap?.active}
+            overlays={projectorOverlays}
             {clockOffset}
             balanceLines={settings?.balance_lines ?? false}
             slideNumber={settings?.include_slide_number_in_footer && live?.item?.slides?.length ? `${(live.slide_index ?? 0) + 1}/${live.item.slides.length}` : null}

@@ -83,7 +83,7 @@
 
 <div class="tm" data-timers>
   <div class="tm-head">
-    <span class="sub-label">{t('tm_stage_title')}</span>
+    <span class="tm-sub">{t('tm_stage_title')}</span>
     {#if view}
       <span class="tm-read {view.level}" data-stage-timer={view.level} title={t('tm_hint')}>
         {stage?.timer_label || t('timer')}
@@ -96,36 +96,36 @@
       <button type="button" role="radio" class="tm-kind" class:active={kind === k} aria-checked={kind === k} onclick={() => (kind = k)}>{t(key)}</button>
     {/each}
   </div>
-  <div class="row-gap wrap tm-row">
+  <div class="tm-row">
     {#if kind === 'minutes'}
-      <label class="tm-field"><span>{t('tm_minutes')}</span><input class="input num-in" type="number" min="1" max="600" bind:value={minutes} /></label>
+      <label class="tm-field"><span>{t('tm_minutes')}</span><input class="tm-input tm-num" type="number" min="1" max="600" bind:value={minutes} /></label>
     {:else if kind === 'until'}
-      <label class="tm-field"><span>{t('tm_until')}</span><input class="input tm-time" type="time" bind:value={until} /></label>
+      <label class="tm-field"><span>{t('tm_until')}</span><input class="tm-input tm-time" type="time" bind:value={until} /></label>
     {:else}
-      <label class="tm-field"><span>{t('tm_planned')}</span><input class="input num-in" type="number" min="0" max="600" bind:value={planned} /></label>
+      <label class="tm-field"><span>{t('tm_planned')}</span><input class="tm-input tm-num" type="number" min="0" max="600" bind:value={planned} /></label>
     {/if}
-    <label class="tm-field tm-label"><span>{t('tm_label')}</span><input class="input" placeholder={stage?.timer_label || t('timer')} bind:value={label} /></label>
-    <button class="btn primary" onclick={start} data-timer-start>{running ? t('tm_restart') : t('tm_start')}</button>
-    <button class="btn subtle" onclick={stop} disabled={!running}>{t('tm_stop')}</button>
+    <label class="tm-field tm-label"><span>{t('tm_label')}</span><input class="tm-input" placeholder={stage?.timer_label || t('timer')} bind:value={label} /></label>
+    <button class="tm-btn primary" onclick={start} data-timer-start>{running ? t('tm_restart') : t('tm_start')}</button>
+    <button class="tm-btn subtle" onclick={stop} disabled={!running}>{t('tm_stop')}</button>
   </div>
   <p class="tm-hint">{t('tm_hint')}</p>
 
   <div class="tm-head">
-    <span class="sub-label">{t('tm_display_title')}</span>
+    <span class="tm-sub">{t('tm_display_title')}</span>
     {#if cdLeft != null}<span class="tm-read ok"><strong>{formatSecs(cdLeft)}</strong></span>{/if}
   </div>
-  <div class="row-gap wrap tm-row">
-    <select class="input tm-select" bind:value={cdKind} aria-label={t('tm_display_title')}>
+  <div class="tm-row">
+    <select class="tm-input tm-select" bind:value={cdKind} aria-label={t('tm_display_title')}>
       <option value="minutes">{t('tm_kind_minutes')}</option>
       <option value="until">{t('tm_kind_until')}</option>
     </select>
     {#if cdKind === 'until'}
-      <input class="input tm-time" type="time" bind:value={cdUntil} aria-label={t('tm_until')} />
+      <input class="tm-input tm-time" type="time" bind:value={cdUntil} aria-label={t('tm_until')} />
     {:else}
-      <input class="input num-in" type="number" min="1" max="600" bind:value={cdMinutes} aria-label={t('tm_minutes')} />
+      <input class="tm-input tm-num" type="number" min="1" max="600" bind:value={cdMinutes} aria-label={t('tm_minutes')} />
     {/if}
-    <button class="btn" onclick={startCountdown}>{t('countdown')}</button>
-    <button class="btn subtle" onclick={stopCountdown} disabled={cdLeft == null}>{t('tm_stop')}</button>
+    <button class="tm-btn" onclick={startCountdown}>{t('countdown')}</button>
+    <button class="tm-btn subtle" onclick={stopCountdown} disabled={cdLeft == null}>{t('tm_stop')}</button>
   </div>
   <p class="tm-hint">{t('tm_display_hint')}</p>
   {#if err}<p class="tm-err" role="alert">{err}</p>{/if}
@@ -194,8 +194,61 @@
     background: var(--accent, #3b82f6);
     color: #fff;
   }
+  .tm-sub {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
   .tm-row {
+    display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
+    gap: 6px;
+  }
+  .tm-input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 9px;
+    font-size: 0.86rem;
+    color: var(--text);
+    outline: none;
+  }
+  .tm-input:focus {
+    border-color: var(--accent);
+  }
+  .tm-num {
+    width: 72px;
+  }
+  .tm-btn {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .tm-btn:hover:not(:disabled) {
+    background: #232d42;
+    border-color: #3a4a6b;
+  }
+  .tm-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .tm-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .tm-btn.primary:hover:not(:disabled) {
+    background: #2563eb;
+  }
+  .tm-btn.subtle {
+    color: var(--muted);
   }
   .tm-field {
     display: flex;

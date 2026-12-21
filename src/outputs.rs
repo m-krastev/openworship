@@ -115,9 +115,10 @@ impl Default for Output {
 }
 
 impl Output {
-    /// The projector as it was before outputs existed.
+    /// The projector as it was before outputs existed. No name of its own: the console calls
+    /// it "Projector" in the operator's language.
     pub fn main() -> Self {
-        Self { id: MAIN.into(), name: "Projector".into(), ..Self::default() }
+        Self { id: MAIN.into(), ..Self::default() }
     }
 }
 
@@ -154,6 +155,16 @@ pub fn normalize_resolution(s: &str) -> String {
 pub fn normalize(o: Output) -> Result<Output, String> {
     if !valid_id(&o.id) {
         return Err("An output's id is 1-24 lower-case letters, digits and -".into());
+    }
+    if o.id == MAIN {
+        // The projector shows what the console's Live picture shows: only its name and its
+        // shape/size hints are its own (its theme is the theme level's, as in OpenLP).
+        return Ok(Output {
+            name: cut(o.name.trim(), MAX_NAME),
+            aspect: one_of(&o.aspect, &ASPECTS, "auto"),
+            resolution: normalize_resolution(&o.resolution),
+            ..Output::main()
+        });
     }
     let d = Output::default();
     let lt = o.lower_third;
@@ -205,6 +216,8 @@ struct Inner {
     targets: BTreeMap<String, Vec<String>>,
     /// The file was there but could not be read: nothing is saved over it until it can be.
     failed: bool,
+    /// Bumped at every change (the snapshot's `outputs_version`).
+    version: u64,
 }
 
 /// The outputs in a file (or none): the projector first, always there; the readable rest.
@@ -242,18 +255,18 @@ fn load(path: &Path) -> Inner {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let (outputs, targets) = parse(None);
-            return Inner { outputs, targets, failed: false };
+            return Inner { outputs, targets, failed: false, version: 0 };
         }
         Err(e) => {
             tracing::warn!("{}: {e}; not saving until it can be read", path.display());
             let (outputs, targets) = parse(None);
-            return Inner { outputs, targets, failed: true };
+            return Inner { outputs, targets, failed: true, version: 0 };
         }
     };
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(v) => {
             let (outputs, targets) = parse(Some(&v));
-            Inner { outputs, targets, failed: false }
+            Inner { outputs, targets, failed: false, version: 0 }
         }
         Err(e) => {
             // Keep the damaged file (renamed) instead of overwriting it at the next save.
@@ -262,7 +275,7 @@ fn load(path: &Path) -> Inner {
             tracing::warn!("{}: {e}; kept as {}", path.display(), aside.display());
             let failed = std::fs::rename(path, &aside).is_err();
             let (outputs, targets) = parse(None);
-            Inner { outputs, targets, failed }
+            Inner { outputs, targets, failed, version: 0 }
         }
     }
 }
@@ -295,7 +308,13 @@ impl Outputs {
 
     /// Read the file again (after a restore put another one in place).
     pub fn reload(&self) {
-        *self.lock() = load(&self.path);
+        let mut st = self.lock();
+        let version = st.version + 1;
+        *st = Inner { version, ..load(&self.path) };
+    }
+
+    pub fn version(&self) -> u64 {
+        self.lock().version
     }
 
     pub fn list(&self) -> Vec<Output> {
@@ -318,7 +337,7 @@ impl Outputs {
             if again.failed {
                 anyhow::bail!("{} could not be read; nothing was saved so nothing is lost", self.path.display());
             }
-            *st = again;
+            *st = Inner { version: st.version, ..again };
         }
         Ok(())
     }
@@ -343,6 +362,7 @@ impl Outputs {
         }
         self.save(&next, &st.targets)?;
         st.outputs = next;
+        st.version += 1;
         Ok(())
     }
 
@@ -366,6 +386,7 @@ impl Outputs {
         self.save(&next, &targets)?;
         st.outputs = next;
         st.targets = targets;
+        st.version += 1;
         Ok(true)
     }
 
@@ -388,6 +409,7 @@ impl Outputs {
         }
         self.save(&st.outputs, &targets)?;
         st.targets = targets;
+        st.version += 1;
         Ok(ids)
     }
 
@@ -401,6 +423,7 @@ impl Outputs {
         targets.remove(overlay_id);
         if self.save(&st.outputs, &targets).is_ok() {
             st.targets = targets;
+            st.version += 1;
         }
     }
 }
@@ -515,11 +538,12 @@ mod tests {
         assert!(!dir.path().join(OUTPUTS_FILE).exists(), "no file until something is saved");
         assert!(!s.delete(MAIN).unwrap());
         s.put(out(json!({ "id": "lobby", "name": "Lobby", "slides": false }))).unwrap();
-        s.put(out(json!({ "id": "main", "name": "Проектор", "theme": "Blue" }))).unwrap();
+        s.put(out(json!({ "id": "main", "name": "Проектор", "theme": "Blue", "slides": false, "mode": "lower_third", "aspect": "4:3" }))).unwrap();
         let again = Outputs::open(dir.path());
         let list = again.list();
         assert_eq!(list.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["main", "lobby"]);
-        assert_eq!(list[0].theme.as_deref(), Some("Blue"));
+        // The projector keeps showing what the console's Live picture shows.
+        assert_eq!(list[0], Output { name: "Проектор".into(), aspect: "4:3".into(), ..Output::main() });
         assert!(!list[1].slides);
     }
 
@@ -536,8 +560,11 @@ mod tests {
         assert_eq!(s.targets()["o1"], ["stream"]);
         assert!(s.delete("stream").unwrap());
         assert!(s.targets().is_empty(), "an overlay left with no outputs shows everywhere again");
+        s.put(out(json!({ "id": "lobby" }))).unwrap();
+        let v = s.version();
         s.set_targets("o3", &["main".into()]).unwrap();
         s.forget_overlay("o3");
+        assert_eq!(s.version(), v + 2, "every change bumps the version");
         assert!(Outputs::open(dir.path()).targets().is_empty());
     }
 

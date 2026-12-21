@@ -8,6 +8,7 @@
   import { overlaysApi } from '../lib/overlaysApi.js';
   import { OUTPUTS_CHANGED, outputsApi } from '../lib/outputsApi.js';
   import { PROP_TEMPLATES, propFromTemplate, targetNames } from '../lib/props.js';
+  import { snapshot } from '../lib/ws.js';
   import { newId, normalizeOverlay } from '../lib/layoutItems.js';
   import { tr } from '../lib/i18n.js';
 
@@ -41,14 +42,20 @@
   async function loadOutputs() {
     try {
       const r = await outputsApi.list();
-      outputs = r.outputs || [];
+      // The projector has no stored name: "Projector" in the operator's language.
+      outputs = (r.outputs || []).map((o) => ({ ...o, name: o.name || (o.id === 'main' ? t('out_projector') : o.id) }));
       targets = r.prop_targets || {};
     } catch {
       outputs = [];
     }
   }
+  // Reloaded when another console (or Settings) changes them.
+  let outputsVersion = $derived($snapshot?.outputs_version ?? 0);
   $effect(() => {
+    void outputsVersion;
     loadOutputs();
+  });
+  $effect(() => {
     window.addEventListener(OUTPUTS_CHANGED, loadOutputs);
     return () => window.removeEventListener(OUTPUTS_CHANGED, loadOutputs);
   });
