@@ -449,6 +449,13 @@ pub struct OpenLpTheme {
     pub font_footer_shadow_size: u16,
     pub horizontal_align: u8,
     pub vertical_align: u8,
+    /// OpenLP 3.1 `display_horizontal_align_footer`: 0 left, 1 right, 2 centre, 3 justify
+    /// (the same codes as `horizontal_align`). Themes from before 3.1 lack it: 0.
+    #[serde(default)]
+    pub horizontal_align_footer: u8,
+    /// OpenLP 3.1 `display_vertical_align_footer`: 0 top, 1 middle, 2 bottom. Missing: 0.
+    #[serde(default)]
+    pub vertical_align_footer: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

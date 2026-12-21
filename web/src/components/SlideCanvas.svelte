@@ -3,6 +3,7 @@
   import { renderOpenLpTags } from '../lib/formatTags.js';
   import { pictureUrl } from '../lib/api.js';
   import { cssUrl } from '../lib/cssUrl.js';
+  import { footerAlignCss } from '../lib/themeAlign.js';
 
   let {
     slide = null,
@@ -276,6 +277,7 @@
       `color: ${theme.font_footer_color}`,
       `font-weight: ${theme.font_footer_bold ? 700 : 400}`,
       `font-style: ${theme.font_footer_italics ? 'italic' : 'normal'}`,
+      ...footerAlignCss(theme),
       textShadow ? `text-shadow: ${textShadow}` : ''
     ]
       .filter(Boolean)
@@ -477,10 +479,13 @@
     top: -0.45em;
   }
 
+  /* A flex column like OpenLP's .footer, so the theme's vertical footer alignment works. */
   .footer-box {
     position: absolute;
     z-index: 2;
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
   }
 
   .prop-logo {
