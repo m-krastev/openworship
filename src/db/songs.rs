@@ -85,6 +85,10 @@ impl SongStore {
     }
 
     fn open_disk(&self, read_only: bool) -> Result<Connection> {
+        if !read_only {
+            // The day's first change to the library waits for today's backup.
+            crate::backup::before_write();
+        }
         let flags = if read_only {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
         } else {

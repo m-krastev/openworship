@@ -1,5 +1,6 @@
 import { PICTURE_STRINGS } from './i18n_pictures.js';
 import { OBS_STRINGS } from './i18n_obs.js';
+import { BACKUP_STRINGS } from './i18n_backups.js';
 import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
 import { AUTH_STRINGS } from './i18n_auth.js';
@@ -1554,6 +1555,9 @@ Object.assign(STRINGS.bg, PICTURE_STRINGS.bg);
 // OBS output strings (Settings > OBS) live in their own file too.
 Object.assign(STRINGS.en, OBS_STRINGS.en);
 Object.assign(STRINGS.bg, OBS_STRINGS.bg);
+// Backups (Settings > Backups, Tools > Backups…) too.
+Object.assign(STRINGS.en, BACKUP_STRINGS.en);
+Object.assign(STRINGS.bg, BACKUP_STRINGS.bg);
 
 // Slide grid view of the Preview and Live panels (SlideGrid, SlideViewToggle).
 Object.assign(STRINGS.en, {

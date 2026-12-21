@@ -20,6 +20,8 @@
   import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
   import SongMaintenanceDialog from '../components/SongMaintenanceDialog.svelte';
   import DuplicateSongsDialog from '../components/DuplicateSongsDialog.svelte';
+  import BackupsDialog from '../components/BackupsDialog.svelte';
+  import { backupApi, failureText } from '../lib/backups.js';
   import { mdiWrenchOutline } from '@mdi/js';
   import ThemeTransfer from '../components/ThemeTransfer.svelte';
   import PcoPanel from '../components/PcoPanel.svelte';
@@ -37,6 +39,28 @@
   let aboutOpen = $state(false);
   let songEditorOpen = $state(false);
   let songMaintOpen = $state(false); // Song Maintenance (authors / topics / song books)
+  let backupsOpen = $state(false); // Tools > Backups… (list and restore)
+  // A failed automatic backup (folder missing, disk full): a small notice, dismissed per failure.
+  let backupNotice = $state(null);
+  let backupNoticeDismissed = '';
+  async function checkBackupNotice() {
+    try {
+      const n = await backupApi.notice();
+      backupNotice = n?.failed && n.failed.at !== backupNoticeDismissed ? n.failed : null;
+    } catch {
+      /* the server is restarting: try again next time */
+    }
+  }
+  $effect(() => {
+    checkBackupNotice();
+    const id = setInterval(checkBackupNotice, 60000);
+    return () => clearInterval(id);
+  });
+  async function onBackupRestored(res) {
+    await refreshSongs();
+    customList = await api.listCustom('');
+    themes = await api.listThemes();
+  }
   let duplicatesOpen = $state(false); // Find Duplicate Songs
   let songEditorId = $state(null);
   let songImportOpen = $state(false);
@@ -582,6 +606,7 @@
       theme_editor: themeEditorOpen,
       song_maintenance: songMaintOpen,
       duplicates: duplicatesOpen,
+      backups: backupsOpen,
       song_import: songImportOpen,
       theme_import: themeAsking
     };
@@ -1425,6 +1450,8 @@
             <button onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</button>
             <button onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</button>
             <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</button>
+            <div class="sep"></div>
+            <button onclick={() => { openMenu = null; backupsOpen = true; }}>{t('bk_menu')}</button>
           </div>
         {/if}
       </div>
@@ -2620,6 +2647,7 @@
   {lang}
   onClose={() => (settingsOpen = false)}
   onPcoUpdated={(st) => (pcoStatus = st)}
+  onOpenBackups={() => { settingsOpen = false; backupsOpen = true; }}
 />
 
 <!-- Settings → Configure Shortcuts… (OpenLP's shortcut dialog) -->
@@ -2638,6 +2666,8 @@
 <!-- Song Maintenance and Find Duplicate Songs (OpenLP Tools / Songs toolbar) -->
 <SongMaintenanceDialog open={songMaintOpen} {lang} onClose={() => (songMaintOpen = false)} onChanged={refreshSongs} />
 <DuplicateSongsDialog open={duplicatesOpen} {lang} onClose={() => (duplicatesOpen = false)} onChanged={refreshSongs} />
+<!-- Tools > Backups… (src/backup): list and restore -->
+<BackupsDialog open={backupsOpen} {lang} onClose={() => (backupsOpen = false)} onRestored={onBackupRestored} onSettings={() => openSettings('backups')} />
 <!-- OpenLP theme files (.otz): import / export, with its questions and result toasts -->
 <ThemeTransfer bind:this={themeTransfer} bind:asking={themeAsking} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
 <!-- File > Import > Songs (OpenLP's Song Import Wizard) -->
@@ -2735,6 +2765,14 @@
       <button class="btn primary" onclick={() => { displayNotice = null; openScreenPicker(); }}>{t('show_display_on')}…</button>
     {/if}
     <button class="btn subtle" onclick={() => (displayNotice = null)} aria-label={t('close')}>×</button>
+  </div>
+{/if}
+
+{#if backupNotice && !anyModalOpen() && !openMenu && !ctxMenu}
+  <div class="backup-notice" role="status">
+    <span title={backupNotice.error || ''}>{t('bk_notice_failed').replace('{msg}', failureText(t, backupNotice))}</span>
+    <button class="btn subtle" onclick={() => { backupNoticeDismissed = backupNotice.at; backupNotice = null; openSettings('backups'); }}>{t('bk_notice_settings')}</button>
+    <button class="btn subtle" onclick={() => { backupNoticeDismissed = backupNotice.at; backupNotice = null; }} aria-label={t('close')}>×</button>
   </div>
 {/if}
 
@@ -3161,6 +3199,27 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   }
   .display-notice span {
+    flex: 1;
+  }
+  /* Bottom left, so it never covers the projector notice (bottom right) or Live controls. */
+  .backup-notice {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    z-index: 890;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 520px;
+    padding: 8px 10px;
+    font-size: 0.84rem;
+    background: var(--panel);
+    border: 1px solid #a16207;
+    border-left: 4px solid #f59e0b;
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  }
+  .backup-notice span {
     flex: 1;
   }
   .stopped-overlay {

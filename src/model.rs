@@ -597,6 +597,10 @@ pub struct AppSettings {
     /// object never changes it, so no device on the network can point writes elsewhere.
     #[serde(default)]
     pub obs_text_folder: Option<String>,
+    /// Automatic backups (src/backup). Like the OBS folder, changed only from the console on
+    /// this computer (POST /api/backup/settings); a saved settings object never changes it.
+    #[serde(default)]
+    pub backup: crate::backup::BackupSettings,
 }
 
 fn default_image_bg() -> String {
@@ -672,6 +676,7 @@ impl Default for AppSettings {
             image_theme: None,
             obs_text_files: false,
             obs_text_folder: None,
+            backup: Default::default(),
         }
     }
 }
