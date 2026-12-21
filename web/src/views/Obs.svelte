@@ -97,16 +97,6 @@
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
-{#if obsOverlays.length}
-  <div class="ow-obs-overlays">
-    <div class="ow-obs-stage" style="transform: translate(-50%, -50%) scale({stageScale});">
-      {#each obsOverlays as o (o.id)}
-        <ItemLayer items={o.items} since={o.since_ms} offset={clockOffset} scale={stageScale} hideWhenDone={o.hide_when_done} />
-      {/each}
-    </div>
-  </div>
-{/if}
-
 <div class={[rootClass, isBible && 'ow-obs--bible', allCaps && 'ow-obs--caps']} style={rootStyle}>
   {#if visible && html}
     {#key html + reference + allCaps}
@@ -120,10 +110,23 @@
   {/if}
 </div>
 
+<!-- Overlays paint over the lyrics, as on the projector (SlideCanvas draws them above the
+     slide text). -->
+{#if obsOverlays.length}
+  <div class="ow-obs-overlays">
+    <div class="ow-obs-stage" style="transform: translate(-50%, -50%) scale({stageScale});">
+      {#each obsOverlays as o (o.id)}
+        <ItemLayer items={o.items} since={o.since_ms} offset={clockOffset} scale={stageScale} hideWhenDone={o.hide_when_done} />
+      {/each}
+    </div>
+  </div>
+{/if}
+
 <style>
   .ow-obs-overlays {
     position: fixed;
     inset: 0;
+    z-index: 1;
     overflow: hidden;
     pointer-events: none;
   }
