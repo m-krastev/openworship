@@ -4,18 +4,34 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
+mod api_maintenance;
+mod api_pictures;
 mod bgcache;
 mod db;
 mod display_launch;
+#[cfg(test)]
+mod lan_guard_tests;
 mod file_picker;
 mod model;
 mod mpv;
 mod osz;
+mod osz_pictures;
+mod otz;
+mod otz_api;
 mod pco;
+mod pco_api;
+mod pco_lyrics;
+mod pdf;
+mod pictures;
+mod presentations;
+mod print;
+mod songimport;
 mod state;
+mod streaming;
 mod web;
 mod webbible;
 mod xml;
+mod zip_limits;
 
 use clap::Parser;
 use std::net::SocketAddr;

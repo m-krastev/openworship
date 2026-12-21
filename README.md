@@ -33,46 +33,133 @@ OpenWorship** stops it and closes the projector window and mpv.
 
 ### Packages with mpv bundled
 Video and audio play through [mpv](https://mpv.io). The packaging scripts build OpenWorship and put the official
-mpv release (checked against its SHA-256) next to it:
+mpv release, and PDFium for PDF presentations (both checked against their SHA-256), next to it:
 
 ```bash
 scripts/package.sh                                        # macOS -> dist/openworship-darwin-<arch>/
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1   # Windows -> dist\openworship-windows-<arch>\
 ```
 
+OpenWorship targets 64-bit Windows 10. The Windows script needs Windows 10 (1803 or later, for its built-in
+`tar.exe`), Rust (MSVC toolchain) and Node.js, and makes a 64-bit package.
+
 OpenWorship looks for mpv next to its own program first, then in the copy it downloads itself (Media tab →
 Download mpv, kept in the user's app-data folder), then the usual install folders and `PATH`; `OPENWORSHIP_MPV`
 overrides all of these. Linux uses the system mpv (`apt install mpv`). Videos open fullscreen on the projector screen (or the one set in
 Settings → General → Video screen).
 
-## Live Hotkeys (`/control`)
-Single-key shortcuts never fire while typing in a field or with Cmd/Ctrl/Alt held, so copy/paste can't change the projector.
+## Keyboard shortcuts (`/control`)
+**Settings → Configure Shortcuts…** changes them, like OpenLP's dialog of the same name: actions are grouped by
+category, each has a primary and an alternate key; click a key box and press the new key. A key already in use
+gives a warning naming the other action (with "Use it here instead" to move it). Each changed action has a
+restore button, and **Restore Defaults** resets them all. Changes apply on OK, are saved with the other settings
+(`shortcuts` in `openworship_settings.json`) and reach every open console at once.
 
-- `→` `↓` `PageDown` `Space` — Next slide (with seamless Bible verse stepping) · `←` `↑` `PageUp` — Previous slide
-  (`PageUp`/`PageDown` are what USB presentation clickers send)
-- `Shift` + any of those — Next / previous service item (goes live)
+Shortcuts never fire while typing in a field, and single keys never fire with Cmd/Ctrl/Alt held, so copy/paste
+can't change the projector. Letter keys are matched by position when the layout types a non-Latin letter, so `C`,
+`B`, `L`, `D`, `X` and `Ctrl+S`/`Ctrl+Z`… also work with the Bulgarian (Cyrillic) layouts. The defaults:
+
+- `↓` `PageDown`, `→` `Space` — Next slide (with seamless Bible verse stepping) · `↑` `PageUp`, `←` — Previous slide
+  (`PageUp`/`PageDown` are what USB presentation clickers send; `F5`/`Shift+F5` from a clicker never reload the console)
+- `Shift` + any of those arrows/page keys — Next / previous service item (goes live)
 - `Enter` — Send Preview to Live
 - `1`–`9` — Jump to Verse 1–9 · `C` — Chorus · `B` — Bridge
-- `X` or `.` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (hides the output)
+- `.` or `X` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (each toggles)
 - `Delete` — Remove the selected service item
-- `F7` — Alerts · `Ctrl/Cmd + K` — Omni-search · `Ctrl/Cmd + Z` — Live undo
-- `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + ,` — Settings
-- `Esc` closes menus only; editors close with Cancel and ask before discarding changes.
+- `F7` — Alerts · `Ctrl/Cmd + K` — Quick search · `Ctrl/Cmd + Z` — Live undo
+- `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + P` — Print service · `Ctrl/Cmd + ,` — Settings
+- `Esc` closes menus; editors close with Cancel and ask before discarding changes. With nothing open, `Esc` can be
+  given to an action (OpenLP uses it for Show Desktop).
 
 ## OpenLP compatibility
 - **Songs**: search by entire song, title, lyrics, author, songbook (`Песнарка 12` or `12`), topic, CCLI, copyright, theme.
   Saving keeps author roles, songbooks, topics, verse `lang` and OpenLP's exact lyrics XML (an unchanged save is byte-identical).
+- **Song Maintenance** (Tools → Song Maintenance…, or the wrench in the Songs toolbar): authors (first, last and display name),
+  topics and song books (name, publisher) with how many songs use each. Add, edit, and delete entries no song uses.
+  If an edit makes an entry identical to an existing one, OpenWorship offers to merge them like OpenLP: the songs move
+  to the existing entry (author roles and song book numbers are kept) and the edited one is removed.
+- **Find Duplicate Songs** (Tools): OpenLP's duplicate search (its `songcompare` lyrics comparison, same results),
+  run on the server with a progress bar, then each group of likely duplicates side by side to remove songs or keep
+  them all. Deleting a song removes its author/topic/song book links and audio entries in `songs.sqlite`; the audio
+  files themselves stay on disk.
 - **Bibles**: OpenLP references (`Йоан 3:16-18,20`, `Йоан 3:36-4:2`, `Псалм 23-24`, `Ис 9:6`) or word search in one box,
   a Second version shown side by side, and "Keep results" (OpenLP's lock) to build a list from several searches. OpenLP web Bibles
   (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the
   Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
   text) or turn downloading off.
-- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides; songs re-link to the local library like OpenLP does). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
+- **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides, images, presentations; songs re-link to the local library like OpenLP does, and a song that isn't in the library is added to it from the OpenLyrics copy inside the service, as OpenLP does by default; turn this off in Settings ▸ Songs ▸ "Import missing songs from service files". Opening the same service again never adds a song twice). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder.
+- **Song import** (File → Import → Songs…): OpenLP's Song Import Wizard. Pick a format, choose files or a folder
+  (the system dialog on the OpenWorship computer, or upload from a phone/tablet), check the preview, import. Formats:
+  OpenLyrics / OpenLP-exported `.xml`, another OpenLP `songs.sqlite`, CCLI SongSelect (`.usr`, `.txt`), ChordPro,
+  plain text / Word `.docx` / LibreOffice `.odt`, OpenSong, EasyWorship 6/7 (song data folder and `.ewsx` schedules)
+  and ProPresenter 4–6. Songs that are probably already in the library (same title and nearly the same lyrics) are
+  flagged and skipped unless you choose "Import anyway"; files that can't be read are listed with the reason.
+  Songs are written to `songs.sqlite` the way OpenLP's importers write them (lyrics XML, verse order, authors with
+  roles, topics, songbooks, search fields, "Author Unknown" when there's no author), so OpenLP shows them as its own.
+  Older non-Unicode files are read as Cyrillic (CP-1251) by default in the Bulgarian interface; the wizard lets you pick
+  another code page.
 - **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
+  **Import / Export Theme** (Themes panel toolbar, right-click menu, File menu) reads and writes OpenLP `.otz` files.
+  Export writes the zip OpenLP 3 writes (the theme folder, stored, as `<name>/<file>`); Ctrl/Shift-click selects
+  several themes and each downloads as its own `.otz`. Import takes several files at once (the system file dialog on
+  the computer running OpenWorship, the browser's chooser elsewhere), OpenLP 3 (`.json`) and OpenLP 2 (`.xml`, converted
+  like OpenLP does) themes. A theme that already exists is asked about: Replace, Import as new (another name) or Skip;
+  a replaced theme is moved to `openworship_replaced_themes/` in the Data folder, not deleted. Imported themes go into
+  OpenLP's `themes/` folder with a preview and thumbnail (the background; OpenLP adds sample text when it redraws one),
+  and the background path is pointed at the new folder. Zips that try to write outside the theme folder are refused.
 - **Alerts**: OpenLP's saved alerts (`alerts.sqlite`), `<>` parameter, location, colours and auto-hide timeout.
 - **Song audio**: a song's linked audio in OpenLP (e.g. an instrumental track) plays when the song goes live and stops when another item does; play/pause/stop in the Live panel and on the phone; Settings → General → start it paused, like OpenLP.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
   adds to the same library; media service items play when sent live, fullscreen on the video screen.
+- **Print Service**: File → Print Service… (or the printer button in the Service Manager, `Ctrl+P`) opens OpenLP's
+  print dialog with a live A4 preview: title, service note text, slide text (song sections tagged V1, C1…, a section
+  sung again shows only its tag), chords, page break before each text item, authors/copyright/CCLI, item notes and
+  the play length of media items (asked from mpv, or ffprobe, only while the dialog is open). Print uses the browser's
+  print dialog, which also offers "Save as PDF"; Copy as Text and Copy as HTML put the sheet on the clipboard. The
+  options are remembered in the settings; printing or copying the words logs the songs as "printed" in song usage,
+  like OpenLP.
+- **Planning Center**: File → Import from Planning Center… imports a whole plan like OpenLP's plugin. Once connected
+  (Tools → Planning Center Services…, Application ID + Secret of a Personal Access Token), a Planning Center tab
+  appears in the library: pick a service type and plan (upcoming first, then the last 10 past ones), see its songs
+  (arrangement, key), headers, media and other items with lengths and notes, and preview, send live, add or drag
+  any one of them, or add/replace the whole plan. Its Song library side searches Planning Center songs by title,
+  author or CCLI number and opens any arrangement's lyrics directly, in the arrangement's section order (or the
+  plan's own order for that song). A Planning Center song that matches a library song (same CCLI number, else same
+  title) uses the library song, with its theme, audio and formatting, unless you untick it; songs can be imported
+  into `songs.sqlite` as ordinary OpenLP songs. Responses are cached for a minute; offline, a wrong secret and
+  Planning Center's rate limit (Retry-After) are explained in the panel.
+- **Images**: the Images tab lists OpenLP's own image library (`images/images.sqlite`, folders and all) with small
+  thumbnails. Add new image(s) opens the system file dialog and writes rows exactly as OpenLP 3.1 does, so OpenLP sees
+  them too; folders can be added, renamed, removed (with everything in them, after asking) and pictures dragged into
+  them. Select several pictures (Ctrl/Shift-click) or a folder and Preview / Go Live / Add to Service: they become
+  one item with a slide per picture. Pictures are shown whole on the image background colour (Settings → Images;
+  OpenLP's "blank theme" is black) or on a chosen theme's background. The projector and previews get a copy scaled
+  to their size once and cached (`OpenWorship/pictures` in the user's cache folder); the original is never sent.
+  Images items go into `.osz` files the way OpenLP packs them (picture + OpenLP thumbnail), and pictures from someone
+  else's service are kept in the user's app-data folder (`OpenWorship/service-files`). The phone's Search tab finds
+  pictures and folders too.
+- **Presentations**: the Presentations tab lists OpenLP's `presentations/presentations.sqlite` (folders as in Images;
+  files that are on another computer show greyed, with OpenLP's own thumbnail). Each document is drawn once into
+  pictures, one per page, and then works exactly like an image item (page thumbnails, Preview, Live, auto play,
+  scaled copies for the projector). Pages are kept in the user's cache folder (`OpenWorship/presentations/<sha256>`),
+  so a document is never drawn twice and a changed file is drawn again.
+  - PDF: drawn with [PDFium](https://pdfium.googlesource.com/pdfium/) (Chrome's PDF engine, BSD licence, one ~8 MB
+    library). The packaging scripts put it next to OpenWorship; otherwise the Presentations tab offers to download it
+    (pinned release, checked by SHA-256, kept in the user's app-data folder `OpenWorship/pdfium`).
+    `OPENWORSHIP_PDFIUM` points at another copy.
+  - PowerPoint (`.pptx`, `.ppt`, `.pps`, `.ppsx`, `.pptm`) and Impress (`.odp`): converted to PDF first, by Microsoft
+    PowerPoint on Windows if it is installed (driven invisibly, as OpenLP drives it), else by LibreOffice
+    (`soffice --headless --convert-to pdf`, Windows/macOS/Linux; `OPENWORSHIP_SOFFICE` points at it). With neither
+    installed only PDFs work. Slides play as still pages: no animations or embedded videos (OpenLP instead runs
+    PowerPoint/Impress live).
+  - `.osz`: presentations are saved as OpenLP presentation items (the document plus OpenLP's 360-pixel page
+    thumbnails), so OpenLP opens them with its own PDF / PowerPoint / Impress support; presentations in OpenLP's
+    service files are drawn the same way when opened here.
+- **Auto play slides**: Live has OpenLP's Play Slides in Loop / Play Slides to End and the delay between slides
+  (1–180 s). Like OpenLP, a service item can carry its own auto play (right-click → Auto play slides: Loop / Once /
+  Delay); it starts when the item goes live, any other item going live stops it, and it is saved in `.osz` files.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 
-Not yet: Images and Presentations tabs, OpenLP 2.x XML themes, OpenLP 2 (`.osd`) service files.
+Not yet: OpenLP's "Replace live background" with a picture, presentation speaker notes and slide titles, Keynote and
+XPS/EPUB documents, OpenLP 2.x XML themes already in the themes folder (OpenLP converts those itself at start-up;
+`.otz` imports are converted), OpenLP 2 (`.osd`) service files.

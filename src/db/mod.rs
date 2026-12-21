@@ -1,6 +1,7 @@
 pub mod alerts;
 pub mod bibles;
 pub mod custom;
+pub mod library;
 pub mod media;
 pub mod songs;
 pub mod themes;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use self::alerts::AlertStore;
 use self::bibles::BibleStore;
 use self::custom::CustomStore;
+use self::library::FolderLibrary;
 use self::media::MediaLibrary;
 use self::songs::SongStore;
 use self::themes::ThemeStore;
@@ -25,6 +27,10 @@ pub struct Database {
     pub themes: ThemeStore,
     pub alerts: AlertStore,
     pub media: MediaLibrary,
+    /// OpenLP's Images library (images/images.sqlite).
+    pub images: FolderLibrary,
+    /// OpenLP's Presentations library (presentations/presentations.sqlite).
+    pub presentations: FolderLibrary,
 }
 
 impl Database {
@@ -36,6 +42,9 @@ impl Database {
         let themes = ThemeStore::open(&data_dir.join("themes"))?;
         let alerts = AlertStore::open(&data_dir.join("alerts").join("alerts.sqlite"));
         let media = MediaLibrary::open(&data_dir.join("media").join("media.sqlite"));
+        let images = FolderLibrary::open(&data_dir.join("images").join("images.sqlite"), &data_dir, Some(4));
+        let presentations =
+            FolderLibrary::open(&data_dir.join("presentations").join("presentations.sqlite"), &data_dir, None);
 
         Ok(Self {
             data_dir,
@@ -46,6 +55,8 @@ impl Database {
             themes,
             alerts,
             media,
+            images,
+            presentations,
         })
     }
 }

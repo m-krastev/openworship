@@ -23,13 +23,20 @@ qrcode = "0.14"
 local-ip-address = "0.6"
 anyhow = "1"
 futures-util = "0.3"
+# Only to recognise "body too big" while streaming an upload to disk (already used by axum).
+http-body-util = "0.1"
 dirs = "6"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 scraper = "0.22"
 urlencoding = "2"
 sha2 = "0.10"
+base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+# PDFium (PDF pages to pictures) is loaded at run time, so OpenWorship runs without it.
+libloading = "0.8"
+# Unpacks the PDFium download (.tgz); already used by the zip crate.
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = "3"

@@ -128,6 +128,7 @@
           <button class:active={activeTab === 'themes'} onclick={() => (activeTab = 'themes')}>{t('themes')}</button>
           <button class:active={activeTab === 'songs'} onclick={() => (activeTab = 'songs')}>{t('songs')}</button>
           <button class:active={activeTab === 'bibles'} onclick={() => (activeTab = 'bibles')}>{t('bibles')}</button>
+          <button class:active={activeTab === 'images'} onclick={() => (activeTab = 'images')}>{t('settings_tab_images')}</button>
           <button class:active={activeTab === 'tags'} onclick={() => (activeTab = 'tags')}>{t('settings_tab_tags')}</button>
           <button class:active={activeTab === 'pco'} onclick={() => (activeTab = 'pco')}>Planning Center</button>
           <button class:active={activeTab === 'remote'} onclick={() => (activeTab = 'remote')}>{t('settings_tab_remote')}</button>
@@ -231,6 +232,10 @@
               <input type="checkbox" bind:checked={draft.stage_show_chords} />
               <span>{t('settings_stage_chords')} (<code>[G]</code>, <code>[Em]</code>) {t('settings_on_stage_monitor')} (<code>/stage</code>)</span>
             </label>
+            <label class="field-check">
+              <input type="checkbox" bind:checked={draft.add_song_from_service} />
+              <span>{t('settings_add_song_from_service')}</span>
+            </label>
 
           {:else if activeTab === 'bibles'}
             <h4>{t('settings_default_bible')}</h4>
@@ -286,6 +291,47 @@
               <option value="off">{t('web_bible_off')}</option>
             </select>
             <p class="dlg-hint" style="margin-top: 4px;">{t('web_bible_hint')}</p>
+
+          {:else if activeTab === 'images'}
+            <!-- OpenLP Settings > Images > Image Background -->
+            <h4>{t('image_bg_title')}</h4>
+            <p class="hint">{t('image_bg_hint')}</p>
+            <label class="field-radio">
+              <input
+                type="radio"
+                name="image_bg_mode"
+                checked={!draft.image_theme}
+                onchange={() => (draft.image_theme = null)}
+              />
+              <span>{t('image_bg_color')}</span>
+              <input
+                type="color"
+                value={draft.image_background_color || '#000000'}
+                disabled={!!draft.image_theme}
+                oninput={(e) => (draft.image_background_color = e.target.value)}
+              />
+            </label>
+            <label class="field-radio">
+              <input
+                type="radio"
+                name="image_bg_mode"
+                checked={!!draft.image_theme}
+                disabled={themes.length === 0}
+                onchange={() => (draft.image_theme = draft.image_theme || themes[0]?.name || null)}
+              />
+              <span>{t('image_bg_theme')}</span>
+            </label>
+            <select
+              class="dlg-input"
+              style="max-width: 280px; margin-left: 26px;"
+              disabled={!draft.image_theme}
+              value={draft.image_theme || ''}
+              onchange={(e) => (draft.image_theme = e.target.value || null)}
+            >
+              {#each themes as th}
+                <option value={th.name}>{th.name}</option>
+              {/each}
+            </select>
 
           {:else if activeTab === 'tags'}
             <h4>{t('tags_builtin')}</h4>

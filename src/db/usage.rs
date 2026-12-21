@@ -64,7 +64,19 @@ impl UsageStore {
             }
             *guard = Some((item.title.clone(), Instant::now()));
         }
+        self.insert(item, "display")?;
+        Ok(true)
+    }
 
+    /// Log songs whose words were printed or copied from Print Service (OpenLP's "printed").
+    pub fn record_printed_songs(&self, items: &[&ServiceItem]) -> Result<usize> {
+        for item in items {
+            self.insert(item, "printed")?;
+        }
+        Ok(items.len())
+    }
+
+    fn insert(&self, item: &ServiceItem, source: &str) -> Result<()> {
         let conn = self.open_conn(false)?;
         let now = Local::now();
         let date = now.format("%Y-%m-%d").to_string();
@@ -80,10 +92,10 @@ impl UsageStore {
         conn.execute(
             "INSERT INTO songusage_data
              (usagedate, usagetime, title, authors, copyright, ccl_number, plugin_name, source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'songs', 'display')",
-            params![date, time, item.title, authors, copyright, ccl],
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'songs', ?7)",
+            params![date, time, item.title, authors, copyright, ccl, source],
         )?;
-        Ok(true)
+        Ok(())
     }
 
     pub fn list(&self, limit: usize) -> Result<Vec<SongUsageRecord>> {

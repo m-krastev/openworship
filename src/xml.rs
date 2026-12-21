@@ -1,6 +1,5 @@
 use quick_xml::events::Event;
 use quick_xml::Reader;
-use std::collections::HashMap;
 
 use crate::model::{SectionType, Slide};
 
@@ -233,17 +232,23 @@ pub fn build_song_slides(
     footer: Option<String>,
 ) -> Vec<Slide> {
     let parsed = parse_openlp_xml(xml);
-    let mut by_key: HashMap<String, &ParsedVerse> = HashMap::new();
-    for v in &parsed {
-        by_key.entry(v.key()).or_insert(v);
-    }
 
     let ordered: Vec<&ParsedVerse> = if !verse_order.trim().is_empty() {
+        // As OpenLP's SongMediaItem.generate_slide_data: each verse-order entry adds every verse
+        // of that type and label, in lyrics order (several verses may share a label, e.g. a
+        // verse continued on a second slide), or every verse of that type when the entry has
+        // no number ("v").
         let mut list = Vec::new();
         for tok in verse_order.split_whitespace() {
-            let key = tok.to_ascii_lowercase();
-            if let Some(v) = by_key.get(&key) {
-                list.push(*v);
+            let tok = tok.to_lowercase();
+            let mut chars = tok.chars();
+            let Some(kind) = chars.next() else { continue };
+            let label = chars.as_str();
+            for v in &parsed {
+                let same_kind = v.verse_type.chars().next().is_some_and(|c| c.to_lowercase().eq(std::iter::once(kind)));
+                if same_kind && (label.is_empty() || v.label.to_lowercase() == label) {
+                    list.push(v);
+                }
             }
         }
         if list.is_empty() {
@@ -271,23 +276,27 @@ pub fn build_song_slides(
                 verse_ref: None,
                 bible_meta: None,
                 second_text: None,
+                image: None,
             }
         })
         .collect()
 }
 
 /// Update a single verse (by `openlp_key` like `"v1"`) inside OpenLP XML and re-serialize.
-pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str) -> String {
+/// Quick Edit: replace ONE verse. A song can hold several verses with the same key (two "c1"
+/// sections); `original` (the edited slide's text before the edit) picks which one, else the
+/// first with that key is changed. Never more than one verse is rewritten.
+pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str, original: Option<&str>) -> String {
     let mut verses = parse_openlp_xml(xml);
     let target = openlp_key.to_ascii_lowercase();
-    let mut updated = false;
-    for v in &mut verses {
-        if v.key() == target {
-            v.raw_text = new_raw_text.to_string();
-            updated = true;
-        }
-    }
-    if !updated {
+    let same_key: Vec<usize> = (0..verses.len()).filter(|&i| verses[i].key() == target).collect();
+    let pick = original
+        .map(str::trim)
+        .and_then(|o| same_key.iter().copied().find(|&i| verses[i].raw_text.trim() == o))
+        .or_else(|| same_key.first().copied());
+    if let Some(i) = pick {
+        verses[i].raw_text = new_raw_text.to_string();
+    } else {
         verses.push(ParsedVerse {
             verse_type: "v".to_string(),
             label: (verses.len() + 1).to_string(),
@@ -298,12 +307,117 @@ pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str) -> S
     serialize_openlp_xml(&verses)
 }
 
+/// Characters XML 1.0 allows (lxml refuses the rest, even inside CDATA).
+fn is_xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
+}
+
+/// Text made storable in XML: Word's line/page break characters (vertical tab, form feed)
+/// become line breaks, other characters XML can't hold are dropped.
+pub fn xml_safe_text(s: &str) -> String {
+    s.chars()
+        .filter_map(|c| match c {
+            '\u{0b}' | '\u{0c}' => Some('\n'),
+            c if is_xml_char(c) => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether OpenLP can read this `songs.lyrics` value: its `SongXML.get_verses` drops the first
+/// 38 characters when the text starts with `<?xml` (the length of the declaration lxml writes),
+/// parses the rest with lxml, and `generate_slide_data` needs at least one `<verse>` and a
+/// `type` and `label` on each.
+pub fn openlp_lyrics_readable(xml: &str) -> bool {
+    if !xml.chars().all(is_xml_char) {
+        return false;
+    }
+    let body = if xml.starts_with("<?xml") {
+        let decl: String = xml.chars().take(38).collect();
+        if !decl.ends_with("?>") || decl[..decl.len() - 2].contains("?>") {
+            return false;
+        }
+        &xml[decl.len()..]
+    } else {
+        xml
+    };
+    let mut reader = Reader::from_str(body);
+    let mut depth = 0usize;
+    let mut roots = 0;
+    let mut verses = 0;
+    let verse_ok = |e: &quick_xml::events::BytesStart| {
+        let mut ty = false;
+        let mut label = false;
+        for a in e.attributes() {
+            let Ok(a) = a else { return false };
+            let Ok(v) = a.unescape_value() else { return false };
+            match a.key.as_ref() {
+                b"type" => ty = !v.is_empty(),
+                b"label" => label = !v.is_empty(),
+                _ => {}
+            }
+        }
+        ty && label
+    };
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                if depth == 0 {
+                    roots += 1;
+                    if e.local_name().as_ref() != b"song" {
+                        return false;
+                    }
+                }
+                if e.attributes().any(|a| a.is_err() || a.is_ok_and(|a| a.unescape_value().is_err())) {
+                    return false;
+                }
+                if e.local_name().as_ref() == b"verse" {
+                    if !verse_ok(&e) {
+                        return false;
+                    }
+                    verses += 1;
+                }
+                depth += 1;
+            }
+            Ok(Event::Empty(e)) => {
+                if depth == 0 {
+                    return false;
+                }
+                if e.local_name().as_ref() == b"verse" {
+                    if !verse_ok(&e) {
+                        return false;
+                    }
+                    verses += 1;
+                }
+            }
+            Ok(Event::End(_)) => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            Ok(Event::Text(t)) => {
+                if t.unescape().is_err() || (depth == 0 && !t.iter().all(|b| b.is_ascii_whitespace())) {
+                    return false;
+                }
+            }
+            Ok(Event::CData(_)) if depth == 0 => return false,
+            Ok(Event::Decl(_)) | Ok(Event::DocType(_)) => return false,
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    depth == 0 && roots == 1 && verses > 0
+}
+
 /// Serialize verses back into canonical OpenLP `<song version="1.0"><lyrics>...</lyrics></song>` XML.
 /// Write lyrics XML exactly the way OpenLP's lxml does: OpenLP's header (which OpenLP skips by
 /// slicing off its first 38 characters), then `<song version="1.0"><lyrics><verse …><![CDATA[…]]>`.
+/// Characters XML can't hold are left out (lxml would refuse the whole song).
 pub fn serialize_openlp_xml(verses: &[ParsedVerse]) -> String {
     fn attr(s: &str) -> String {
-        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+        xml_safe_text(s).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
     }
     let mut out = String::from("<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics>");
     for v in verses {
@@ -313,7 +427,7 @@ pub fn serialize_openlp_xml(verses: &[ParsedVerse]) -> String {
         }
         out.push_str("><![CDATA[");
         // "]]>" can't appear inside CDATA: split it across two sections.
-        out.push_str(&v.raw_text.replace("]]>", "]]]]><![CDATA[>"));
+        out.push_str(&xml_safe_text(&v.raw_text).replace("]]>", "]]]]><![CDATA[>"));
         out.push_str("]]></verse>");
     }
     out.push_str("</lyrics></song>");
@@ -362,11 +476,68 @@ mod tests {
     }
 
     #[test]
+    fn verse_order_shows_every_verse_with_that_label_like_openlp() {
+        // Two verses labelled v1 (EasyWorship, or a verse continued on a second slide): OpenLP
+        // shows both wherever the order says v1. "v" alone means every verse.
+        let xml = r#"<?xml version='1.0' encoding='UTF-8'?>
+<song version="1.0"><lyrics><verse type="v" label="1"><![CDATA[Първи]]></verse><verse type="c" label="1"><![CDATA[Припев]]></verse><verse type="v" label="1"><![CDATA[Втори]]></verse><verse type="v" label="2"><![CDATA[Трети]]></verse></lyrics></song>"#;
+        let texts = |order: &str| build_song_slides(1, xml, order, None).into_iter().map(|s| s.text).collect::<Vec<_>>();
+        assert_eq!(texts("v1 c1 c1"), ["Първи", "Втори", "Припев", "Припев"]);
+        assert_eq!(texts("V1 C1"), ["Първи", "Втори", "Припев"]);
+        assert_eq!(texts("c v"), ["Припев", "Първи", "Втори", "Трети"]);
+        assert_eq!(texts(""), ["Първи", "Припев", "Втори", "Трети"]);
+        assert_eq!(texts("x9"), ["Първи", "Припев", "Втори", "Трети"], "nothing matches: all verses");
+        let slides = build_song_slides(7, xml, "v1 c1", None);
+        let ids: std::collections::HashSet<_> = slides.iter().map(|s| s.id.clone()).collect();
+        assert_eq!(ids.len(), slides.len(), "slide ids stay unique");
+    }
+
+    #[test]
+    fn lyrics_are_checked_the_way_openlp_reads_them() {
+        let good = serialize_openlp_xml(&[ParsedVerse { verse_type: "v".into(), label: "1".into(), raw_text: "Ред".into(), lang: None }]);
+        assert!(openlp_lyrics_readable(&good));
+        assert!(openlp_lyrics_readable(r#"<song version="1.0"><lyrics><verse type="c" label="1">a &amp; b</verse></lyrics></song>"#));
+        assert!(openlp_lyrics_readable("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song><lyrics><verse type=\"v\" label=\"1\"/></lyrics></song>"));
+        for bad in [
+            "",
+            "plain text",
+            r#"<song version="1.0"><lyrics><verse type="v" label="1"><![CDATA[Ред]]></verse>"#,
+            // OpenLP cuts 38 characters off anything starting with "<?xml".
+            r#"<?xml version="1.0"?><song version="1.0"><lyrics><verse type="v" label="1">x</verse></lyrics></song>"#,
+            "<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics><verse type=\"v\" label=\"1\"><![CDATA[Зв\u{7}ънец]]></verse></lyrics></song>",
+            r#"<song version="1.0"><lyrics/></song>"#,
+            r#"<song version="1.0"><lyrics><verse type="" label="1">x</verse></lyrics></song>"#,
+            r#"<song version="1.0"><lyrics><verse type="v">x</verse></lyrics></song>"#,
+            r#"<song><lyrics><verse type="v" label="1">&nbsp;</verse></lyrics></song>"#,
+            r#"<song><lyrics><verse type="v" label="1">x</verse></lyrics></song><song/>"#,
+            r#"<custom><lyrics><verse type="v" label="1">x</verse></lyrics></custom>"#,
+        ] {
+            assert!(!openlp_lyrics_readable(bad), "{bad:?}");
+        }
+        // The serializer never writes characters XML can't hold.
+        let x = serialize_openlp_xml(&[ParsedVerse { verse_type: "v".into(), label: "1".into(), raw_text: "Ред\u{b}две\u{1}\u{ffff}".into(), lang: None }]);
+        assert!(openlp_lyrics_readable(&x));
+        assert_eq!(parse_openlp_xml(&x)[0].raw_text, "Ред\nдве");
+    }
+
+    #[test]
     fn updates_verse_roundtrip() {
         let xml = r#"<?xml version='1.0' encoding='UTF-8'?><song version="1.0"><lyrics><verse type="v" label="1"><![CDATA[Old]]></verse></lyrics></song>"#;
-        let updated = update_verse_in_xml(xml, "v1", "New [G]text");
+        let updated = update_verse_in_xml(xml, "v1", "New [G]text", None);
         let parsed = parse_openlp_xml(&updated);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].raw_text, "New [G]text");
+    }
+
+    #[test]
+    fn quick_edit_changes_only_the_edited_one_of_two_same_key_verses() {
+        let xml = r#"<?xml version='1.0' encoding='UTF-8'?><song version="1.0"><lyrics><verse type="c" label="1"><![CDATA[Първи припев]]></verse><verse type="v" label="1"><![CDATA[Куплет]]></verse><verse type="c" label="1"><![CDATA[Втори припев]]></verse></lyrics></song>"#;
+        let p = parse_openlp_xml(&update_verse_in_xml(xml, "c1", "Нов текст", Some("Втори припев")));
+        let texts: Vec<&str> = p.iter().map(|v| v.raw_text.as_str()).collect();
+        assert_eq!(texts, ["Първи припев", "Куплет", "Нов текст"]);
+        // Without the original text only the first one changes, never both.
+        let p = parse_openlp_xml(&update_verse_in_xml(xml, "c1", "Нов текст", None));
+        let texts: Vec<&str> = p.iter().map(|v| v.raw_text.as_str()).collect();
+        assert_eq!(texts, ["Нов текст", "Куплет", "Втори припев"]);
     }
 }

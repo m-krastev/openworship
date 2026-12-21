@@ -159,6 +159,11 @@ impl AppState {
     /// ignored (the Bible Theme still applies to Bible items).
     fn resolve_theme(&self, item: Option<&ServiceItem>, settings: &AppSettings) -> Option<OpenLpTheme> {
         let named = |name: Option<&str>| name.and_then(|n| self.db.themes.get(n));
+        // Pictures bring their own look (OpenLP's ProvidesOwnTheme): the item's theme (the
+        // Images theme) whatever the theme level, else none, i.e. the plain image background.
+        if let Some(i) = item.filter(|i| matches!(i.kind, ServiceItemKind::Image | ServiceItemKind::Presentation)) {
+            return named(i.theme_name.as_deref());
+        }
         if settings.theme_level == ThemeLevel::Song {
             if let Some(t) = named(item.and_then(|i| i.theme_name.as_deref())) {
                 return Some(t);
@@ -195,6 +200,7 @@ impl AppState {
         let next_preload_media = st
             .active_service_index
             .and_then(|idx| st.service.get(idx + 1))
+            .filter(|item| item.kind == ServiceItemKind::Media)
             .and_then(|item| item.media_path.clone());
 
         let live_theme = self.resolve_theme(st.layers.slide.item.as_ref(), &st.settings);
@@ -334,6 +340,7 @@ impl AppState {
         self.maybe_log_song_usage(&st, &item);
         self.start_media_if_needed(&item, st.settings.effective_video_screen());
         self.background_audio_on_live(&item, &st.settings);
+        self.auto_play_on_live(&mut st, &item);
         st.layers.slide = SlideLayer {
             item: Some(item),
             slide_index: idx,
@@ -355,6 +362,7 @@ impl AppState {
             self.maybe_log_song_usage(&st, &item);
             self.start_media_if_needed(&item, st.settings.effective_video_screen());
             self.background_audio_on_live(&item, &st.settings);
+            self.auto_play_on_live(&mut st, &item);
             st.layers.slide = SlideLayer {
                 item: Some(item),
                 slide_index: idx,
@@ -795,43 +803,79 @@ impl AppState {
         self.commit(&mut st)
     }
 
-    /// Start or stop auto-advancing Live slides (loops smoothly back to slide 0 for announcements).
-    pub fn set_auto_loop(self: &Arc<Self>, enabled: bool, interval_secs: u64) -> AppSnapshot {
-        let secs = interval_secs.clamp(2, 300);
-        {
-            let mut task_guard = self.loop_task.lock().unwrap();
-            if let Some(handle) = task_guard.take() {
-                handle.abort();
-            }
-            if enabled {
-                let state = Arc::clone(self);
-                let handle = tokio::spawn(async move {
-                    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(secs));
-                    ticker.tick().await; // skip immediate first tick
-                    loop {
-                        ticker.tick().await;
-                        state.live_advance_wrap();
-                    }
-                });
-                *task_guard = Some(handle);
-            }
+    /// OpenLP's live controller: a new item going live stops "Play Slides"; an item with its
+    /// own "Auto play slides" (service item menu) starts it with its delay. Going live again
+    /// with the same item (a slide change) leaves the timer alone.
+    fn auto_play_on_live(&self, st: &mut InnerState, item: &ServiceItem) {
+        if st.layers.slide.item.as_ref().is_some_and(|cur| cur.id == item.id) {
+            return;
         }
+        let Some(me) = self.me.upgrade() else { return };
+        let (enabled, once) = match item.auto_play.mode {
+            AutoPlayMode::Off => (false, false),
+            AutoPlayMode::Loop => (true, false),
+            AutoPlayMode::Once => (true, true),
+        };
+        if !enabled && !st.auto_loop.enabled {
+            return;
+        }
+        let secs = if item.auto_play.interval_secs > 0 { item.auto_play.interval_secs } else { st.auto_loop.interval_secs };
+        let secs = secs.clamp(1, 180);
+        me.restart_loop_task(enabled, secs);
+        st.auto_loop = LoopState { enabled, interval_secs: secs, once };
+    }
+
+    fn restart_loop_task(self: &Arc<Self>, enabled: bool, secs: u64) {
+        let mut task_guard = self.loop_task.lock().unwrap();
+        if let Some(handle) = task_guard.take() {
+            handle.abort();
+        }
+        if enabled {
+            let state = Arc::clone(self);
+            let handle = tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(secs));
+                ticker.tick().await; // skip immediate first tick
+                loop {
+                    ticker.tick().await;
+                    if !state.live_advance_wrap() {
+                        break;
+                    }
+                }
+            });
+            *task_guard = Some(handle);
+        }
+    }
+
+    /// Start or stop auto-advancing Live slides: in a loop back to slide 0 (announcements), or
+    /// `once` up to the last slide (OpenLP's "Play Slides in Loop" / "Play Slides to End").
+    pub fn set_auto_loop(self: &Arc<Self>, enabled: bool, interval_secs: u64, once: bool) -> AppSnapshot {
+        let secs = interval_secs.clamp(1, 180);
+        self.restart_loop_task(enabled, secs);
         let mut st = self.inner.lock().unwrap();
         st.auto_loop = LoopState {
             enabled,
             interval_secs: secs,
+            once,
         };
         self.commit(&mut st)
     }
 
-    fn live_advance_wrap(&self) {
+    /// One "Play Slides" step. Returns false when the timer should stop (end of a "once").
+    fn live_advance_wrap(&self) -> bool {
         let mut st = self.inner.lock().unwrap();
-        if let Some(ref item) = st.layers.slide.item {
-            if !item.slides.is_empty() {
-                st.layers.slide.slide_index = (st.layers.slide.slide_index + 1) % item.slides.len();
-                self.commit(&mut st);
-            }
+        let once = st.auto_loop.once;
+        let Some(len) = st.layers.slide.item.as_ref().map(|i| i.slides.len()).filter(|n| *n > 0) else {
+            return true;
+        };
+        let cur = st.layers.slide.slide_index;
+        if once && cur + 1 >= len {
+            st.auto_loop.enabled = false;
+            self.commit(&mut st);
+            return false;
         }
+        st.layers.slide.slide_index = (cur + 1) % len;
+        self.commit(&mut st);
+        true
     }
 
     // --- Service Playlist ---
@@ -952,6 +996,25 @@ impl AppState {
         self.commit(&mut st)
     }
 
+    /// OpenLP's "Auto play slides" for a service item (Loop / Once / delay).
+    pub fn service_set_auto_play(&self, index: usize, auto_play: AutoPlay) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(item) = st.service.get_mut(index) {
+            item.auto_play = auto_play;
+            st.service_modified = true;
+        }
+        self.commit(&mut st)
+    }
+
+    /// A picture shown by an item in the service, Preview or Live (so it may be served).
+    pub fn uses_picture(&self, path: &str) -> bool {
+        let st = self.inner.lock().unwrap();
+        let has = |i: &ServiceItem| i.slides.iter().any(|s| s.image.as_deref() == Some(path));
+        st.service.iter().any(has)
+            || st.preview.item.as_ref().is_some_and(has)
+            || st.layers.slide.item.as_ref().is_some_and(has)
+    }
+
     pub fn service_select(&self, index: usize, live: bool) -> AppSnapshot {
         let item_opt = {
             let st = self.inner.lock().unwrap();
@@ -974,11 +1037,12 @@ impl AppState {
         song_id: i64,
         openlp_key: &str,
         new_raw_text: &str,
+        original_raw_text: Option<&str>,
     ) -> anyhow::Result<AppSnapshot> {
         let updated = self
             .db
             .songs
-            .quick_edit_verse(song_id, openlp_key, new_raw_text)?;
+            .quick_edit_verse(song_id, openlp_key, new_raw_text, original_raw_text)?;
         let mut st = self.inner.lock().unwrap();
         if let Some(ref fresh) = updated {
             // Refresh Live if same song

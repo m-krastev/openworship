@@ -77,6 +77,10 @@ pub struct Slide {
     /// Parallel text from a second Bible version (OpenLP "Second" Bible), shown side by side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_text: Option<String>,
+    /// Image and presentation slides: the picture shown full screen (a file on this computer).
+    /// The projector gets a copy scaled to its size from `/api/pictures/file`, never the original.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +90,36 @@ pub enum ServiceItemKind {
     Bible,
     Custom,
     Media,
+    /// Pictures from the Images library: one slide per picture (OpenLP's Images plugin).
+    Image,
+    /// A PDF/PowerPoint/Impress document shown as one picture per page; `media_path` is the
+    /// document (OpenLP's Presentations plugin).
+    Presentation,
+}
+
+/// OpenLP's per-item "Auto play slides" (service item context menu): play the slides in a
+/// loop or once to the end, `interval_secs` apart, starting when the item goes live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoPlayMode {
+    #[default]
+    Off,
+    Loop,
+    Once,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AutoPlay {
+    #[serde(default)]
+    pub mode: AutoPlayMode,
+    #[serde(default)]
+    pub interval_secs: u64,
+}
+
+impl AutoPlay {
+    pub fn is_off(&self) -> bool {
+        self.mode == AutoPlayMode::Off
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +141,9 @@ pub struct ServiceItem {
     /// Songs: OpenLP's linked audio (e.g. an instrumental track), played while the song is live.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background_audio: Vec<String>,
+    /// OpenLP "Auto play slides" for this item.
+    #[serde(default, skip_serializing_if = "AutoPlay::is_off")]
+    pub auto_play: AutoPlay,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,6 +543,10 @@ pub struct AppSettings {
     pub background_audio_paused: bool,
     #[serde(default = "default_true")]
     pub song_usage_tracking: bool,
+    /// OpenLP's "Add missing songs when opening service" (songs/add song from service, on by
+    /// default): a song in an opened .osz that isn't in the library is saved to it.
+    #[serde(default = "default_true")]
+    pub add_song_from_service: bool,
     #[serde(default)]
     pub stage_show_chords: bool,
     #[serde(default)]
@@ -532,6 +573,25 @@ pub struct AppSettings {
     pub alert_font_color: String,
     #[serde(default = "default_alert_size")]
     pub alert_font_size: u32,
+    /// File → Print Service options (OpenLP's Print Service dialog).
+    #[serde(default)]
+    pub print: crate::print::PrintSettings,
+    /// Settings → Configure Shortcuts: the console actions whose keys the operator changed,
+    /// as action id → [primary, alternate] ("" = no key). Missing actions keep their defaults,
+    /// which live with the action list in web/src/lib/shortcuts.js.
+    #[serde(default)]
+    pub shortcuts: std::collections::BTreeMap<String, Vec<String>>,
+    /// OpenLP Images settings: the colour around a picture that doesn't fill the screen
+    /// (OpenLP's "Use blank theme" is black)...
+    #[serde(default = "default_image_bg")]
+    pub image_background_color: String,
+    /// ...or a theme whose background shows around it instead (OpenLP's "Custom theme").
+    #[serde(default)]
+    pub image_theme: Option<String>,
+}
+
+fn default_image_bg() -> String {
+    "#000000".to_string()
 }
 
 fn default_lang() -> String {
@@ -584,6 +644,7 @@ impl Default for AppSettings {
             open_on_start: true,
             background_audio_paused: false,
             song_usage_tracking: true,
+            add_song_from_service: true,
             stage_show_chords: false,
             custom_format_tags: Vec::new(),
             show_library: true,
@@ -596,6 +657,10 @@ impl Default for AppSettings {
             alert_background_color: default_alert_bg(),
             alert_font_color: default_alert_fg(),
             alert_font_size: default_alert_size(),
+            print: Default::default(),
+            shortcuts: Default::default(),
+            image_background_color: default_image_bg(),
+            image_theme: None,
         }
     }
 }
@@ -660,6 +725,9 @@ pub struct SongLibraryMeta {
 pub struct LoopState {
     pub enabled: bool,
     pub interval_secs: u64,
+    /// OpenLP "Play Slides to End": stop at the last slide instead of starting over.
+    #[serde(default)]
+    pub once: bool,
 }
 
 impl Default for LoopState {
@@ -667,6 +735,7 @@ impl Default for LoopState {
         Self {
             enabled: false,
             interval_secs: 8,
+            once: false,
         }
     }
 }
@@ -707,5 +776,18 @@ mod tests {
         assert_eq!(s.effective_video_screen(), 3);
         s.video_screen = 1;
         assert_eq!(s.effective_video_screen(), 1, "an explicit choice wins");
+    }
+
+    #[test]
+    fn custom_shortcuts_survive_a_save_and_old_files_still_load() {
+        // A settings file from before shortcuts were configurable has no "shortcuts" key.
+        let old: AppSettings = serde_json::from_str(r#"{"language":"bg"}"#).unwrap();
+        assert!(old.shortcuts.is_empty());
+        assert!(old.add_song_from_service, "OpenLP's default: add missing songs when opening a service");
+        let mut s = AppSettings::default();
+        s.shortcuts.insert("blank".into(), vec!["B".into(), String::new()]);
+        s.shortcuts.insert("next_slide".into(), vec!["Ctrl+Shift+ArrowDown".into(), "PageDown".into()]);
+        let back: AppSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.shortcuts, s.shortcuts);
     }
 }

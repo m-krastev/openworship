@@ -4,7 +4,7 @@
 //! `ServiceManager.load_file` / `ServiceItem.set_from_service` do, so services move freely
 //! between OpenLP and OpenWorship on the same Data folder.
 
-use std::io::{Cursor, Read, Write};
+use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -32,11 +32,19 @@ pub struct ImportedService {
     /// Human-readable notes about items that couldn't be brought over.
     pub skipped: Vec<String>,
     pub service_theme: Option<String>,
+    /// Songs that weren't in the library and were added from the service's OpenLyrics copy.
+    pub added_songs: Vec<String>,
 }
 
-/// Write the service as an OpenLP 3 `.osz`. Returns the zip bytes and the titles of items that
-/// OpenLP can't receive from OpenWorship (media items).
-pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>) -> Result<(Vec<u8>, Vec<String>)> {
+/// Write the service as an OpenLP 3 `.osz` into `out` (the HTTP route uses a temporary file,
+/// so song audio and pictures are never all held in memory at once). Returns the writer and the
+/// titles of items that OpenLP can't receive from OpenWorship (media items).
+pub fn export_to<W: Write + std::io::Seek>(
+    db: &Database,
+    items: &[ServiceItem],
+    service_theme: Option<&str>,
+    out: W,
+) -> Result<(W, Vec<String>)> {
     let mut service: Vec<Value> = vec![json!({
         "openlp_core": {
             "lite-service": false,
@@ -48,7 +56,13 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
     // Song audio travels inside the zip, as OpenLP 3 does it: each file at the zip root named
     // "<sha256><.ext>", and the song's header lists those names.
     let mut audio_files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    // Pictures, presentations and their thumbnails (see osz_pictures).
+    let mut picture_files: Vec<(String, crate::osz_pictures::ZipEntry)> = Vec::new();
     for item in items {
+        if let Some(v) = crate::osz_pictures::export_item(item, &mut picture_files) {
+            service.push(json!({ "serviceitem": v }));
+            continue;
+        }
         match item_to_openlp(db, item) {
             Some(mut v) => {
                 if item.kind == ServiceItemKind::Song && !item.background_audio.is_empty() {
@@ -73,9 +87,8 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
         }
     }
     let content = serde_json::to_string(&service)?;
-    let mut buf = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(out);
     {
-        let mut zip = zip::ZipWriter::new(&mut buf);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         zip.start_file("service_data.osj", opts)?;
         zip.write_all(content.as_bytes())?;
@@ -85,9 +98,17 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
             zip.start_file(name.as_str(), stored)?;
             std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
         }
-        zip.finish()?;
+        for (name, entry) in &picture_files {
+            zip.start_file(name.as_str(), stored)?;
+            match entry {
+                crate::osz_pictures::ZipEntry::File(path) => {
+                    std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
+                }
+                crate::osz_pictures::ZipEntry::Bytes(b) => zip.write_all(b)?,
+            }
+        }
     }
-    Ok((buf.into_inner(), skipped))
+    Ok((zip.finish()?, skipped))
 }
 
 fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i64]) -> serde_json::Map<String, Value> {
@@ -105,9 +126,9 @@ fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i
         "search": "",
         "data": "",
         "xml_version": null,
-        "auto_play_slides_once": false,
-        "auto_play_slides_loop": false,
-        "timed_slide_interval": 0,
+        "auto_play_slides_once": crate::osz_pictures::auto_play_header(&item.auto_play).0,
+        "auto_play_slides_loop": crate::osz_pictures::auto_play_header(&item.auto_play).1,
+        "timed_slide_interval": crate::osz_pictures::auto_play_header(&item.auto_play).2,
         "start_time": 0,
         "end_time": 0,
         "media_length": 0,
@@ -245,7 +266,7 @@ fn item_to_openlp(db: &Database, item: &ServiceItem) -> Option<Value> {
                 .collect();
             Some(json!({ "header": h, "data": text_data(&slides) }))
         }
-        ServiceItemKind::Media => None,
+        ServiceItemKind::Media | ServiceItemKind::Image | ServiceItemKind::Presentation => None,
     }
 }
 
@@ -340,26 +361,40 @@ fn push_verse(x: &mut String, name: &str, raw: &str) {
     x.push_str(&format!("<verse name=\"{}\"><lines>{}</lines></verse>", xml_escape(name), lines.join("<br/>")));
 }
 
-/// Read an OpenLP 2.x/3.x `.osz` (or a bare `.osj` JSON) into OpenWorship service items.
-pub fn import(
+/// Read an OpenLP 2.x/3.x `.osz` (or a bare `.osj` JSON) into OpenWorship service items. The
+/// file is read from `reader` (an uploaded file on disk), never loaded whole.
+pub fn import<R: Read + std::io::Seek>(
     db: &Database,
-    bytes: &[u8],
+    mut reader: R,
     layout: crate::model::BibleLayoutStyle,
     metrics: &crate::db::bibles::SlideBoxMetrics,
+    add_missing_songs: bool,
+    allow_local_paths: bool,
 ) -> Result<ImportedService> {
-    let mut archive = if bytes.starts_with(b"PK") {
-        Some(zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?)
+    let mut magic = [0u8; 2];
+    let is_zip = reader.read_exact(&mut magic).is_ok() && &magic == b"PK";
+    reader.rewind()?;
+    let (mut archive, bare_json) = if is_zip {
+        let mut zip = zip::ZipArchive::new(reader).context("Not a valid .osz (zip) file")?;
+        crate::zip_limits::SERVICE_FILE.check(&mut zip)?;
+        (Some(zip), None)
     } else {
-        None
+        // A bare .osj: the same size limit as the service_data.osj inside a zip.
+        let mut bytes = Vec::new();
+        reader.take(crate::zip_limits::SERVICE_INDEX_MAX + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > crate::zip_limits::SERVICE_INDEX_MAX {
+            anyhow::bail!("The service file is too big");
+        }
+        (None, Some(String::from_utf8(bytes).context("Not a valid service file")?))
     };
     let json_text = if let Some(zip) = archive.as_mut() {
         let mut found = None;
         for i in 0..zip.len() {
             let mut f = zip.by_index(i)?;
             if f.name().ends_with("osj") {
-                let mut s = String::new();
-                f.read_to_string(&mut s)?;
-                found = Some(s);
+                let declared = f.size();
+                let raw = crate::zip_limits::read_entry(&mut f, declared, crate::zip_limits::SERVICE_INDEX_MAX)?;
+                found = Some(String::from_utf8(raw).context("service_data.osj is not UTF-8")?);
                 break;
             }
             if f.name().ends_with(".osd") {
@@ -370,11 +405,11 @@ pub fn import(
         }
         found.context("No service_data.osj found in the .osz file")?
     } else {
-        String::from_utf8(bytes.to_vec()).context("Not a valid service file")?
+        bare_json.unwrap_or_default()
     };
     let list: Vec<Value> = serde_json::from_str(&json_text).context("service_data.osj is not valid JSON")?;
 
-    let mut out = ImportedService { items: Vec::new(), skipped: Vec::new(), service_theme: None };
+    let mut out = ImportedService { items: Vec::new(), skipped: Vec::new(), service_theme: None, added_songs: Vec::new() };
     for entry in list {
         if let Some(core) = entry.get("openlp_core") {
             out.service_theme = core.get("service-theme").and_then(|v| v.as_str()).map(String::from);
@@ -384,7 +419,12 @@ pub fn import(
         let h = &si["header"];
         let service_audio: Vec<String> = h["background_audio"]
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str()).filter_map(|n| service_audio_file(archive.as_mut(), n)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .filter_map(|n| service_audio_file(archive.as_mut(), n, allow_local_paths))
+                    .collect()
+            })
             .unwrap_or_default();
         let name = h["name"].as_str().unwrap_or("").to_ascii_lowercase();
         let title = h["title"].as_str().unwrap_or("").to_string();
@@ -401,8 +441,21 @@ pub fn import(
             "songs" if is_text => {
                 let st = h["data"]["title"].as_str().unwrap_or("");
                 let authors = h["data"]["authors"].as_str().unwrap_or("");
-                let local = db.songs.find_for_service(st, authors).ok().flatten()
+                let mut local = db.songs.find_for_service(st, authors).ok().flatten()
                     .and_then(|id| db.songs.get_service_item(id).ok().flatten());
+                if local.is_none() && add_missing_songs {
+                    // Not in the library: add it from the OpenLyrics copy, as OpenLP's
+                    // SongMediaItem.service_load does (setting "Add missing songs when opening
+                    // service", on by default). Off: the service's own text is used.
+                    local = match add_song_from_service(db, h["xml_version"].as_str().unwrap_or(""), &title) {
+                        Some((it, true)) => {
+                            out.added_songs.push(title.clone());
+                            Some(it)
+                        }
+                        Some((it, false)) => Some(it),
+                        None => None,
+                    };
+                }
                 match local {
                     Some(mut it) => {
                         // Keep the slide order the service was built with (verse order / arrangement).
@@ -459,6 +512,15 @@ pub fn import(
                     None => text_item(ServiceItemKind::Custom, &title, &data, Some(credits).filter(|c| !c.is_empty()), SectionType::Custom),
                 }
             }
+            "images" | "presentations" => {
+                match crate::osz_pictures::import_item(&name, h, &data, archive.as_mut(), allow_local_paths) {
+                    Ok(it) => it,
+                    Err(why) => {
+                        out.skipped.push(format!("{title} ({why})"));
+                        continue;
+                    }
+                }
+            }
             other => {
                 let kind = match other {
                     "images" => "image",
@@ -480,14 +542,54 @@ pub fn import(
             item.theme_name = theme;
         }
         item.notes = notes;
+        item.auto_play = crate::osz_pictures::auto_play_from_header(h);
         out.items.push(item);
     }
     Ok(out)
 }
 
+/// Save a service song that isn't in the library to `songs.sqlite` (OpenLP's
+/// `OpenLyrics.xml_to_song`) and return it as a service item.
+/// The library song for a service song that `find_for_service` didn't match, added from the
+/// service's OpenLyrics copy. `true` = newly added; `false` = a song with the same title and
+/// lyrics was already there (e.g. added by an earlier opening of this service), so it is used
+/// instead of adding the song a second time.
+fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Option<(ServiceItem, bool)> {
+    let song = match crate::songimport::openlyrics::parse_service_xml(xml_version) {
+        Ok(Some(s)) => s,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::warn!("Service song \"{title}\" not added to the library: {e}");
+            return None;
+        }
+    };
+    let (_, search_lyrics) = crate::db::songs::song_lyrics_and_search(&song);
+    let search_title = crate::db::songs::song_search_title(&song);
+    if let Some(id) = db.songs.find_identical(&search_title, &search_lyrics).ok().flatten() {
+        return db.songs.get_service_item(id).ok().flatten().map(|it| (it, false));
+    }
+    match db.songs.import_songs(std::slice::from_ref(&song)) {
+        Ok(results) => match results.into_iter().next() {
+            Some(Ok(id)) => {
+                tracing::info!("Added song \"{}\" (id {id}) to the library from the service file", song.title);
+                db.songs.get_service_item(id).ok().flatten().map(|it| (it, true))
+            }
+            Some(Err(e)) => {
+                tracing::warn!("Service song \"{title}\" not added to the library: {e}");
+                None
+            }
+            None => None,
+        },
+        Err(e) => {
+            tracing::warn!("Service song \"{title}\" not added to the library: {e}");
+            None
+        }
+    }
+}
+
 /// Where song audio from service files is kept: OpenWorship's own folder (never OpenLP's Data
 /// folder), named by content hash like OpenLP does, so a saved service still finds it later.
-fn service_audio_dir() -> std::path::PathBuf {
+pub(crate) fn service_audio_dir() -> std::path::PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("OpenWorship")
@@ -497,7 +599,11 @@ fn service_audio_dir() -> std::path::PathBuf {
 /// One `background_audio` entry as a file on this computer. OpenLP 3 packs the file in the zip as
 /// "<sha256><.ext>"; a "lite" service (.oszl) lists the original full path instead; OpenLP 2
 /// stored a path whose file name is the zip member.
-fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<R>>, entry: &str) -> Option<String> {
+fn service_audio_file<R: Read + std::io::Seek>(
+    zip: Option<&mut zip::ZipArchive<R>>,
+    entry: &str,
+    allow_local_paths: bool,
+) -> Option<String> {
     let entry = entry.trim();
     if entry.is_empty() {
         return None;
@@ -506,8 +612,9 @@ fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<
     if let Some(zip) = zip {
         let base = entry.rsplit(['/', '\\']).next().unwrap_or(entry);
         if let Ok(mut f) = zip.by_name(base) {
-            // Only plain file names: never let a zip entry write outside our folder.
-            if base.is_empty() || base.contains("..") {
+            // Only plain file names: never let a zip entry write outside our folder ("C:x" would
+            // be a drive-relative path on Windows).
+            if base.is_empty() || base.contains("..") || base.contains(':') || base.contains('\0') {
                 return None;
             }
             let dir = service_audio_dir();
@@ -516,7 +623,8 @@ fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<
                 std::fs::create_dir_all(&dir).ok()?;
                 let tmp = dir.join(format!("{base}.{}.part", std::process::id()));
                 let mut out = std::fs::File::create(&tmp).ok()?;
-                if std::io::copy(&mut f, &mut out).is_err() {
+                let declared = f.size();
+                if crate::zip_limits::copy_entry(&mut f, declared, &mut out).is_err() {
                     let _ = std::fs::remove_file(&tmp);
                     return None;
                 }
@@ -524,6 +632,9 @@ fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<
             }
             return Some(dest.to_string_lossy().into_owned());
         }
+    }
+    if !allow_local_paths {
+        return None;
     }
     // Lite service: the original file, if it's on this computer.
     as_path.is_absolute().then(|| as_path).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())
@@ -575,6 +686,7 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
                 verse_ref: None,
                 bible_meta: None,
                 second_text: None,
+                image: None,
             }
         })
         .collect();
@@ -593,5 +705,6 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
         media_path: None,
         macro_id: None,
         background_audio: Vec::new(),
+        auto_play: Default::default(),
     }
 }

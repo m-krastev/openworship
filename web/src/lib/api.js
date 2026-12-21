@@ -26,10 +26,10 @@ export const api = {
   createSong: (song) => req('/api/songs', { method: 'POST', body: JSON.stringify(song) }),
   updateSong: (id, song) => req(`/api/songs/${id}`, { method: 'PUT', body: JSON.stringify(song) }),
   deleteSong: (id) => fetch(`/api/songs/${id}`, { method: 'DELETE' }),
-  quickEditSong: (id, openlp_key, raw_text) =>
+  quickEditSong: (id, openlp_key, raw_text, original_raw_text = null) =>
     req(`/api/songs/${id}/quick-edit`, {
       method: 'POST',
-      body: JSON.stringify({ openlp_key, raw_text })
+      body: JSON.stringify({ openlp_key, raw_text, original_raw_text })
     }),
 
   // Bibles
@@ -85,8 +85,9 @@ export const api = {
   liveNext: () => req('/api/live/next', { method: 'POST' }),
   livePrev: () => req('/api/live/prev', { method: 'POST' }),
   liveUndo: () => req('/api/live/undo', { method: 'POST' }),
-  setAutoLoop: (enabled, interval_secs = 8) =>
-    req('/api/live/loop', { method: 'POST', body: JSON.stringify({ enabled, interval_secs }) }),
+  /** OpenLP "Play Slides": in a loop, or `once` to the last slide. */
+  setAutoLoop: (enabled, interval_secs = 8, once = false) =>
+    req('/api/live/loop', { method: 'POST', body: JSON.stringify({ enabled, interval_secs, once }) }),
 
   setMask: (mode) => req('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode }) }),
   clearLayer: (layer) => req(`/api/layers/clear/${layer}`, { method: 'POST' }),
@@ -170,10 +171,10 @@ export const api = {
   pcoServiceTypes: () => req('/api/pco/service-types'),
   pcoPlans: (serviceTypeId) =>
     req(`/api/pco/service-types/${encodeURIComponent(serviceTypeId)}/plans`),
-  pcoSync: (service_type_id, plan_id, plan_title, plan_dates, replace = true) =>
+  pcoSync: (service_type_id, plan_id, plan_title, plan_dates, replace = true, use_local = true) =>
     req('/api/pco/sync', {
       method: 'POST',
-      body: JSON.stringify({ service_type_id, plan_id, plan_title, plan_dates, replace })
+      body: JSON.stringify({ service_type_id, plan_id, plan_title, plan_dates, replace, use_local })
     }),
   pcoResync: () => req('/api/pco/resync', { method: 'POST' }),
 
@@ -197,5 +198,38 @@ export const api = {
   getSettings: () => req('/api/settings'),
   saveSettings: (settings) =>
     req('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),
-  reindexSongs: () => req('/api/songs/reindex', { method: 'POST' })
+  reindexSongs: () => req('/api/songs/reindex', { method: 'POST' }),
+
+  // File → Print Service
+  printMediaLengths: (paths) =>
+    req('/api/print/media-lengths', { method: 'POST', body: JSON.stringify({ paths }) }),
+  printUsage: () => req('/api/print/usage', { method: 'POST' }),
+  // Images / Presentations libraries (kind = 'images' | 'presentations')
+  libTree: (kind) => req(`/api/${kind}`),
+  libPick: (kind, folder_id = null) =>
+    req(`/api/${kind}/pick`, { method: 'POST', body: JSON.stringify({ folder_id }) }),
+  libAdd: (kind, paths, folder_id = null) =>
+    req(`/api/${kind}/add`, { method: 'POST', body: JSON.stringify({ paths, folder_id }) }),
+  /** -> { item, missing }: a service item for the chosen files/folders. */
+  libItem: (kind, ids = [], folder_ids = []) =>
+    req(`/api/${kind}/item`, { method: 'POST', body: JSON.stringify({ ids, folder_ids }) }),
+  libMove: (kind, ids, folder_id = null) =>
+    req(`/api/${kind}/move`, { method: 'POST', body: JSON.stringify({ ids, folder_id }) }),
+  libDelete: (kind, ids) => req(`/api/${kind}/delete`, { method: 'POST', body: JSON.stringify({ ids }) }),
+  libAddFolder: (kind, name, parent_id = null) =>
+    req(`/api/${kind}/folders`, { method: 'POST', body: JSON.stringify({ name, parent_id }) }),
+  libRenameFolder: (kind, id, name) =>
+    req(`/api/${kind}/folders/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  libDeleteFolder: (kind, id) => req(`/api/${kind}/folders/${id}`, { method: 'DELETE' }),
+  /** PDF support (PDFium) and the office programs found for PowerPoint/Impress files. */
+  presStatus: () => req('/api/presentations/status'),
+  pdfiumDownload: () => req('/api/presentations/pdfium/download', { method: 'POST' }),
+  /** OpenLP "Auto play slides" for a service item: mode 'off' | 'loop' | 'once'. */
+  serviceAutoPlay: (index, mode, interval_secs = 0) =>
+    req(`/api/service/${index}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) })
 };
+
+/** URL of a slide picture drawn `width` device pixels wide (the server scales and caches it). */
+export function pictureUrl(path, width = 1920) {
+  return `/api/pictures/file?w=${width}&path=${encodeURIComponent(path)}`;
+}

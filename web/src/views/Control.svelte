@@ -1,15 +1,27 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
-  import { api } from '../lib/api.js';
+  import { api, pictureUrl } from '../lib/api.js';
   import { mediaItem } from '../lib/items.js';
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SettingsDialog from '../components/SettingsDialog.svelte';
+  import ShortcutsDialog from '../components/ShortcutsDialog.svelte';
+  import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, parseCombo, worksWhileTyping } from '../lib/shortcuts.js';
   import SongEditorModal from '../components/SongEditorModal.svelte';
+  import SongImportWizard from '../components/SongImportWizard.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
+  import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
+  import SongMaintenanceDialog from '../components/SongMaintenanceDialog.svelte';
+  import DuplicateSongsDialog from '../components/DuplicateSongsDialog.svelte';
+  import { mdiWrenchOutline } from '@mdi/js';
+  import ThemeTransfer from '../components/ThemeTransfer.svelte';
+  import PcoPanel from '../components/PcoPanel.svelte';
+  import { mdiCalendarCheckOutline } from '@mdi/js';
+  import FolderLibrary from '../components/FolderLibrary.svelte';
+  import PresentationSupport from '../components/PresentationSupport.svelte';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -17,12 +29,17 @@
   let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
   let settingsOpen = $state(false);
   let settingsTab = $state('general');
+  let shortcutsOpen = $state(false);
   let aboutOpen = $state(false);
   let songEditorOpen = $state(false);
+  let songMaintOpen = $state(false); // Song Maintenance (authors / topics / song books)
+  let duplicatesOpen = $state(false); // Find Duplicate Songs
   let songEditorId = $state(null);
+  let songImportOpen = $state(false);
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
+  const LOOP_DELAYS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180];
   let selectedServiceIdx = $state(null);
   let selectedSongId = $state(null);
   let selectedCustomId = $state(null);
@@ -30,6 +47,7 @@
   // Right-click context menu ({ x, y, kind: 'song'|'service'|'custom'|'theme', target })
   let ctxMenu = $state(null);
   let noteModal = $state(null); // { index, title, notes }
+  let printOpen = $state(false); // File → Print Service
 
   // Drag-and-drop state (songs, custom slides, bible hits, recent passages, service rows, themes)
   let dragPayload = $state(null); // { type: 'song'|'custom'|'bible_recent'|'bible_hit'|'service'|'theme', ... }
@@ -37,6 +55,10 @@
 
   // Library state
   let tab = $state('songs'); // songs | bibles | custom | media
+  let pcoPanelMounted = $state(false);
+  $effect(() => {
+    if (tab === 'pco') pcoPanelMounted = true;
+  });
   let info = $state(null);
 
   let themes = $state([]);
@@ -44,6 +66,15 @@
   const SONG_LIST_LIMIT = 10000;
   const SONG_SEARCH_MODES = ['all', 'title', 'lyrics', 'author', 'songbook', 'topic', 'ccli', 'copyright', 'theme'];
   let songSearchMode = $state('all');
+  // A selection that no longer exists (a song deleted or filtered out of the list, a service item
+  // removed from another console or the phone) is dropped, so the toolbar buttons that act on it
+  // are disabled instead of failing.
+  $effect(() => {
+    if (selectedSongId != null && !songs.some((s) => s.id === selectedSongId)) selectedSongId = null;
+  });
+  $effect(() => {
+    if (selectedServiceIdx != null && selectedServiceIdx >= service.length) selectedServiceIdx = null;
+  });
   $effect(() => {
     // Keep the keyboard-selected song visible in the list.
     selectedSongId;
@@ -54,6 +85,9 @@
   }
   let themeQuery = $state('');
   let selectedThemeName = $state(null);
+  let themeMulti = $state([]); // Ctrl/Shift-click selection in the Themes panel (for Export Theme)
+  let themeTransfer = $state(null); // .otz import / export (ThemeTransfer)
+  let themeAsking = $state(false); // ThemeTransfer's "theme already exists" question is up
   let expandedService = $state({}); // item id -> true when its slides are shown (OpenLP expand/collapse)
   let itemThemeModal = $state(null); // { idx, title, theme }
   let screenPicker = $state(null); // { screens: [...], chosen, note }
@@ -405,119 +439,135 @@
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
   }
 
-  function onKeyDown(e) {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
+  // Keyboard shortcuts: a table of named actions (lib/shortcuts.js) whose keys the operator can
+  // change in Settings → Configure Shortcuts. These are what each action does.
+  const shortcutHandlers = {
+    open_service: () => triggerImportService(),
+    save_service: () => saveServiceOsz(),
+    print_service: () => openPrint(),
+    quick_search: () => {
       omniOpen = !omniOpen;
       if (omniOpen) {
         omniQuery = '';
         omniSongs = songs.slice(0, 8);
         setTimeout(() => omniInputEl?.focus(), 20);
       }
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !isTypingTarget(e.target)) {
-      e.preventDefault();
-      api.liveUndo();
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !anyModalOpen()) {
-      e.preventDefault();
-      saveServiceOsz();
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o' && !anyModalOpen()) {
-      e.preventDefault();
-      triggerImportService();
-      return;
-    }
-    if ((e.metaKey || e.ctrlKey) && e.key === ',') {
-      e.preventDefault();
-      openSettings('general');
-      return;
-    }
+    },
+    alerts: () => openAlerts(),
+    configure: () => openSettings('general'),
+    go_live: (e) => {
+      // On a focused button the key presses that button instead.
+      if (e.target?.closest?.('button, a, [role="button"], summary') || !preview?.item) return false;
+      api.previewToLive();
+    },
+    next_slide: () => api.liveNext(),
+    next_slide_more: () => api.liveNext(),
+    prev_slide: () => api.livePrev(),
+    prev_slide_more: () => api.livePrev(),
+    next_item: () => stepServiceItem(1),
+    next_item_more: () => stepServiceItem(1),
+    prev_item: () => stepServiceItem(-1),
+    prev_item_more: () => stepServiceItem(-1),
+    // "." is the blank-screen key on most presentation clickers.
+    blank: () => api.setMask(mask === 'black' ? 'normal' : 'black'),
+    theme: () => api.setMask(mask === 'theme' ? 'normal' : 'theme'),
+    desktop: () => api.setMask(mask === 'desktop' ? 'normal' : 'desktop'),
+    undo_live: () => api.liveUndo(),
+    delete_item: () => {
+      if (selectedServiceIdx == null || !document.activeElement?.closest?.('.service-panel')) return false;
+      api.serviceRemove(selectedServiceIdx);
+      selectedServiceIdx = null;
+    },
+    tag_c: () => api.liveJumpTag('C'),
+    tag_b: () => api.liveJumpTag('B'),
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`tag_v${n}`, () => api.liveJumpTag(`V${n}`)]))
+  };
+
+  let shortcutBindings = $derived(effectiveBindings(settings?.shortcuts));
+  let keymap = $derived(buildKeymap(shortcutBindings));
+
+  /** The keys of an action as shown in menus and tooltips ("Ctrl+S", ". / X"), or ''. */
+  function keysOf(id, all = false) {
+    const keys = (shortcutBindings[id] || []).filter(Boolean).map((k) => formatCombo(k));
+    return all ? keys.join(' / ') : (keys[0] ?? '');
+  }
+  /** "Label (key)" for a button tooltip, or just the label when the action has no key. */
+  function withKeys(label, id) {
+    const k = keysOf(id, true);
+    return k ? `${label} (${k})` : label;
+  }
+
+  function onKeyDown(e) {
     if (e.key === 'Escape') {
-      // Escape only dismisses menus and viewers. Editors (song, theme, settings, quick edit,
-      // notes, PCO, stage) keep their content and close with their own Cancel/Save buttons.
+      // Escape dismisses menus and viewers. Editors (song, theme, settings, quick edit, notes,
+      // PCO, stage) keep their content and close with their own Cancel/Save buttons.
+      const dismissed = !!(openMenu || ctxMenu || omniOpen || qrOpen || aboutOpen);
       openMenu = null;
       ctxMenu = null;
       omniOpen = false;
       qrOpen = false;
       aboutOpen = false;
-      return;
+      // Only when nothing was open can Escape be a shortcut (OpenLP's Show Desktop alternate).
+      if (dismissed || !keymap.has(comboFromEvent(e))) return;
     }
+    if (runShortcut(e)) return;
+    // Printing the console page itself is never useful (Ctrl+P may be rebound or blocked by a dialog).
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyP') e.preventDefault();
     // F5 / Shift+F5 come from presentation clickers ("start slideshow"): never reload the console.
-    if (e.key === 'F7') {
-      e.preventDefault();
-      openAlerts();
-      return;
-    }
-    if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      return;
-    }
-    if (isTypingTarget(e.target) || anyModalOpen()) return;
-    // Single-key live shortcuts never fire with Cmd/Ctrl/Alt held, so copy, paste, bookmark etc.
-    // can't change what is on the projector.
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) e.preventDefault();
+  }
 
-    const k = e.key.toLowerCase();
-    const onButton = e.target?.closest?.('button, a, [role="button"], summary');
-    if ((e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'ArrowDown') && e.shiftKey) {
-      e.preventDefault();
-      stepServiceItem(1);
-    } else if ((e.key === 'ArrowLeft' || e.key === 'PageUp' || e.key === 'ArrowUp') && e.shiftKey) {
-      e.preventDefault();
-      stepServiceItem(-1);
-    } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === 'ArrowDown' || e.key === ' ') {
-      e.preventDefault();
-      api.liveNext();
-    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      api.livePrev();
-    } else if (e.key === 'Enter' && !onButton) {
-      if (preview?.item) {
-        e.preventDefault();
-        api.previewToLive();
-      }
-    } else if (e.key === 'Delete' && selectedServiceIdx != null && document.activeElement?.closest?.('.service-panel')) {
-      e.preventDefault();
-      api.serviceRemove(selectedServiceIdx);
-      selectedServiceIdx = null;
-    } else if (e.key === '.' || e.key === 'x' || e.key === 'X') {
-      // "." is the blank-screen key on most presentation clickers.
-      api.setMask(mask === 'black' ? 'normal' : 'black');
-    } else if (e.shiftKey) {
-      return;
-    } else if (k >= '1' && k <= '9') {
-      api.liveJumpTag(`V${k}`);
-    } else if (k === 'c') {
-      api.liveJumpTag('C');
-    } else if (k === 'b') {
-      api.liveJumpTag('B');
-    } else if (k === 'l') {
-      api.setMask(mask === 'theme' ? 'normal' : 'theme');
-    } else if (k === 'd') {
-      api.setMask(mask === 'desktop' ? 'normal' : 'desktop');
-    }
+  // Keys that move and pick in a list. In the library (Songs, Bibles, Custom, Media, Images,
+  // Presentations, Planning Center) they belong to that list and never change Live; clicker keys
+  // (PgUp/PgDn, ".", F5) and the verse/blank letters still work from there.
+  const LIST_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Space']);
+
+  /** Run the action bound to this key, if it may run here. True when the key belongs to one. */
+  function runShortcut(e) {
+    const hit = actionForEvent(keymap, e);
+    if (!hit) return false;
+    const { action, combo } = hit;
+    // Typing in a field never triggers a shortcut, except Ctrl/Alt/F-key ones meant to (Ctrl+S…).
+    if (isTypingTarget(e.target) && !(action.fields && worksWhileTyping(combo))) return false;
+    if (LIST_KEYS.has(parseCombo(combo).key) && e.target?.closest?.('.library-panel')) return false;
+    // Nothing runs behind a dialog. A dialog opener (Ctrl+K, F7, Ctrl+,) may still run while its
+    // own dialog is the only one open, to close or refresh it.
+    const open = openDialogs();
+    if (open.length && !(action.modals && open.length === 1 && open[0] === action.id)) return false;
+    const run = shortcutHandlers[action.id];
+    if (!run) return false;
+    if (run(e) !== false) e.preventDefault();
+    return true;
+  }
+
+  /** The dialogs that are open, by name (a dialog opened by a shortcut has the action's id). */
+  function openDialogs() {
+    const dialogs = {
+      quick_search: omniOpen,
+      quick_edit: !!editModal,
+      note: !!noteModal,
+      qr: qrOpen,
+      pco: pcoOpen,
+      stage: stageModalOpen,
+      configure: settingsOpen,
+      shortcuts: shortcutsOpen,
+      alerts: alertsOpen,
+      screens: !!screenPicker,
+      item_theme: !!itemThemeModal,
+      about: aboutOpen,
+      print_service: printOpen,
+      song_editor: songEditorOpen,
+      theme_editor: themeEditorOpen,
+      song_maintenance: songMaintOpen,
+      duplicates: duplicatesOpen,
+      song_import: songImportOpen,
+      theme_import: themeAsking
+    };
+    return Object.keys(dialogs).filter((k) => dialogs[k]);
   }
 
   function anyModalOpen() {
-    return (
-      omniOpen ||
-      !!editModal ||
-      !!noteModal ||
-      qrOpen ||
-      pcoOpen ||
-      stageModalOpen ||
-      settingsOpen ||
-      alertsOpen ||
-      !!screenPicker ||
-      !!itemThemeModal ||
-      aboutOpen ||
-      songEditorOpen ||
-      themeEditorOpen
-    );
+    return openDialogs().length > 0;
   }
 
   /** Next/previous service item goes live (OpenLP's next/previous service item). */
@@ -577,11 +627,70 @@
     if (name) selectedThemeName = name;
   }
 
+  /** Themes panel click: plain = one theme, Ctrl/Cmd = add or remove, Shift = range. */
+  function clickTheme(e, name) {
+    if (e.ctrlKey || e.metaKey) {
+      const base = themeMulti.length ? themeMulti : selectedThemeName ? [selectedThemeName] : [];
+      themeMulti = base.includes(name) ? base.filter((n) => n !== name) : [...base, name];
+    } else if (e.shiftKey && selectedThemeName) {
+      const names = filteredThemes.map((th) => th.name);
+      const a = names.indexOf(selectedThemeName);
+      const b = names.indexOf(name);
+      if (a >= 0 && b >= 0) {
+        themeMulti = names.slice(Math.min(a, b), Math.max(a, b) + 1);
+        return; // the first clicked one stays the anchor
+      }
+    } else {
+      themeMulti = [];
+    }
+    selectedThemeName = name;
+  }
+
+  function exportSelectedThemes(name = null) {
+    openMenu = null;
+    const picked = themeMulti.length ? themeMulti : selectedThemeName ? [selectedThemeName] : [];
+    themeTransfer?.exportThemes(name && !picked.includes(name) ? [name] : picked);
+  }
+
+  function importThemeFiles() {
+    openMenu = null;
+    themeTransfer?.importThemes();
+  }
+
+  async function onThemesImported(name) {
+    themes = await api.listThemes();
+    if (name) {
+      selectedThemeName = name;
+      themeMulti = [];
+      themeQuery = '';
+      await tick();
+      document.querySelector('.themes-list .theme-row.selected')?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   async function duplicateSelectedTheme(name) {
     const newName = prompt(t('duplicate_theme_prompt'), `${name} ${t('copy_suffix')}`);
     if (!newName || !newName.trim()) return;
     await api.duplicateTheme(name, newName.trim());
     themes = await api.listThemes();
+  }
+
+  /** OpenLP "Auto play slides Loop/Once": toggles; the delay defaults to the Live delay. */
+  function setItemAutoPlay(idx, item, mode) {
+    const cur = item.auto_play?.mode || 'off';
+    const next = cur === mode ? 'off' : mode;
+    api.serviceAutoPlay(idx, next, item.auto_play?.interval_secs || loopInterval);
+  }
+  function setItemAutoPlayDelay(idx, item) {
+    const v = prompt(t('auto_play_delay_prompt'), String(item.auto_play?.interval_secs || loopInterval));
+    if (v == null) return;
+    const secs = Math.max(0, Math.min(180, Math.round(Number(v) || 0)));
+    // As OpenLP: a delay turns Loop on, a delay of 0 turns auto play off.
+    const mode = secs === 0 ? 'off' : item.auto_play?.mode && item.auto_play.mode !== 'off' ? item.auto_play.mode : 'loop';
+    api.serviceAutoPlay(idx, mode, secs);
+  }
+  function item_delay_label(item) {
+    return item.auto_play?.mode && item.auto_play.mode !== 'off' ? ` (${item.auto_play.interval_secs}s)` : '';
   }
 
   function openContextMenu(e, kind, target) {
@@ -590,6 +699,11 @@
     const x = Math.min(e.clientX, window.innerWidth - 210);
     const y = Math.min(e.clientY, window.innerHeight - 220);
     ctxMenu = { x, y, kind, target };
+    // Menus differ in length: once drawn, lift a tall one so its last items stay on screen.
+    tick().then(() => {
+      const h = document.querySelector('.ctx-menu')?.offsetHeight ?? 0;
+      if (ctxMenu && ctxMenu.y + h > window.innerHeight - 8) ctxMenu.y = Math.max(8, window.innerHeight - h - 8);
+    });
   }
 
   async function saveServiceNoteModal() {
@@ -622,6 +736,7 @@
 
   async function resolveDraggedItem(payload) {
     if (!payload) return null;
+    if (payload.resolve) return await payload.resolve(); // e.g. Planning Center items, built on drop
     if (payload.type === 'song') return await api.getSong(payload.id);
     if (payload.type === 'custom') return await api.getCustom(payload.id);
     if (payload.type === 'bible_recent') {
@@ -635,6 +750,8 @@
       return await api.biblePassage(m.bible_id, [[m.book_id, m.chapter, m.verse]], secondBible);
     }
     if (payload.type === 'service') return service[payload.index] || null;
+    // Images/Presentations library rows build their item on drop.
+    if (payload.type === 'built') return await payload.build();
     return null;
   }
 
@@ -938,13 +1055,14 @@
       songId: item.source_id,
       openlpKey: slide.openlp_key,
       tag: slide.tag,
-      rawText: slide.raw_text
+      rawText: slide.raw_text,
+      originalRawText: slide.raw_text
     };
   }
 
   async function saveQuickEdit() {
     if (!editModal) return;
-    await api.quickEditSong(editModal.songId, editModal.openlpKey, editModal.rawText);
+    await api.quickEditSong(editModal.songId, editModal.openlpKey, editModal.rawText, editModal.originalRawText);
     editModal = null;
   }
 
@@ -1027,6 +1145,7 @@
 
   async function disconnectPco() {
     pcoStatus = await api.pcoDisconnect();
+    if (tab === 'pco') tab = 'songs';
     pcoTypes = [];
     pcoPlans = [];
     pcoSelectedType = '';
@@ -1097,6 +1216,11 @@
     } finally {
       pcoBusy = false;
     }
+  }
+
+  function openPrint() {
+    openMenu = null;
+    printOpen = true;
   }
 
   function openSettings(tabName = 'general') {
@@ -1176,6 +1300,7 @@
           await api.serviceMarkSaved();
         } else {
           const res = await api.importOsz(file);
+          if (res.added_songs?.length) refreshSongs();
           if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
         }
         selectedServiceIdx = null;
@@ -1212,12 +1337,22 @@
         {#if openMenu === 'file'}
           <div class="dropdown">
             <button onclick={newService}>{t('new_service')}</button>
-            <button onclick={triggerImportService}>{t('open_service')} <span class="kbd">Ctrl+O</span></button>
-            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">Ctrl+S</span></button>
+            <button onclick={triggerImportService}>{t('open_service')} <span class="kbd">{keysOf('open_service')}</span></button>
+            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">{keysOf('save_service')}</span></button>
             <button onclick={exportServiceJson}>{t('save_service_json')}</button>
             <div class="sep"></div>
+            <div class="sub-host">
+              <button class="sub-trigger" aria-haspopup="true">{t('menu_import')} <span class="kbd">▸</span></button>
+              <div class="dropdown submenu">
+                <button onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</button>
+              </div>
+            </div>
             <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
+            <button onclick={importThemeFiles}>{t('import_theme')}</button>
+            <button onclick={() => exportSelectedThemes()}>{t('export_theme')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
+            <div class="sep"></div>
+            <button onclick={openPrint}>{t('print_service')} {#if keysOf('print_service')}<span class="kbd">{keysOf('print_service')}</span>{/if}</button>
             {#if isLocalConsole}
               <div class="sep"></div>
               <button onclick={quitApp}>{t('quit_app')}</button>
@@ -1248,12 +1383,14 @@
         <button class="menu-trigger" class:open={openMenu === 'tools'} onclick={() => (openMenu = openMenu === 'tools' ? null : 'tools')}>{t('menu_tools')}</button>
         {#if openMenu === 'tools'}
           <div class="dropdown">
-            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')}</button>
-            <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('pco_services')}</button>
-            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">F7</span></button>
+            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <span class="kbd">{keysOf('quick_search')}</span></button>
+            <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
+            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">{keysOf('alerts')}</span></button>
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
             <div class="sep"></div>
+            <button onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</button>
+            <button onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</button>
             <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</button>
           </div>
         {/if}
@@ -1263,8 +1400,9 @@
         <button class="menu-trigger" class:open={openMenu === 'settings'} onclick={() => (openMenu = openMenu === 'settings' ? null : 'settings')}>{t('menu_settings')}</button>
         {#if openMenu === 'settings'}
           <div class="dropdown">
-            <button onclick={() => openSettings('general')}>{t('configure_app')}</button>
+            <button onclick={() => openSettings('general')}>{t('configure_app')} <span class="kbd">{keysOf('configure')}</span></button>
             <button onclick={() => openSettings('tags')}>{t('configure_tags')}</button>
+            <button onclick={() => { openMenu = null; shortcutsOpen = true; }}>{t('sc_menu')}</button>
             <button onclick={() => openSettings('themes')}>{t('theme_settings')}</button>
             <div class="sep"></div>
             <button onclick={() => setLanguage('en')}>{lang === 'en' ? '✓ ' : '   '}English</button>
@@ -1314,6 +1452,17 @@
         <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title={t('media')}>
           <Icon path={icons.mdiFilmstrip} size={18} />
         </button>
+        <button class:active={tab === 'images'} onclick={() => (tab = 'images')} title={t('images')}>
+          <Icon path={icons.mdiImageMultipleOutline} size={18} />
+        </button>
+        <button class:active={tab === 'presentations'} onclick={() => (tab = 'presentations')} title={t('presentations')}>
+          <Icon path={icons.mdiPresentation} size={18} />
+        </button>
+        {#if pcoStatus?.configured}
+          <button class:active={tab === 'pco'} onclick={() => (tab = 'pco')} title={t('pco_tab')}>
+            <Icon path={mdiCalendarCheckOutline} size={18} />
+          </button>
+        {/if}
       </div>
 
       {#if tab === 'songs'}
@@ -1331,6 +1480,9 @@
             onclick={() => { const s = songs.find((x) => x.id === selectedSongId); if (s) removeSong(s); }}
           >
             <Icon path={icons.mdiDeleteOutline} size={16} />
+          </button>
+          <button class="icon-btn" title={t('sm_title')} onclick={() => (songMaintOpen = true)}>
+            <Icon path={mdiWrenchOutline} size={16} />
           </button>
           <span class="tb-sep"></span>
           <button class="icon-btn" title={t('preview')} disabled={selectedSongId == null} onclick={() => openSong(selectedSongId, false)}>
@@ -1550,6 +1702,13 @@
             </div>
           {/each}
         </div>
+      {:else if tab === 'images'}
+        <FolderLibrary kind="images" {t} {startDrag} {endDrag} />
+      {:else if tab === 'presentations'}
+        {#snippet presHeader()}
+          <PresentationSupport {t} />
+        {/snippet}
+        <FolderLibrary kind="presentations" {t} {startDrag} {endDrag} header={presHeader} />
       {:else if tab === 'media'}
         <div class="panel-pad col-gap">
           <div class="hint" title={mpv?.path || ''}>
@@ -1631,6 +1790,19 @@
           </label>
         </div>
       {/if}
+      <!-- Planning Center stays mounted once opened, so switching tabs keeps the chosen plan. -->
+      {#if pcoStatus?.configured && (tab === 'pco' || pcoPanelMounted)}
+        <div class="pco-host" class:hidden-tab={tab !== 'pco'}>
+          <PcoPanel
+            {t}
+            {startDrag}
+            {endDrag}
+            onSongsChanged={refreshSongs}
+            onStatus={(st) => (pcoStatus = st)}
+            openSettings={openPcoModal}
+          />
+        </div>
+      {/if}
     </section>
     {/if}
 
@@ -1665,6 +1837,7 @@
               title={preview.item.kind === 'song' ? t('slide_row_hint') : ''}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
             </button>
           {/each}
@@ -1737,6 +1910,7 @@
             {customFormatTags}
             animate={false}
             showProps={false}
+            imageBackground={settings?.image_background_color}
           />
         </div>
       </div>
@@ -1806,6 +1980,7 @@
               onclick={() => api.liveSelectSlide(idx)}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
             </button>
           {/each}
@@ -1816,48 +1991,57 @@
 
       <div class="deck-toolbar">
         <div class="row-gap">
-          <button class="icon-btn" title={`${t('prev_slide')} (←)`} onclick={() => api.livePrev()}>
+          <button class="icon-btn" title={withKeys(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
             <Icon path={icons.mdiArrowUp} size={16} />
           </button>
-          <button class="icon-btn" title={`${t('next_slide')} (→)`} onclick={() => api.liveNext()}>
+          <button class="icon-btn" title={withKeys(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
             <Icon path={icons.mdiArrowDown} size={16} />
           </button>
-          <button class="icon-btn" title={t('live_undo')} disabled={!canUndo} onclick={() => api.liveUndo()}>
+          <button class="icon-btn" title={withKeys(t('live_undo'), 'undo_live')} disabled={!canUndo} onclick={() => api.liveUndo()}>
             <Icon path={icons.mdiUndo} size={16} />
           </button>
         </div>
         <div class="row-gap">
+          <!-- OpenLP's "Play Slides in Loop" / "Play Slides to End" and "Delay between slides" -->
           <button
             class="icon-btn"
-            class:active-ico={autoLoop.enabled}
+            class:active-ico={autoLoop.enabled && !autoLoop.once}
             title={t('auto_loop_hint')}
-            onclick={() => api.setAutoLoop(!autoLoop.enabled, loopInterval)}
+            onclick={() => api.setAutoLoop(!(autoLoop.enabled && !autoLoop.once), loopInterval, false)}
           >
             <Icon path={icons.mdiRepeat} size={16} />
           </button>
+          <button
+            class="icon-btn"
+            class:active-ico={autoLoop.enabled && autoLoop.once}
+            title={t('play_to_end_hint')}
+            onclick={() => api.setAutoLoop(!(autoLoop.enabled && autoLoop.once), loopInterval, true)}
+          >
+            <Icon path={icons.mdiRepeatOnce} size={16} />
+          </button>
           <select
             class="loop-sel"
-            value={loopInterval}
+            title={t('slide_delay')}
+            value={autoLoop.enabled ? autoLoop.interval_secs : loopInterval}
             onchange={(e) => {
               loopInterval = Number(e.target.value);
-              if (autoLoop.enabled) api.setAutoLoop(true, loopInterval);
+              if (autoLoop.enabled) api.setAutoLoop(true, loopInterval, autoLoop.once);
             }}
           >
-            <option value={5}>5s</option>
-            <option value={8}>8s</option>
-            <option value={10}>10s</option>
-            <option value={15}>15s</option>
+            {#each LOOP_DELAYS.includes(autoLoop.interval_secs) ? LOOP_DELAYS : [...LOOP_DELAYS, autoLoop.interval_secs].sort((a, b) => a - b) as s}
+              <option value={s}>{s}s</option>
+            {/each}
           </select>
           <button class="icon-btn" class:active-ico={mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
             <Icon path={icons.mdiMonitor} size={16} />
           </button>
-          <button class="icon-btn" class:active-ico={mask === 'theme'} title={t('blank_theme')} onclick={() => api.setMask('theme')}>
+          <button class="icon-btn" class:active-ico={mask === 'theme'} title={withKeys(t('blank_theme'), 'theme')} onclick={() => api.setMask('theme')}>
             <Icon path={icons.mdiImageOutline} size={16} />
           </button>
-          <button class="icon-btn" class:active-ico={mask === 'desktop'} title={t('show_desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
+          <button class="icon-btn" class:active-ico={mask === 'desktop'} title={withKeys(t('show_desktop'), 'desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
             <Icon path={icons.mdiLaptop} size={16} />
           </button>
-          <button class="icon-btn" class:danger-ico={mask === 'black'} title={t('blank_screen')} onclick={() => api.setMask('black')}>
+          <button class="icon-btn" class:danger-ico={mask === 'black'} title={withKeys(t('blank_screen'), 'blank')} onclick={() => api.setMask('black')}>
             <Icon path={icons.mdiMonitorOff} size={16} />
           </button>
         </div>
@@ -1876,6 +2060,7 @@
             {customFormatTags}
             animate={false}
             showProps={true}
+            imageBackground={settings?.image_background_color}
           />
         </div>
       </div>
@@ -1908,6 +2093,9 @@
             </button>
             <button class="icon-btn" title={`${t('save_service')} (.osz)`} onclick={saveServiceOsz}>
               <Icon path={icons.mdiContentSaveOutline} size={15} />
+            </button>
+            <button class="icon-btn" title={withKeys(t('print_service'), 'print_service')} onclick={openPrint}>
+              <Icon path={icons.mdiPrinterOutline} size={15} />
             </button>
             {#if pcoStatus?.linked_plan}
               <button
@@ -2056,6 +2244,18 @@
             >
               <Icon path={icons.mdiStarOutline} size={15} />
             </button>
+            <span class="tool-sep" aria-hidden="true"></span>
+            <button class="icon-btn" title={t('import_theme_tip')} onclick={importThemeFiles}>
+              <Icon path={icons.mdiImport} size={15} />
+            </button>
+            <button
+              class="icon-btn"
+              title={t('export_theme_tip')}
+              disabled={!selectedThemeName && !themeMulti.length}
+              onclick={() => exportSelectedThemes()}
+            >
+              <Icon path={icons.mdiExport} size={15} />
+            </button>
           </div>
         </div>
         <div class="panel-pad" style="padding-bottom: 4px;">
@@ -2070,14 +2270,14 @@
           {#each filteredThemes as th (th.name)}
             <button
               class="theme-row"
-              class:selected={selectedThemeName === th.name}
+              class:selected={themeMulti.length ? themeMulti.includes(th.name) : selectedThemeName === th.name}
               class:is-default={defaultTheme === th.name}
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'theme', name: th.name })}
               ondragend={endDrag}
-              onclick={() => (selectedThemeName = th.name)}
+              onclick={(e) => clickTheme(e, th.name)}
               ondblclick={() => openThemeEditor(th.name)}
-              oncontextmenu={(e) => { selectedThemeName = th.name; openContextMenu(e, 'theme', th); }}
+              oncontextmenu={(e) => { if (!themeMulti.includes(th.name)) themeMulti = []; selectedThemeName = th.name; openContextMenu(e, 'theme', th); }}
               title={t('theme_row_hint')}
             >
               {#if th.thumb_url}
@@ -2278,6 +2478,7 @@
           {#if pcoStatus.linked_plan}
             · {t('pco_last_plan')}: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
           {/if}
+          · <button class="btn subtle" onclick={() => { pcoOpen = false; if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</button>
         </div>
 
         <div class="row-gap">
@@ -2327,6 +2528,11 @@
   </div>
 {/if}
 
+<!-- File → Print Service (OpenLP's Print Service dialog); built only while open -->
+{#if printOpen}
+  <PrintServiceDialog {service} {settings} {lang} onClose={() => (printOpen = false)} />
+{/if}
+
 <!-- Persistent Settings Dialog (OpenLP Configure OpenWorship…) -->
 <SettingsDialog
   open={settingsOpen}
@@ -2341,6 +2547,9 @@
   onPcoUpdated={(st) => (pcoStatus = st)}
 />
 
+<!-- Settings → Configure Shortcuts… (OpenLP's shortcut dialog) -->
+<ShortcutsDialog open={shortcutsOpen} currentSettings={settings} {lang} onClose={() => (shortcutsOpen = false)} />
+
 <!-- Full Song Editor Modal -->
 <SongEditorModal
   open={songEditorOpen}
@@ -2349,6 +2558,20 @@
   {lang}
   onClose={() => (songEditorOpen = false)}
   onSaved={onSongSaved}
+/>
+
+<!-- Song Maintenance and Find Duplicate Songs (OpenLP Tools / Songs toolbar) -->
+<SongMaintenanceDialog open={songMaintOpen} {lang} onClose={() => (songMaintOpen = false)} onChanged={refreshSongs} />
+<DuplicateSongsDialog open={duplicatesOpen} {lang} onClose={() => (duplicatesOpen = false)} onChanged={refreshSongs} />
+<!-- OpenLP theme files (.otz): import / export, with its questions and result toasts -->
+<ThemeTransfer bind:this={themeTransfer} bind:asking={themeAsking} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
+<!-- File > Import > Songs (OpenLP's Song Import Wizard) -->
+<SongImportWizard
+  open={songImportOpen}
+  {lang}
+  local={isLocalConsole}
+  onClose={() => (songImportOpen = false)}
+  onImported={refreshSongs}
 />
 
 <!-- Visual Theme Editor Modal -->
@@ -2389,6 +2612,11 @@
         <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; editCustom(item.source_id); }}>{t('edit_custom')}…</button>
       {/if}
       <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; toggleServiceExpand(item); }}>{expandedService[ctxMenu.target.item.id] ? t('collapse') : t('expand')}</button>
+      <!-- OpenLP's "Auto play slides" submenu, flattened -->
+      <div class="sep"></div>
+      <button class:checked={ctxMenu.target.item.auto_play?.mode === 'loop'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'loop'); }}>{ctxMenu.target.item.auto_play?.mode === 'loop' ? '✓ ' : ''}{t('auto_play_loop')}</button>
+      <button class:checked={ctxMenu.target.item.auto_play?.mode === 'once'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'once'); }}>{ctxMenu.target.item.auto_play?.mode === 'once' ? '✓ ' : ''}{t('auto_play_once')}</button>
+      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlayDelay(idx, item); }}>{t('auto_play_delay')}{item_delay_label(ctxMenu.target.item)}…</button>
       <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>{t('move_up')}</button>
       <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</button>
       <div class="sep"></div>
@@ -2414,12 +2642,16 @@
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; openThemeEditor(th.name); }}>{t('edit_theme')}…</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(th.name); }}>{t('duplicate_theme')}…</button>
       <button onclick={() => { ctxMenu = null; openThemeEditor(null); }}>{t('new_theme')}…</button>
+      <div class="sep"></div>
+      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; exportSelectedThemes(th.name); }}>{t('export_theme')}{themeMulti.length > 1 && themeMulti.includes(ctxMenu.target.name) ? ` (${themeMulti.length})` : ''}</button>
+      <button onclick={() => { ctxMenu = null; importThemeFiles(); }}>{t('import_theme')}</button>
     {/if}
   </div>
 {/if}
 
 <!-- Display screen picker (OpenLP Settings > Screens) -->
-{#if displayNotice}
+<!-- Hidden while a dialog is open, so it never covers the dialog's buttons; it comes back after. -->
+{#if displayNotice && !anyModalOpen() && !openMenu && !ctxMenu}
   <div class="display-notice" role="status">
     <span>{displayNotice.text}</span>
     {#if displayNotice.open}
@@ -2656,6 +2888,21 @@
     background: #2563eb;
     color: #fff;
   }
+  .sub-host {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .dropdown .submenu {
+    display: none;
+    top: -5px;
+    left: 100%;
+    min-width: 160px;
+  }
+  .sub-host:hover > .submenu,
+  .sub-host:focus-within > .submenu {
+    display: flex;
+  }
   .dropdown .sep {
     height: 1px;
     background: #2b364d;
@@ -2875,7 +3122,9 @@
 
   .tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    /* One row however many library tabs there are. */
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     border-bottom: 1px solid var(--border);
   }
   .tabs button {
@@ -2886,6 +3135,12 @@
     font-weight: 700;
     color: var(--muted);
     border-bottom: 2px solid transparent;
+  }
+  /* Library icon tabs: one row however many tabs there are (Planning Center shows up when connected). */
+  .tabs.icon-tabs {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
   }
   .tabs button.active {
     color: #fff;
@@ -2940,6 +3195,9 @@
     align-items: center;
     gap: 4px;
     border-radius: 7px;
+  }
+  .list-row:where(:nth-of-type(even)) {
+    background: rgba(255, 255, 255, 0.035);
   }
   .list-row:hover {
     background: var(--panel-2);
@@ -3005,6 +3263,23 @@
   .icon-btn:disabled {
     opacity: 0.35;
     cursor: not-allowed;
+  }
+  .tool-sep {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background: var(--border);
+  }
+  /* Six tools (OpenLP's Theme Manager toolbar) fit beside the title in the 300px column. */
+  .themes-panel .deck-head strong {
+    white-space: nowrap;
+  }
+  .themes-panel .deck-head .row-gap {
+    gap: 2px;
+  }
+  .themes-panel .deck-head .icon-btn {
+    width: 24px;
+    height: 24px;
   }
   .icon-btn.active-ico {
     background: rgba(59, 130, 246, 0.25);
@@ -3317,6 +3592,23 @@
     width: 100%;
     color: #e4e4e7;
   }
+  /* Zebra stripes like OpenLP's lists. :where() keeps them at the base class's specificity,
+     so the hover/selected/live rules below still win. */
+  .slide-thumb {
+    width: 96px;
+    height: 54px;
+    object-fit: contain;
+    background: #000;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  .kind-dot.image,
+  .kind-dot.presentation {
+    background: #14b8a6;
+  }
+  .slide-card:where(:nth-of-type(even)) {
+    background: #212125;
+  }
   .slide-card:hover {
     background: #242429;
   }
@@ -3341,6 +3633,15 @@
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
   }
 
+  .pco-host {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .pco-host.hidden-tab {
+    display: none;
+  }
   .lib-toolbar {
     display: flex;
     align-items: center;
@@ -3375,8 +3676,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .compact-row:where(:nth-of-type(even)) {
+    background: rgba(255, 255, 255, 0.035);
+  }
   .compact-row:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.07);
   }
   .compact-row.selected {
     background: #2563eb;
@@ -3693,6 +3997,9 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .verse-list-row:where(:nth-of-type(even)) {
+    background: rgba(255, 255, 255, 0.035);
   }
   .verse-list-row:hover {
     background: rgba(255, 255, 255, 0.06);
