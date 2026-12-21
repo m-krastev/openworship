@@ -1,0 +1,158 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  LAYOUTS,
+  itemThemeName,
+  liveServiceIndex,
+  loadLayout,
+  nextSlide,
+  saveLayout,
+  sectionButtons,
+  sectionKeyAt,
+  showBlockHeight,
+  showClick,
+  tagJumpLandsOn
+} from './showLayout.js';
+import { sectionColor } from './chords.js';
+import { SHOW_STRINGS } from './i18n_show.js';
+import { tr } from './i18n.js';
+
+function memoryStorage() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m };
+}
+
+const slide = (tag, section_type = 'verse') => ({ tag, section_type, text: tag });
+const song = (id, tags) => ({
+  id,
+  kind: 'song',
+  title: id,
+  slides: tags.map((t) => slide(t, { V: 'verse', C: 'chorus', B: 'bridge', P: 'pre_chorus' }[t[0]] || 'other'))
+});
+
+test('Classic is the default layout and the choice is remembered per device', () => {
+  const s = memoryStorage();
+  assert.deepEqual(LAYOUTS, ['classic', 'show']);
+  assert.equal(loadLayout(s), 'classic');
+  saveLayout('show', s);
+  assert.equal(loadLayout(s), 'show');
+  saveLayout('bogus', s); // ignored
+  assert.equal(loadLayout(s), 'show');
+  s.setItem('ow_console_layout', 'weird');
+  assert.equal(loadLayout(s), 'classic');
+  // No storage at all (or one that throws) still works.
+  assert.equal(loadLayout(null), 'classic');
+  const throwing = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } };
+  assert.equal(loadLayout(throwing), 'classic');
+  assert.doesNotThrow(() => saveLayout('show', throwing));
+});
+
+test('section buttons: one per tag, in order of first appearance, with the first slide', () => {
+  // A verse split over two slides keeps one tag (OpenLP's forced split), the chorus repeats.
+  const it = song('s', ['V1', 'V1', 'C1', 'V2', 'C1', 'B1', 'C1']);
+  const b = sectionButtons(it);
+  assert.deepEqual(b.map((x) => x.tag), ['V1', 'C1', 'V2', 'B1']);
+  assert.deepEqual(b.map((x) => x.index), [0, 2, 3, 5]);
+  assert.deepEqual(b.map((x) => x.count), [2, 3, 1, 1]);
+  assert.equal(b[1].color, sectionColor('chorus'));
+  assert.equal(b[3].color, sectionColor('bridge'));
+});
+
+test('section buttons only for songs with two or more sections', () => {
+  assert.deepEqual(sectionButtons(null), []);
+  assert.deepEqual(sectionButtons(song('one', ['V1', 'V1'])), []);
+  assert.deepEqual(sectionButtons({ kind: 'bible', slides: [slide('3:16'), slide('3:17')] }), []);
+  assert.deepEqual(sectionButtons({ kind: 'custom', slides: [slide('1'), slide('2')] }), []);
+  // Empty tags never make a button (the server route needs a tag).
+  assert.deepEqual(sectionButtons(song('e', ['', ' ', 'V1', 'C1'])).map((x) => x.tag), ['V1', 'C1']);
+});
+
+test('section keys compare like the server: ASCII upper case only', () => {
+  const it = song('s', ['v1', 'V1', 'C1']);
+  assert.deepEqual(sectionButtons(it).map((x) => x.tag), ['v1', 'C1']);
+  assert.equal(sectionKeyAt(it, 1), 'V1');
+  assert.equal(sectionKeyAt(it, 9), '');
+  // Cyrillic custom labels are left as they are (Rust's to_ascii_uppercase).
+  const cy = { kind: 'song', slides: [slide('ст', 'custom'), slide('Ст', 'custom')] };
+  assert.equal(sectionButtons(cy).length, 2);
+});
+
+test("a section button's tag jump lands on its first slide", () => {
+  const it = song('s', ['V1', 'C1', 'V10', 'V1', 'C1']);
+  for (const b of sectionButtons(it)) assert.ok(tagJumpLandsOn(it, b), b.tag);
+  // The server's prefix fallback would land elsewhere if the exact tag were missing.
+  assert.equal(tagJumpLandsOn(song('t', ['V10', 'V1']), { key: 'V1', index: 1 }), true);
+  assert.equal(tagJumpLandsOn(song('t', ['V10', 'C1']), { key: 'V1', index: 5 }), false);
+});
+
+test('the live service row', () => {
+  const svc = [song('a', ['V1']), song('b', ['V1']), song('a2', ['V1'])];
+  assert.equal(liveServiceIndex(svc, 1, svc[1]), 1);
+  assert.equal(liveServiceIndex(svc, null, svc[2]), 2);
+  assert.equal(liveServiceIndex(svc, 0, svc[2]), 2, 'a stale active index is not trusted');
+  assert.equal(liveServiceIndex(svc, 0, { id: 'library' }), -1);
+  assert.equal(liveServiceIndex(svc, 0, null), -1);
+});
+
+test('a click in the Show grid steps the live item or puts another item live', () => {
+  const svc = [song('a', ['V1', 'C1']), song('b', ['V1', 'C1', 'V2'])];
+  assert.deepEqual(showClick(svc, 0, 1, 0), { type: 'slide', index: 1 });
+  assert.deepEqual(showClick(svc, 1, 2, 0), { type: 'live', item: svc[1], index: 2, serviceIndex: 1 });
+  assert.deepEqual(showClick(svc, 1, 0, -1), { type: 'live', item: svc[1], index: 0, serviceIndex: 1 });
+  assert.equal(showClick(svc, 5, 0, 0), null);
+  assert.equal(showClick(svc, 0, 7, 0), null);
+});
+
+test('next slide: in the live item, then the next service item with slides', () => {
+  const svc = [song('a', ['V1', 'C1']), { id: 'empty', kind: 'custom', slides: [] }, song('b', ['V1'])];
+  assert.equal(nextSlide(svc, 0, svc[0], 0).slide.tag, 'C1');
+  assert.equal(nextSlide(svc, 0, svc[0], 0).sameItem, true);
+  const n = nextSlide(svc, 0, svc[0], 1);
+  assert.equal(n.item.id, 'b');
+  assert.equal(n.row, 2);
+  assert.equal(n.sameItem, false);
+  assert.equal(nextSlide(svc, 2, svc[2], 0), null);
+  // Something from the library is live: only its own slides follow.
+  assert.equal(nextSlide(svc, -1, song('lib', ['V1']), 0), null);
+  assert.equal(nextSlide(svc, -1, null, 0), null);
+});
+
+test('item themes follow the server: pictures, song level, Bible theme, default', () => {
+  const settings = { theme_level: 'song', default_theme: 'Def', bible_theme: 'Bib' };
+  const all = new Set(['Def', 'Bib', 'Own', 'Pics']);
+  const exists = (n) => all.has(n);
+  assert.equal(itemThemeName({ kind: 'song', theme_name: 'Own' }, settings, exists), 'Own');
+  assert.equal(itemThemeName({ kind: 'song', theme_name: 'Gone' }, settings, exists), 'Def');
+  assert.equal(itemThemeName({ kind: 'song' }, settings, exists), 'Def');
+  assert.equal(itemThemeName({ kind: 'bible' }, settings, exists), 'Bib');
+  assert.equal(itemThemeName({ kind: 'bible', theme_name: 'Own' }, settings, exists), 'Own');
+  assert.equal(itemThemeName({ kind: 'image', theme_name: 'Pics' }, settings, exists), 'Pics');
+  assert.equal(itemThemeName({ kind: 'image' }, settings, exists), null);
+  const global = { ...settings, theme_level: 'global' };
+  assert.equal(itemThemeName({ kind: 'song', theme_name: 'Own' }, global, exists), 'Def');
+  assert.equal(itemThemeName({ kind: 'bible', theme_name: 'Own' }, global, exists), 'Bib');
+  assert.equal(itemThemeName({ kind: 'song' }, {}, exists), null);
+});
+
+test('estimated block heights grow with rows of cards', () => {
+  const one = showBlockHeight(600, 3, 136);
+  const two = showBlockHeight(600, 5, 136);
+  assert.ok(two > one, `${two} > ${one}`);
+  assert.equal(showBlockHeight(600, 0, 136), 74);
+  // 600 px wide holds 4 cards of 136 px: 8 cards are two rows.
+  const h = showBlockHeight(600, 8, 136);
+  const cardW = (584 - 3 * 8) / 4;
+  assert.equal(h, Math.round(34 + 16 + 2 * ((cardW - 8) * (9 / 16) + 29) + 8));
+  // A grid narrower than one card still lays out one column.
+  assert.ok(showBlockHeight(50, 2, 136) > 0);
+});
+
+test('every Show string is in English and Bulgarian, and reaches tr()', () => {
+  assert.deepEqual(Object.keys(SHOW_STRINGS.bg).sort(), Object.keys(SHOW_STRINGS.en).sort());
+  for (const k of Object.keys(SHOW_STRINGS.en)) {
+    assert.ok(SHOW_STRINGS.bg[k].trim(), k);
+    assert.equal(tr('bg', k), SHOW_STRINGS.bg[k]);
+    assert.equal(tr('en', k), SHOW_STRINGS.en[k]);
+  }
+  assert.notEqual(SHOW_STRINGS.bg.mask_black, SHOW_STRINGS.en.mask_black);
+});

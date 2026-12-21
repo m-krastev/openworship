@@ -10,7 +10,19 @@
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SlideGrid from '../components/SlideGrid.svelte';
   import SlideViewToggle from '../components/SlideViewToggle.svelte';
-  import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref } from '../lib/slideGrid.js';
+  import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref, saveSlidePref } from '../lib/slideGrid.js';
+  import {
+    itemThemeName,
+    liveServiceIndex,
+    loadLayout,
+    nextSlide,
+    saveLayout,
+    sectionButtons,
+    sectionKeyAt,
+    showBlockHeight,
+    showClick,
+    tagJumpLandsOn
+  } from '../lib/showLayout.js';
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import ShortcutsDialog from '../components/ShortcutsDialog.svelte';
   import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, parseCombo, worksWhileTyping } from '../lib/shortcuts.js';
@@ -499,6 +511,8 @@
       // or Live list/grid: clicking one already selected it, so the key is go-live there too.
       const btn = e.target?.closest?.('button, a, [role="button"], summary');
       if ((btn && !btn.matches(SLIDE_ROWS)) || !preview?.item) return false;
+      // Show layout: the Preview is only on screen while the library drawer is open.
+      if (layout === 'show' && !showDrawer) return false;
       api.previewToLive();
       // Like OpenLP after "go live": the keys drive Live again, not the Preview slides.
       if (btn && e.target.closest('.deck-panel:not(.live-panel)')) btn.blur();
@@ -1100,6 +1114,98 @@
   let liveView = $state(loadSlidePref('live', 'view', SLIDE_VIEWS, 'list'));
   let previewCardSize = $state(loadSlidePref('preview', 'size', GRID_SIZES, 'm'));
   let liveCardSize = $state(loadSlidePref('live', 'size', GRID_SIZES, 'm'));
+
+  // Console layout, chosen per device in View → Layout (lib/showLayout.js): Classic (OpenLP's
+  // panels, the default) or Show (the whole service as one scrolling grid of slides).
+  let layout = $state(loadLayout());
+  let showDrawer = $state(false); // Show: the library + preview drawer over the slides
+  let showCardSize = $state(loadSlidePref('show', 'size', GRID_SIZES, 'm'));
+  let showScrollEl = $state(null);
+  let showWidth = $state(0);
+  // The narrowest card of each size, as SlideGrid draws them (for the off-screen block estimate).
+  const SHOW_CARD_MIN = { s: 92, m: 136, l: 180 };
+
+  function setLayout(v) {
+    openMenu = null;
+    layout = v;
+    saveLayout(v);
+    if (v !== 'show') showDrawer = false;
+  }
+  function setShowCardSize(sz) {
+    showCardSize = sz;
+    saveSlidePref('show', 'size', sz);
+  }
+
+  // The section jump bar (both layouts): one button per section of the live song.
+  let sections = $derived(sectionButtons(live?.item));
+  let liveSectionKey = $derived(sectionKeyAt(live?.item, live?.slide_index ?? 0));
+  function jumpToSection(b) {
+    if (!live?.item) return;
+    if (tagJumpLandsOn(live.item, b)) api.liveJumpTag(b.tag);
+    else api.liveSelectSlide(b.index);
+  }
+  /** Keeps the live section's button in sight when the bar scrolls sideways (an attachment:
+      it runs again when the live section changes). */
+  function keepActiveSection(node) {
+    void liveSectionKey;
+    const raf = requestAnimationFrame(() => {
+      const btn = node.querySelector('.section-btn.active');
+      if (!btn || node.scrollWidth <= node.clientWidth) return;
+      const l = btn.offsetLeft;
+      const r = l + btn.offsetWidth;
+      if (l < node.scrollLeft) node.scrollLeft = l - 8;
+      else if (r > node.scrollLeft + node.clientWidth) node.scrollLeft = r - node.clientWidth + 8;
+    });
+    return () => cancelAnimationFrame(raf);
+  }
+
+  // Show layout: which service row is live, what comes next, and what a click on a slide does.
+  let liveRow = $derived(liveServiceIndex(service, activeServiceIdx, live?.item));
+  let upNext = $derived(layout === 'show' ? nextSlide(service, liveRow, live?.item, live?.slide_index ?? 0) : null);
+  let upNextItem = $derived(
+    upNext ? { id: `next|${upNext.item.id}|${upNext.index}`, kind: upNext.item.kind, title: upNext.item.title, media_path: upNext.item.media_path, slides: [upNext.slide] } : null
+  );
+
+  function showSelect(row, idx) {
+    const a = showClick(service, row, idx, liveRow);
+    if (!a) return;
+    if (a.type === 'slide') api.liveSelectSlide(a.index);
+    else api.setLive(a.item, a.index, a.serviceIndex);
+  }
+  /** Service manager click in Show: bring that item's slides to the top of the grid. */
+  function scrollShowTo(row) {
+    if (layout !== 'show') return;
+    showScrollEl?.querySelector(`.show-block[data-row="${row}"]`)?.scrollIntoView({ block: 'start' });
+  }
+
+  // Card backgrounds and text colours in the Show grid come from each item's own theme (as the
+  // server resolves it), fetched once per theme name in use; edited themes are fetched again.
+  let showThemeCache = $state({});
+  let themeNameSet = $derived(new Set(themes.map((th) => th.name)));
+  let showItemThemes = $derived(
+    layout === 'show' ? service.map((it) => itemThemeName(it, settings, (n) => themeNameSet.has(n))) : []
+  );
+  $effect(() => {
+    void themes;
+    showThemeCache = {};
+  });
+  const showThemeRequests = new Set();
+  $effect(() => {
+    for (const n of showItemThemes) {
+      if (!n || showThemeCache[n] || showThemeRequests.has(n)) continue;
+      showThemeRequests.add(n);
+      api
+        .getTheme(n)
+        .then((th) => (showThemeCache = { ...showThemeCache, [n]: th }))
+        .catch(() => {})
+        .finally(() => showThemeRequests.delete(n));
+    }
+  });
+  function showThemeFor(row) {
+    if (row === liveRow && liveTheme) return liveTheme;
+    const n = showItemThemes[row];
+    return n ? (showThemeCache[n] ?? null) : null;
+  }
   /** Right-click on a Preview slide (list row or grid card): Quick Edit for song verses. */
   function previewSlideMenu(e, sl) {
     if (preview?.item?.kind === 'song' && sl.openlp_key) { e.preventDefault(); openQuickEdit(preview.item, sl); }
@@ -1422,12 +1528,18 @@
         <button class="menu-trigger" class:open={openMenu === 'view'} onclick={() => (openMenu = openMenu === 'view' ? null : 'view')}>{t('menu_view')}</button>
         {#if openMenu === 'view'}
           <div class="dropdown">
+            <div class="menu-label">{t('view_layout')}</div>
+            <button class="layout-classic" role="menuitemradio" aria-checked={layout === 'classic'} onclick={() => setLayout('classic')}>{layout === 'classic' ? '✓ ' : '   '}{t('layout_classic')}</button>
+            <button class="layout-show" role="menuitemradio" aria-checked={layout === 'show'} onclick={() => setLayout('show')}>{layout === 'show' ? '✓ ' : '   '}{t('layout_show')}</button>
+            <div class="sep"></div>
+            {#if layout === 'classic'}
             <button onclick={() => toggleViewSetting('show_library')}>{showLibrary ? '✓ ' : '   '}{t('view_library')}</button>
             <button onclick={() => toggleViewSetting('show_preview')}>{showPreview ? '✓ ' : '   '}{t('view_preview')}</button>
             <button onclick={() => toggleViewSetting('show_live')}>{showLive ? '✓ ' : '   '}{t('view_live')}</button>
             <button onclick={() => toggleViewSetting('show_service')}>{showService ? '✓ ' : '   '}{t('view_service')}</button>
             <button onclick={() => toggleViewSetting('show_themes')}>{showThemes ? '✓ ' : '   '}{t('view_themes')}</button>
             <div class="sep"></div>
+            {/if}
             <button onclick={() => { openMenu = null; openScreenPicker(); }}>{t('show_display_on')}…</button>
             <a href="/display" target="_blank" onclick={() => (openMenu = null)}>{t('open_display')}</a>
             <a href="/stage" target="_blank" onclick={() => (openMenu = null)}>{t('open_stage')}</a>
@@ -1442,7 +1554,7 @@
         {#if openMenu === 'tools'}
           <div class="dropdown">
             <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <span class="kbd">{keysOf('quick_search')}</span></button>
-            <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
+            <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout === 'show') showDrawer = true; else if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
             <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">{keysOf('alerts')}</span></button>
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
@@ -1491,6 +1603,9 @@
     </div>
   </header>
 
+  {#if layout === 'show'}
+  {@render showWorkspace()}
+  {:else}
   <!-- Main OpenLP-Style 4-Pane Studio Workspace -->
   <div
     class="workspace"
@@ -1498,6 +1613,211 @@
   >
     <!-- LEFT: Dockable Library (icon-only tabs + OpenLP select+toolbar + right-click menu) -->
     {#if showLibrary}
+    {@render libraryPanel()}
+    {/if}
+
+    <!-- CENTER-LEFT: Preview (drop target for songs/bibles/custom/themes) -->
+    {#if showPreview}
+    {@render previewPanel()}
+    {/if}
+
+    <!-- CENTER-RIGHT: Live (drop target for songs/bibles/custom/service/themes) -->
+    {#if showLive}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <section
+      class="panel deck-panel live-panel"
+      class:drop-active={dropTarget === 'live'}
+      ondragover={(e) => allowDrop(e, 'live')}
+      ondragleave={() => { if (dropTarget === 'live') dropTarget = null; }}
+      ondrop={handleDropLive}
+    >
+      <div class="deck-head live-head">
+        <div class="row-gap deck-title">
+          <Icon path={icons.mdiMonitor} size={15} />
+          <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
+        </div>
+        <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
+      </div>
+      {@render sectionBar()}
+
+      {@render bgAudioBar()}
+
+      {#if live?.item?.slides?.length && liveView !== 'grid'}
+        <div class="pills-bar">
+          {#each live.item.slides as sl, idx}
+            <button
+              class="hotkey-pill"
+              class:active={live.slide_index === idx}
+              style="--pc: {sectionColor(sl.section_type)};"
+              onclick={() => api.liveSelectSlide(idx)}
+            >
+              {sl.tag}
+            </button>
+          {/each}
+        </div>
+      {/if}
+
+      {#if liveView === 'grid'}
+      <SlideGrid
+        item={live?.item}
+        index={live?.slide_index ?? 0}
+        theme={liveTheme}
+        imageBackground={settings?.image_background_color}
+        {customFormatTags}
+        {allCaps}
+        size={liveCardSize}
+        {lang}
+        live
+        emptyText="← / →"
+        onselect={(idx) => api.liveSelectSlide(idx)}
+      />
+      {:else}
+      <div class="slides-grid">
+        {#if live?.item}
+          {#each live.item.slides as sl, idx}
+            <button
+              class="slide-card live-slide-btn"
+              class:selected={live.slide_index === idx}
+              onclick={() => api.liveSelectSlide(idx)}
+            >
+              <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
+              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
+            </button>
+          {/each}
+        {:else}
+          <div class="empty-hint">← / →</div>
+        {/if}
+      </div>
+      {/if}
+
+      <div class="deck-toolbar">
+        <div class="row-gap">
+          <button class="icon-btn" title={withKeys(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
+            <Icon path={icons.mdiArrowUp} size={16} />
+          </button>
+          <button class="icon-btn" title={withKeys(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
+            <Icon path={icons.mdiArrowDown} size={16} />
+          </button>
+          <button class="icon-btn" title={withKeys(t('live_undo'), 'undo_live')} disabled={!canUndo} onclick={() => api.liveUndo()}>
+            <Icon path={icons.mdiUndo} size={16} />
+          </button>
+        </div>
+        <div class="row-gap">
+          {@render loopControls()}
+          <button class="icon-btn" class:active-ico={mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
+            <Icon path={icons.mdiMonitor} size={16} />
+          </button>
+          <button class="icon-btn" class:active-ico={mask === 'theme'} title={withKeys(t('blank_theme'), 'theme')} onclick={() => api.setMask('theme')}>
+            <Icon path={icons.mdiImageOutline} size={16} />
+          </button>
+          <button class="icon-btn" class:active-ico={mask === 'desktop'} title={withKeys(t('show_desktop'), 'desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
+            <Icon path={icons.mdiLaptop} size={16} />
+          </button>
+          <button class="icon-btn" class:danger-ico={mask === 'black'} title={withKeys(t('blank_screen'), 'blank')} onclick={() => api.setMask('black')}>
+            <Icon path={icons.mdiMonitorOff} size={16} />
+          </button>
+        </div>
+      </div>
+
+      {@render liveMonitor()}
+    </section>
+    {/if}
+
+    <!-- RIGHT: Service + OpenLP Themes -->
+    {#if showService || showThemes}
+    <section
+      class="right-col"
+      style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'};"
+    >
+      {#if showService}
+      {@render servicePanel()}
+      {/if}
+
+      <!-- OpenLP Themes Panel (with real .png thumbnails + Create/Edit/Duplicate!) -->
+      {#if showThemes}
+      <div class="panel themes-panel">
+        <div class="deck-head">
+          <strong>{t('themes')} ({themes.length})</strong>
+          <div class="row-gap">
+            <button class="icon-btn" title={t('new_theme')} onclick={() => openThemeEditor(null)}>
+              <Icon path={icons.mdiPlusCircleOutline} size={15} />
+            </button>
+            {#if selectedThemeName || defaultTheme}
+              <button class="icon-btn" title={t('edit_theme')} onclick={() => openThemeEditor(selectedThemeName || defaultTheme)}>
+                <Icon path={icons.mdiPencilOutline} size={15} />
+              </button>
+              <button class="icon-btn" title={t('duplicate_theme')} onclick={() => duplicateSelectedTheme(selectedThemeName || defaultTheme)}>
+                <Icon path={icons.mdiContentCopy} size={15} />
+              </button>
+            {/if}
+            <button
+              class="icon-btn"
+              title={t('set_default_theme')}
+              disabled={!selectedThemeName || selectedThemeName === defaultTheme}
+              onclick={() => api.setDefaultTheme(selectedThemeName)}
+            >
+              <Icon path={icons.mdiStarOutline} size={15} />
+            </button>
+            <span class="tool-sep" aria-hidden="true"></span>
+            <button class="icon-btn" title={t('import_theme_tip')} onclick={importThemeFiles}>
+              <Icon path={icons.mdiImport} size={15} />
+            </button>
+            <button
+              class="icon-btn"
+              title={t('export_theme_tip')}
+              disabled={!selectedThemeName && !themeMulti.length}
+              onclick={() => exportSelectedThemes()}
+            >
+              <Icon path={icons.mdiExport} size={15} />
+            </button>
+          </div>
+        </div>
+        <div class="panel-pad" style="padding-bottom: 4px;">
+          <input
+            class="input"
+            type="search"
+            placeholder={t('filter_themes')}
+            bind:value={themeQuery}
+          />
+        </div>
+        <div class="list themes-list">
+          {#each filteredThemes as th (th.name)}
+            <button
+              class="theme-row"
+              class:selected={themeMulti.length ? themeMulti.includes(th.name) : selectedThemeName === th.name}
+              class:is-default={defaultTheme === th.name}
+              draggable="true"
+              ondragstart={(e) => startDrag(e, { type: 'theme', name: th.name })}
+              ondragend={endDrag}
+              onclick={(e) => clickTheme(e, th.name)}
+              ondblclick={() => openThemeEditor(th.name)}
+              oncontextmenu={(e) => { if (!themeMulti.includes(th.name)) themeMulti = []; selectedThemeName = th.name; openContextMenu(e, 'theme', th); }}
+              title={t('theme_row_hint')}
+            >
+              {#if th.thumb_url}
+                <img class="theme-thumb" src={th.thumb_url} alt={th.name} loading="lazy" />
+              {:else}
+                <div class="theme-thumb swatch" style="background: {th.background_color};"></div>
+              {/if}
+              <span class="theme-name">{th.name}{#if defaultTheme === th.name} <em class="default-tag">({t('default_short')})</em>{/if}</span>
+            </button>
+          {/each}
+          {#if filteredThemes.length === 0}
+            <div class="empty-hint">{t('no_themes')}</div>
+          {/if}
+        </div>
+      </div>
+      {/if}
+    </section>
+    {/if}
+  </div>
+  {/if}
+
+</div>
+
+<!-- Panels shared by the Classic and Show layouts -->
+{#snippet libraryPanel()}
     <section class="panel library-panel">
       <div class="tabs icon-tabs">
         <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')} title={t('songs')}>
@@ -1864,10 +2184,9 @@
         </div>
       {/if}
     </section>
-    {/if}
+{/snippet}
 
-    <!-- CENTER-LEFT: Preview (drop target for songs/bibles/custom/themes) -->
-    {#if showPreview}
+{#snippet previewPanel()}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <section
       class="panel deck-panel"
@@ -1993,182 +2312,9 @@
         </div>
       </div>
     </section>
-    {/if}
+{/snippet}
 
-    <!-- CENTER-RIGHT: Live (drop target for songs/bibles/custom/service/themes) -->
-    {#if showLive}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <section
-      class="panel deck-panel live-panel"
-      class:drop-active={dropTarget === 'live'}
-      ondragover={(e) => allowDrop(e, 'live')}
-      ondragleave={() => { if (dropTarget === 'live') dropTarget = null; }}
-      ondrop={handleDropLive}
-    >
-      <div class="deck-head live-head">
-        <div class="row-gap deck-title">
-          <Icon path={icons.mdiMonitor} size={15} />
-          <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
-        </div>
-        <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
-      </div>
-
-      {#if live?.item?.background_audio?.length}
-        <div class="bg-audio-bar">
-          <Icon path={icons.mdiMusicNote} size={15} />
-          <span class="bg-audio-name" title={live.item.background_audio.join('\n')}>
-            {(mpv?.playing && mpv?.file ? mpv.file : live.item.background_audio[0]).split(/[\\/]/).pop()}
-            {#if live.item.background_audio.length > 1}<span class="muted"> (+{live.item.background_audio.length - 1})</span>{/if}
-          </span>
-          {#if mpv?.playing}
-            <button class="icon-btn" title={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => api.mpvTogglePause()}>
-              <Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={16} />
-            </button>
-            <button class="icon-btn" title={t('remote_stop')} onclick={() => api.mpvStop()}>
-              <Icon path={icons.mdiStop} size={16} />
-            </button>
-          {:else}
-            <button class="icon-btn" title={t('remote_play')} onclick={() => api.replayBackgroundAudio()}>
-              <Icon path={icons.mdiPlay} size={16} />
-            </button>
-          {/if}
-        </div>
-      {/if}
-
-      {#if live?.item?.slides?.length && liveView !== 'grid'}
-        <div class="pills-bar">
-          {#each live.item.slides as sl, idx}
-            <button
-              class="hotkey-pill"
-              class:active={live.slide_index === idx}
-              style="--pc: {sectionColor(sl.section_type)};"
-              onclick={() => api.liveSelectSlide(idx)}
-            >
-              {sl.tag}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if liveView === 'grid'}
-      <SlideGrid
-        item={live?.item}
-        index={live?.slide_index ?? 0}
-        theme={liveTheme}
-        imageBackground={settings?.image_background_color}
-        {customFormatTags}
-        {allCaps}
-        size={liveCardSize}
-        {lang}
-        live
-        emptyText="← / →"
-        onselect={(idx) => api.liveSelectSlide(idx)}
-      />
-      {:else}
-      <div class="slides-grid">
-        {#if live?.item}
-          {#each live.item.slides as sl, idx}
-            <button
-              class="slide-card live-slide-btn"
-              class:selected={live.slide_index === idx}
-              onclick={() => api.liveSelectSlide(idx)}
-            >
-              <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
-              {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
-              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
-            </button>
-          {/each}
-        {:else}
-          <div class="empty-hint">← / →</div>
-        {/if}
-      </div>
-      {/if}
-
-      <div class="deck-toolbar">
-        <div class="row-gap">
-          <button class="icon-btn" title={withKeys(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
-            <Icon path={icons.mdiArrowUp} size={16} />
-          </button>
-          <button class="icon-btn" title={withKeys(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
-            <Icon path={icons.mdiArrowDown} size={16} />
-          </button>
-          <button class="icon-btn" title={withKeys(t('live_undo'), 'undo_live')} disabled={!canUndo} onclick={() => api.liveUndo()}>
-            <Icon path={icons.mdiUndo} size={16} />
-          </button>
-        </div>
-        <div class="row-gap">
-          <!-- OpenLP's "Play Slides in Loop" / "Play Slides to End" and "Delay between slides" -->
-          <button
-            class="icon-btn"
-            class:active-ico={autoLoop.enabled && !autoLoop.once}
-            title={t('auto_loop_hint')}
-            onclick={() => api.setAutoLoop(!(autoLoop.enabled && !autoLoop.once), loopInterval, false)}
-          >
-            <Icon path={icons.mdiRepeat} size={16} />
-          </button>
-          <button
-            class="icon-btn"
-            class:active-ico={autoLoop.enabled && autoLoop.once}
-            title={t('play_to_end_hint')}
-            onclick={() => api.setAutoLoop(!(autoLoop.enabled && autoLoop.once), loopInterval, true)}
-          >
-            <Icon path={icons.mdiRepeatOnce} size={16} />
-          </button>
-          <select
-            class="loop-sel"
-            title={t('slide_delay')}
-            value={autoLoop.enabled ? autoLoop.interval_secs : loopInterval}
-            onchange={(e) => {
-              loopInterval = Number(e.target.value);
-              if (autoLoop.enabled) api.setAutoLoop(true, loopInterval, autoLoop.once);
-            }}
-          >
-            {#each LOOP_DELAYS.includes(autoLoop.interval_secs) ? LOOP_DELAYS : [...LOOP_DELAYS, autoLoop.interval_secs].sort((a, b) => a - b) as s}
-              <option value={s}>{s}s</option>
-            {/each}
-          </select>
-          <button class="icon-btn" class:active-ico={mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
-            <Icon path={icons.mdiMonitor} size={16} />
-          </button>
-          <button class="icon-btn" class:active-ico={mask === 'theme'} title={withKeys(t('blank_theme'), 'theme')} onclick={() => api.setMask('theme')}>
-            <Icon path={icons.mdiImageOutline} size={16} />
-          </button>
-          <button class="icon-btn" class:active-ico={mask === 'desktop'} title={withKeys(t('show_desktop'), 'desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
-            <Icon path={icons.mdiLaptop} size={16} />
-          </button>
-          <button class="icon-btn" class:danger-ico={mask === 'black'} title={withKeys(t('blank_screen'), 'blank')} onclick={() => api.setMask('black')}>
-            <Icon path={icons.mdiMonitorOff} size={16} />
-          </button>
-        </div>
-      </div>
-
-      <div class="monitor-wrap">
-        <div class="monitor-box live-monitor">
-          <SlideCanvas
-            slide={liveSlide}
-            theme={liveTheme}
-            media={layers?.media}
-            propsLayer={layers?.props}
-            alertStyle={{ location: settings?.alert_location, background: settings?.alert_background_color, color: settings?.alert_font_color, size: settings?.alert_font_size }}
-            mask={mask}
-            {allCaps}
-            {customFormatTags}
-            animate={false}
-            showProps={true}
-            imageBackground={settings?.image_background_color}
-          />
-        </div>
-      </div>
-    </section>
-    {/if}
-
-    <!-- RIGHT: Service + OpenLP Themes -->
-    {#if showService || showThemes}
-    <section
-      class="right-col"
-      style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'};"
-    >
-      {#if showService}
+{#snippet servicePanel()}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="panel service-panel"
@@ -2216,7 +2362,7 @@
               ondragend={endDrag}
               ondragover={(e) => { e.stopPropagation(); allowDrop(e, `service-row-${idx}`); }}
               ondrop={(e) => handleDropService(e, idx)}
-              onclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, false); }}
+              onclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, false); scrollShowTo(idx); }}
               ondblclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, true); }}
               oncontextmenu={(e) => { selectedServiceIdx = idx; openContextMenu(e, 'service', { item, idx }); }}
               title={item.theme_name ? `${t('theme')}: ${item.theme_name}` : ''}
@@ -2312,89 +2458,312 @@
           </div>
         </div>
       </div>
-      {/if}
+{/snippet}
 
-      <!-- OpenLP Themes Panel (with real .png thumbnails + Create/Edit/Duplicate!) -->
-      {#if showThemes}
-      <div class="panel themes-panel">
-        <div class="deck-head">
-          <strong>{t('themes')} ({themes.length})</strong>
-          <div class="row-gap">
-            <button class="icon-btn" title={t('new_theme')} onclick={() => openThemeEditor(null)}>
-              <Icon path={icons.mdiPlusCircleOutline} size={15} />
+{#snippet bgAudioBar()}
+      {#if live?.item?.background_audio?.length}
+        <div class="bg-audio-bar">
+          <Icon path={icons.mdiMusicNote} size={15} />
+          <span class="bg-audio-name" title={live.item.background_audio.join('\n')}>
+            {(mpv?.playing && mpv?.file ? mpv.file : live.item.background_audio[0]).split(/[\\/]/).pop()}
+            {#if live.item.background_audio.length > 1}<span class="muted"> (+{live.item.background_audio.length - 1})</span>{/if}
+          </span>
+          {#if mpv?.playing}
+            <button class="icon-btn" title={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => api.mpvTogglePause()}>
+              <Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={16} />
             </button>
-            {#if selectedThemeName || defaultTheme}
-              <button class="icon-btn" title={t('edit_theme')} onclick={() => openThemeEditor(selectedThemeName || defaultTheme)}>
-                <Icon path={icons.mdiPencilOutline} size={15} />
-              </button>
-              <button class="icon-btn" title={t('duplicate_theme')} onclick={() => duplicateSelectedTheme(selectedThemeName || defaultTheme)}>
-                <Icon path={icons.mdiContentCopy} size={15} />
-              </button>
-            {/if}
-            <button
-              class="icon-btn"
-              title={t('set_default_theme')}
-              disabled={!selectedThemeName || selectedThemeName === defaultTheme}
-              onclick={() => api.setDefaultTheme(selectedThemeName)}
-            >
-              <Icon path={icons.mdiStarOutline} size={15} />
+            <button class="icon-btn" title={t('remote_stop')} onclick={() => api.mpvStop()}>
+              <Icon path={icons.mdiStop} size={16} />
             </button>
-            <span class="tool-sep" aria-hidden="true"></span>
-            <button class="icon-btn" title={t('import_theme_tip')} onclick={importThemeFiles}>
-              <Icon path={icons.mdiImport} size={15} />
+          {:else}
+            <button class="icon-btn" title={t('remote_play')} onclick={() => api.replayBackgroundAudio()}>
+              <Icon path={icons.mdiPlay} size={16} />
             </button>
-            <button
-              class="icon-btn"
-              title={t('export_theme_tip')}
-              disabled={!selectedThemeName && !themeMulti.length}
-              onclick={() => exportSelectedThemes()}
-            >
-              <Icon path={icons.mdiExport} size={15} />
-            </button>
-          </div>
-        </div>
-        <div class="panel-pad" style="padding-bottom: 4px;">
-          <input
-            class="input"
-            type="search"
-            placeholder={t('filter_themes')}
-            bind:value={themeQuery}
-          />
-        </div>
-        <div class="list themes-list">
-          {#each filteredThemes as th (th.name)}
-            <button
-              class="theme-row"
-              class:selected={themeMulti.length ? themeMulti.includes(th.name) : selectedThemeName === th.name}
-              class:is-default={defaultTheme === th.name}
-              draggable="true"
-              ondragstart={(e) => startDrag(e, { type: 'theme', name: th.name })}
-              ondragend={endDrag}
-              onclick={(e) => clickTheme(e, th.name)}
-              ondblclick={() => openThemeEditor(th.name)}
-              oncontextmenu={(e) => { if (!themeMulti.includes(th.name)) themeMulti = []; selectedThemeName = th.name; openContextMenu(e, 'theme', th); }}
-              title={t('theme_row_hint')}
-            >
-              {#if th.thumb_url}
-                <img class="theme-thumb" src={th.thumb_url} alt={th.name} loading="lazy" />
-              {:else}
-                <div class="theme-thumb swatch" style="background: {th.background_color};"></div>
-              {/if}
-              <span class="theme-name">{th.name}{#if defaultTheme === th.name} <em class="default-tag">({t('default_short')})</em>{/if}</span>
-            </button>
-          {/each}
-          {#if filteredThemes.length === 0}
-            <div class="empty-hint">{t('no_themes')}</div>
           {/if}
         </div>
-      </div>
       {/if}
+{/snippet}
+
+{#snippet loopControls()}
+          <!-- OpenLP's "Play Slides in Loop" / "Play Slides to End" and "Delay between slides" -->
+          <button
+            class="icon-btn"
+            class:active-ico={autoLoop.enabled && !autoLoop.once}
+            title={t('auto_loop_hint')}
+            onclick={() => api.setAutoLoop(!(autoLoop.enabled && !autoLoop.once), loopInterval, false)}
+          >
+            <Icon path={icons.mdiRepeat} size={16} />
+          </button>
+          <button
+            class="icon-btn"
+            class:active-ico={autoLoop.enabled && autoLoop.once}
+            title={t('play_to_end_hint')}
+            onclick={() => api.setAutoLoop(!(autoLoop.enabled && autoLoop.once), loopInterval, true)}
+          >
+            <Icon path={icons.mdiRepeatOnce} size={16} />
+          </button>
+          <select
+            class="loop-sel"
+            title={t('slide_delay')}
+            value={autoLoop.enabled ? autoLoop.interval_secs : loopInterval}
+            onchange={(e) => {
+              loopInterval = Number(e.target.value);
+              if (autoLoop.enabled) api.setAutoLoop(true, loopInterval, autoLoop.once);
+            }}
+          >
+            {#each LOOP_DELAYS.includes(autoLoop.interval_secs) ? LOOP_DELAYS : [...LOOP_DELAYS, autoLoop.interval_secs].sort((a, b) => a - b) as s}
+              <option value={s}>{s}s</option>
+            {/each}
+          </select>
+{/snippet}
+
+{#snippet liveMonitor()}
+      <div class="monitor-wrap">
+        <div class="monitor-box live-monitor">
+          <SlideCanvas
+            slide={liveSlide}
+            theme={liveTheme}
+            media={layers?.media}
+            propsLayer={layers?.props}
+            alertStyle={{ location: settings?.alert_location, background: settings?.alert_background_color, color: settings?.alert_font_color, size: settings?.alert_font_size }}
+            mask={mask}
+            {allCaps}
+            {customFormatTags}
+            animate={false}
+            showProps={true}
+            imageBackground={settings?.image_background_color}
+          />
+        </div>
+      </div>
+{/snippet}
+
+<!-- Section jump bar (ProPresenter's group buttons): one button per section of the live song,
+     in order of first appearance; the live section is lit. One row that scrolls sideways. -->
+{#snippet sectionBar()}
+  {#if sections.length}
+    <div class="section-bar" role="group" aria-label={t('sections_bar')} {@attach keepActiveSection}>
+      {#each sections as b (b.key)}
+        <button
+          type="button"
+          class="section-btn"
+          class:active={b.key === liveSectionKey}
+          aria-pressed={b.key === liveSectionKey}
+          style="--pc: {b.color};"
+          title={t('section_jump').replace('{tag}', b.tag)}
+          onclick={() => jumpToSection(b)}
+        >{b.tag}</button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- Show layout: service plan | the whole service as slides | live output and controls -->
+{#snippet showWorkspace()}
+  <div class="workspace show-workspace">
+    <div class="show-left">
+      {@render servicePanel()}
+    </div>
+
+    <section class="panel show-panel">
+      <div class="deck-head">
+        <div class="row-gap deck-title">
+          <Icon path={icons.mdiPlaylistPlay} size={16} />
+          <strong>{t('show_service_slides')}</strong>
+        </div>
+        <div class="row-gap">
+          <div class="show-sizes" role="group" aria-label={t('slides_card_size')}>
+            {#each GRID_SIZES as sz}
+              <button
+                type="button"
+                class:on={showCardSize === sz}
+                aria-pressed={showCardSize === sz}
+                title={t(`slides_size_${sz}`)}
+                onclick={() => setShowCardSize(sz)}
+              >{t(`slides_size_${sz}_short`)}</button>
+            {/each}
+          </div>
+          <button
+            type="button"
+            class="btn show-lib-btn"
+            class:primary={showDrawer}
+            aria-expanded={showDrawer}
+            title={showDrawer ? t('show_library_close') : t('show_library_hint')}
+            onclick={() => (showDrawer = !showDrawer)}
+          >
+            <Icon path={showDrawer ? icons.mdiChevronLeft : icons.mdiMagnify} size={15} />
+            {t('show_library')}
+          </button>
+        </div>
+      </div>
+
+      <div class="show-body">
+      <div class="show-scroll" bind:this={showScrollEl} bind:clientWidth={showWidth}>
+        {#if live?.item && liveRow < 0}
+          <div class="show-block live-block" style="contain-intrinsic-size: auto {showBlockHeight(showWidth, live.item.slides?.length ?? 0, SHOW_CARD_MIN[showCardSize])}px;">
+            <div class="show-item-head">
+              <span class="kind-dot {live.item.kind}"></span>
+              <span class="show-item-title" title={live.item.title}>{live.item.title}</span>
+              <span class="show-item-meta">{t('show_not_in_service')}</span>
+              <span class="deck-badge red">{t('show_item_live')}</span>
+            </div>
+            <SlideGrid
+              item={live.item}
+              index={live.slide_index ?? 0}
+              theme={liveTheme}
+              imageBackground={settings?.image_background_color}
+              {customFormatTags}
+              {allCaps}
+              size={showCardSize}
+              {lang}
+              live
+              flow
+              strip
+              hint={t('show_slide_hint')}
+              onselect={(idx) => api.liveSelectSlide(idx)}
+            />
+          </div>
+        {/if}
+        {#each service as item, row (item.id)}
+          <div
+            class="show-block"
+            class:live-block={row === liveRow}
+            data-row={row}
+            style="contain-intrinsic-size: auto {showBlockHeight(showWidth, item.slides?.length ?? 0, SHOW_CARD_MIN[showCardSize])}px;"
+          >
+            <div class="show-item-head">
+              <span class="kind-dot {item.kind}"></span>
+              <span class="show-item-title" title={item.title}>{item.title}</span>
+              <span class="show-item-meta">
+                {t(`print_kind_${item.kind}`)} · {item.slides?.length ?? 0} {t((item.slides?.length ?? 0) === 1 ? 'slide_one' : 'slide_many')}
+              </span>
+              {#if row === liveRow}<span class="deck-badge red">{t('show_item_live')}</span>{/if}
+              <button
+                type="button"
+                class="icon-btn"
+                title={t('show_item_go_live')}
+                disabled={!item.slides?.length}
+                onclick={() => showSelect(row, 0)}
+              ><Icon path={icons.mdiPlay} size={15} /></button>
+            </div>
+            <SlideGrid
+              {item}
+              index={row === liveRow ? (live?.slide_index ?? 0) : -1}
+              theme={showThemeFor(row)}
+              imageBackground={settings?.image_background_color}
+              {customFormatTags}
+              {allCaps}
+              size={showCardSize}
+              {lang}
+              live
+              flow
+              strip
+              hint={t('show_slide_hint')}
+              emptyText="—"
+              onselect={(idx) => showSelect(row, idx)}
+            />
+          </div>
+        {/each}
+        {#if service.length === 0 && !live?.item}
+          <div class="empty-hint show-empty">{t('show_empty_service')}</div>
+        {/if}
+      </div>
+
+      {#if showDrawer}
+        <div class="show-drawer">
+          {@render libraryPanel()}
+          {@render previewPanel()}
+        </div>
+      {/if}
+      </div>
     </section>
-    {/if}
+
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <section
+      class="panel deck-panel live-panel show-side"
+      class:drop-active={dropTarget === 'live'}
+      ondragover={(e) => allowDrop(e, 'live')}
+      ondragleave={() => { if (dropTarget === 'live') dropTarget = null; }}
+      ondrop={handleDropLive}
+    >
+      <div class="deck-head live-head">
+        <div class="row-gap deck-title">
+          <Icon path={icons.mdiMonitor} size={15} />
+          <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
+        </div>
+      </div>
+      {@render liveMonitor()}
+
+      <!-- Blank / Black / Theme / Clear: always on screen in this layout. -->
+      <div class="mask-row" role="group" aria-label={t('live')}>
+        <button type="button" class="mask-btn mask-show" class:on={mask === 'normal'} aria-pressed={mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
+          <Icon path={icons.mdiMonitor} size={16} /><span>{t('mask_show')}</span>
+        </button>
+        <button type="button" class="mask-btn mask-black" class:on={mask === 'black'} aria-pressed={mask === 'black'} title={withKeys(t('blank_screen'), 'blank')} onclick={() => api.setMask(mask === 'black' ? 'normal' : 'black')}>
+          <Icon path={icons.mdiMonitorOff} size={16} /><span>{t('mask_black')}</span>
+        </button>
+        <button type="button" class="mask-btn mask-theme" class:on={mask === 'theme'} aria-pressed={mask === 'theme'} title={withKeys(t('blank_theme'), 'theme')} onclick={() => api.setMask(mask === 'theme' ? 'normal' : 'theme')}>
+          <Icon path={icons.mdiImageOutline} size={16} /><span>{t('mask_theme')}</span>
+        </button>
+        <button type="button" class="mask-btn mask-desktop" class:on={mask === 'desktop'} aria-pressed={mask === 'desktop'} title={withKeys(t('show_desktop'), 'desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
+          <Icon path={icons.mdiLaptop} size={16} /><span>{t('mask_desktop')}</span>
+        </button>
+        <button type="button" class="mask-btn mask-clear" class:on={mask === 'clear_text'} aria-pressed={mask === 'clear_text'} title={t('mask_clear_hint')} onclick={() => (mask === 'clear_text' ? api.setMask('normal') : api.clearLayer('text'))}>
+          <Icon path={icons.mdiTextBoxOutline} size={16} /><span>{t('mask_clear')}</span>
+        </button>
+      </div>
+
+      <div class="deck-toolbar">
+        <div class="row-gap">
+          <button class="icon-btn big" title={withKeys(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
+            <Icon path={icons.mdiArrowUp} size={18} />
+          </button>
+          <button class="icon-btn big" title={withKeys(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
+            <Icon path={icons.mdiArrowDown} size={18} />
+          </button>
+          <button class="icon-btn big" title={withKeys(t('live_undo'), 'undo_live')} disabled={!canUndo} onclick={() => api.liveUndo()}>
+            <Icon path={icons.mdiUndo} size={16} />
+          </button>
+        </div>
+        <div class="row-gap">
+          {@render loopControls()}
+        </div>
+      </div>
+
+      {@render sectionBar()}
+      {@render bgAudioBar()}
+
+      <div class="show-next">
+        <div class="show-next-label">{t('show_next')}</div>
+        {#if upNextItem}
+          <div class="show-next-body">
+            <div class="show-next-card">
+              <SlideGrid
+                item={upNextItem}
+                index={-1}
+                theme={upNext.sameItem ? liveTheme : showThemeFor(upNext.row)}
+                imageBackground={settings?.image_background_color}
+                {customFormatTags}
+                {allCaps}
+                size="s"
+                {lang}
+                flow
+                strip
+                hint={t('show_slide_hint')}
+                onselect={() => (upNext.sameItem ? api.liveSelectSlide(upNext.index) : showSelect(upNext.row, upNext.index))}
+              />
+            </div>
+            <div class="show-next-meta">
+              {#if !upNext.sameItem}<strong title={upNext.item.title}>{upNext.item.title}</strong>{/if}
+              <span>{upNext.slide.tag}</span>
+            </div>
+          </div>
+        {:else}
+          <div class="show-next-end">{t('show_next_end')}</div>
+        {/if}
+      </div>
+    </section>
   </div>
-
-</div>
-
+{/snippet}
 <!-- Omni-Search Command Palette (Ctrl+K) -->
 {#if omniOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
@@ -4182,5 +4551,302 @@
   }
   .verse-list-row.selected .verse-preview-line {
     color: rgba(255, 255, 255, 0.88);
+  }
+  /* View → Layout heading */
+  .dropdown .menu-label {
+    padding: 5px 12px 2px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Section jump bar (both layouts): one row that scrolls sideways, never many rows. */
+  .section-bar {
+    position: relative;
+    display: flex;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 6px;
+    padding: 6px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    border-bottom: 1px solid var(--border);
+    background: #1a1a1e;
+  }
+  .section-btn {
+    flex: 0 0 auto;
+    min-width: 46px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: 7px;
+    font-size: 0.86rem;
+    font-weight: 800;
+    color: #fff;
+    background: color-mix(in srgb, var(--pc) 24%, var(--panel-2));
+    border: 1px solid color-mix(in srgb, var(--pc) 55%, var(--border));
+    border-bottom: 3px solid var(--pc);
+    touch-action: manipulation;
+  }
+  .section-btn:hover {
+    background: color-mix(in srgb, var(--pc) 40%, var(--panel-2));
+  }
+  .section-btn.active {
+    background: var(--pc);
+    border-color: #fff;
+    box-shadow: 0 0 0 1px #fff;
+  }
+  @media (pointer: coarse) {
+    .section-btn {
+      min-width: 54px;
+      min-height: 44px;
+    }
+  }
+
+  /* Show layout: service plan | the whole service as slides | live output and controls. */
+  .show-workspace {
+    grid-template-columns: 270px minmax(0, 1fr) 340px;
+  }
+  @media (min-width: 1600px) {
+    .show-workspace {
+      grid-template-columns: 300px minmax(0, 1fr) 420px;
+    }
+  }
+  .show-left {
+    display: grid;
+    min-height: 0;
+    min-width: 0;
+  }
+  .show-panel {
+    min-width: 0;
+  }
+  .show-sizes {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .show-sizes button {
+    min-width: 28px;
+    height: 26px;
+    padding: 0 7px;
+    background: transparent;
+    border: none;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .show-sizes button + button {
+    border-left: 1px solid var(--border);
+  }
+  .show-sizes button.on {
+    background: rgba(59, 130, 246, 0.25);
+    color: #fff;
+  }
+  .show-lib-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .show-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .show-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 24px;
+  }
+  /* Only the items on screen are laid out and drawn; the others keep their last (or estimated)
+     height so the scrollbar stays put. */
+  .show-block {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 300px;
+    border-bottom: 1px solid var(--border);
+  }
+  .show-item-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 6px 0 12px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.86rem;
+  }
+  .show-block.live-block .show-item-head {
+    background: rgba(239, 68, 68, 0.14);
+    box-shadow: inset 3px 0 0 var(--live);
+  }
+  .show-item-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 700;
+  }
+  .show-item-meta {
+    margin-right: auto;
+    white-space: nowrap;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .show-item-head .deck-badge {
+    margin-right: 0;
+  }
+  /* The grid follows the live slide with a little of what comes before and after in sight. */
+  .show-scroll :global(.sg-card) {
+    scroll-margin-block: 48px;
+  }
+  /* The live slide: a red outline (the console's live colour) as well as the grid's own blue. */
+  .show-scroll :global(.sg-card.selected) {
+    outline: 3px solid var(--live);
+    outline-offset: 1px;
+  }
+  .show-empty {
+    padding: 32px 18px;
+  }
+  .show-drawer {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 20;
+    width: min(100%, 700px);
+    display: grid;
+    grid-template-columns: minmax(240px, 290px) minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+    background: var(--bg);
+    border-right: 2px solid var(--accent);
+  }
+  .show-side {
+    min-width: 0;
+  }
+  .show-side .monitor-wrap {
+    flex-shrink: 0;
+  }
+  .mask-row {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    flex-shrink: 0;
+    padding: 6px 8px;
+    border-top: 1px solid var(--border);
+  }
+  .mask-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 46px;
+    padding: 4px 2px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--muted);
+    touch-action: manipulation;
+  }
+  .mask-btn span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mask-btn:hover {
+    color: #fff;
+    border-color: #4a4a55;
+  }
+  .mask-btn.on {
+    color: #fff;
+    background: rgba(59, 130, 246, 0.25);
+    border-color: var(--accent);
+  }
+  .mask-btn.mask-black.on {
+    background: rgba(239, 68, 68, 0.32);
+    border-color: var(--live);
+  }
+  .mask-btn.mask-theme.on,
+  .mask-btn.mask-desktop.on,
+  .mask-btn.mask-clear.on {
+    background: rgba(245, 158, 11, 0.24);
+    border-color: var(--preview);
+  }
+  .icon-btn.big {
+    width: 38px;
+    height: 34px;
+  }
+  .show-next {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    padding: 6px 8px;
+  }
+  .show-next-label {
+    margin-bottom: 4px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .show-next-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .show-next-card {
+    flex-shrink: 0;
+    width: 170px;
+  }
+  .show-next-card :global(.sg) {
+    padding: 0;
+  }
+  .show-next-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .show-next-meta strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .show-next-end {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  @media (max-width: 1120px) {
+    .show-workspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .show-side {
+      order: -1;
+    }
+    .show-panel {
+      height: 85vh;
+    }
+    .show-left {
+      max-height: 60vh;
+    }
+    .show-drawer {
+      width: 100%;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    }
   }
 </style>

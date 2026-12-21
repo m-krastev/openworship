@@ -33,7 +33,12 @@
     /** Double-click / Enter (Preview: send that slide live). */
     onactivate = null,
     oncardmenu = null,
-    emptyText = ''
+    emptyText = '',
+    /** Show layout: a coloured strip of the slide's section under each picture. */
+    strip = false,
+    /** Show layout: the grid is one block of a longer page and doesn't scroll by itself. An
+        `index` of -1 then means no card of this item is selected (another item is live). */
+    flow = false
   } = $props();
   const t = (key) => tr(lang, key);
 
@@ -122,6 +127,8 @@
   <div
     class="sg size-{size}"
     class:live
+    class:strip
+    class:flow
     class:caps={allCaps}
     role="group"
     aria-label={t(live ? 'slides_live_grid' : 'slides_preview_grid')}
@@ -135,7 +142,7 @@
         class="sg-card"
         class:selected={index === idx}
         aria-current={index === idx ? 'true' : undefined}
-        tabindex={index === idx ? 0 : -1}
+        tabindex={index === idx || (index < 0 && idx === 0) ? 0 : -1}
         data-idx={idx}
         title={hint}
         onclick={() => onselect(idx)}
@@ -151,6 +158,7 @@
             <span class="sg-text">{c.text}</span>
           {/if}
         </span>
+        {#if strip}<span class="sg-strip" style="background: {c.color};"></span>{/if}
         <span class="sg-cap">
           <span class="sg-chip" style="--chip: {c.color};">{c.sl.tag}</span>
           {#if c.name}<span class="sg-name">{c.name}</span>{/if}
@@ -177,6 +185,18 @@
     gap: 8px;
     padding: 8px;
     background: var(--bg);
+  }
+  /* Show layout: one block of the page; the page scrolls, not the grid. */
+  .sg.flow {
+    flex: none;
+    overflow: visible;
+    background: transparent;
+  }
+  .sg-strip {
+    display: block;
+    height: 4px;
+    margin-top: -3px;
+    border-radius: 0 0 2px 2px;
   }
   .sg.size-s {
     --sg-min: 92px;

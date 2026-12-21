@@ -1,6 +1,7 @@
 import { PICTURE_STRINGS } from './i18n_pictures.js';
 import { OBS_STRINGS } from './i18n_obs.js';
 import { BACKUP_STRINGS } from './i18n_backups.js';
+import { SHOW_STRINGS } from './i18n_show.js';
 import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
 import { AUTH_STRINGS } from './i18n_auth.js';
@@ -1600,6 +1601,9 @@ Object.assign(STRINGS.bg, PCO_BROWSE_STRINGS.bg);
 // Network access: login page, Settings > Network access.
 Object.assign(STRINGS.en, AUTH_STRINGS.en);
 Object.assign(STRINGS.bg, AUTH_STRINGS.bg);
+// The console's Show layout and section jump bar.
+Object.assign(STRINGS.en, SHOW_STRINGS.en);
+Object.assign(STRINGS.bg, SHOW_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

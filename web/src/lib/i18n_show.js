@@ -1,0 +1,52 @@
+// Strings for the console's Show layout and the section jump bar, merged into the main
+// dictionaries by i18n.js.
+export const SHOW_STRINGS = {
+  en: {
+    view_layout: 'Layout',
+    layout_classic: 'Classic (OpenLP)',
+    layout_show: 'Show (whole service as slides)',
+    show_service_slides: 'Service slides',
+    show_library: 'Library',
+    show_library_hint: 'Find songs, Bible passages and media and add them to the service',
+    show_library_close: 'Close the library',
+    show_slide_hint: 'Click to show this slide on the screen',
+    show_item_live: 'LIVE',
+    show_item_go_live: 'Show this item from its first slide',
+    show_next: 'Next',
+    show_next_end: 'End of the service',
+    show_empty_service: 'The service is empty. Open the Library to add songs, Bible passages or media.',
+    show_not_in_service: 'Live, not in the service',
+    sections_bar: 'Sections of the live song',
+    section_jump: 'Jump to {tag}',
+    mask_show: 'Show',
+    mask_black: 'Black',
+    mask_theme: 'Theme',
+    mask_desktop: 'Desktop',
+    mask_clear: 'Clear',
+    mask_clear_hint: 'Clear the text, keep the background'
+  },
+  bg: {
+    view_layout: 'Изглед',
+    layout_classic: 'Класически (OpenLP)',
+    layout_show: 'Шоу (цялата служба като слайдове)',
+    show_service_slides: 'Слайдове на службата',
+    show_library: 'Библиотека',
+    show_library_hint: 'Търсене на песни, библейски пасажи и медия и добавяне към службата',
+    show_library_close: 'Затвори библиотеката',
+    show_slide_hint: 'Щракнете, за да покажете слайда на екрана',
+    show_item_live: 'НА ЕКРАНА',
+    show_item_go_live: 'Покажи от първия слайд',
+    show_next: 'Следва',
+    show_next_end: 'Край на службата',
+    show_empty_service: 'Службата е празна. Отворете Библиотеката, за да добавите песни, библейски пасажи или медия.',
+    show_not_in_service: 'На екрана, извън службата',
+    sections_bar: 'Части на песента на екрана',
+    section_jump: 'Към {tag}',
+    mask_show: 'Покажи',
+    mask_black: 'Черно',
+    mask_theme: 'Тема',
+    mask_desktop: 'Плот',
+    mask_clear: 'Изчисти',
+    mask_clear_hint: 'Изчисти текста, остави фона'
+  }
+};
