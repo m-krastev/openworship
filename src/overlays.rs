@@ -583,6 +583,17 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 // --- The stores ---
 
+/// A limit on how many overlays or slides with items there may be: the request asked for too
+/// much (400), not a failure of this computer.
+#[derive(Debug)]
+pub struct TooMany(pub String);
+impl std::fmt::Display for TooMany {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for TooMany {}
+
 #[derive(Debug, Clone)]
 struct Active {
     id: String,
@@ -743,7 +754,7 @@ impl Overlays {
         if let Some(pos) = next.iter().position(|o| o.id == ov.id) {
             next[pos] = ov.clone();
         } else if next.len() >= MAX_OVERLAYS {
-            anyhow::bail!("At most {MAX_OVERLAYS} overlays");
+            return Err(TooMany(format!("At most {MAX_OVERLAYS} overlays")).into());
         } else {
             next.push(ov.clone());
         }
@@ -869,7 +880,7 @@ impl Overlays {
             let exists = map.get(&id).is_some_and(|s| s.contains_key(&key));
             let entries: usize = next.songs.values().chain(next.custom.values()).map(BTreeMap::len).sum();
             if !exists && entries >= MAX_SLIDE_ENTRIES {
-                anyhow::bail!("At most {MAX_SLIDE_ENTRIES} slides can have items");
+                return Err(TooMany(format!("At most {MAX_SLIDE_ENTRIES} slides can have items")).into());
             }
             let map = match r {
                 SlideRef::Song(..) => &mut next.songs,

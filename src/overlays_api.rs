@@ -45,6 +45,14 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
     (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
+/// A store error: over a limit is the request's fault (400), anything else this computer's.
+fn store_error(e: anyhow::Error) -> ApiError {
+    match e.downcast_ref::<overlays::TooMany>() {
+        Some(t) => bad(t.0.clone()),
+        None => internal(e),
+    }
+}
+
 fn list_json(state: &AppState) -> Value {
     json!({ "overlays": state.overlays.list(), "active": state.overlays.active_ids() })
 }
@@ -112,7 +120,7 @@ async fn save(
     let expiry = tokio::task::spawn_blocking(move || st.overlays.save(ov))
         .await
         .map_err(internal)?
-        .map_err(internal)?;
+        .map_err(store_error)?;
     if let Some(e) = expiry {
         arm(&state, e);
     }
@@ -251,7 +259,7 @@ async fn save_slide_items(
     tokio::task::spawn_blocking(move || st.overlays.set_slide_items(&r, items))
         .await
         .map_err(internal)?
-        .map_err(internal)?;
+        .map_err(store_error)?;
     // The live slide (and Preview) show the change at once.
     state.broadcast_now();
     Ok(Json(json!({ "items": saved })))
@@ -367,6 +375,13 @@ mod tests {
         let many: Vec<Value> = (0..crate::overlays::MAX_ITEMS + 1).map(|_| json!({ "type": "text" })).collect();
         let (status, _) = call(&e, LOCAL, "PUT", "/api/overlays/ov2", &[], Some(json!({ "name": "x", "items": many }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        // One overlay more than the limit: the request's fault (400), not the server's.
+        for i in 0..crate::overlays::MAX_OVERLAYS {
+            let (status, _) = call(&e, LOCAL, "PUT", &format!("/api/overlays/n{i}"), &[], Some(json!({ "name": "x", "items": [] }))).await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        let (status, body) = call(&e, LOCAL, "PUT", "/api/overlays/one-more", &[], Some(json!({ "name": "x", "items": [] }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
 
     #[tokio::test]

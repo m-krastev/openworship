@@ -326,12 +326,21 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
-async fn get_qr_svg(State(state): State<Arc<AppState>>, axum::extract::ConnectInfo(peer): Peer) -> impl IntoResponse {
+async fn get_qr_svg(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(peer): Peer,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
     let ip = local_ip_address::local_ip()
         .map(|ip| ip.to_string())
         .unwrap_or_else(|_| "127.0.0.1".to_string());
     // With a password set, the console's QR code logs the phone in (a one-time pairing code).
-    let url = crate::auth_api::remote_url(&state, &peer, &format!("http://{}:{}", ip, state.port));
+    // Browsers say where a request comes from (Sec-Fetch-Site): the console's own page is
+    // "same-origin", an address typed by hand "none". Browsers too old to say are let through.
+    let same_origin = headers
+        .get("sec-fetch-site")
+        .is_none_or(|v| matches!(v.to_str().unwrap_or(""), "same-origin" | "none"));
+    let url = crate::auth_api::remote_url(&state, &peer, &format!("http://{}:{}", ip, state.port), same_origin);
     let svg_str = QrCode::new(url.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()
@@ -403,9 +412,7 @@ async fn display_launch(
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     Json(req): Json<LaunchReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    if !addr.ip().is_loopback() {
-        return Err((StatusCode::FORBIDDEN, "The display can only be opened from the computer running OpenWorship".into()));
-    }
+    local_only(&addr).map_err(|(s, _)| (s, "The display can only be opened from the computer running OpenWorship".into()))?;
     if req.auto
         && (state.display_clients.load(std::sync::atomic::Ordering::SeqCst) > 0
             || display_recently_launched(&state))
@@ -438,7 +445,7 @@ async fn quit_app(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
 ) -> StatusCode {
-    if !addr.ip().is_loopback() {
+    if local_only(&addr).is_err() {
         return StatusCode::FORBIDDEN;
     }
     state.quit.notify_one();
@@ -455,9 +462,7 @@ async fn media_pick(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    if !addr.ip().is_loopback() {
-        return Err((StatusCode::FORBIDDEN, "Files can only be picked on the computer running OpenWorship".into()));
-    }
+    local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
     let title = if state.get_settings().language == "bg" { "Добавяне на медия" } else { "Add media" };
     let paths = crate::file_picker::pick_files(title, crate::file_picker::MEDIA_EXTENSIONS)
         .await

@@ -31,11 +31,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 type ApiError = (StatusCode, String);
 
 fn local_only(addr: &SocketAddr) -> Result<(), ApiError> {
-    if addr.ip().is_loopback() {
-        Ok(())
-    } else {
-        Err((StatusCode::FORBIDDEN, "Only on the computer running OpenWorship".into()))
-    }
+    crate::api::local_only(addr)
 }
 
 /// GET /api/themes/{name}/export.otz: the theme folder zipped as OpenLP 3 does it, written to a

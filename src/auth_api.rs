@@ -116,7 +116,12 @@ pub async fn guard(
     next: Next,
 ) -> Response {
     let headers = req.headers();
-    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).map(str::to_string);
+    // A Host that isn't plain text is refused like an unknown name (not taken as no Host).
+    let host = match headers.get(header::HOST).map(|v| v.to_str()) {
+        None => None,
+        Some(Ok(h)) => Some(h.to_string()),
+        Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "unknown_host", "The Host header is not readable"),
+    };
     if let Some(h) = host.as_deref() {
         if !state.auth.host_allowed(h) {
             return refuse(
@@ -432,9 +437,11 @@ async fn remove_all(State(state): State<Arc<AppState>>, ConnectInfo(peer): Conne
 }
 
 /// The QR code's address: on this computer, with a password set, it carries a one-time pairing
-/// code so the phone that scans it is logged in without typing. Other devices get the plain one.
-pub fn remote_url(state: &AppState, peer: &SocketAddr, base: &str) -> String {
-    if auth::is_local(peer.ip()) && state.auth.password_set() {
+/// code so the phone that scans it is logged in without typing. Other devices get the plain one,
+/// and so does a picture another website's page asks for (`same_origin` false): such a page
+/// could otherwise ask for it again and again and push the console's own codes out.
+pub fn remote_url(state: &AppState, peer: &SocketAddr, base: &str, same_origin: bool) -> String {
+    if same_origin && auth::is_local(peer.ip()) && state.auth.password_set() {
         format!("{base}/login?pair={}&next=%2Fremote", state.auth.new_pair_code())
     } else {
         format!("{base}/remote")
