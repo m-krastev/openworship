@@ -20,6 +20,8 @@ pub struct PcoLyrics {
     pub generated_useful: bool,
     /// Section heading as written in the lyrics ("chorus", "verse 2") -> verse key ("c1", "v2").
     labels: HashMap<String, String>,
+    /// The verse the last block went into, for a following block that continues it.
+    last_key: Option<String>,
 }
 
 /// OpenLP's PCO marker word -> OpenLP verse type. OpenLP accepts `v|verse|c|chorus|bridge|
@@ -108,6 +110,23 @@ fn strip_angle_tags(line: &str) -> String {
 }
 
 impl PcoLyrics {
+    /// One block of lyrics: a new verse, or (`continues`) the next slide of the verse added last,
+    /// stored as another verse with the same type and label. OpenLP shows every verse with that
+    /// label where the order names it (the church's own library has such songs).
+    fn add_block(&mut self, counts: &mut HashMap<String, u32>, verse_type: &str, number: &str, text: &str, heading: &str, continues: bool) {
+        let Some(key) = continues.then(|| self.last_key.clone()).flatten() else {
+            self.add_verse(counts, verse_type, number, text, heading);
+            return;
+        };
+        let text = text.trim_end();
+        if text.trim().is_empty() || self.verses.iter().any(|v| v.key() == key && v.raw_text.trim() == text.trim()) {
+            // A repeated section's later slides are already stored with its first.
+            return;
+        }
+        let Some(first) = self.verses.iter().find(|v| v.key() == key).cloned() else { return };
+        self.verses.push(ParsedVerse { raw_text: text.to_string(), ..first });
+    }
+
     /// `SongImport.add_verse`: identical text is not stored twice, only repeated in the order.
     fn add_verse(&mut self, counts: &mut HashMap<String, u32>, verse_type: &str, number: &str, text: &str, heading: &str) {
         let text = text.trim_end();
@@ -116,6 +135,7 @@ impl PcoLyrics {
         }
         if let Some(old) = self.verses.iter().find(|v| v.raw_text.trim() == text.trim()) {
             let key = old.key();
+            self.last_key = Some(key.clone());
             self.generated_order.push(key.clone());
             self.generated_useful = true;
             if !heading.is_empty() {
@@ -135,9 +155,7 @@ impl PcoLyrics {
             }
             n.to_string()
         };
-        // Unlike OpenLP: a second, different section under the same heading (e.g. "VERSE 1"
-        // followed by two blank-line-separated blocks) gets the next free number instead of a
-        // duplicate "v1", which OpenLP's song editor can't tell apart.
+        // A heading that repeats a number already used ("VERSE 1" twice) gets the next free one.
         while self.verses.iter().any(|v| v.verse_type == t && v.label == label) {
             *count += 1;
             label = count.to_string();
@@ -148,8 +166,9 @@ impl PcoLyrics {
             self.labels.entry(heading.to_string()).or_insert(key.clone());
         }
         if !self.generated_order.contains(&key) {
-            self.generated_order.push(key);
+            self.generated_order.push(key.clone());
         }
+        self.last_key = Some(key);
         self.verses.push(verse);
     }
 
@@ -202,6 +221,7 @@ pub fn parse_pco_lyrics(lyrics: &str, fallback_title: &str) -> PcoLyrics {
     let mut verse_number = String::new();
     let mut heading = String::new();
     let mut verse_text = String::new();
+    let mut continues = false;
     let mut ended = false;
     for block in lyrics.split("\n\n") {
         for raw_line in block.split('\n') {
@@ -214,12 +234,13 @@ pub fn parse_pco_lyrics(lyrics: &str, fallback_title: &str) -> PcoLyrics {
             let line = line.trim();
             if let Some((t, n)) = parse_marker(line) {
                 if !verse_text.is_empty() {
-                    out.add_verse(&mut counts, &verse_type, &verse_number, &verse_text, &heading);
+                    out.add_block(&mut counts, &verse_type, &verse_number, &verse_text, &heading, continues);
                     verse_text.clear();
                 }
                 verse_type = t.to_string();
                 verse_number = n;
                 heading = normalize_label(line);
+                continues = false;
                 continue;
             }
             if !verse_text.is_empty() {
@@ -230,12 +251,12 @@ pub fn parse_pco_lyrics(lyrics: &str, fallback_title: &str) -> PcoLyrics {
             }
         }
         if !verse_text.is_empty() {
-            out.add_verse(&mut counts, &verse_type, &verse_number, &verse_text, &heading);
+            out.add_block(&mut counts, &verse_type, &verse_number, &verse_text, &heading, continues);
             verse_text.clear();
-            // A following block without its own heading is a new section of the same kind, but
-            // not the same numbered one, and the heading no longer names it.
-            verse_number.clear();
-            heading.clear();
+            // A following block without its own heading is the next slide of the same section:
+            // Planning Center's sequence names only "Verse 1", so a new number would drop it from
+            // the order. Before any heading, every block is its own verse.
+            continues = !heading.is_empty();
         }
         if ended {
             break;
@@ -453,9 +474,26 @@ mod tests {
     }
 
     #[test]
-    fn second_block_under_one_heading_gets_new_number() {
+    fn second_block_under_one_heading_continues_that_verse() {
         let p = parse_pco_lyrics("VERSE 1\nfirst\n\nsecond", "T");
-        assert_eq!(keys(&p), vec!["v1", "v2"]);
+        assert_eq!(keys(&p), vec!["v1", "v1"]);
+        assert_eq!(p.verses[1].raw_text, "second");
+    }
+
+    #[test]
+    fn two_stanza_sections_keep_every_line_in_sequence_order() {
+        // As the church's Planning Center songs are typed: sections of two stanzas, an empty
+        // INTRO, and a repeated chorus.
+        let lyrics = "INTRO\n\nVERSE 1\nа1\nа2\n\nб1\nб2\n\nCHORUS\nв1\n\nг1\n\nVERSE 2\nд1\n\nе1\n\nCHORUS\nв1\n\nг1";
+        let p = parse_pco_lyrics(lyrics, "T");
+        assert_eq!(keys(&p), vec!["v1", "v1", "c1", "c1", "v2", "v2"]);
+        let seq: Vec<String> = ["Intro", "Verse 1", "Chorus", "Verse 2", "Chorus"].iter().map(|s| s.to_string()).collect();
+        let order = p.verse_order(&seq);
+        assert_eq!(order, "v1 c1 v2 c1");
+        let xml = crate::xml::serialize_openlp_xml(&p.verses);
+        let texts: Vec<String> =
+            crate::xml::build_song_slides(0, &xml, &order, None).into_iter().map(|s| s.raw_text).collect();
+        assert_eq!(texts, vec!["а1\nа2", "б1\nб2", "в1", "г1", "д1", "е1", "в1", "г1"]);
     }
 
     #[test]
