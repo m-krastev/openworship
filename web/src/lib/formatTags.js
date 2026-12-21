@@ -118,9 +118,16 @@ export function renderOpenLpTags(text, customTags = []) {
   return html + escapeHtml(plain);
 }
 
+/**
+ * Slide text without formatting tags, for plain-text places (slide lists, grid cards, stage
+ * "next", phone, duplicate search). `{br}` is a line break, as in OpenLP's clean_tags() and in
+ * the print and OBS text (printService.js, obs.js).
+ */
 export function stripOpenLpTags(text, customTags = []) {
   if (!text) return '';
-  let out = text.replace(/\{\/?(r|b|bl|y|g|pk|o|pp|w|su|sb|p|st|it|u|uc|br|preview)\}/gi, '');
+  let out = text
+    .replace(/\{br\}/gi, '\n')
+    .replace(/\{\/?(r|b|bl|y|g|pk|o|pp|w|su|sb|p|st|it|u|uc|preview)\}/gi, '');
   for (const t of customTags || []) {
     if (t.start_tag) out = out.split(t.start_tag).join('');
     if (t.end_tag) out = out.split(t.end_tag).join('');

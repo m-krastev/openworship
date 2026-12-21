@@ -1,7 +1,7 @@
 // Run with: (cd web && npm test)   — plain node:test, no extra dependencies.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_OPENLP_TAGS, renderOpenLpTags, sanitizeTagHtml } from './formatTags.js';
+import { BUILTIN_OPENLP_TAGS, renderOpenLpTags, sanitizeTagHtml, stripOpenLpTags } from './formatTags.js';
 
 // The rendered HTML goes into the projector page with {@html}: nothing in it may run script.
 // Text is escaped, so every raw "<" starts a real tag: check those.
@@ -62,4 +62,13 @@ test("one tag's output is never re-read by another tag", () => {
   ];
   const html = renderOpenLpTags('{a}t{/a}', tags);
   assert.equal(html, '<span class="zzz">t</span>');
+});
+
+test('plain text: tags removed, {br} is a line break (OpenLP clean_tags)', () => {
+  assert.equal(stripOpenLpTags('{r}Свят{/r}{br}{st}Свят{/st}\nСвят'), 'Свят\nСвят\nСвят');
+  assert.equal(stripOpenLpTags('a{BR}b'), 'a\nb');
+  assert.equal(stripOpenLpTags('{su}2{/su} x{/uc}'), '2 x');
+  assert.equal(stripOpenLpTags('{big}A{/big}', [{ start_tag: '{big}', end_tag: '{/big}' }]), 'A');
+  assert.equal(stripOpenLpTags(''), '');
+  assert.equal(stripOpenLpTags(null), '');
 });
