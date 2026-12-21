@@ -112,7 +112,7 @@ try {
     check('a click on the star makes the song a favourite', st.favourite_songs.length >= 1, title);
     await console_.locator('.fav-filter').click();
     await sleep(150);
-    const shown = await console_.locator('.compact-row').count();
+    const shown = await console_.locator('.compact-row:has(.fav-star)').count();
     check('the Favourites filter lists only favourites', shown === st.favourite_songs.length, `${shown} rows`);
     await console_.screenshot({ path: `${SHOTS}/2-favourites-filter.png` });
     // Context menu entry unstars it again.

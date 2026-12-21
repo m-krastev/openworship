@@ -19,7 +19,6 @@
     saveLayout,
     sectionButtons,
     sectionKeyAt,
-    showBlockHeight,
     showClick,
     tagJumpLandsOn
   } from '../lib/showLayout.js';
@@ -1176,9 +1175,6 @@
   let showDrawer = $state(false); // Show: the library + preview drawer over the slides
   let showCardSize = $state(loadSlidePref('show', 'size', GRID_SIZES, 'm'));
   let showScrollEl = $state(null);
-  let showWidth = $state(0);
-  // The narrowest card of each size, as SlideGrid draws them (for the off-screen block estimate).
-  const SHOW_CARD_MIN = { s: 92, m: 136, l: 180 };
 
   function setLayout(v) {
     openMenu = null;
@@ -1718,7 +1714,9 @@
 
       {@render bgAudioBar()}
 
-      {#if live?.item?.slides?.length && liveView !== 'grid'}
+      <!-- Per-slide pills only where the section bar above isn't shown (Bible, custom slides,
+           one-section songs): for songs the section bar does the same job in one row. -->
+      {#if live?.item?.slides?.length && liveView !== 'grid' && !sections.length}
         <div class="pills-bar">
           {#each live.item.slides as sl, idx}
             <button
@@ -2716,9 +2714,9 @@
       </div>
 
       <div class="show-body">
-      <div class="show-scroll" bind:this={showScrollEl} bind:clientWidth={showWidth}>
+      <div class="show-scroll" bind:this={showScrollEl}>
         {#if live?.item && liveRow < 0}
-          <div class="show-block live-block" style="contain-intrinsic-size: auto {showBlockHeight(showWidth, live.item.slides?.length ?? 0, SHOW_CARD_MIN[showCardSize])}px;">
+          <div class="show-block live-block">
             <div class="show-item-head">
               <span class="kind-dot {live.item.kind}"></span>
               <span class="show-item-title" title={live.item.title}>{live.item.title}</span>
@@ -2737,6 +2735,7 @@
               live
               flow
               strip
+              comfortable
               hint={t('show_slide_hint')}
               notes={liveNotes}
               onselect={(idx) => api.liveSelectSlide(idx)}
@@ -2751,7 +2750,6 @@
             class="show-block"
             class:live-block={row === liveRow}
             data-row={row}
-            style="contain-intrinsic-size: auto {showBlockHeight(showWidth, item.slides?.length ?? 0, SHOW_CARD_MIN[showCardSize])}px;"
           >
             <div class="show-item-head">
               <span class="kind-dot {item.kind}"></span>
@@ -2780,6 +2778,7 @@
               live
               flow
               strip
+              comfortable
               hint={t('show_slide_hint')}
               emptyText="—"
               notes={notesAt(teamNotes, 'service', row)}
@@ -3267,12 +3266,12 @@
       {@const tg = ctxMenu.target}
       {@const sl = tg.item.slides?.[tg.idx]}
       {#if tg.where === 'preview' && tg.item.kind === 'song' && tg.item.source_id && sl?.openlp_key}
-        <button onclick={() => { ctxMenu = null; openQuickEdit(tg.item, sl); }}>{t('quick_edit_slide')}…</button>
+        <button onclick={() => { const { item } = tg; const slide = sl; ctxMenu = null; openQuickEdit(item, slide); }}>{t('quick_edit_slide')}…</button>
       {/if}
       <button
         disabled={!slideRefFor(tg.item, tg.idx)}
         title={slideRefFor(tg.item, tg.idx) ? '' : t('le_slide_no_items')}
-        onclick={() => { ctxMenu = null; layoutEditor = { mode: 'slide', item: tg.item, index: tg.idx, theme: tg.theme }; }}
+        onclick={() => { const { item, idx, theme } = tg; ctxMenu = null; layoutEditor = { mode: 'slide', item, index: idx, theme }; }}
       >{t('le_edit_layout')}</button>
       <button onclick={() => { const target = ctxMenu.target; ctxMenu = null; openSlideNote(target); }}>{t('team_note_menu')}</button>
     {:else if ctxMenu.kind === 'theme'}
@@ -4910,11 +4909,9 @@
     overscroll-behavior: contain;
     padding-bottom: 24px;
   }
-  /* Only the items on screen are laid out and drawn; the others keep their last (or estimated)
-     height so the scrollbar stays put. */
+  /* No content-visibility: measured with ~250 cards at 4x CPU throttle it made scrolling and
+     Live steps slower (scroll 229 vs 75 ms main thread, step 32 vs 25 ms), not faster. */
   .show-block {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 300px;
     border-bottom: 1px solid var(--border);
   }
   .show-item-head {
@@ -4929,7 +4926,7 @@
   }
   .show-block.live-block .show-item-head {
     background: rgba(239, 68, 68, 0.14);
-    box-shadow: inset 3px 0 0 var(--live);
+    box-shadow: inset 0 0 0 1px var(--live);
   }
   .show-item-title {
     min-width: 0;

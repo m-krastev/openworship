@@ -105,7 +105,7 @@ try {
   const cards = await page.locator('.show-block[data-row] .sg-card').count();
   check('one block per service item', blocks === built.items, `${blocks} blocks`);
   check('every slide is a card', cards === built.slides, `${cards} cards`);
-  check('cards carry a section strip', (await page.locator('.show-block .sg-card .sg-strip').count()) === built.slides);
+  { const n = await page.locator('.show-block[data-row] .sg-card .sg-strip').count(); check('cards carry a section strip', n === built.slides, `${n} strips`); }
 
   // ------------------------------------------------------------ click a slide: that item goes live
   const card = page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="1"]`);
@@ -152,6 +152,8 @@ try {
   const tags = await page.locator(`${bar} .section-btn`).allTextContents();
   const expectTags = sectionButtons(st.layers.slide.item).map((b) => b.tag);
   check('jump bar: one button per section, in order', JSON.stringify(tags.map((x) => x.trim())) === JSON.stringify(expectTags), tags.join(' '));
+  // The page hears about the change over its WebSocket a moment after /api/state answers.
+  await page.waitForFunction(([b, tag]) => document.querySelector(`${b} .section-btn.active`)?.textContent.trim() === tag, [bar, expectTags[0]], { timeout: 3000 }).catch(() => {});
   check('jump bar: the live section is lit', (await page.locator(`${bar} .section-btn.active`).innerText()).trim() === expectTags[0]);
   const target = expectTags[expectTags.length - 1];
   await page.locator(`${bar} .section-btn`, { hasText: target }).first().click();

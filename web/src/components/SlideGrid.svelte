@@ -39,6 +39,9 @@
     emptyText = '',
     /** Show layout: a coloured strip of the slide's section under each picture. */
     strip = false,
+    /** Show layout: follow the selected card by bringing it a third of the way down the
+        scrolling area when it nears an edge, so the slides after it stay in sight. */
+    comfortable = false,
     /** Show layout: the grid is one block of a longer page and doesn't scroll by itself. An
         `index` of -1 then means no card of this item is selected (another item is live). */
     flow = false,
@@ -86,9 +89,32 @@
       const el = gridEl?.children?.[index];
       if (!el || !el.classList.contains('sg-card')) return;
       if (gridEl.contains(document.activeElement) && document.activeElement !== el) el.focus({ preventScroll: true });
+      if (comfortable && followComfortably(el)) return;
       el.scrollIntoView({ block: 'nearest' });
     });
   });
+
+  function scrollParent(el) {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+    }
+    return null;
+  }
+  /** Scroll only when the card is outside the comfortable band (10%–80% of the view). */
+  function followComfortably(el) {
+    const sp = scrollParent(el);
+    if (!sp) return false;
+    const box = sp.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const h = box.height;
+    if (r.top < box.top + h * 0.1 || r.bottom > box.top + h * 0.8) {
+      const delta = r.top - box.top - h * 0.3;
+      // A short move glides; a jump further than a screen (another item went live) is instant.
+      sp.scrollTo({ top: Math.max(0, sp.scrollTop + delta), behavior: Math.abs(delta) > h ? 'auto' : 'smooth' });
+    }
+    return true;
+  }
 
   function activate(idx) {
     if (!onactivate) return;
