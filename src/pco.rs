@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use crate::db::Database;
 use crate::db::songs::{LibraryCandidate, PcoQuery};
 use crate::model::{EditableSong, EditableVerse, SectionType, ServiceItem, ServiceItemKind, Slide};
+use crate::openlp_settings::OpenLpSettings;
 use crate::pco_links::{PcoLinkStore, StoredLink};
 use crate::pco_lyrics::{html_details_to_text, lyrics_from_chord_chart, parse_pco_lyrics, split_authors};
 use crate::xml::{build_song_slides, openlp_clean_string, openlp_search_lyrics, remove_format_tags, serialize_openlp_xml, strip_chords};
@@ -50,6 +51,13 @@ pub struct PcoStatus {
     pub configured: bool,
     pub app_id_hint: Option<String>,
     pub linked_plan: Option<LinkedPlan>,
+    /// OpenLP's own settings were found here: connecting and disconnecting change them too.
+    #[serde(default)]
+    pub shared_with_openlp: bool,
+    /// Why the last connect or disconnect couldn't change OpenLP's settings (OpenWorship's own
+    /// copy was still saved or removed).
+    #[serde(default)]
+    pub openlp_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -363,6 +371,9 @@ struct CacheEntry {
 
 pub struct PcoClient {
     config_path: PathBuf,
+    /// Where OpenLP keeps its own Planning Center settings (None: not found here).
+    openlp: Option<OpenLpSettings>,
+    openlp_error: Mutex<Option<String>>,
     /// Planning Center song -> library song links (openworship_pco_links.json).
     pub links: Arc<PcoLinkStore>,
     http: Client,
@@ -375,13 +386,34 @@ pub struct PcoClient {
 
 impl PcoClient {
     pub fn new(data_dir: &Path) -> Self {
+        let openlp = OpenLpSettings::locate(data_dir);
+        if let Some(o) = &openlp {
+            tracing::info!("Planning Center credentials are shared with OpenLP's settings: {}", o.describe());
+        }
+        Self::with_openlp(data_dir, openlp)
+    }
+
+    /// Where the credentials come from, first found wins:
+    /// 1. OpenLP's own settings (`planningcenter/application_id` and `secret`, see
+    ///    `openlp_settings`), when both are filled in: the copy the operator sees in OpenLP;
+    /// 2. OpenWorship's `openworship_pco.json` in the data folder (installs from before the
+    ///    sharing, a computer without OpenLP, or OpenLP's settings couldn't be written);
+    /// 3. the PCO_APP_ID / PCO_SECRET environment variables (testing).
+    ///
+    /// Connecting writes both 1 and 2; disconnecting empties 1 and removes 2.
+    pub fn with_openlp(data_dir: &Path, openlp: Option<OpenLpSettings>) -> Self {
         let config_path = data_dir.join("openworship_pco.json");
 
         let from_file: Option<PcoConfig> = std::fs::read_to_string(&config_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok());
+        let from_openlp = openlp.as_ref().and_then(|o| o.read()).map(|(app_id, secret)| PcoConfig {
+            app_id,
+            secret,
+            base_url: from_file.as_ref().and_then(|c| c.base_url.clone()).or_else(|| std::env::var("PCO_BASE_URL").ok()),
+        });
 
-        let config = from_file.or_else(|| {
+        let config = from_openlp.or(from_file).or_else(|| {
             let app_id = std::env::var("PCO_APP_ID").ok()?;
             let secret = std::env::var("PCO_SECRET").ok()?;
             if app_id.trim().is_empty() || secret.trim().is_empty() {
@@ -403,6 +435,8 @@ impl PcoClient {
 
         Self {
             config_path,
+            openlp,
+            openlp_error: Mutex::new(None),
             links: Arc::new(PcoLinkStore::open(data_dir)),
             http,
             config: Mutex::new(config),
@@ -413,6 +447,7 @@ impl PcoClient {
     }
 
     pub fn status(&self) -> PcoStatus {
+        self.refresh_from_openlp();
         let cfg = self.config.lock().unwrap();
         let linked = self.linked.lock().unwrap().clone();
         PcoStatus {
@@ -428,7 +463,35 @@ impl PcoClient {
                 }
             }),
             linked_plan: linked,
+            shared_with_openlp: self.openlp.is_some(),
+            openlp_error: self.openlp_error.lock().unwrap().clone(),
         }
+    }
+
+    /// Credentials changed in OpenLP while OpenWorship runs: use them from now on (checked
+    /// whenever the console asks for the status, e.g. on opening the Planning Center settings).
+    fn refresh_from_openlp(&self) {
+        let Some((app_id, secret)) = self.openlp.as_ref().and_then(|o| o.read()) else { return };
+        let mut cfg = self.config.lock().unwrap();
+        if cfg.as_ref().is_some_and(|c| c.app_id == app_id && c.secret == secret) {
+            return;
+        }
+        let base_url = cfg.as_ref().and_then(|c| c.base_url.clone()).or_else(|| std::env::var("PCO_BASE_URL").ok());
+        *cfg = Some(PcoConfig { app_id, secret, base_url });
+        drop(cfg);
+        self.clear_cache();
+    }
+
+    /// Note how changing OpenLP's settings went (for the status and the log).
+    fn note_openlp(&self, what: &str, r: std::io::Result<()>) {
+        let err = match (r, &self.openlp) {
+            (Err(e), Some(o)) => {
+                tracing::warn!("Could not {what} the Planning Center credentials in OpenLP's settings ({}): {e}", o.describe());
+                Some(e.to_string())
+            }
+            _ => None,
+        };
+        *self.openlp_error.lock().unwrap() = err;
     }
 
     pub fn save_config(&self, app_id: String, secret: String, base_url: Option<String>) -> Result<()> {
@@ -437,22 +500,25 @@ impl PcoClient {
             secret: secret.trim().to_string(),
             base_url: base_url.filter(|u| !u.trim().is_empty()),
         };
-        if let Some(parent) = self.config_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let json = serde_json::to_string_pretty(&cfg)?;
-        std::fs::write(&self.config_path, json)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.config_path, std::fs::Permissions::from_mode(0o600));
+        crate::atomic::write_private(&self.config_path, json.as_bytes())?;
+        // OpenLP's copy too; a failure there is reported in the status, not as an error, since
+        // OpenWorship's own copy is saved and works.
+        if let Some(o) = &self.openlp {
+            self.note_openlp("save", o.write(&cfg.app_id, &cfg.secret));
         }
         *self.config.lock().unwrap() = Some(cfg);
         self.clear_cache();
         Ok(())
     }
 
+    /// Disconnect: OpenWorship's copy goes, and OpenLP's settings are emptied (otherwise the
+    /// next start would connect again from them). Note that OpenLP, if it is open with its
+    /// settings dialog, may write its own copy back when that dialog is saved.
     pub fn clear_config(&self) {
+        if let Some(o) = &self.openlp {
+            self.note_openlp("remove", o.clear());
+        }
         let _ = std::fs::remove_file(&self.config_path);
         *self.config.lock().unwrap() = None;
         *self.linked.lock().unwrap() = None;
@@ -1997,5 +2063,96 @@ mod tests {
         let item = &doc["data"][0];
         assert_eq!(str_at(idx.one(item, "song").unwrap(), "/attributes/title"), "Song 9");
         assert_eq!(notes_for_item(item, &idx), "Vocals: Всички");
+    }
+
+    // Credentials shared with OpenLP's settings (fake values; temp files only).
+    const OPENLP_INI: &str = "[General]\r\nlanguage=bg\r\n\r\n[planningcenter]\r\napplication_id=fake-openlp-id\r\nsecret=fake-openlp-secret\r\nstatus=@Variant(\\0\\0\\0\\x2)\r\n\r\n[songs]\r\nx=1\r\n";
+
+    fn openlp_env(ini: Option<&str>) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("OpenLP.ini");
+        if let Some(text) = ini {
+            std::fs::write(&p, text).unwrap();
+        }
+        (dir, p)
+    }
+
+    fn sidecar(dir: &Path) -> Option<PcoConfig> {
+        serde_json::from_str(&std::fs::read_to_string(dir.join("openworship_pco.json")).ok()?).ok()
+    }
+
+    #[test]
+    fn credentials_come_from_openlp_first() {
+        let (dir, ini) = openlp_env(Some(OPENLP_INI));
+        let c = PcoClient::with_openlp(dir.path(), Some(OpenLpSettings::Ini(ini.clone())));
+        let st = c.status();
+        assert!(st.configured && st.shared_with_openlp && st.openlp_error.is_none());
+        assert_eq!(c.get_creds().unwrap().app_id, "fake-openlp-id");
+
+        // OpenLP's copy wins over OpenWorship's own; the API address stays from the sidecar.
+        let side = PcoConfig { app_id: "fake-own-id".into(), secret: "fake-own-secret".into(), base_url: Some("http://127.0.0.1:9".into()) };
+        std::fs::write(dir.path().join("openworship_pco.json"), serde_json::to_string(&side).unwrap()).unwrap();
+        let c = PcoClient::with_openlp(dir.path(), Some(OpenLpSettings::Ini(ini.clone())));
+        let cfg = c.get_creds().unwrap();
+        assert_eq!((cfg.app_id.as_str(), cfg.secret.as_str()), ("fake-openlp-id", "fake-openlp-secret"));
+        assert_eq!(cfg.base_url.as_deref(), Some("http://127.0.0.1:9"));
+
+        // Empty in OpenLP: OpenWorship's own copy is used.
+        std::fs::write(&ini, OPENLP_INI.replace("fake-openlp-id", "")).unwrap();
+        let c = PcoClient::with_openlp(dir.path(), Some(OpenLpSettings::Ini(ini.clone())));
+        assert_eq!(c.get_creds().unwrap().app_id, "fake-own-id");
+
+        // Changed in OpenLP while running: the next status picks it up.
+        std::fs::write(&ini, OPENLP_INI.replace("fake-openlp-id", "fake-changed-id")).unwrap();
+        assert!(c.status().configured);
+        assert_eq!(c.get_creds().unwrap().app_id, "fake-changed-id");
+    }
+
+    #[test]
+    fn connecting_and_disconnecting_change_openlp_too() {
+        let (dir, ini) = openlp_env(Some("[General]\r\nlanguage=bg\r\n\r\n[songs]\r\nx=1\r\n"));
+        let c = PcoClient::with_openlp(dir.path(), Some(OpenLpSettings::Ini(ini.clone())));
+        assert!(!c.status().configured);
+        c.save_config(" fake-new-id ".into(), "fake-new-secret".into(), None).unwrap();
+        let text = std::fs::read_to_string(&ini).unwrap();
+        assert_eq!(text, "[General]\r\nlanguage=bg\r\n\r\n[songs]\r\nx=1\r\n\r\n[planningcenter]\r\napplication_id=fake-new-id\r\nsecret=fake-new-secret\r\n");
+        assert_eq!(sidecar(dir.path()).unwrap().app_id, "fake-new-id");
+        assert!(c.status().openlp_error.is_none());
+
+        // A fresh start reads them back from OpenLP.
+        let c = PcoClient::with_openlp(dir.path(), Some(OpenLpSettings::Ini(ini.clone())));
+        assert_eq!(c.get_creds().unwrap().secret, "fake-new-secret");
+
+        c.clear_config();
+        let st = c.status();
+        assert!(!st.configured && st.openlp_error.is_none());
+        assert!(sidecar(dir.path()).is_none());
+        let text = std::fs::read_to_string(&ini).unwrap();
+        assert_eq!(text, "[General]\r\nlanguage=bg\r\n\r\n[songs]\r\nx=1\r\n\r\n[planningcenter]\r\napplication_id=\r\nsecret=\r\n");
+        let c = PcoClient::with_openlp(dir.path(), Some(OpenLpSettings::Ini(ini)));
+        assert!(!c.status().configured);
+    }
+
+    #[test]
+    fn openlp_settings_that_cannot_be_written_still_save_our_copy() {
+        let (dir, _) = openlp_env(None);
+        // A folder where the INI file should be: reading and writing it fail.
+        let blocked = dir.path().join("blocked.ini");
+        std::fs::create_dir_all(&blocked).unwrap();
+        let c = PcoClient::with_openlp(dir.path(), Some(OpenLpSettings::Ini(blocked)));
+        c.save_config("fake-id".into(), "fake-secret".into(), None).unwrap();
+        let st = c.status();
+        assert!(st.configured && st.shared_with_openlp);
+        assert!(st.openlp_error.is_some());
+        assert_eq!(sidecar(dir.path()).unwrap().app_id, "fake-id");
+
+        // Without OpenLP's settings: only our own copy, nothing reported.
+        let (dir, _) = openlp_env(None);
+        let c = PcoClient::with_openlp(dir.path(), None);
+        c.save_config("fake-id".into(), "fake-secret".into(), None).unwrap();
+        let st = c.status();
+        assert!(st.configured && !st.shared_with_openlp && st.openlp_error.is_none());
+        let names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["openworship_pco.json"]);
     }
 }
