@@ -137,6 +137,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/settings", get(get_settings).put(put_settings))
         // OpenLP theme files (.otz): import / export
         .merge(crate::otz_api::routes())
+        // OBS text files: status and folder (src/obs_api.rs)
+        .merge(crate::obs_api::routes())
         // File > Import > Songs
         .merge(crate::songimport::api::routes())
         // Images and Presentations libraries (api_pictures.rs)

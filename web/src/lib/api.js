@@ -199,6 +199,9 @@ export const api = {
   saveSettings: (settings) =>
     req('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   reindexSongs: () => req('/api/songs/reindex', { method: 'POST' }),
+  // OBS text files: status, and the folder (action: 'pick' | 'default'; this computer only)
+  obsTextStatus: () => req('/api/obs/text'),
+  obsTextFolder: (action) => req('/api/obs/text/folder', { method: 'POST', body: JSON.stringify({ action }) }),
 
   // File → Print Service
   printMediaLengths: (paths) =>

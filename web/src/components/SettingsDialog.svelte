@@ -2,6 +2,7 @@
   import { api } from '../lib/api.js';
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
+  import ObsSettings from './ObsSettings.svelte';
 
   let {
     open = false,
@@ -132,6 +133,7 @@
           <button class:active={activeTab === 'tags'} onclick={() => (activeTab = 'tags')}>{t('settings_tab_tags')}</button>
           <button class:active={activeTab === 'pco'} onclick={() => (activeTab = 'pco')}>Planning Center</button>
           <button class:active={activeTab === 'remote'} onclick={() => (activeTab = 'remote')}>{t('settings_tab_remote')}</button>
+          <button class:active={activeTab === 'obs'} onclick={() => (activeTab = 'obs')}>{t('settings_tab_obs')}</button>
         </nav>
 
         <div class="dlg-pane">
@@ -394,6 +396,8 @@
               </div>
             {/if}
             <img src="/api/qr.svg" alt={t('qr_code')} class="qr-small" />
+          {:else if activeTab === 'obs'}
+            <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
           {/if}
         </div>
       </div>

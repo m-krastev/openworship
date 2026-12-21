@@ -7,7 +7,7 @@ Fast, lightweight Rust + Svelte church presentation engine with zero-migration O
 - `/remote` — Phone console like OpenLP's remote: Live, Service (reorder/remove), Search (songs, Bible, media, custom slides) and Alerts; the Show/Black/Theme/Desktop and slide/item buttons stay at the bottom on every tab
 - `/display` — 4-Layer Projector Output (double-click for fullscreen; Smart Reflow + readability scrim + next-slide preloading)
 - `/stage` — High-contrast Stage Monitor (Current + Next + Clock + Preacher Countdown + Private Messages + ChordPro toggle)
-- `/obs` — Transparent 2-Line Lower-Thirds for OBS Browser Source
+- `/obs` — Transparent lower third for an OBS Browser Source (see [OBS](#obs))
 
 ## Build & Run
 ```bash
@@ -47,6 +47,65 @@ OpenWorship looks for mpv next to its own program first, then in the copy it dow
 Download mpv, kept in the user's app-data folder), then the usual install folders and `PATH`; `OPENWORSHIP_MPV`
 overrides all of these. Linux uses the system mpv (`apt install mpv`). Videos open fullscreen on the projector screen (or the one set in
 Settings → General → Video screen).
+
+## OBS
+
+Two ways to put the live words into a live stream. Both follow the projector: nothing is shown
+when the screen is blanked (Black, Theme, Desktop or hidden text), and pictures, presentations
+and videos show no text.
+
+**Browser source** (works from any computer on the network). In OBS add a *Browser* source with
+the address `http://127.0.0.1:4452/obs` (OBS on this computer) or `http://<this computer's IP>:4452/obs`
+(OBS on another computer; Settings → OBS shows both with a Copy button), width 1920, height 1080.
+The page is transparent: white words with a dark outline, at the bottom, centred. Options go after
+the address, e.g. `/obs?box=1&pos=top`:
+
+| Option | Effect |
+| --- | --- |
+| `box=1` | a solid dark band behind the words instead of the outline |
+| `pos=top`, `pos=middle` | position (default `bottom`) |
+| `align=left`, `align=right` | alignment (default centred) |
+| `size=6` | text height in % of the picture height (default 5.2) |
+| `ref=0` | hide the scripture reference above Bible verses |
+| `lines=2` | at most that many lines: longer slides are joined and made smaller, no words are dropped |
+
+A slide that is too long for 45% of the picture (90% with `pos=middle`) is made smaller. OpenLP's
+formatting tags (colours, bold, italics, superscript verse numbers) and Settings → All caps are kept.
+For other looks use the source's *Custom CSS* box; the page has these classes:
+`.ow-obs` (the whole page; also `.ow-obs--top/--middle/--bottom`, `--left/--right/--center`,
+`--box` or `--outline`, `--bible`, `--caps`), `.ow-obs-band` (the block of text), `.ow-obs-text`
+(the words) and `.ow-obs-ref` (the reference). The defaults have no specificity, so a plain rule wins:
+
+```css
+.ow-obs { --ow-size: 6vh; --ow-font: Georgia, serif; }   /* also --ow-color, --ow-outline-color, --ow-box-bg */
+.ow-obs-text { color: #ffe066; }
+.ow-obs-ref { color: #7dd3fc; }
+```
+
+**Text files** (OBS on the same computer only). Settings → OBS → *Write the live text to files for
+OBS* (off by default) keeps these files up to date in a folder, shown there with a Copy button
+(default `%LOCALAPPDATA%\OpenWorship\obs` on Windows, `~/Library/Application Support/OpenWorship/obs`
+on macOS, `~/.local/share/OpenWorship/obs` on Linux; *Choose folder…* works only on the computer
+running OpenWorship, never from a phone or another computer):
+
+| File | Contains |
+| --- | --- |
+| `current.txt` | the live slide's text (tags and chords removed, line breaks kept); empty when blanked |
+| `next.txt` | the next slide of the live item (empty after the last slide) |
+| `title.txt` | the live item's title |
+| `reference.txt` | the scripture reference of a Bible slide (e.g. `Йоан 3:16`); empty for songs and when blanked |
+| `footer.txt` | the slide's footer (authors, copyright, CCLI number; or reference and Bible version); empty when blanked |
+
+In OBS add a *Text (GDI+)* source (or *Text (FreeType 2)*), tick *Read from file* and choose
+`current.txt`; style it in OBS (font, outline, size). The files are UTF-8 without a BOM, which both
+OBS text sources read correctly, Cyrillic included. OBS checks a file once a second, so the text
+follows a slide change about a second later; each file is replaced in one step, so OBS never reads
+half of one. When OpenWorship quits normally or the setting is switched off, the files are emptied.
+
+Which one: the browser source looks right without any setup, keeps the slides' formatting tags and
+also works when OBS runs on another computer (e.g. a streaming PC). The text files are for OBS on
+the same computer when you want OBS's own text styling, several sources (title, reference, lyrics)
+placed separately, or a PC where the browser source is too heavy.
 
 ## Keyboard shortcuts (`/control`)
 **Settings → Configure Shortcuts…** changes them, like OpenLP's dialog of the same name: actions are grouped by

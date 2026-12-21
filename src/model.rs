@@ -588,6 +588,15 @@ pub struct AppSettings {
     /// ...or a theme whose background shows around it instead (OpenLP's "Custom theme").
     #[serde(default)]
     pub image_theme: Option<String>,
+    /// OBS text files (src/obs_text.rs): keep current.txt, next.txt, title.txt, reference.txt
+    /// and footer.txt up to date for OBS text sources that read from a file. Off by default.
+    #[serde(default)]
+    pub obs_text_files: bool,
+    /// Where those files go; `None` = the default folder (obs_text::default_folder). Only the
+    /// console on this computer can change it (POST /api/obs/text/folder): a saved settings
+    /// object never changes it, so no device on the network can point writes elsewhere.
+    #[serde(default)]
+    pub obs_text_folder: Option<String>,
 }
 
 fn default_image_bg() -> String {
@@ -661,6 +670,8 @@ impl Default for AppSettings {
             shortcuts: Default::default(),
             image_background_color: default_image_bg(),
             image_theme: None,
+            obs_text_files: false,
+            obs_text_folder: None,
         }
     }
 }

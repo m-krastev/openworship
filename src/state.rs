@@ -64,6 +64,8 @@ pub struct AppState {
     me: std::sync::Weak<AppState>,
     /// The live item whose background audio mpv is playing, if any.
     background_audio_for: Mutex<Option<String>>,
+    /// Text files for OBS text sources, kept up to date from every state change.
+    pub obs_text: crate::obs_text::ObsTextOutput,
 }
 
 impl AppState {
@@ -127,9 +129,13 @@ impl AppState {
         };
 
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
+        let obs_text = crate::obs_text::ObsTextOutput::new();
+        // The restored live slide, if the OBS text files are on.
+        obs_text.update(&inner.layers, &inner.settings);
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             background_audio_for: Mutex::new(None),
+            obs_text,
             db,
             mpv,
             pco,
@@ -262,6 +268,8 @@ impl AppState {
                 let _ = std::fs::rename(&tmp, &settings_file);
             }
         }
+        // The single place every change goes through: keep the OBS text files in step.
+        self.obs_text.update(&st.layers, &st.settings);
         let _ = self.tx.send(snap.clone());
         snap
     }
@@ -769,8 +777,19 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         st.stage.show_chords = settings.stage_show_chords;
         self.db.bibles.set_preferred(settings.default_bible_id.clone());
+        // The OBS text folder is changed only by set_obs_text_folder (local console only).
+        let mut settings = settings;
+        settings.obs_text_folder = st.settings.obs_text_folder.clone();
         st.settings = settings;
         self.repaginate_active_bibles(&mut st);
+        self.commit(&mut st)
+    }
+
+    /// Where the OBS text files go (`None` = the default folder). Only for the console on this
+    /// computer: the API route checks that.
+    pub fn set_obs_text_folder(&self, folder: Option<String>) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.settings.obs_text_folder = folder.filter(|f| !f.trim().is_empty());
         self.commit(&mut st)
     }
 
