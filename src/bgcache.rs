@@ -12,9 +12,10 @@ use image::{DynamicImage, GenericImageView, ImageReader, imageops::FilterType};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-/// Two fixed sizes: previews in the console (960 stays sharp on high-density screens) and a
-/// 1080p projector. A request is rounded up to one of them; anything bigger gets the original.
-const WIDTHS: [u32; 2] = [960, 1920];
+/// Three fixed sizes: the console's slide-grid cards (320), its previews (960 stays sharp on
+/// high-density screens) and a 1080p projector. A request is rounded up to one of them;
+/// anything bigger gets the original.
+const WIDTHS: [u32; 3] = [320, 960, 1920];
 
 /// Slides are 16:9; a background is drawn to cover that box.
 fn needed_box(width: u32) -> (u32, u32) {
@@ -138,6 +139,10 @@ mod tests {
         assert_eq!(p.extension().unwrap(), "jpg");
         // Same request again comes from the cache.
         assert_eq!(sized(&big, 950), p);
+        // Slide-grid cards get a small still: 320 wide -> covers 320x180 -> 360x180.
+        let card = sized(&big, 300);
+        assert_eq!(image::image_dimensions(&card).unwrap(), (360, 180));
+        let _ = std::fs::remove_file(card);
         // Too-small pictures and very large requests are served as they are.
         assert_eq!(sized(&small, 480), small);
         assert_eq!(sized(&big, 2500), big);
