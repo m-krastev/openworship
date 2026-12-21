@@ -2206,7 +2206,7 @@
             mpv: <strong>{mpv?.available ? t('mpv_available') : t('mpv_missing')}</strong>
             {#if mpv?.playing} · {mpv.paused ? t('mpv_paused') : t('mpv_playing')}{/if}
           </div>
-          {#if mpv && !mpv.available}
+          {#if mpv && !mpv.available && !mpv.error}
             <div class="hint error-text">{bundledMissingText(t, 'mpv_missing_help', mpv.expected_files, MPV_FILES)}</div>
           {/if}
           {#if mpv?.error}<div class="hint error-text">{mpv.error}</div>{/if}
