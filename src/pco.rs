@@ -495,6 +495,11 @@ impl PcoClient {
         *self.openlp_error.lock().unwrap() = err;
     }
 
+    /// The credentials in use now (to put back when new ones turn out to be wrong).
+    pub fn current_config(&self) -> Option<PcoConfig> {
+        self.config.lock().unwrap().clone()
+    }
+
     pub fn save_config(&self, app_id: String, secret: String, base_url: Option<String>) -> Result<()> {
         let cfg = PcoConfig {
             app_id: app_id.trim().to_string(),

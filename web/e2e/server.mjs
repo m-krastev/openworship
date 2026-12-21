@@ -9,6 +9,7 @@
 // folder too, and the projector window is never opened.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +49,13 @@ Object.assign(env, {
 
 // Planning Center: the mock (scripts/pco_mock.py, app id "mock-app", secret "mock-secret"), so
 // nothing the tests do can reach the real Planning Center.
-const pcoPort = String(Number(port) + 1);
+// A free port picked by the system: other test servers on this computer use the ports near 4404.
+const pcoPort = await new Promise((resolve) => {
+  const srv = net.createServer().listen(0, '127.0.0.1', () => {
+    const p = srv.address().port;
+    srv.close(() => resolve(String(p)));
+  });
+});
 const pco = spawn('python3', ['-I', path.join(repo, 'scripts', 'pco_mock.py'), pcoPort], { stdio: 'ignore' });
 env.PCO_BASE_URL = `http://127.0.0.1:${pcoPort}/services/v2`;
 process.on('exit', () => pco.kill());

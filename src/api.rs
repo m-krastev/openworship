@@ -1578,16 +1578,30 @@ async fn pco_save_config(
     if req.app_id.trim().is_empty() || req.secret.trim().is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Въведи Application ID и Secret.".into()));
     }
+    let previous = state.pco.current_config();
     state
         .pco
         .save_config(req.app_id, req.secret, std::env::var("PCO_BASE_URL").ok())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let types = state
-        .pco
-        .list_service_types()
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let types = match state.pco.list_service_types().await {
+        Ok(t) => t,
+        Err(e) => {
+            // Planning Center refused these credentials (a typo in the secret): put back what
+            // was there, in OpenWorship and in OpenLP's shared settings, instead of replacing
+            // working credentials with wrong ones. Offline, they stay saved: they can't be
+            // checked now and may well be right.
+            if matches!(e.kind, crate::pco::PcoErrorKind::Auth | crate::pco::PcoErrorKind::Forbidden) {
+                match previous {
+                    Some(p) => {
+                        let _ = state.pco.save_config(p.app_id, p.secret, p.base_url);
+                    }
+                    None => state.pco.clear_config(),
+                }
+            }
+            return Err((StatusCode::BAD_GATEWAY, e.to_string()));
+        }
+    };
 
     Ok(Json(json!({
         "status": state.pco.status(),
