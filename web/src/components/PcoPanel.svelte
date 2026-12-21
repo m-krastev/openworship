@@ -1,10 +1,25 @@
 <script>
   // Planning Center tab of the console library: browse plans and their items, search the
   // Planning Center song library, and put single items/songs in Preview, Live or the service.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from '../lib/api.js';
+  import { snapshot } from '../lib/ws.js';
   import { pco, fmtLength } from '../lib/pco.js';
   import { linkState, songLabel, bulkLinks, withLink } from '../lib/pcoLinks.js';
+  import {
+    planDay,
+    todayYmd,
+    isYmd,
+    shiftMonth,
+    nearestPlan,
+    mergePlans,
+    filterPlans,
+    planDateLabel,
+    dayLabel,
+    monthLabel,
+    planName,
+    planNameParts
+  } from '../lib/pcoBrowse.js';
   import Icon from './Icon.svelte';
   import PcoLinkBox from './PcoLinkBox.svelte';
   import {
@@ -20,7 +35,14 @@
     mdiCheckCircleOutline,
     mdiLink,
     mdiLinkOff,
-    mdiLinkPlus
+    mdiLinkPlus,
+    mdiArrowLeft,
+    mdiChevronLeft,
+    mdiChevronRight,
+    mdiPlaylistPlus,
+    mdiDotsVertical,
+    mdiCalendarClock,
+    mdiCalendarCheckOutline
   } from '@mdi/js';
 
   let {
@@ -51,18 +73,44 @@
   let mode = $state(saved('mode', 'plans')); // plans | songs
   let preferLocal = $state(saved('prefer_local', '1') === '1');
 
-  // --- Plans ---
+  const savedJson = (k) => {
+    try {
+      return JSON.parse(saved(k, 'null'));
+    } catch {
+      return null;
+    }
+  };
+
+  // --- Plans: the list of services (latest, or one month), or one service's items ---
+  const PAST_PAGE = 15;
   let types = $state([]);
   let typeId = $state(saved('type', ''));
-  let plans = $state([]);
-  let planId = $state('');
+  let planView = $state(saved('view', 'list')); // list | plan
+  let browse = $state(saved('browse', 'latest')); // latest | month
+  let month = $state(saved('month', '') || todayYmd().slice(0, 7)); // YYYY-MM
+  let goDay = $state(saved('go_day', '')); // the day jumped to (its nearest plan is picked)
+  let upcomingPlans = $state([]);
+  let pastPlans = $state([]);
+  let pastNext = $state(null);
+  let pastTotal = $state(null);
+  let monthPlans = $state([]);
+  let listFor = $state(''); // what the list holds: "type|latest" or "type|2025-12"
+  let selPlanId = $state(saved('sel_plan', ''));
+  let planFilter = $state('');
+  let loadingList = $state(false);
+  let loadingOlder = $state(false);
+  let listErr = $state(null);
+  /** The plan whose items are shown (kept whole, so its name shows without the list). */
+  let openPlan = $state(savedJson('open_plan'));
+  let planId = $derived(openPlan?.id || '');
+  let menu = $state(null); // { x, y, plan }: a plan row's action menu
+  let panelEl = $state(null);
   let items = $state([]);
   let itemsPlan = ''; // which plan `items` belongs to
   let selItemId = $state(null);
   /** item id -> true (use library song) / false (use Planning Center lyrics) */
   let localChoice = $state({});
   let loadingTypes = $state(false);
-  let loadingPlans = $state(false);
   let loadingItems = $state(false);
   let planErr = $state(null);
 
@@ -89,9 +137,18 @@
   let selItem = $derived(items.find((i) => i.id === selItemId) || null);
   let selSong = $derived(songs.find((s) => s.id === selSongId) || null);
   let selArr = $derived(arrangements.find((a) => a.id === arrId) || null);
-  let plan = $derived(plans.find((p) => p.id === planId) || null);
-  let upcoming = $derived(plans.filter((p) => !p.past));
-  let past = $derived(plans.filter((p) => p.past));
+  let locale = $derived(t('pcob_locale'));
+  let listPlans = $derived(browse === 'month' ? monthPlans : [...upcomingPlans, ...pastPlans]);
+  let shownPlans = $derived(filterPlans(listPlans, planFilter, (p) => planDateLabel(p, locale)));
+  let shownUpcoming = $derived(browse === 'latest' ? shownPlans.filter((p) => !p.past) : []);
+  let shownPast = $derived(browse === 'latest' ? shownPlans.filter((p) => p.past) : shownPlans);
+  let selPlan = $derived(listPlans.find((p) => p.id === selPlanId) || null);
+  let today = $state(todayYmd()); // refreshed on every load (a console can stay open for days)
+  /** Jumped to a day: the plan nearest to it in the month shown. */
+  let dayHit = $derived(
+    browse === 'month' && goDay && goDay.slice(0, 7) === month && listFor === `${typeId}|${month}` ? nearestPlan(monthPlans, goDay) : null
+  );
+  let serviceCount = $derived(($snapshot?.service || []).length);
   let waitSecs = $derived(Math.max(0, Math.ceil((retryAt - now) / 1000)));
 
   // One ticking clock only while a rate-limit countdown is shown.
@@ -131,50 +188,217 @@
   }
 
   // Responses can arrive out of order on a slow line: only the newest request may write.
-  let seq = { types: 0, plans: 0, items: 0, songs: 0, arr: 0 };
+  let seq = { types: 0, list: 0, items: 0, songs: 0, arr: 0 };
 
   async function loadTypes(fresh = false) {
     const my = ++seq.types;
     loadingTypes = true;
-    planErr = null;
+    listErr = null;
     try {
       const list = await pco.serviceTypes(fresh);
       if (my !== seq.types) return;
       types = list;
       if (!list.some((x) => x.id === typeId)) typeId = list[0]?.id || '';
-      if (typeId) await loadPlans(fresh);
+      // The remembered open plan belongs to another (or a removed) service type.
+      if (openPlan && openPlan.service_type_id && openPlan.service_type_id !== typeId) closePlan();
+      if (typeId) {
+        if (planView === 'plan' && openPlan) loadItems(fresh);
+        await loadList(fresh, Number(saved('past_count', '0')) || 0);
+      }
     } catch (e) {
-      if (my === seq.types) planErr = noteError(e);
+      if (my === seq.types) listErr = noteError(e);
     } finally {
       if (my === seq.types) loadingTypes = false;
     }
   }
 
-  async function loadPlans(fresh = false) {
+  /**
+   * Load the list of services: the upcoming ones and the last PAST_PAGE (or `keep`, to show
+   * as many as before a reload), or the plans of `month`.
+   */
+  async function loadList(fresh = false, keep = 0) {
     if (!typeId) return;
     save('type', typeId);
-    const my = ++seq.plans;
-    loadingPlans = true;
-    planErr = null;
+    const my = ++seq.list;
+    today = todayYmd();
+    const want = browse === 'month' ? `${typeId}|${month}` : `${typeId}|latest`;
+    const restoring = listFor === '' ; // first load: put the list back where it was
+    if (listFor !== want) {
+      // Never leave another month's (or type's) plans on screen while this one loads.
+      upcomingPlans = [];
+      pastPlans = [];
+      monthPlans = [];
+      pastNext = null;
+      pastTotal = null;
+    }
+    loadingList = true;
+    listErr = null;
     try {
-      const list = await pco.plans(typeId, fresh);
-      if (my !== seq.plans) return;
-      plans = list;
-      // Like OpenLP: pick the nearest upcoming plan (else the most recent one).
-      if (!list.some((p) => p.id === planId)) {
-        planId = (list.find((p) => !p.past) || list[0])?.id || '';
+      if (browse === 'month') {
+        const page = await pco.planPage(typeId, { month }, fresh);
+        if (my !== seq.list) return;
+        monthPlans = page.plans;
+      } else {
+        const limit = Math.min(100, Math.max(PAST_PAGE, keep || pastPlans.length));
+        const [up, past] = await Promise.allSettled([
+          pco.planPage(typeId, { range: 'upcoming', limit: 25 }, fresh),
+          pco.planPage(typeId, { range: 'past', limit }, fresh)
+        ]);
+        if (my !== seq.list) return;
+        if (up.status === 'rejected' && past.status === 'rejected') throw up.reason;
+        // One half failing shouldn't hide the other.
+        const failed = up.status === 'rejected' ? up.reason : past.status === 'rejected' ? past.reason : null;
+        if (failed) setStatus(noteError(failed).text, true);
+        upcomingPlans = up.status === 'fulfilled' ? up.value.plans : [];
+        pastPlans = past.status === 'fulfilled' ? past.value.plans : [];
+        pastNext = past.status === 'fulfilled' ? (past.value.next_offset ?? null) : null;
+        pastTotal = past.status === 'fulfilled' ? (past.value.total ?? null) : null;
+        save('past_count', String(pastPlans.length));
       }
-      if (planId) await loadItems(fresh);
-      else items = [];
+      listFor = want;
+      pickPlanInList(restoring);
     } catch (e) {
-      if (my === seq.plans) planErr = noteError(e);
+      if (my === seq.list) listErr = noteError(e);
     } finally {
-      if (my === seq.plans) loadingPlans = false;
+      if (my === seq.list) loadingList = false;
     }
   }
 
+  /** After a load, choose the highlighted plan and bring it into view. */
+  async function pickPlanInList(restoring) {
+    const list = listPlans;
+    let pick = null;
+    if (dayHit) pick = dayHit.plan;
+    else if (list.some((p) => p.id === selPlanId)) pick = list.find((p) => p.id === selPlanId);
+    else if (openPlan && list.some((p) => p.id === openPlan.id)) pick = list.find((p) => p.id === openPlan.id);
+    else if (browse === 'month' && month === today.slice(0, 7)) pick = nearestPlan(list, today)?.plan;
+    else pick = list.find((p) => !p.past) || list[0];
+    selPlanId = pick?.id || '';
+    if (selPlanId) save('sel_plan', selPlanId);
+    await tick();
+    if (restoring && scrollPos.list) {
+      if (listEl) listEl.scrollTop = scrollPos.list;
+    } else if (selPlanId) {
+      document.getElementById(`pco-plan-${selPlanId}`)?.scrollIntoView({ block: dayHit ? 'center' : 'nearest' });
+    }
+  }
+
+  async function loadOlder() {
+    if (pastNext == null || loadingOlder || browse !== 'latest') return;
+    const my = seq.list;
+    loadingOlder = true;
+    try {
+      const page = await pco.planPage(typeId, { range: 'past', offset: pastNext, limit: PAST_PAGE });
+      if (my !== seq.list) return;
+      pastPlans = mergePlans(pastPlans, page.plans);
+      pastNext = page.next_offset ?? null;
+      pastTotal = page.total ?? pastTotal;
+      save('past_count', String(pastPlans.length));
+    } catch (e) {
+      setStatus(noteError(e).text, true);
+    } finally {
+      loadingOlder = false;
+    }
+  }
+
+  /** Show the plans of a month; with a day, pick the plan nearest to it. */
+  function goMonth(ym, day = '') {
+    browse = 'month';
+    month = ym;
+    goDay = day;
+    save('browse', 'month');
+    save('month', ym);
+    save('go_day', day);
+    scrollPos.list = 0;
+    loadList();
+  }
+
+  function goToDay(ymd) {
+    if (isYmd(ymd)) goMonth(ymd.slice(0, 7), ymd);
+  }
+
+  function goLatest() {
+    browse = 'latest';
+    goDay = '';
+    save('browse', 'latest');
+    save('go_day', '');
+    scrollPos.list = 0;
+    loadList();
+  }
+
+  function openPlanRow(p) {
+    if (!p) return;
+    menu = null;
+    openPlan = { ...p, service_type_id: typeId };
+    selPlanId = p.id;
+    planView = 'plan';
+    save('view', 'plan');
+    save('open_plan', JSON.stringify(openPlan));
+    save('sel_plan', p.id);
+    if (itemsPlan !== `${typeId}/${p.id}`) scrollPos.items = 0;
+    loadItems();
+    tick().then(() => itemsEl?.focus());
+  }
+
+  function closePlan() {
+    openPlan = null;
+    planView = 'list';
+    save('view', 'list');
+    save('open_plan', 'null');
+  }
+
+  async function backToList() {
+    planView = 'list';
+    save('view', 'list');
+    if (!listFor.startsWith(`${typeId}|`)) loadList();
+    await tick();
+    listEl?.focus();
+    if (selPlanId) document.getElementById(`pco-plan-${selPlanId}`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function onTypeChange(id) {
+    typeId = id;
+    closePlan();
+    selPlanId = '';
+    listFor = '';
+    scrollPos.list = 0;
+    loadList();
+  }
+
+  // Scroll positions of the two lists, kept while switching tabs and over a reload.
+  let listEl = $state(null);
+  let itemsEl = $state(null);
+  const scrollPos = { list: Number(saved('scroll_list', '0')) || 0, items: Number(saved('scroll_items', '0')) || 0 };
+
+  /** Attachment: remember a list's scroll position and put it back when the list is shown
+   *  again (the panel is hidden, not destroyed, when another library tab is open). */
+  const keepScroll = (key) => (node) => {
+    let timer = null;
+    let hidden = node.clientHeight === 0;
+    const onScroll = () => {
+      if (node.clientHeight === 0) return;
+      scrollPos[key] = node.scrollTop;
+      clearTimeout(timer);
+      timer = setTimeout(() => save(`scroll_${key}`, String(Math.round(scrollPos[key]))), 300);
+    };
+    const ro = new ResizeObserver(() => {
+      const now = node.clientHeight === 0;
+      if (hidden && !now) node.scrollTop = scrollPos[key];
+      hidden = now;
+    });
+    node.addEventListener('scroll', onScroll, { passive: true });
+    ro.observe(node);
+    if (scrollPos[key]) tick().then(() => (node.scrollTop = scrollPos[key]));
+    return () => {
+      node.removeEventListener('scroll', onScroll);
+      ro.disconnect();
+      clearTimeout(timer);
+    };
+  };
+
   async function loadItems(fresh = false) {
     if (!typeId || !planId) return;
+    const forPlanId = planId;
     const my = ++seq.items;
     const forPlan = `${typeId}/${planId}`;
     // Never leave another plan's items on screen (and clickable) while this one loads.
@@ -185,7 +409,7 @@
     loadingItems = true;
     planErr = null;
     try {
-      const list = await pco.planItems(typeId, planId, fresh);
+      const list = await pco.planItems(typeId, forPlanId, fresh);
       if (my !== seq.items) return;
       items = list;
       itemsPlan = forPlan;
@@ -296,13 +520,34 @@
     }
   }
 
-  async function addAll(replace) {
-    if (!plan || busy) return;
-    if (replace && !confirm(t('pco_replace_confirm'))) return;
-    busy = 'all';
+  /** "Sun, April 5, 2026 — ЦВЕТНИЦА · ВЕЛИКДЕН" */
+  function planFullLabel(p) {
+    if (!p) return '';
+    const name = planName(p);
+    const date = planDateLabel(p, locale);
+    return name ? `${date} — ${name}` : date;
+  }
+
+  function itemsLabel(n) {
+    if (!n) return t('pcob_items_none');
+    return n === 1 ? t('pcob_items_one') : t('pcob_items').replace('{n}', String(n));
+  }
+
+  /** Add a whole plan to the service (or replace the service with it), like OpenLP's import. */
+  async function addPlan(p, replace) {
+    if (!p || busy) return;
+    menu = null;
+    // Replacing throws the current service away: ask first, unless there is nothing to lose.
+    if (
+      replace &&
+      serviceCount > 0 &&
+      !confirm(t('pcob_replace_confirm').replace('{n}', String(serviceCount)).replace('{plan}', planFullLabel(p)))
+    )
+      return;
+    busy = p.id === planId && planView === 'plan' ? 'all' : 'plan';
     setStatus('');
     try {
-      const res = await api.pcoSync(typeId, plan.id, plan.title || plan.dates, plan.dates, replace, preferLocal);
+      const res = await api.pcoSync(typeId, p.id, p.title || p.dates, p.dates, replace, preferLocal);
       onStatus(res.status);
       const r = res.report;
       const line = t('pco_synced')
@@ -315,6 +560,43 @@
       setStatus(t('pco_sync_error').replace('{msg}', e.message), true);
     } finally {
       busy = '';
+    }
+  }
+
+  function addAll(replace) {
+    return addPlan(openPlan, replace);
+  }
+
+  function openMenu(e, p, fromButton = false) {
+    e.preventDefault();
+    e.stopPropagation();
+    selPlanId = p.id;
+    let x = e.clientX;
+    let y = e.clientY;
+    if (fromButton) {
+      const r = e.currentTarget.getBoundingClientRect();
+      x = r.right - 180;
+      y = r.bottom + 2;
+    }
+    // Keep the menu over the library panel when it fits there (it's narrow), else on screen.
+    const box = panelEl?.getBoundingClientRect();
+    const right = box && box.width >= 200 ? box.right - 4 : window.innerWidth - 4;
+    menu = { x: Math.max(4, Math.min(x, right - 186)), y: Math.max(4, Math.min(y, window.innerHeight - 130)), plan: p };
+    tick().then(() => document.querySelector('.pco-menu button')?.focus());
+  }
+
+  function menuKey(e) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      e.preventDefault();
+      menu = null;
+      listEl?.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.stopPropagation();
+      e.preventDefault();
+      const btns = [...document.querySelectorAll('.pco-menu button:not(:disabled)')];
+      const i = btns.indexOf(document.activeElement);
+      btns[(i + (e.key === 'ArrowDown' ? 1 : btns.length - 1)) % btns.length]?.focus();
     }
   }
 
@@ -413,7 +695,8 @@
   function refresh() {
     if (mode === 'plans') {
       if (types.length === 0) loadTypes(true);
-      else loadPlans(true);
+      else if (planView === 'plan') loadItems(true);
+      else loadList(true);
     } else {
       searchSongs(false, true);
       if (selSongId) selectSong(selSongId, true);
@@ -431,9 +714,24 @@
   function listKey(e, kind) {
     // These keys drive the projector at console level (next/previous slide, Enter = go live):
     // here they belong to this list only.
-    if (['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) e.stopPropagation();
-    const list = kind === 'item' ? items.filter((i) => i.item_type !== 'header') : songs;
-    const cur = kind === 'item' ? selItemId : selSongId;
+    if (['ArrowDown', 'ArrowUp', 'Enter', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(e.key)) e.stopPropagation();
+    if (kind === 'item' && (e.key === 'ArrowLeft' || e.key === 'Backspace')) {
+      e.preventDefault();
+      backToList();
+      return;
+    }
+    if (kind === 'plan' && (e.key === 'Enter' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      openPlanRow(selPlan && shownPlans.includes(selPlan) ? selPlan : shownPlans[0]);
+      return;
+    }
+    if (kind === 'plan' && e.key === 'ContextMenu' && selPlan) {
+      const el = document.getElementById(`pco-plan-${selPlan.id}`)?.querySelector('.row-act.more');
+      if (el) openMenu({ preventDefault() {}, stopPropagation() {}, currentTarget: el }, selPlan, true);
+      return;
+    }
+    const list = kind === 'item' ? items.filter((i) => i.item_type !== 'header') : kind === 'plan' ? [...shownUpcoming, ...shownPast] : songs;
+    const cur = kind === 'item' ? selItemId : kind === 'plan' ? selPlanId : selSongId;
     const i = list.findIndex((x) => x.id === cur);
     let next = null;
     if (e.key === 'ArrowDown') next = list[Math.min(list.length - 1, i + 1)];
@@ -446,7 +744,10 @@
     if (next) {
       e.preventDefault();
       if (kind === 'item') selItemId = next.id;
-      else selectSong(next.id);
+      else if (kind === 'plan') {
+        selPlanId = next.id;
+        save('sel_plan', next.id);
+      } else selectSong(next.id);
       document.getElementById(`pco-${kind}-${next.id}`)?.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -471,16 +772,16 @@
     return parts.join(' · ');
   }
 
-  function planLabel(p) {
-    const title = p.title || p.series_title;
-    return title ? `${p.dates} — ${title}` : p.dates;
-  }
-
+  let inPlanList = $derived(mode === 'plans' && planView === 'list');
   let canAct = $derived(
-    !busy && (mode === 'plans' ? !!selItem && selItem.item_type !== 'header' : !!selSong)
+    !busy && (mode === 'plans' ? planView === 'plan' && !!selItem && selItem.item_type !== 'header' : !!selSong)
   );
+  // In the list of services, "Add to service" adds the highlighted service whole.
+  let canAdd = $derived(inPlanList ? !busy && !!selPlan : canAct);
   function actSelected(action) {
-    if (mode === 'plans') act(action, 'item', selItem);
+    if (inPlanList) {
+      if (action === 'service') addPlan(selPlan, false);
+    } else if (mode === 'plans') act(action, 'item', selItem);
     else act(action, 'song', selSong);
   }
 
@@ -490,7 +791,12 @@
   });
 </script>
 
-<div class="pco-panel">
+<svelte:window
+  onclick={() => (menu = null)}
+  onresize={() => (menu = null)}
+/>
+
+<div class="pco-panel" bind:this={panelEl}>
   <div class="lib-toolbar">
     <button class="icon-btn" title={t('preview')} disabled={!canAct} onclick={() => actSelected('preview')}>
       <Icon path={mdiMagnify} size={16} />
@@ -498,7 +804,7 @@
     <button class="icon-btn" title={t('send_live')} disabled={!canAct} onclick={() => actSelected('live')}>
       <Icon path={mdiMonitor} size={16} />
     </button>
-    <button class="icon-btn" title={t('add_to_service')} disabled={!canAct} onclick={() => actSelected('service')}>
+    <button class="icon-btn" title={inPlanList ? t('pcob_add_selected') : t('add_to_service')} disabled={!canAdd} onclick={() => actSelected('service')}>
       <Icon path={mdiPlaylistPlay} size={17} />
     </button>
     {#if mode === 'songs'}
@@ -521,44 +827,164 @@
     <button role="tab" aria-selected={mode === 'songs'} class:on={mode === 'songs'} onclick={() => setMode('songs')}>{t('pco_song_library')}</button>
   </div>
 
-  {#if mode === 'plans'}
+  {#if mode === 'plans' && planView === 'list'}
     <div class="pad col">
-      <select class="input" value={typeId} onchange={(e) => { typeId = e.currentTarget.value; planId = ''; loadPlans(); }} disabled={loadingTypes} title={t('pco_service_type')}>
+      <select class="input" value={typeId} onchange={(e) => onTypeChange(e.currentTarget.value)} disabled={loadingTypes} title={t('pco_service_type')}>
         {#if loadingTypes && types.length === 0}<option value="">{t('pco_loading')}</option>{/if}
         {#each types as st (st.id)}<option value={st.id}>{st.name}</option>{/each}
       </select>
-      <select class="input" value={planId} onchange={(e) => { planId = e.currentTarget.value; selItemId = null; loadItems(); }} disabled={loadingPlans || plans.length === 0} title={t('pco_plan')}>
-        {#if loadingPlans && plans.length === 0}<option value="">{t('pco_loading')}</option>{/if}
-        {#if !loadingPlans && plans.length === 0 && !planErr}<option value="">{t('pco_no_plans')}</option>{/if}
-        {#if upcoming.length}
-          <optgroup label={t('pco_upcoming')}>
-            {#each upcoming as p (p.id)}<option value={p.id}>{planLabel(p)}</option>{/each}
-          </optgroup>
+      <div class="row">
+        <input
+          class="input date"
+          type="date"
+          value={browse === 'month' ? goDay : ''}
+          onchange={(e) => goToDay(e.currentTarget.value)}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+              goToDay(e.currentTarget.value);
+            }
+          }}
+          title={t('pcob_go_date_hint')}
+          aria-label={t('pcob_go_date')}
+        />
+        <button class="btn latest" class:on={browse === 'latest'} onclick={goLatest} title={t('pcob_latest_hint')}>{t('pcob_latest')}</button>
+      </div>
+      <input
+        class="input"
+        type="search"
+        placeholder={t('pcob_filter')}
+        title={t('pcob_filter_hint')}
+        bind:value={planFilter}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            openPlanRow(selPlan && shownPlans.includes(selPlan) ? selPlan : shownPlans[0]);
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') listKey(e, 'plan');
+        }}
+      />
+    </div>
+    {#if browse === 'month'}
+      <div class="monthbar">
+        <button class="icon-btn" title={t('pcob_prev_month')} onclick={() => goMonth(shiftMonth(month, -1))}><Icon path={mdiChevronLeft} size={18} /></button>
+        <span class="mname">{monthLabel(month, locale)}</span>
+        <button class="icon-btn" title={t('pcob_next_month')} onclick={() => goMonth(shiftMonth(month, 1))}><Icon path={mdiChevronRight} size={18} /></button>
+      </div>
+    {/if}
+
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="rows" tabindex="0" role="listbox" aria-label={t('pcob_services')} bind:this={listEl} {@attach keepScroll('list')} onkeydown={(e) => listKey(e, 'plan')}>
+      {#if listErr}
+        <div class="err">
+          <div>{listErr.text}</div>
+          {#if listErr.kind === 'auth' || listErr.kind === 'not_configured' || listErr.kind === 'forbidden'}
+            <button class="btn" onclick={openSettings}>{t('pco_check_settings')}</button>
+          {:else}
+            <button class="btn" disabled={waitSecs > 0} onclick={() => (types.length ? loadList(true) : loadTypes(true))}>
+              {waitSecs > 0 ? t('pco_retry_in').replace('{s}', String(waitSecs)) : t('pco_retry')}
+            </button>
+          {/if}
+        </div>
+      {:else if (loadingList || loadingTypes) && listPlans.length === 0}
+        <div class="empty">{t('pco_loading')}</div>
+      {:else if listPlans.length === 0}
+        <div class="empty">{browse === 'month' ? t('pcob_month_empty').replace('{month}', monthLabel(month, locale)) : t('pcob_none')}</div>
+      {:else if shownPlans.length === 0}
+        <div class="empty">{t('pcob_no_match').replace('{q}', planFilter.trim())}</div>
+      {/if}
+      {#if dayHit && !dayHit.exact && !listErr}
+        <div class="notice">
+          {t('pcob_no_plan_on').replace('{date}', dayLabel(goDay, locale)).replace('{near}', planDateLabel(dayHit.plan, locale))}
+        </div>
+      {/if}
+      {#if shownUpcoming.length}
+        <div class="hdr">{t('pco_upcoming')}</div>
+      {/if}
+      {#each [...shownUpcoming, ...shownPast] as p, i (p.id)}
+        {#if browse === 'latest' && i === shownUpcoming.length && shownUpcoming.length}
+          <div class="hdr">{t('pco_past')}</div>
         {/if}
-        {#if past.length}
-          <optgroup label={t('pco_past')}>
-            {#each past as p (p.id)}<option value={p.id}>{planLabel(p)}</option>{/each}
-          </optgroup>
-        {/if}
-      </select>
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          id="pco-plan-{p.id}"
+          class="row prow"
+          class:selected={selPlanId === p.id}
+          class:opened={openPlan?.id === p.id}
+          role="option"
+          aria-selected={selPlanId === p.id}
+          tabindex="-1"
+          onclick={() => openPlanRow(p)}
+          oncontextmenu={(e) => openMenu(e, p)}
+          title={`${planFullLabel(p)}\n${p.dates} · ${itemsLabel(p.items_count)}`}
+        >
+          <span class="ico"><Icon path={p.past ? mdiCalendarCheckOutline : mdiCalendarClock} size={14} /></span>
+          <span class="txt">
+            <span class="line1">
+              <span class="ttl">{planDateLabel(p, locale)}</span>
+            </span>
+            <span class="line2 pline"
+              ><span class="pname">{planNameParts(p).title}</span
+              >{#if planNameParts(p).series}<span class="pser">· {planNameParts(p).series}</span>{/if}<span class="cnt"
+                >{#if planDay(p) === today}<span class="tag">{t('pcob_today_tag')}</span>{:else if !p.past && browse === 'month'}<span class="tag">{t('pcob_upcoming_tag')}</span>{/if}{itemsLabel(p.items_count)}</span
+            ></span>
+          </span>
+          <button
+            class="row-act"
+            title={t('pcob_add_plan_hint')}
+            aria-label={t('pcob_add_plan')}
+            disabled={!!busy}
+            onclick={(e) => {
+              e.stopPropagation();
+              addPlan(p, false);
+            }}><Icon path={mdiPlaylistPlus} size={17} /></button>
+          <button
+            class="row-act more"
+            title={t('pcob_more')}
+            aria-label={t('pcob_more')}
+            aria-haspopup="menu"
+            onclick={(e) => openMenu(e, p, true)}><Icon path={mdiDotsVertical} size={16} /></button>
+        </div>
+      {/each}
+      {#if loadingList && listPlans.length > 0}<div class="loading-bar">{t('pco_loading')}</div>{/if}
+      {#if browse === 'latest' && pastNext != null && !listErr}
+        <button class="btn more" disabled={loadingOlder} onclick={loadOlder}>
+          {loadingOlder
+            ? t('pco_loading')
+            : pastTotal != null
+              ? t('pcob_load_older').replace('{n}', String(pastPlans.length)).replace('{total}', String(pastTotal))
+              : t('pcob_load_older_short')}
+        </button>
+      {:else if browse === 'latest' && pastPlans.length > 0 && !loadingList && !listErr}
+        <div class="loading-bar">{t('pcob_no_older')}</div>
+      {/if}
+    </div>
+  {:else if mode === 'plans'}
+    <div class="planbar">
+      <button class="btn back" onclick={backToList} title={t('pcob_back_hint')}><Icon path={mdiArrowLeft} size={14} />{t('pcob_back')}</button>
+      <span class="ptitle" title={openPlan ? `${planFullLabel(openPlan)}\n${openPlan.dates}` : ''}>
+        <span class="pdate">{openPlan ? planDateLabel(openPlan, locale) : ''}</span>
+        {#if openPlan && planName(openPlan)}<span class="pname">{planName(openPlan)}</span>{/if}
+      </span>
     </div>
 
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="rows" tabindex="0" role="listbox" aria-label={t('pco_plan')} onkeydown={(e) => listKey(e, 'item')}>
+    <div class="rows" tabindex="0" role="listbox" aria-label={t('pco_plan')} bind:this={itemsEl} {@attach keepScroll('items')} onkeydown={(e) => listKey(e, 'item')}>
       {#if planErr}
         <div class="err">
           <div>{planErr.text}</div>
           {#if planErr.kind === 'auth' || planErr.kind === 'not_configured' || planErr.kind === 'forbidden'}
             <button class="btn" onclick={openSettings}>{t('pco_check_settings')}</button>
           {:else}
-            <button class="btn" disabled={waitSecs > 0} onclick={() => loadTypes(true)}>
+            <button class="btn" disabled={waitSecs > 0} onclick={() => (types.length ? loadItems(true) : loadTypes(true))}>
               {waitSecs > 0 ? t('pco_retry_in').replace('{s}', String(waitSecs)) : t('pco_retry')}
             </button>
           {/if}
         </div>
-      {:else if (loadingItems || loadingPlans || loadingTypes) && items.length === 0}
+      {:else if (loadingItems || loadingTypes) && items.length === 0}
         <div class="empty">{t('pco_loading')}</div>
-      {:else if plan && items.length === 0}
+      {:else if openPlan && items.length === 0}
         <div class="empty">{t('pco_plan_empty')}</div>
       {/if}
       {#each items as it (it.id)}
@@ -626,10 +1052,10 @@
     {/if}
 
     <div class="pad row foot">
-      <button class="btn" disabled={!plan || !!busy || items.length === 0} onclick={() => addAll(false)} title={t('pco_add_all_hint')}>
+      <button class="btn" disabled={!openPlan || !!busy || items.length === 0} onclick={() => addAll(false)} title={t('pco_add_all_hint')}>
         {busy === 'all' ? t('pco_working') : t('pco_add_all')}
       </button>
-      <button class="btn subtle" disabled={!plan || !!busy || items.length === 0} onclick={() => addAll(true)}>{t('pco_replace_service')}</button>
+      <button class="btn subtle" disabled={!openPlan || !!busy || items.length === 0} onclick={() => addAll(true)}>{t('pco_replace_service')}</button>
       {#if planBulk.length}
         <button class="btn" disabled={!!busy} onclick={() => linkAll(planBulk)} title={t('pcol_link_all_hint')}>
           <Icon path={mdiLinkPlus} size={14} />{t('pcol_link_all').replace('{n}', String(planBulk.length))}
@@ -758,6 +1184,15 @@
       <div class="hint" class:error={statusErr}>{status}</div>
     {/if}
   </div>
+  {#if menu}
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div class="pco-menu" role="menu" tabindex="-1" style="left: {menu.x}px; top: {menu.y}px;" onclick={(e) => e.stopPropagation()} onkeydown={menuKey}>
+      <div class="mhead">{planFullLabel(menu.plan)}</div>
+      <button role="menuitem" title={t('pcob_open_hint')} onclick={() => openPlanRow(menu.plan)}>{t('pcob_open')}</button>
+      <button role="menuitem" title={t('pcob_add_plan_hint')} disabled={!!busy} onclick={() => addPlan(menu.plan, false)}>{t('pcob_add_plan')}</button>
+      <button role="menuitem" title={t('pcob_replace_plan_hint')} disabled={!!busy} onclick={() => addPlan(menu.plan, true)}>{t('pcob_replace_plan')}…</button>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -1082,5 +1517,199 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+  }
+  /* --- List of services --- */
+  .input.date {
+    flex: 1;
+    padding: 4px 6px;
+    color-scheme: dark;
+  }
+  .btn.latest {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  .btn.latest.on {
+    color: var(--text);
+    border-color: #3a4a6b;
+  }
+  .monthbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px 4px;
+  }
+  .mname {
+    flex: 1;
+    text-align: center;
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
+  .notice {
+    margin: 6px 8px;
+    padding: 6px 8px;
+    border: 1px solid #3a4a6b;
+    background: rgba(59, 130, 246, 0.1);
+    border-radius: 6px;
+    font-size: 0.78rem;
+  }
+  .rows > .prow {
+    cursor: pointer;
+    align-items: center;
+    padding-right: 4px;
+  }
+  .prow .ico {
+    align-self: flex-start;
+  }
+  .prow.opened:not(.selected) .ttl {
+    color: #93c5fd;
+  }
+  .tag {
+    flex-shrink: 0;
+    font-size: 0.66rem;
+    line-height: 1.3;
+    margin-right: 5px;
+    padding: 0 5px;
+    border-radius: 8px;
+    border: 1px solid #3a4a6b;
+    color: #93c5fd;
+  }
+  .row.selected .tag {
+    border-color: #bfdbfe;
+    color: #fff;
+  }
+  .pline {
+    display: flex;
+    gap: 6px;
+  }
+  .pline {
+    gap: 4px;
+  }
+  /* The title keeps its room; the series gives way first. */
+  .pline .pname,
+  .pline .pser {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text);
+  }
+  .pline .pser {
+    flex-shrink: 100;
+    color: inherit;
+  }
+  .pline .cnt {
+    flex-shrink: 0;
+    margin-left: auto;
+    padding-left: 4px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .row.selected .pname {
+    color: #fff;
+  }
+  .row-act {
+    flex-shrink: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+  }
+  .row-act:hover:not(:disabled) {
+    background: var(--bg);
+    border-color: var(--border);
+    color: #fff;
+  }
+  .row.selected .row-act {
+    color: #dbe6ff;
+  }
+  .row.selected .row-act:hover:not(:disabled) {
+    background: rgba(0, 0, 0, 0.25);
+    border-color: rgba(255, 255, 255, 0.35);
+  }
+  .row-act:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  /* --- One service open --- */
+  .planbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .btn.back {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    padding: 4px 8px 4px 6px;
+  }
+  .ptitle {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+  }
+  .ptitle > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pdate {
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+  .ptitle .pname {
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .pco-menu {
+    position: fixed;
+    z-index: 95;
+    width: 186px;
+    background: #1a2130;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 4px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    display: flex;
+    flex-direction: column;
+    outline: none;
+  }
+  .pco-menu .mhead {
+    padding: 4px 10px 5px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    border-bottom: 1px solid #2b364d;
+    margin-bottom: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pco-menu button {
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 0.82rem;
+  }
+  .pco-menu button:hover:not(:disabled),
+  .pco-menu button:focus-visible {
+    background: #2563eb;
+    color: #fff;
+    outline: none;
+  }
+  .pco-menu button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 </style>

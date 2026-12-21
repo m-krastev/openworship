@@ -1,6 +1,7 @@
 import { PICTURE_STRINGS } from './i18n_pictures.js';
 import { OBS_STRINGS } from './i18n_obs.js';
 import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
+import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
 
 const STRINGS = {
   en: {
@@ -1558,6 +1559,10 @@ Object.assign(STRINGS.bg, {
 // Planning Center song links live in their own file.
 Object.assign(STRINGS.en, PCO_LINK_STRINGS.en);
 Object.assign(STRINGS.bg, PCO_LINK_STRINGS.bg);
+
+// Browsing Planning Center services by date.
+Object.assign(STRINGS.en, PCO_BROWSE_STRINGS.en);
+Object.assign(STRINGS.bg, PCO_BROWSE_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

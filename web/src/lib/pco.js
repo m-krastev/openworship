@@ -36,6 +36,14 @@ const q = (fresh) => (fresh ? '?fresh=1' : '');
 export const pco = {
   serviceTypes: (fresh = false) => call(`/api/pco/browse/service-types${q(fresh)}`),
   plans: (st, fresh = false) => call(`/api/pco/browse/service-types/${enc(st)}/plans${q(fresh)}`),
+  /** One page of plans: { plans, total, next_offset }. `params`: { range: 'upcoming'|'past',
+   *  offset, limit } or { month: 'YYYY-MM' } or { after, before } (YYYY-MM-DD). */
+  planPage: (st, params, fresh = false) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    if (fresh) qs.set('fresh', '1');
+    return call(`/api/pco/browse/service-types/${enc(st)}/plans?${qs}`);
+  },
   planItems: (st, plan, fresh = false) =>
     call(`/api/pco/browse/service-types/${enc(st)}/plans/${enc(plan)}/items${q(fresh)}`),
   planItem: (service_type_id, plan_id, item_id, use_local = true) =>
