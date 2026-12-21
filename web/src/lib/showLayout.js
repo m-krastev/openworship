@@ -1,0 +1,151 @@
+// The console's "Show" layout (ProPresenter / OS Presenter style: the whole service as one
+// scrolling grid of slides) and the section jump bar it shares with the Classic layout.
+// Plain functions so they can be tested with node:test; the markup is in views/Control.svelte.
+
+import { sectionColor } from './chords.js';
+
+export const LAYOUTS = ['classic', 'show'];
+const LAYOUT_KEY = 'ow_console_layout';
+
+/** This device's console layout: 'classic' (the OpenLP layout, the default) or 'show'. */
+export function loadLayout(storage = globalThis.localStorage) {
+  try {
+    const v = storage?.getItem(LAYOUT_KEY);
+    return LAYOUTS.includes(v) ? v : 'classic';
+  } catch {
+    return 'classic';
+  }
+}
+
+export function saveLayout(value, storage = globalThis.localStorage) {
+  if (!LAYOUTS.includes(value)) return;
+  try {
+    storage?.setItem(LAYOUT_KEY, value);
+  } catch {
+    /* private mode or storage full: the choice just isn't remembered */
+  }
+}
+
+/**
+ * The section buttons of an item, as ProPresenter's group buttons: one per section tag in order
+ * of first appearance (V1, C1, V2, B1 ...), each with the first slide that has it. Tags are
+ * compared as the server's /api/live/tag/{tag} compares them (ASCII upper case), so a button's
+ * jump lands where its `index` says. Only songs have sections worth a bar; an item with fewer
+ * than two sections gets none.
+ */
+export function sectionButtons(item) {
+  if (item?.kind !== 'song') return [];
+  const out = [];
+  const seen = new Map();
+  (item.slides ?? []).forEach((sl, index) => {
+    const tag = String(sl?.tag ?? '').trim();
+    if (!tag) return;
+    const key = asciiUpper(tag);
+    if (seen.has(key)) {
+      seen.get(key).count++;
+      return;
+    }
+    const b = { key, tag, index, count: 1, color: sectionColor(sl.section_type) };
+    seen.set(key, b);
+    out.push(b);
+  });
+  return out.length >= 2 ? out : [];
+}
+
+/** The section key (as in sectionButtons) of slide `index` of `item`, or ''. */
+export function sectionKeyAt(item, index) {
+  const tag = String(item?.slides?.[index]?.tag ?? '').trim();
+  return tag ? asciiUpper(tag) : '';
+}
+
+/**
+ * Whether the server's tag jump for `button` lands on `button.index`: it takes the first slide
+ * whose tag matches exactly, else the first that starts with it. Always true for buttons made by
+ * sectionButtons from the same item; the console checks anyway and selects by index otherwise.
+ */
+export function tagJumpLandsOn(item, button) {
+  const slides = item?.slides ?? [];
+  const tags = slides.map((s) => asciiUpper(String(s?.tag ?? '')));
+  let at = tags.indexOf(button.key);
+  if (at < 0) at = tags.findIndex((t) => t.startsWith(button.key));
+  return at === button.index;
+}
+
+// Rust's to_ascii_uppercase: only a-z change (a Cyrillic tag stays as it is).
+function asciiUpper(s) {
+  return s.replace(/[a-z]+/g, (m) => m.toUpperCase());
+}
+
+/**
+ * Which service row is live: the active service index when that row is the live item, else the
+ * row holding the live item, else -1 (something from the library is live).
+ */
+export function liveServiceIndex(service, activeIndex, liveItem) {
+  if (!liveItem || !Array.isArray(service)) return -1;
+  if (activeIndex != null && service[activeIndex]?.id === liveItem.id) return activeIndex;
+  return service.findIndex((it) => it?.id === liveItem.id);
+}
+
+/**
+ * What a click on slide `slideIndex` of service row `row` does in the Show grid: step the live
+ * item when that row is already live, else put the row live at that slide.
+ */
+export function showClick(service, row, slideIndex, liveRow) {
+  const item = service?.[row];
+  if (!item || slideIndex < 0 || slideIndex >= (item.slides?.length ?? 0)) return null;
+  if (row === liveRow) return { type: 'slide', index: slideIndex };
+  return { type: 'live', item, index: slideIndex, serviceIndex: row };
+}
+
+/**
+ * The slide after the live one: the next slide of the live item, else the first slide of the
+ * next service row (with slides) after the live row. Null at the end.
+ */
+export function nextSlide(service, liveRow, liveItem, slideIndex) {
+  const slides = liveItem?.slides ?? [];
+  if (slideIndex + 1 < slides.length) {
+    return { item: liveItem, slide: slides[slideIndex + 1], index: slideIndex + 1, row: liveRow, sameItem: true };
+  }
+  if (liveRow < 0 || !Array.isArray(service)) return null;
+  for (let r = liveRow + 1; r < service.length; r++) {
+    const it = service[r];
+    if (it?.slides?.length) return { item: it, slide: it.slides[0], index: 0, row: r, sameItem: false };
+  }
+  return null;
+}
+
+/**
+ * The theme name a service item is shown with, as the server's resolve_theme picks it: pictures
+ * use their own theme (or none); at the Song level an item's existing theme wins; Bibles use the
+ * Bible theme; everything else the default theme. `exists(name)` says whether a theme exists.
+ */
+export function itemThemeName(item, settings, exists = () => true) {
+  const named = (n) => (n && exists(n) ? n : null);
+  if (item && (item.kind === 'image' || item.kind === 'presentation')) return named(item.theme_name);
+  if ((settings?.theme_level ?? 'song') === 'song') {
+    const t = named(item?.theme_name);
+    if (t) return t;
+  }
+  if (item?.kind === 'bible') {
+    const t = named(settings?.bible_theme);
+    if (t) return t;
+  }
+  return named(settings?.default_theme);
+}
+
+/**
+ * Estimated height in px of one item's block in the Show grid (header + rows of 16:9 cards),
+ * for `contain-intrinsic-size` while the block is off screen and not yet drawn. `width` is the
+ * grid's inner width; `minCard` the narrowest card; card captions and paddings as SlideGrid
+ * draws them.
+ */
+export function showBlockHeight(width, count, minCard, { gap = 8, pad = 8, head = 34, caption = 29 } = {}) {
+  const n = Math.max(0, count | 0);
+  if (!n) return head + 40;
+  const inner = Math.max(minCard, (width || 0) - 2 * pad);
+  const cols = Math.max(1, Math.floor((inner + gap) / (minCard + gap)));
+  const cardW = (inner - (cols - 1) * gap) / cols;
+  const cardH = (cardW - 8) * (9 / 16) + caption;
+  const rows = Math.ceil(n / cols);
+  return Math.round(head + 2 * pad + rows * cardH + (rows - 1) * gap);
+}
