@@ -37,6 +37,9 @@ pub struct LibraryTree {
     pub items: Vec<LibraryItem>,
 }
 
+/// `item` columns: id, name, file_path, file_hash, folder_id.
+type ItemRow = (i64, String, Option<String>, Option<String>, Option<i64>);
+
 pub struct FolderLibrary {
     db_path: PathBuf,
     data_dir: PathBuf,
@@ -100,26 +103,31 @@ impl FolderLibrary {
             .collect();
         out.folders.sort_by(|a, b| natural_key(&a.name).cmp(&natural_key(&b.name)));
         let mut st = conn.prepare("SELECT id, name, file_path, file_hash, folder_id FROM item")?;
-        let rows: Vec<(i64, String, Option<String>, Option<String>, Option<i64>)> = st
+        let rows: Vec<ItemRow> = st
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
             .filter_map(|r| r.ok())
             .collect();
         let folder_ids: std::collections::HashSet<i64> = out.folders.iter().map(|f| f.id).collect();
-        for (id, name, file_path, hash, folder_id) in rows {
-            let path = self.resolve(file_path.as_deref().unwrap_or(&name));
-            let file_name = file_name_of(&path);
-            out.items.push(LibraryItem {
-                id,
-                name: if file_name.is_empty() { name } else { file_name },
-                exists: Path::new(&path).is_file(),
-                path,
-                // An item whose folder is gone shows at the top level, as in OpenLP.
-                folder_id: folder_id.filter(|f| folder_ids.contains(f)),
-                hash: hash.filter(|h| !h.is_empty()),
-            });
+        for row in rows {
+            out.items.push(self.item_from_row(row, |f| folder_ids.contains(&f)));
         }
         out.items.sort_by(|a, b| natural_key(&a.name).cmp(&natural_key(&b.name)));
         Ok(out)
+    }
+
+    fn item_from_row(&self, row: ItemRow, folder_exists: impl Fn(i64) -> bool) -> LibraryItem {
+        let (id, name, file_path, hash, folder_id) = row;
+        let path = self.resolve(file_path.as_deref().unwrap_or(&name));
+        let file_name = file_name_of(&path);
+        LibraryItem {
+            id,
+            name: if file_name.is_empty() { name } else { file_name },
+            exists: Path::new(&path).is_file(),
+            path,
+            // An item whose folder is gone shows at the top level, as in OpenLP.
+            folder_id: folder_id.filter(|f| folder_exists(*f)),
+            hash: hash.filter(|h| !h.is_empty()),
+        }
     }
 
     fn resolve(&self, raw: &str) -> String {
@@ -128,8 +136,20 @@ impl FolderLibrary {
             .unwrap_or_else(|| raw.to_string())
     }
 
+    /// One item by id: one row read and one file checked (the list asks for every thumbnail by
+    /// id, so this must not read and check the whole library each time).
     pub fn get(&self, id: i64) -> Result<Option<LibraryItem>> {
-        Ok(self.tree()?.items.into_iter().find(|i| i.id == id))
+        let Some(conn) = self.read()? else { return Ok(None) };
+        let row: Option<ItemRow> = conn
+            .query_row("SELECT id, name, file_path, file_hash, folder_id FROM item WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .optional()?;
+        Ok(row.map(|row| {
+            self.item_from_row(row, |f| {
+                conn.query_row("SELECT 1 FROM folder WHERE id = ?1", [f], |_| Ok(())).optional().ok().flatten().is_some()
+            })
+        }))
     }
 
     /// Add files the way OpenLP does, into `folder_id` (None = top level). A file already in
@@ -310,6 +330,12 @@ mod tests {
         assert_eq!(Path::new(&x.path), dir.path().join("pics").join("x.jpg"));
         assert_eq!(x.folder_id, None);
         assert!(!x.exists);
+        // get(id) reads one row and gives the same item the full list does.
+        for i in &tree.items {
+            let g = lib.get(i.id).unwrap().unwrap();
+            assert_eq!((&g.name, &g.path, g.folder_id, g.exists, &g.hash), (&i.name, &i.path, i.folder_id, i.exists, &i.hash));
+        }
+        assert!(lib.get(9999).unwrap().is_none());
         // Moving and deleting.
         lib.move_items(&[ids[0]], None).unwrap();
         assert_eq!(lib.get(ids[0]).unwrap().unwrap().folder_id, None);
