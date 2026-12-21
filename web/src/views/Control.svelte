@@ -2538,6 +2538,14 @@
 <DuplicateSongsDialog open={duplicatesOpen} {lang} onClose={() => (duplicatesOpen = false)} onChanged={refreshSongs} />
 <!-- OpenLP theme files (.otz): import / export, with its questions and result toasts -->
 <ThemeTransfer bind:this={themeTransfer} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
+<!-- File > Import > Songs (OpenLP's Song Import Wizard) -->
+<SongImportWizard
+  open={songImportOpen}
+  {lang}
+  local={isLocalConsole}
+  onClose={() => (songImportOpen = false)}
+  onImported={refreshSongs}
+/>
 
 <!-- Visual Theme Editor Modal -->
 <ThemeEditorModal
