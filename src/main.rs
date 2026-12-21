@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
+mod api_extras;
 mod api_maintenance;
 mod api_pictures;
 mod auth;
@@ -13,6 +14,8 @@ mod backup_api;
 mod bgcache;
 mod db;
 mod display_launch;
+#[cfg(test)]
+mod extras_tests;
 #[cfg(test)]
 mod lan_guard_tests;
 mod file_picker;

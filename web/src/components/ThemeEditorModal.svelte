@@ -100,7 +100,9 @@
         font_footer_shadow_color: '#000000',
         font_footer_shadow_size: 5,
         horizontal_align: 2,
-        vertical_align: 1
+        vertical_align: 1,
+        horizontal_align_footer: 0,
+        vertical_align_footer: 0
       };
     }
     original = JSON.stringify(draft);
@@ -248,6 +250,26 @@
             <label class="field">
               <span>{t('vertical_align')}</span>
               <select class="th-input" bind:value={draft.vertical_align}>
+                <option value={0}>{t('loc_top')}</option>
+                <option value={1}>{t('loc_middle')}</option>
+                <option value={2}>{t('loc_bottom')}</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="row-2">
+            <label class="field">
+              <span>{t('footer_horizontal_align')}</span>
+              <select class="th-input" bind:value={draft.horizontal_align_footer}>
+                <option value={0}>{t('align_left')}</option>
+                <option value={2}>{t('align_center')}</option>
+                <option value={1}>{t('align_right')}</option>
+                <option value={3}>{t('align_justify')}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>{t('footer_vertical_align')}</span>
+              <select class="th-input" bind:value={draft.vertical_align_footer}>
                 <option value={0}>{t('loc_top')}</option>
                 <option value={1}>{t('loc_middle')}</option>
                 <option value={2}>{t('loc_bottom')}</option>

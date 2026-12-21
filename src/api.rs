@@ -152,6 +152,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
         // (src/overlays_api.rs)
         .merge(crate::overlays_api::routes())
+        // Song favourites and team notes on slides (src/api_extras.rs)
+        .merge(crate::api_extras::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
@@ -661,6 +663,11 @@ async fn delete_song(
         .songs
         .delete_song(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let unstarred = state.db.favourites.set(id, false).unwrap_or(false);
+    let unnoted = state.db.slide_notes.forget_song(id).unwrap_or(false);
+    if unstarred || unnoted {
+        state.broadcast_now();
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -873,6 +880,9 @@ async fn delete_custom(
         .custom
         .delete(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if state.db.slide_notes.forget_custom(id).unwrap_or(false) {
+        state.broadcast_now();
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

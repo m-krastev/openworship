@@ -460,6 +460,13 @@ pub struct OpenLpTheme {
     pub font_footer_shadow_size: u16,
     pub horizontal_align: u8,
     pub vertical_align: u8,
+    /// OpenLP 3.1 `display_horizontal_align_footer`: 0 left, 1 right, 2 centre, 3 justify
+    /// (the same codes as `horizontal_align`). Themes from before 3.1 lack it: 0.
+    #[serde(default)]
+    pub horizontal_align_footer: u8,
+    /// OpenLP 3.1 `display_vertical_align_footer`: 0 top, 1 middle, 2 bottom. Missing: 0.
+    #[serde(default)]
+    pub vertical_align_footer: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -526,6 +533,11 @@ pub struct AppSettings {
     pub all_caps: bool,
     #[serde(default = "default_true")]
     pub slide_transitions: bool,
+    /// "Even out wrapped lines": the projector (and the console's previews) give slide text
+    /// CSS `text-wrap: balance`, so a long line wraps into two even halves. Explicit line
+    /// breaks stay. Off by default (OpenLP wraps greedily).
+    #[serde(default)]
+    pub balance_lines: bool,
     #[serde(default)]
     pub show_bible_ref_header: bool,
     #[serde(default = "default_true")]
@@ -667,6 +679,7 @@ impl Default for AppSettings {
             default_theme: None,
             all_caps: false,
             slide_transitions: true,
+            balance_lines: false,
             show_bible_ref_header: false,
             seamless_verse_stepping: true,
             default_bible_id: None,
@@ -804,6 +817,25 @@ pub struct AppSnapshot {
     /// Overlays that are on, and the items of the live and Preview slides (src/overlays.rs).
     #[serde(default)]
     pub overlays: crate::overlays::OverlaySnapshot,
+    /// Starred songs (openworship_favourites.json), so every console and phone shows the star.
+    #[serde(default)]
+    pub favourite_songs: Vec<i64>,
+    /// Team notes of the slides in Preview, Live and the service (openworship_slide_notes.json).
+    /// Shown in the console and on /stage; /display and /obs never draw them.
+    #[serde(default)]
+    pub team_notes: TeamNotes,
+}
+
+/// Slide index -> note, per place an item is shown.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamNotes {
+    #[serde(default)]
+    pub preview: std::collections::BTreeMap<usize, String>,
+    #[serde(default)]
+    pub live: std::collections::BTreeMap<usize, String>,
+    /// One map per service item, in service order.
+    #[serde(default)]
+    pub service: Vec<std::collections::BTreeMap<usize, String>>,
 }
 
 #[cfg(test)]
@@ -818,6 +850,16 @@ mod tests {
         assert_eq!(s.effective_video_screen(), 3);
         s.video_screen = 1;
         assert_eq!(s.effective_video_screen(), 1, "an explicit choice wins");
+    }
+
+    #[test]
+    fn even_line_wrapping_is_off_by_default_and_saved() {
+        assert!(!AppSettings::default().balance_lines);
+        let old: AppSettings = serde_json::from_str(r#"{"language":"bg","all_caps":true}"#).unwrap();
+        assert!(!old.balance_lines, "a settings file from before the option: off");
+        let on = AppSettings { balance_lines: true, ..Default::default() };
+        let back: AppSettings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.balance_lines);
     }
 
     #[test]

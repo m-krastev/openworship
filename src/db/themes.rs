@@ -153,6 +153,8 @@ impl ThemeStore {
             "background_direction": theme.background_direction,
             "display_horizontal_align": theme.horizontal_align,
             "display_vertical_align": theme.vertical_align,
+            "display_horizontal_align_footer": theme.horizontal_align_footer,
+            "display_vertical_align_footer": theme.vertical_align_footer,
             "font_main_name": theme.font_main_name,
             "font_main_size": theme.font_main_size,
             "font_main_color": theme.font_main_color,
@@ -458,6 +460,9 @@ fn load_theme_dir(themes_dir: &Path, dir: &Path) -> Option<LoadedTheme> {
         font_footer_shadow_size: i64_field(&v, "font_footer_shadow_size").unwrap_or(5).max(0) as u16,
         horizontal_align: i64_field(&v, "display_horizontal_align").unwrap_or(2) as u8,
         vertical_align: i64_field(&v, "display_vertical_align").unwrap_or(1) as u8,
+        // OpenLP 3.1's defaults (theme.json) when a theme predates the footer alignment.
+        horizontal_align_footer: i64_field(&v, "display_horizontal_align_footer").unwrap_or(0).clamp(0, 3) as u8,
+        vertical_align_footer: i64_field(&v, "display_vertical_align_footer").unwrap_or(0).clamp(0, 2) as u8,
     };
 
     Some(LoadedTheme {
@@ -647,5 +652,51 @@ mod tests {
         store.save_theme(&t).unwrap();
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(themes.join("Default").join("Default.json")).unwrap()).unwrap();
         assert_eq!(saved["font_main_height"], json!(900));
+    }
+
+    #[test]
+    fn footer_alignment_is_read_and_round_tripped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let themes = tmp.path().join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        // OpenLP 3.1: both fields present (2 = centre, 2 = bottom).
+        write_theme(&themes, "New", json!({ "theme_name": "New", "background_type": "solid",
+            "display_horizontal_align": 2, "display_horizontal_align_footer": 2,
+            "display_vertical_align": 1, "display_vertical_align_footer": 2 }));
+        // OpenLP 3.0: neither field, so OpenLP's defaults apply (left, top).
+        write_theme(&themes, "Old", json!({ "theme_name": "Old", "background_type": "solid",
+            "display_horizontal_align": 2, "display_vertical_align": 1 }));
+        let store = ThemeStore::open(&themes).unwrap();
+
+        let new = store.get("New").unwrap();
+        assert_eq!((new.horizontal_align_footer, new.vertical_align_footer), (2, 2));
+        let mut old = store.get("Old").unwrap();
+        assert_eq!((old.horizontal_align_footer, old.vertical_align_footer), (0, 0));
+
+        let read = |name: &str| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(themes.join(name).join(format!("{name}.json"))).unwrap()).unwrap()
+        };
+        // Saving an old theme unchanged doesn't add the 3.1 fields to it.
+        store.save_theme(&old).unwrap();
+        let saved = read("Old");
+        assert!(saved.get("display_horizontal_align_footer").is_none());
+        assert!(saved.get("display_vertical_align_footer").is_none());
+        // Once the operator picks an alignment, it is written in OpenLP's own field names.
+        old.horizontal_align_footer = 1;
+        old.vertical_align_footer = 1;
+        store.save_theme(&old).unwrap();
+        let saved = read("Old");
+        assert_eq!(saved["display_horizontal_align_footer"], json!(1));
+        assert_eq!(saved["display_vertical_align_footer"], json!(1));
+        assert_eq!(saved["display_horizontal_align"], json!(2));
+        let again = store.get("Old").unwrap();
+        assert_eq!((again.horizontal_align_footer, again.vertical_align_footer), (1, 1));
+
+        // A theme from an older OpenWorship editor (no footer fields in the request) still saves.
+        let mut body = serde_json::to_value(store.get("New").unwrap()).unwrap();
+        body.as_object_mut().unwrap().remove("horizontal_align_footer");
+        body.as_object_mut().unwrap().remove("vertical_align_footer");
+        let parsed: OpenLpTheme = serde_json::from_value(body).unwrap();
+        assert_eq!((parsed.horizontal_align_footer, parsed.vertical_align_footer), (0, 0));
     }
 }

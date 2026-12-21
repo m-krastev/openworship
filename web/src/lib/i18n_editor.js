@@ -6,7 +6,7 @@ export const EDITOR_STRINGS = {
     le_edit_layout: 'Edit layout…',
     le_has_layout: 'This slide has a layout (items placed on it)',
     le_slide_no_items: 'Only songs and custom slides from the library can have a layout.',
-    slide_row_hint_layout: 'Click = select · Double-click = go live · Right-click = quick edit, layout',
+    slide_row_hint_layout: 'Click = select · Double-click = go live · Right-click = quick edit, layout, team note',
 
     // Editor
     le_title_slide: 'Layout: {title} · {tag}',
@@ -111,7 +111,7 @@ export const EDITOR_STRINGS = {
     le_edit_layout: 'Оформление на слайда…',
     le_has_layout: 'Слайдът има оформление (елементи върху него)',
     le_slide_no_items: 'Оформление може да имат само песни и слайдове от библиотеката.',
-    slide_row_hint_layout: 'Клик = избор · Двоен клик = на живо · Десен клик = бърза редакция, оформление',
+    slide_row_hint_layout: 'Клик = избор · Двоен клик = на живо · Десен клик = бърза редакция, оформление, бележка за екипа',
 
     le_title_slide: 'Оформление: {title} · {tag}',
     le_title_overlay: 'Надпис: {name}',

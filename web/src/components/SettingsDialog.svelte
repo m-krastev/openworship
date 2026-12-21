@@ -185,6 +185,11 @@
               <input type="checkbox" bind:checked={draft.slide_transitions} />
               <span>{t('settings_fade')}</span>
             </label>
+            <label class="field-check">
+              <input type="checkbox" bind:checked={draft.balance_lines} />
+              <span>{t('settings_balance_lines')}</span>
+            </label>
+            <p class="dlg-hint" style="margin-top: 4px;">{t('settings_balance_lines_hint')}</p>
 
             <h4>{t('settings_projector')}</h4>
             <label class="field-check">

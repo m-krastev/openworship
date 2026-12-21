@@ -44,6 +44,7 @@
     {slideItems}
     overlays={ov?.active}
     {clockOffset}
+    balanceLines={settings?.balance_lines ?? false}
   />
 
   {#if nextPreload}

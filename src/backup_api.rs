@@ -287,6 +287,8 @@ async fn restore(
             tracing::warn!("Song index after restore: {e:#}");
         }
         state.pco.links.reload();
+        state.db.favourites.reload();
+        state.db.slide_notes.reload();
     }
     // Slide items go with the songs, the overlay library with the settings.
     if result.changed.iter().any(|p| matches!(p, Part::Songs | Part::Settings)) {

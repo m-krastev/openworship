@@ -35,6 +35,9 @@
   import BackupsDialog from '../components/BackupsDialog.svelte';
   import { backupApi, failureText } from '../lib/backups.js';
   import { mdiWrenchOutline } from '@mdi/js';
+  import { mdiStar, mdiStarOutline } from '@mdi/js';
+  import { favouriteSet, filterFavourites, loadFavouritesOnly, saveFavouritesOnly, toggledValue } from '../lib/favourites.js';
+  import { MAX_NOTE_CHARS, noteOf, noteScope, notesAt } from '../lib/slideNotes.js';
   import ThemeTransfer from '../components/ThemeTransfer.svelte';
   import PcoPanel from '../components/PcoPanel.svelte';
   import { mdiCalendarCheckOutline } from '@mdi/js';
@@ -92,6 +95,7 @@
   // Right-click context menu ({ x, y, kind: 'song'|'service'|'custom'|'theme', target })
   let ctxMenu = $state(null);
   let noteModal = $state(null); // { index, title, notes }
+  let slideNoteModal = $state(null); // { where, serviceIndex, idx, tag, title, note, had, scope } (team note on a slide)
   let printOpen = $state(false); // File → Print Service
 
   // Drag-and-drop state (songs, custom slides, bible hits, recent passages, service rows, themes)
@@ -115,7 +119,7 @@
   // removed from another console or the phone) is dropped, so the toolbar buttons that act on it
   // are disabled instead of failing.
   $effect(() => {
-    if (selectedSongId != null && !songs.some((s) => s.id === selectedSongId)) selectedSongId = null;
+    if (selectedSongId != null && !listSongs.some((s) => s.id === selectedSongId)) selectedSongId = null;
   });
   $effect(() => {
     if (selectedServiceIdx != null && selectedServiceIdx >= service.length) selectedServiceIdx = null;
@@ -308,6 +312,17 @@
 
   let songQuery = $state('');
   let songs = $state([]);
+  // Song favourites: stars from the snapshot, and the "Favourites" filter (lib/favourites.js).
+  let favouritesOnly = $state(loadFavouritesOnly());
+  let favSet = $derived(favouriteSet($snapshot?.favourite_songs));
+  let listSongs = $derived(filterFavourites(songs, favSet, favouritesOnly));
+  async function toggleFavourite(s) {
+    try {
+      await api.setFavourite(s.id, toggledValue(favSet, s.id));
+    } catch (e) {
+      alert(`${t('fav_failed')}: ${e.message}`);
+    }
+  }
 
   let bibles = $state([]);
   let selectedBible = $state('');
@@ -453,12 +468,16 @@
     const r = slideRefFor(item, idx);
     return !!r && slideItemKeys.has(slideRefKey(r));
   }
-  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (Preview songs) and
-      Edit layout. */
-  function slideMenu(e, item, idx, where, theme) {
+  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (Preview songs), Edit layout
+      and the team note. */
+  function slideMenu(e, item, idx, where, theme, serviceIndex = null) {
     if (!item || idx < 0) return;
-    openContextMenu(e, 'slide', { item, idx, where, theme });
+    openContextMenu(e, 'slide', { item, idx, where, theme, serviceIndex, sl: item.slides?.[idx] });
   }
+  // Team notes on slides (lib/slideNotes.js): shown here and on /stage, never on the projector.
+  let teamNotes = $derived($snapshot?.team_notes);
+  let previewNotes = $derived(notesAt(teamNotes, 'preview'));
+  let liveNotes = $derived(notesAt(teamNotes, 'live'));
   let filteredThemes = $derived.by(() => {
     // The default theme sits at the top of the Themes panel (OpenLP marks it "(default)").
     const q = themeQuery.trim().toLowerCase();
@@ -640,6 +659,7 @@
       quick_search: omniOpen,
       quick_edit: !!editModal,
       note: !!noteModal,
+      slide_note: !!slideNoteModal,
       qr: qrOpen,
       pco: pcoOpen,
       stage: stageModalOpen,
@@ -1241,11 +1261,30 @@
     const n = showItemThemes[row];
     return n ? (showThemeCache[n] ?? null) : null;
   }
-  /** Right-click on a Preview slide (list row or grid card): the slide menu (Quick Edit for
-      song verses, Edit layout). */
-  function previewSlideMenu(e, sl) {
+  /** Right-click on a Preview slide (list row or grid card): the slide menu. */
+  function previewSlideMenu(e, sl, idx) {
     if (!preview?.item) return;
-    slideMenu(e, preview.item, preview.item.slides.indexOf(sl), 'preview', previewTheme);
+    slideMenu(e, preview.item, idx ?? preview.item.slides.indexOf(sl), 'preview', previewTheme);
+  }
+  /** Right-click on a Live slide (list row or grid card): the slide menu. */
+  function liveSlideMenu(e, sl, idx) {
+    if (!live?.item) return;
+    slideMenu(e, live.item, idx ?? live.item.slides.indexOf(sl), 'live', liveTheme);
+  }
+  function openSlideNote({ where, item, sl, idx, serviceIndex = null }) {
+    if (!item) return;
+    const notes = where === 'preview' ? previewNotes : where === 'live' ? liveNotes : notesAt(teamNotes, where, serviceIndex);
+    slideNoteModal = { where, serviceIndex, idx, tag: sl?.tag || String(idx + 1), title: item.title, note: noteOf(notes, idx), had: !!noteOf(notes, idx), scope: noteScope(item, idx) };
+  }
+  async function saveSlideNote(note = slideNoteModal?.note ?? '') {
+    if (!slideNoteModal) return;
+    const m = slideNoteModal;
+    try {
+      await api.setSlideNote(m.where, m.idx, note, m.serviceIndex);
+      slideNoteModal = null;
+    } catch (e) {
+      alert(`${t('team_note_failed')}: ${e.message}`);
+    }
   }
 
   // Quick Edit
@@ -1706,8 +1745,9 @@
         {lang}
         live
         emptyText="← / →"
+        notes={liveNotes}
         onselect={(idx) => api.liveSelectSlide(idx)}
-        oncardmenu={(e, sl) => slideMenu(e, live.item, live.item.slides.indexOf(sl), 'live', liveTheme)}
+        oncardmenu={liveSlideMenu}
         marked={(idx) => slideHasLayout(live?.item, idx)}
         markHint={t('le_has_layout')}
       />
@@ -1719,12 +1759,12 @@
               class="slide-card live-slide-btn"
               class:selected={live.slide_index === idx}
               onclick={() => api.liveSelectSlide(idx)}
-              oncontextmenu={(e) => slideMenu(e, live.item, idx, 'live', liveTheme)}
+              oncontextmenu={(e) => liveSlideMenu(e, sl, idx)}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
               {#if slideHasLayout(live.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
-              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
+              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if liveNotes[idx]}<span class="team-note" title={t('team_note')}>{liveNotes[idx]}</span>{/if}</span>
             </button>
           {/each}
         {:else}
@@ -1939,27 +1979,40 @@
             bind:value={songQuery}
             oninput={onSongSearchInput}
             onkeydown={(e) => {
-              if (e.key === 'Enter' && songs.length > 0) {
+              if (e.key === 'Enter' && listSongs.length > 0) {
                 e.preventDefault();
-                const id = selectedSongId != null && songs.some((x) => x.id === selectedSongId) ? selectedSongId : songs[0].id;
+                const id = selectedSongId != null && listSongs.some((x) => x.id === selectedSongId) ? selectedSongId : listSongs[0].id;
                 selectedSongId = id;
                 openSong(id, e.shiftKey);
-              } else if (e.key === 'ArrowDown' && songs.length > 0) {
+              } else if (e.key === 'ArrowDown' && listSongs.length > 0) {
                 e.preventDefault();
-                const i = songs.findIndex((x) => x.id === selectedSongId);
-                selectedSongId = songs[Math.min(songs.length - 1, i + 1)].id;
-              } else if (e.key === 'ArrowUp' && songs.length > 0) {
+                const i = listSongs.findIndex((x) => x.id === selectedSongId);
+                selectedSongId = listSongs[Math.min(listSongs.length - 1, i + 1)].id;
+              } else if (e.key === 'ArrowUp' && listSongs.length > 0) {
                 e.preventDefault();
-                const i = songs.findIndex((x) => x.id === selectedSongId);
-                selectedSongId = songs[Math.max(0, i - 1)].id;
+                const i = listSongs.findIndex((x) => x.id === selectedSongId);
+                selectedSongId = listSongs[Math.max(0, i - 1)].id;
               }
             }}
           />
+          <button
+            class="icon-btn fav-filter"
+            class:active-ico={favouritesOnly}
+            aria-pressed={favouritesOnly}
+            title={t('fav_filter')}
+            onclick={() => { favouritesOnly = !favouritesOnly; saveFavouritesOnly(favouritesOnly); }}
+          >
+            <Icon path={favouritesOnly ? mdiStar : mdiStarOutline} size={16} />
+          </button>
         </div>
         <div class="list compact-list">
-          {#each songs as s (s.id)}
+          {#if favouritesOnly && listSongs.length === 0}
+            <div class="empty-hint">{songQuery.trim() ? t('fav_none_match') : t('fav_empty')}</div>
+          {/if}
+          {#each listSongs as s (s.id)}
             <button
               class="compact-row"
+              class:fav={favSet.has(s.id)}
               class:selected={selectedSongId === s.id}
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'song', id: s.id })}
@@ -1969,6 +2022,15 @@
               oncontextmenu={(e) => { selectedSongId = s.id; openContextMenu(e, 'song', s); }}
               title={s.authors ? `${s.title} (${s.authors})` : s.title}
             >
+              <!-- The star: a click stars / unstars the song (also in the context menu). Not a
+                   nested button (invalid inside the row's button); the row stays one control. -->
+              <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+              <span
+                class="fav-star"
+                title={favSet.has(s.id) ? t('fav_remove') : t('fav_add')}
+                onclick={(e) => { e.stopPropagation(); toggleFavourite(s); }}
+                ondblclick={(e) => e.stopPropagation()}
+              ><Icon path={favSet.has(s.id) ? mdiStar : mdiStarOutline} size={13} /></span>
               {#if songSearchMode === 'songbook' && s.songbooks}<span class="row-muted">{s.songbooks} · </span>{/if}{s.title}{#if s.authors}<span class="row-muted"> ({s.authors})</span>{/if}
             </button>
           {/each}
@@ -2268,6 +2330,7 @@
         oncardmenu={previewSlideMenu}
         marked={(idx) => slideHasLayout(preview?.item, idx)}
         markHint={t('le_has_layout')}
+        notes={previewNotes}
       />
       {:else}
       <div class="slides-grid">
@@ -2278,13 +2341,13 @@
               class:selected={preview.slide_index === idx}
               onclick={() => api.setPreviewSlide(idx)}
               ondblclick={() => api.setLive(preview.item, idx)}
-              oncontextmenu={(e) => previewSlideMenu(e, sl)}
+              oncontextmenu={(e) => previewSlideMenu(e, sl, idx)}
               title={t('slide_row_hint_layout')}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
               {#if slideHasLayout(preview.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
-              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
+              <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if previewNotes[idx]}<span class="team-note" title={t('team_note')}>{previewNotes[idx]}</span>{/if}</span>
             </button>
           {/each}
         {:else}
@@ -2359,6 +2422,7 @@
             showProps={false}
             imageBackground={settings?.image_background_color}
             slideItems={previewSlideItems}
+            balanceLines={settings?.balance_lines ?? false}
           />
         </div>
       </div>
@@ -2586,6 +2650,7 @@
             slideItems={liveSlideItems}
             overlays={ovSnap?.active}
             {clockOffset}
+            balanceLines={settings?.balance_lines ?? false}
           />
         </div>
       </div>
@@ -2673,6 +2738,7 @@
               flow
               strip
               hint={t('show_slide_hint')}
+              notes={liveNotes}
               onselect={(idx) => api.liveSelectSlide(idx)}
               oncardmenu={(e, sl) => slideMenu(e, live.item, live.item.slides.indexOf(sl), 'live', liveTheme)}
               marked={(idx) => slideHasLayout(live.item, idx)}
@@ -2716,8 +2782,9 @@
               strip
               hint={t('show_slide_hint')}
               emptyText="—"
+              notes={notesAt(teamNotes, 'service', row)}
               onselect={(idx) => showSelect(row, idx)}
-              oncardmenu={(e, sl) => slideMenu(e, item, item.slides.indexOf(sl), 'show', showThemeFor(row))}
+              oncardmenu={(e, sl, idx) => slideMenu(e, item, idx ?? item.slides.indexOf(sl), 'service', showThemeFor(row), row)}
               marked={(idx) => slideHasLayout(item, idx)}
               markHint={t('le_has_layout')}
             />
@@ -3156,6 +3223,7 @@
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, false); }}>{t('preview')}</button>
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, true); }}>{t('send_live')}</button>
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; addSongToService(s.id); }}>{t('add_to_service')}</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; toggleFavourite(s); }}>{favSet.has(ctxMenu.target.id) ? t('fav_remove') : t('fav_add')}</button>
       <div class="sep"></div>
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>{t('edit_song')}…</button>
       <button onclick={() => { ctxMenu = null; openSongEditor(null); }}>{t('new_song')}…</button>
@@ -3206,6 +3274,7 @@
         title={slideRefFor(tg.item, tg.idx) ? '' : t('le_slide_no_items')}
         onclick={() => { ctxMenu = null; layoutEditor = { mode: 'slide', item: tg.item, index: tg.idx, theme: tg.theme }; }}
       >{t('le_edit_layout')}</button>
+      <button onclick={() => { const target = ctxMenu.target; ctxMenu = null; openSlideNote(target); }}>{t('team_note_menu')}</button>
     {:else if ctxMenu.kind === 'theme'}
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</button>
@@ -3368,6 +3437,36 @@
       <div class="row-gap end">
         <button class="btn subtle" onclick={() => (noteModal = null)}>{t('cancel')}</button>
         <button class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Team note on a slide (shown here and on /stage, never on the projector) -->
+{#if slideNoteModal}
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+  <div class="modal-backdrop">
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <h3>{t('team_note_title')} — {slideNoteModal.title} · {slideNoteModal.tag}</h3>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        class="input"
+        type="text"
+        maxlength={MAX_NOTE_CHARS}
+        autofocus
+        placeholder={t('team_note_placeholder')}
+        bind:value={slideNoteModal.note}
+        onkeydown={(e) => {
+          // Handled here: the console's shortcuts (Escape = Show Desktop) must not see these keys.
+          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); saveSlideNote(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); slideNoteModal = null; }
+        }}
+      />
+      <p class="hint">{t(`team_note_scope_${slideNoteModal.scope || 'item'}`)}</p>
+      <div class="row-gap end">
+        <button class="btn subtle" onclick={() => (slideNoteModal = null)}>{t('cancel')}</button>
+        <button class="btn" disabled={!slideNoteModal.had} onclick={() => saveSlideNote('')}>{t('team_note_remove')}</button>
+        <button class="btn primary" onclick={() => saveSlideNote()}>{t('save')}</button>
       </div>
     </div>
   </div>
@@ -4302,6 +4401,33 @@
     color: #ffffff;
     font-weight: 600;
   }
+  /* Song favourites: a filled amber star; the outline shows on hover / selection only. */
+  .fav-star {
+    flex-shrink: 0;
+    display: inline-grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    margin-left: -3px;
+    color: var(--muted, #9aa3b2);
+    opacity: 0;
+    cursor: pointer;
+  }
+  .compact-row:hover .fav-star,
+  .compact-row.selected .fav-star {
+    opacity: 0.7;
+  }
+  .fav-star:hover {
+    opacity: 1 !important;
+    color: #fbbf24;
+  }
+  .compact-row.fav .fav-star {
+    opacity: 1;
+    color: #fbbf24;
+  }
+  .fav-filter {
+    flex-shrink: 0;
+  }
   .service-item-row.active-service:not(.selected) {
     background: rgba(239, 68, 68, 0.16);
   }
@@ -4396,6 +4522,22 @@
     font-size: 0.85rem;
     line-height: 1.35;
     color: var(--text);
+  }
+  /* Team note under a slide's text (operator / band only, never on the projector). */
+  .team-note {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 4px;
+    padding: 1px 6px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: normal;
+    color: #fcd34d;
+    background: rgba(251, 191, 36, 0.1);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    border-radius: 4px;
   }
 
   .service-row {

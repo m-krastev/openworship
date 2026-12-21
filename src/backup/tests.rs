@@ -472,3 +472,19 @@ fn overlays_and_slide_items_are_backed_up() {
     assert_eq!(classify(crate::overlays::OVERLAYS_FILE).unwrap(), Entry::Part(Part::Settings));
     assert_eq!(classify(crate::overlays::SLIDE_ITEMS_FILE).unwrap(), Entry::Part(Part::Songs));
 }
+
+#[test]
+fn openworship_song_sidecars_are_backed_up_with_the_songs() {
+    let e = env();
+    let sidecars = ["openworship_favourites.json", "openworship_slide_notes.json"];
+    for f in sidecars {
+        std::fs::write(e.data.join(f), r#"{"version": 1}"#).unwrap();
+        assert_eq!(restore::classify(f).unwrap(), restore::Entry::Part(Part::Songs), "{f}");
+    }
+    let svc = service(&e);
+    let name = written(svc.run("manual", true).unwrap());
+    let inside = entries(&e.folder.join(&name));
+    for f in sidecars {
+        assert!(inside.contains(&f.to_string()), "{f} missing from {inside:?}");
+    }
+}

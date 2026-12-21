@@ -59,7 +59,8 @@ pub fn export_to<W: Write + std::io::Seek>(
     // Pictures, presentations and their thumbnails (see osz_pictures).
     let mut picture_files: Vec<(String, crate::osz_pictures::ZipEntry)> = Vec::new();
     for item in items {
-        if let Some(v) = crate::osz_pictures::export_item(item, &mut picture_files) {
+        if let Some(mut v) = crate::osz_pictures::export_item(item, &mut picture_files) {
+            add_slide_notes(db, item, &mut v);
             service.push(json!({ "serviceitem": v }));
             continue;
         }
@@ -81,6 +82,7 @@ pub fn export_to<W: Write + std::io::Seek>(
                     }
                     v["header"]["background_audio"] = Value::Array(names);
                 }
+                add_slide_notes(db, item, &mut v);
                 service.push(json!({ "serviceitem": v }));
             }
             None => skipped.push(item.title.clone()),
@@ -109,6 +111,31 @@ pub fn export_to<W: Write + std::io::Seek>(
         }
     }
     Ok((zip.finish()?, skipped))
+}
+
+/// OpenWorship's team notes for the item's slides ("slide index" -> note), in a header key of
+/// its own: OpenLP reads the header keys it knows and ignores this one.
+fn add_slide_notes(db: &Database, item: &ServiceItem, v: &mut Value) {
+    let notes = db.slide_notes.item_notes(item);
+    if notes.is_empty() {
+        return;
+    }
+    if let Some(h) = v.get_mut("header").and_then(|h| h.as_object_mut()) {
+        let map: serde_json::Map<String, Value> = notes.into_iter().map(|(i, n)| (i.to_string(), Value::String(n))).collect();
+        h.insert(crate::db::slide_notes::OSZ_HEADER_KEY.into(), Value::Object(map));
+    }
+}
+
+/// The team notes a service item brought (`add_slide_notes`), by slide index.
+fn read_slide_notes(h: &Value) -> std::collections::BTreeMap<usize, String> {
+    h.get(crate::db::slide_notes::OSZ_HEADER_KEY)
+        .and_then(|v| v.as_object())
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| Some((k.parse::<usize>().ok()?, v.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i64]) -> serde_json::Map<String, Value> {
@@ -543,6 +570,12 @@ pub fn import<R: Read + std::io::Seek>(
         }
         item.notes = notes;
         item.auto_play = crate::osz_pictures::auto_play_from_header(h);
+        let slide_notes = read_slide_notes(h);
+        if !slide_notes.is_empty() {
+            if let Err(e) = db.slide_notes.import_item_notes(&item, &slide_notes) {
+                tracing::warn!("Team notes of {:?} not kept: {e:#}", item.title);
+            }
+        }
         out.items.push(item);
     }
     Ok(out)
