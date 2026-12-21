@@ -178,6 +178,7 @@ fn a_missing_chosen_folder_is_an_error_not_a_new_folder() {
     assert!(err.contains("not there"), "{err}");
     assert!(!gone.exists());
     assert!(svc.notice().is_some(), "an automatic backup that failed is shown in the console");
+    assert_eq!(svc.notice().unwrap().code, Some("folder_missing"));
     // And automatic tries wait a while (song saves don't each try again).
     assert!(svc.retry_after().is_some());
 }

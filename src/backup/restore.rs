@@ -179,7 +179,16 @@ pub struct Staged {
     pub files: Vec<StagedFile>,
     /// The restored openworship_settings.json, applied through the app state (not as a file).
     pub settings: Option<crate::model::AppSettings>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Warning>,
+}
+
+/// A part that could not be restored because the backup holding it is gone or different.
+#[derive(Debug, Clone, Serialize)]
+pub struct Warning {
+    pub part: Part,
+    pub holder: String,
+    /// "missing" or "different"
+    pub reason: &'static str,
 }
 
 impl Drop for Staged {
@@ -229,13 +238,13 @@ pub fn prepare(data_dir: &Path, folder: &Path, name: &str, groups: &[Group]) -> 
         }
         let hp = folder.join(&holder);
         if !hp.exists() {
-            staged.warnings.push(format!("{what}: not restored, they are in {holder}, which is no longer in the backup folder"));
+            staged.warnings.push(Warning { part, holder, reason: "missing" });
             continue;
         }
         let (mut hz, hm) = open(&hp)?;
         match hm.parts.get(&part) {
             Some(i) if i.stored_in.is_none() && i.fingerprint == fp => unpack(&mut hz, &[part], &dir, &mut staged)?,
-            _ => staged.warnings.push(format!("{what}: not restored, {holder} does not hold the same {what}")),
+            _ => staged.warnings.push(Warning { part, holder, reason: "different" }),
         }
     }
 

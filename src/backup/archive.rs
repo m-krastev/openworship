@@ -373,7 +373,7 @@ pub struct Plan<'a> {
 pub struct Written {
     pub name: String,
     pub size: u64,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)] // for callers that want to show what went in
     pub manifest: Manifest,
 }
 

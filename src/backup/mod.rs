@@ -14,7 +14,7 @@ pub mod archive;
 pub mod names;
 pub mod restore;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -100,6 +100,10 @@ pub struct LastResult {
     pub seconds: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// A known kind of failure the console can explain in the operator's language:
+    /// "folder_missing", "disk_full".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pruned: Vec<String>,
 }
@@ -216,10 +220,7 @@ impl BackupService {
             if is_default {
                 std::fs::create_dir_all(&folder).with_context(|| format!("{} could not be created", folder.display()))?;
             } else {
-                bail!(
-                    "The backup folder {} is not there (is the drive connected, or the sync program running?)",
-                    folder.display()
-                );
+                return Err(anyhow::Error::new(FolderMissing(folder)));
             }
         }
         Ok(folder)
@@ -262,6 +263,7 @@ impl BackupService {
             size: None,
             seconds: Some((started.elapsed().as_secs_f64() * 100.0).round() / 100.0),
             error: None,
+            code: None,
             pruned: Vec::new(),
         };
         match &result {
@@ -283,6 +285,7 @@ impl BackupService {
             }
             Err(e) => {
                 last.error = Some(format!("{e:#}"));
+                last.code = error_code(e);
                 tracing::warn!("Backup failed: {e:#}");
                 if !force {
                     st.retry_after = Some(now + chrono::Duration::minutes(RETRY_MINUTES));
@@ -358,8 +361,30 @@ pub struct RestoreResult {
     pub safety_backup: String,
     pub changed: Vec<Part>,
     pub errors: Vec<String>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<restore::Warning>,
     pub settings: Option<crate::model::AppSettings>,
+}
+
+/// The chosen backup folder is not there (MEGA not running, drive unplugged).
+#[derive(Debug)]
+pub struct FolderMissing(pub PathBuf);
+impl std::fmt::Display for FolderMissing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "The backup folder {} is not there (is the drive connected, or the sync program running?)", self.0.display())
+    }
+}
+impl std::error::Error for FolderMissing {}
+
+fn error_code(e: &anyhow::Error) -> Option<&'static str> {
+    if e.downcast_ref::<FolderMissing>().is_some() {
+        return Some("folder_missing");
+    }
+    let full = e.chain().filter_map(|c| c.downcast_ref::<std::io::Error>()).any(|io| {
+        io.kind() == std::io::ErrorKind::StorageFull
+            || matches!(io.raw_os_error(), Some(28) if cfg!(unix))
+            || matches!(io.raw_os_error(), Some(39 | 112) if cfg!(windows))
+    });
+    full.then_some("disk_full")
 }
 
 /// The newest readable backup's manifest (a damaged newest one is passed over).

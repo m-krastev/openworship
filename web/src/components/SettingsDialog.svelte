@@ -5,6 +5,7 @@
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import ObsSettings from './ObsSettings.svelte';
+  import BackupSettings from './BackupSettings.svelte';
 
   let {
     open = false,
@@ -16,7 +17,8 @@
     pcoStatus = null,
     lang = 'en',
     onClose = () => {},
-    onPcoUpdated = () => {}
+    onPcoUpdated = () => {},
+    onOpenBackups = () => {}
   } = $props();
 
   const t = (k) => tr(lang, k);
@@ -159,6 +161,7 @@
           <button class:active={activeTab === 'pco'} onclick={() => (activeTab = 'pco')}>Planning Center</button>
           <button class:active={activeTab === 'remote'} onclick={() => (activeTab = 'remote')}>{t('settings_tab_remote')}</button>
           <button class:active={activeTab === 'obs'} onclick={() => (activeTab = 'obs')}>{t('settings_tab_obs')}</button>
+          <button class:active={activeTab === 'backups'} onclick={() => (activeTab = 'backups')}>{t('settings_tab_backups')}</button>
         </nav>
 
         <div class="dlg-pane">
@@ -423,6 +426,8 @@
             <img src="/api/qr.svg" alt={t('qr_code')} class="qr-small" />
           {:else if activeTab === 'obs'}
             <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
+          {:else if activeTab === 'backups'}
+            <BackupSettings {lang} onManage={onOpenBackups} />
           {/if}
         </div>
       </div>
