@@ -89,6 +89,40 @@ async function insideBox(sel, containerSel = null) {
   );
 }
 
+/** Nothing in the toolbars of the panels on screen is cut off, nor a Show mask label. */
+async function clipped() {
+  return page.evaluate(() => {
+    const bad = [];
+    for (const tb of document.querySelectorAll('.deck-toolbar')) {
+      if (!tb.offsetParent) continue;
+      const box = tb.getBoundingClientRect();
+      const btns = [...tb.querySelectorAll('button, select')].filter((b) => b.offsetParent);
+      const last = btns[btns.length - 1];
+      const r = last?.getBoundingClientRect();
+      const panel = tb.closest('section, .panel')?.className.split(' ').filter((c) => !c.startsWith('svelte-')).join('.');
+      if (tb.scrollWidth > tb.clientWidth + 1 || (r && r.right > box.right + 1)) bad.push(`${panel}: ${tb.scrollWidth} > ${tb.clientWidth}`);
+    }
+    for (const sp of document.querySelectorAll('.mask-btn span')) if (sp.scrollWidth > sp.clientWidth + 1) bad.push(`mask label ${sp.textContent}`);
+    return bad;
+  });
+}
+async function setLanguage(lang) {
+  const cur = await api('/api/settings');
+  await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...cur, language: lang }) });
+  await page.waitForFunction((l) => document.documentElement.lang === l || document.querySelector('.menu-left .menu-trigger')?.textContent.trim() === (l === 'bg' ? 'Файл' : 'File'), lang, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(400);
+}
+const ovIds = ['o-test-1', 'o-test-2', 'o-test-3', 'o-test-4'];
+async function makeOverlays() {
+  for (const [i, id] of ovIds.entries()) {
+    await api(`/api/overlays/${id}`, { method: 'PUT', body: JSON.stringify({ id, name: `Test overlay ${i + 1}`, items: [], obs: false, hide_when_done: false }) });
+  }
+}
+async function removeOverlays() {
+  for (const id of ovIds) await fetch(`${BASE}/api/overlays/${id}`, { method: 'DELETE' }).catch(() => {});
+}
+const lang0 = (await api('/api/settings')).language;
+
 try {
   // ------------------------------------------------------------ Classic by default
   await page.goto(`${BASE}/control`);
@@ -284,6 +318,36 @@ try {
   await page.waitForSelector('.workspace');
   check('Show survives a reload', (await page.locator('.show-workspace').count()) === 1);
 
+  // ------------------------------------------------------------ 1280x800: nothing cut off (en and bg)
+  // Four overlays in the compact list under Next; a song live (with its jump bar); the drawer
+  // open with a song in its Preview, whose toolbar has the "Edit song" button.
+  await makeOverlays();
+  await page.waitForFunction(() => document.querySelectorAll('.show-side .ov-row').length >= 4, null, { timeout: 5000 }).catch(() => {});
+  await api(`/api/service/${songRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+  await api('/api/live/slide/2', { method: 'POST' });
+  await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="2"]`);
+  for (const lang of ['en', 'bg']) {
+    await setLanguage(lang);
+    const next = await page.evaluate(() => {
+      const c = document.querySelector('.show-next .sg-card')?.getBoundingClientRect();
+      const n = document.querySelector('.show-next').getBoundingClientRect();
+      const side = document.querySelector('.show-side').getBoundingClientRect();
+      if (!c) return null;
+      return { ok: c.height > 40 && c.top >= n.top - 1 && c.bottom <= n.bottom + 1 && c.bottom <= side.bottom + 1 && c.bottom <= innerHeight, card: [Math.round(c.top), Math.round(c.bottom)], next: [Math.round(n.top), Math.round(n.bottom)] };
+    });
+    check(`[${lang}] Show 1280x800: the Next card is whole with 4 overlays listed`, next?.ok, JSON.stringify(next));
+    check(`[${lang}] Show 1280x800: the overlays are listed under it`, (await page.locator('.show-side .ov-row').count()) >= 4);
+    await page.locator('.show-lib-btn').click();
+    await page.waitForSelector('.show-drawer .library-panel .compact-row');
+    await page.locator('.show-drawer .library-panel .compact-row').first().dblclick();
+    await page.waitForSelector('.show-drawer .deck-panel .deck-toolbar .text-btn');
+    await page.waitForTimeout(300);
+    const bad = await clipped();
+    check(`[${lang}] Show 1280x800 with the drawer: no toolbar or mask label cut off`, bad.length === 0, bad.join('; '));
+    await page.locator('.show-lib-btn').click();
+  }
+  await setLanguage(lang0 || 'en');
+
   // ------------------------------------------------------------ narrow screen: one row that scrolls
   await page.setViewportSize({ width: 700, height: 1000 });
   await page.waitForTimeout(300);
@@ -310,12 +374,36 @@ try {
   st = await waitState((s) => s.layers.slide.slide_index === firstIndexOfTag(s.layers.slide.item, ctarget), `Classic jump to ${ctarget}`);
   await page.waitForFunction((t) => document.querySelector('.live-panel .section-bar .section-btn.active')?.textContent.trim() === t, ctarget);
   check(`Classic: ${ctarget} jumps and lights`, true);
+
+  // ------------------------------------------------------------ Classic 1280x800: toolbars whole
+  await page.locator('.workspace .library-panel .compact-row').first().dblclick();
+  await page.waitForSelector('.workspace .deck-panel .deck-toolbar .text-btn');
+  for (const lang of ['en', 'bg']) {
+    await setLanguage(lang);
+    const bad = await clipped();
+    check(`[${lang}] Classic 1280x800: no toolbar cut off (Live's last mask button on screen)`, bad.length === 0, bad.join('; '));
+    check(`[${lang}] Classic 1280x800: Blank to black is inside the window`, await insideBox('.live-panel .deck-toolbar .icon-btn:last-child'));
+  }
+  await setLanguage(lang0 || 'en');
+
+  // ------------------------------------------------------------ Classic: Service and Themes hidden
+  {
+    const cur = await api('/api/settings');
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...cur, show_service: false, show_themes: false }) });
+    await page.waitForFunction(() => !document.querySelector('.workspace .service-panel'), null, { timeout: 5000 }).catch(() => {});
+    check('Classic: with Service and Themes hidden the overlays stay', await page.locator('.workspace .right-col .ov-panel').isVisible());
+    check('Classic: ... and their list is whole', (await page.locator('.workspace .right-col .ov-row').count()) >= 4);
+    const now = await api('/api/settings');
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...now, show_service: cur.show_service ?? true, show_themes: cur.show_themes ?? true }) });
+    await page.waitForSelector('.workspace .service-panel');
+  }
   await page.reload();
   await page.waitForSelector('.workspace .library-panel');
   check('Classic survives a reload', (await page.locator('.show-workspace').count()) === 0);
 } catch (e) {
   check('test run', false, e.message);
 } finally {
+  await removeOverlays();
   check('no page errors', pageErrors.length === 0, pageErrors.slice(0, 5).join(' | '));
   await browser.close();
 }
