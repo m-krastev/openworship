@@ -63,6 +63,9 @@
   // keyboard can't choose). /chords is chords by its address and saves nothing,
   // so opening it once does not change what /stage shows on this device.
   const MODE_KEY = 'ow.stage.mode';
+  // Whole-song view: scroll to the slide on screen (default), or leave the scrolling to the
+  // musician ('off'), per device.
+  const FOLLOW_KEY = 'ow.stage.follow';
 
   function loadJson(name, fallback) {
     try {
@@ -96,6 +99,12 @@
   // One that follows the console keeps the big current/next boxes.
   let viewChoice = $state(loadChoice(VIEW_KEY, ['slide', 'song']));
   let view = $derived(viewChoice ?? (mode === 'chords' ? 'song' : 'slide'));
+
+  let follow = $state(loadChoice(FOLLOW_KEY, ['off']) !== 'off');
+  function toggleFollow() {
+    follow = !follow;
+    saveChoice(FOLLOW_KEY, follow ? null : 'off');
+  }
 
   function setMode(m) {
     mode = m;
@@ -291,7 +300,7 @@
     const target = playing;
     void item?.id;
     void columns;
-    if (view !== 'song' || !showChords || !sheetEl) return;
+    if (!follow || view !== 'song' || !showChords || !sheetEl) return;
     const el = sheetEl.querySelector(`[data-i="${target}"]`);
     const col = el?.closest('.sheet-col');
     if (!el || !col) return;
@@ -306,6 +315,44 @@
     const delta = r.top < box.top ? toTop : Math.min(toTop, r.bottom - box.top - h * 0.9);
     col.scrollTo({ top: Math.max(0, col.scrollTop + delta), behavior: 'smooth' });
   });
+
+  /**
+   * Shrinks a box's text until it fits (attachment): from its CSS size down to 30% of it. A phone
+   * held sideways has room for three lines at the CSS size, a slide has four. Runs again when the
+   * slide, the mode or the key changes (the arguments) and when the box changes size.
+   */
+  function fitText(...deps) {
+    void deps;
+    return (node) => {
+      let raf = 0;
+      const fits = () => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1;
+      const run = () => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => {
+          node.style.fontSize = '';
+          if (!node.clientHeight || fits()) return;
+          const base = parseFloat(getComputedStyle(node).fontSize) || 16;
+          let lo = base * 0.3;
+          let hi = base;
+          for (let k = 0; k < 7; k++) {
+            const mid = (lo + hi) / 2;
+            node.style.fontSize = `${mid}px`;
+            if (fits()) lo = mid;
+            else hi = mid;
+          }
+          node.style.fontSize = `${lo}px`;
+        });
+      };
+      const ro = new ResizeObserver(run);
+      ro.observe(node.parentElement || node);
+      run();
+      document.fonts?.ready.then(run);
+      return () => {
+        cancelAnimationFrame(raf);
+        ro.disconnect();
+      };
+    };
+  }
 
   let clockStr = $derived(
     now.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -364,6 +411,9 @@
         <div class="view-switch" role="group" aria-label={t('chords_view')}>
           <button class="tool" class:active={view === 'slide'} aria-pressed={view === 'slide'} onclick={() => setView('slide')}>{t('chords_view_slide')}</button>
           <button class="tool" class:active={view === 'song'} aria-pressed={view === 'song'} onclick={() => setView('song')}>{t('chords_view_song')}</button>
+          {#if view === 'song'}
+            <button class="tool follow" class:active={follow} aria-pressed={follow} title={t('stage_follow_hint')} onclick={toggleFollow}>{t('stage_follow')}</button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -383,7 +433,7 @@
   {/if}
 
   {#snippet chordBlock(raw, cls)}
-    <div class="chord-lines {cls}">
+    <div class="chord-lines {cls}" {@attach cls === 'small' ? null : fitText(raw, steps, notation, cls)}>
       {#each chordLines(raw) as line}
         {#if line.segs.length === 0}
           <div class="chord-gap"></div>
@@ -457,7 +507,7 @@
           {#if showChords}
             {@render chordBlock(currentSlide.raw_text, '')}
           {:else}
-            <div class="current-text" style={allCaps ? 'text-transform: uppercase;' : ''}>{@html renderOpenLpTags(currentSlide.text)}</div>
+            <div class="current-text fit" style={allCaps ? 'text-transform: uppercase;' : ''} {@attach fitText(currentSlide.text, allCaps)}>{@html renderOpenLpTags(currentSlide.text)}</div>
           {/if}
           {#if currentNote}<div class="team-note">{currentNote}</div>{/if}
         {:else}
@@ -471,7 +521,7 @@
           {#if showChords}
             {@render chordBlock(nextSlide.raw_text, 'next')}
           {:else}
-            <div class="next-text" style={allCaps ? 'text-transform: uppercase;' : ''}>{stripOpenLpTags(nextSlide.text)}</div>
+            <div class="next-text fit" style={allCaps ? 'text-transform: uppercase;' : ''} {@attach fitText(nextSlide.text, allCaps)}>{stripOpenLpTags(nextSlide.text)}</div>
           {/if}
         {:else}
           <div class="empty">{t('stage_end_item')}</div>
@@ -663,8 +713,9 @@
     margin-top: 0.6vh;
     font-size: 1.1rem;
   }
+  /* Sized by width, or by height on a tall (portrait) screen; fitText shrinks what doesn't fit. */
   .current-text {
-    font-size: 3.6vw;
+    font-size: max(3.6vw, 3.4vh);
     font-weight: 700;
     line-height: 1.32;
     white-space: pre-wrap;
@@ -675,6 +726,15 @@
     display: flex;
     flex-direction: column;
     gap: 1.2vh;
+    /* The lyric size; chords are sized from it (em), so fitText scales both at once. */
+    font-size: max(2.9vw, 2.8vh);
+  }
+  /* Text that fitText shrinks to its box: it takes the room left under the label. */
+  .fit,
+  .chord-lines:not(.small) {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .chord-line {
@@ -690,7 +750,7 @@
 
   .chord {
     color: #fbbf24;
-    font-size: 1.9vw;
+    font-size: 0.66em;
     font-weight: 800;
     line-height: 1.1;
     /* two chords over a short syllable must not run together */
@@ -698,13 +758,13 @@
   }
 
   .lyric {
-    font-size: 2.9vw;
+    font-size: 1em;
     font-weight: 700;
     white-space: pre;
   }
 
   .next-text {
-    font-size: 2.2vw;
+    font-size: max(2.2vw, 2.2vh);
     font-weight: 600;
     line-height: 1.35;
     white-space: pre-wrap;
@@ -736,10 +796,10 @@
   }
 
   .tool {
-    min-width: 48px;
-    min-height: 48px;
-    padding: 0 14px;
-    border-radius: 10px;
+    min-width: 44px;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 9px;
     border: 1px solid #334155;
     background: #0f172a;
     color: #e2e8f0;
@@ -764,6 +824,9 @@
   /* "Auto" is on: what the console's switch shows now. */
   .tool.follows {
     border-color: #3b82f6;
+  }
+  .tool.follow {
+    margin-left: 6px;
   }
   .tool.reset {
     font-size: 0.95rem;
@@ -799,17 +862,19 @@
   .chord-lines.small {
     gap: 0.6vh;
   }
-  .chord-lines.small .chord {
-    font-size: clamp(15px, 1.35vw, 34px);
-  }
-  .chord-lines.small .lyric {
+  .chord-lines.small {
     font-size: clamp(18px, 1.85vw, 44px);
   }
+  .chord-lines.small .chord {
+    font-size: 0.73em;
+  }
+  .chord-lines.next {
+    font-size: max(2vw, 2vh);
+  }
   .chord-lines.next .chord {
-    font-size: 1.4vw;
+    font-size: 0.7em;
   }
   .chord-lines.next .lyric {
-    font-size: 2vw;
     color: #94a3b8;
   }
 
@@ -921,16 +986,77 @@
     .timer-val {
       font-size: 1.6rem;
     }
+    .title-area {
+      font-size: 1.2rem;
+      gap: 8px;
+    }
     .chord-tools {
-      order: 3;
-      width: 100%;
-      justify-content: space-between;
+      gap: 10px;
+    }
+    .chord-lines.small {
+      font-size: 21px;
     }
     .chord-lines.small .chord {
-      font-size: 17px;
+      font-size: 0.81em;
     }
-    .chord-lines.small .lyric {
-      font-size: 21px;
+  }
+
+  /* A phone held sideways (or any short screen): one slim header row, more room for the text. */
+  @media (max-height: 560px) {
+    .stage-root {
+      padding: 1.2vh 2vw;
+      gap: 1.2vh;
+    }
+    .stage-header {
+      padding-bottom: 0.8vh;
+      gap: 0.8vh 14px;
+    }
+    .title-area {
+      font-size: 1.1rem;
+    }
+    .pill,
+    .counter {
+      font-size: 0.85rem;
+    }
+    .clock {
+      font-size: 1.5rem;
+    }
+    .timer {
+      padding: 2px 10px;
+    }
+    .timer-val {
+      font-size: 1.3rem;
+    }
+    .tool {
+      min-height: 36px;
+      min-width: 38px;
+      padding: 0 10px;
+      font-size: 0.95rem;
+    }
+    .view-switch .tool {
+      font-size: 0.9rem;
+    }
+    .key-name {
+      font-size: 1.4rem;
+    }
+    .key {
+      min-width: 64px;
+    }
+    .current-box,
+    .next-box {
+      padding: 1.4vh 2vw;
+      border-radius: 10px;
+    }
+    .box-label {
+      font-size: 0.72rem;
+      margin-bottom: 0.6vh;
+    }
+    .stage-body {
+      gap: 1.2vh;
+    }
+    .stage-message {
+      font-size: 1.2rem;
+      padding: 6px 14px;
     }
   }
 </style>

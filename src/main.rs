@@ -215,7 +215,6 @@ async fn run(args: Args) -> anyhow::Result<()> {
     println!("  Phone   : {base}/remote");
     println!("  Display : {base}/display");
     println!("  Stage   : {base}/stage");
-    println!("  Chords  : {base}/chords");
     println!("  OBS     : {base}/obs");
     println!("  ----------------------------------------");
     println!();
