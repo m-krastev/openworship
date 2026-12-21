@@ -387,7 +387,7 @@ pub fn openlp_lyrics_readable(xml: &str) -> bool {
                     verses += 1;
                 }
             }
-            Ok(Event::End(e)) => {
+            Ok(Event::End(_)) => {
                 if depth == 0 {
                     return false;
                 }

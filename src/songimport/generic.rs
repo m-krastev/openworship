@@ -6,8 +6,6 @@
 //! start with "Words:", "Музика:" and the like, and section labels such as "Припев", "Chorus" or
 //! "Куплет 2" set the verse type (a label on its own repeats that section).
 
-use std::io::Read;
-
 use super::builder::normalize_str;
 use super::xmltree::{self, Element, Node};
 use super::{ImportedSong, SongBuilder, err, text};
@@ -130,17 +128,19 @@ fn song_from_text(page: &str) -> Option<ImportedSong> {
 }
 
 fn zip_entry(bytes: &[u8], name: &str) -> Result<String, String> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| err("bad_document", e))?;
-    let mut f = zip.by_name(name).map_err(|e| err("bad_document", e))?;
-    let mut s = String::new();
-    f.read_to_string(&mut s).map_err(|e| err("bad_document", e))?;
-    Ok(s)
+    let data = super::read_zip_part(bytes, name, super::MAX_UNPACKED_TEXT, "bad_document", false)?;
+    String::from_utf8(data).map_err(|e| err("bad_document", e))
 }
+
+/// `<text:s text:c="n"/>`: n spaces. Real documents use a handful; a crafted
+/// `text:c="9999999999"` must not allocate gigabytes.
+const MAX_ODT_SPACES: usize = 100;
+
 
 /// Text of a .docx: one line per paragraph, `\f` for page breaks.
 pub fn docx_text(bytes: &[u8]) -> Result<String, String> {
     let xml = zip_entry(bytes, "word/document.xml")?;
-    let root = xmltree::parse(&xml, false).map_err(|e| err("bad_document", e))?;
+    let root = xmltree::parse(&xml, false).map_err(super::xml_error("bad_document"))?;
     let mut out = String::new();
     fn walk(e: &Element, out: &mut String) {
         for n in &e.children {
@@ -181,7 +181,7 @@ pub fn docx_text(bytes: &[u8]) -> Result<String, String> {
 /// starts a new page.
 pub fn odt_text(bytes: &[u8]) -> Result<String, String> {
     let xml = zip_entry(bytes, "content.xml")?;
-    let root = xmltree::parse(&xml, false).map_err(|e| err("bad_document", e))?;
+    let root = xmltree::parse(&xml, false).map_err(super::xml_error("bad_document"))?;
     let mut page_styles: Vec<String> = Vec::new();
     if let Some(styles) = root.child("automatic-styles") {
         for st in styles.children_named("style") {
@@ -196,7 +196,7 @@ pub fn odt_text(bytes: &[u8]) -> Result<String, String> {
             match n {
                 Node::Text(t) => out.push_str(t),
                 Node::Element(c) => match c.name.as_str() {
-                    "s" => out.push_str(&" ".repeat(c.attr("c").and_then(|v| v.parse().ok()).unwrap_or(1))),
+                    "s" => out.push_str(&" ".repeat(c.attr("c").and_then(|v| v.parse().ok()).unwrap_or(1).min(MAX_ODT_SPACES))),
                     "tab" => out.push('\t'),
                     "line-break" => out.push('\n'),
                     "note" | "annotation" => {}
@@ -292,5 +292,46 @@ mod tests {
         // normalize_str collapses the double space, as OpenLP does.
         assert_eq!(songs[0].verses[0].text, "Ред едно\nред две");
         assert_eq!(songs[1].verses[0].text, "а\nб");
+    }
+
+    fn zipped(name: &str, data: &[u8]) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, data).unwrap();
+            z.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn refuses_zip_bombs_and_huge_space_runs() {
+        // A small .docx whose text unpacks to more than the limit.
+        let mut doc = String::from(r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>"#);
+        doc.push_str(&"а".repeat((crate::songimport::MAX_UNPACKED_TEXT / 2) as usize + 10));
+        doc.push_str("</w:t></w:r></w:p></w:body></w:document>");
+        let bomb = zipped("word/document.xml", doc.as_bytes());
+        assert!(bomb.len() < 1 << 20, "compresses well: {}", bomb.len());
+        let e = parse("bomb.docx", &bomb, "cp1251").unwrap_err();
+        assert!(e.starts_with("err:too_large"), "{e}");
+        // The zip's own size field can lie: the reader stops at the limit anyway.
+        let mut lying = bomb.clone();
+        let small = 1000u32.to_le_bytes();
+        for sig in [[0x50u8, 0x4b, 0x03, 0x04], [0x50, 0x4b, 0x01, 0x02]] {
+            let at = lying.windows(4).position(|w| w == sig).unwrap();
+            let off = if sig[2] == 3 { 22 } else { 24 };
+            lying[at + off..at + off + 4].copy_from_slice(&small);
+        }
+        let e = parse("lying.docx", &lying, "cp1251").unwrap_err();
+        assert!(e.starts_with("err:too_large") || e.starts_with("err:bad_document"), "{e}");
+        // <text:s text:c="9999999999"/> gives at most MAX_ODT_SPACES spaces.
+        let odt = r#"<office:document-content xmlns:office="o" xmlns:text="t"><office:body><office:text><text:p>Заглавие</text:p><text:p/><text:p>ред<text:s text:c="9999999999"/>ред</text:p></office:text></office:body></office:document-content>"#;
+        let t = odt_text(&zipped("content.xml", odt.as_bytes())).unwrap();
+        assert!(t.len() < 200, "{}", t.len());
+        // Nested too deep: a clear error, not a stack overflow.
+        let deep = format!("<w:document xmlns:w=\"w\"><w:body>{}{}</w:body></w:document>", "<w:p>".repeat(100_000), "</w:p>".repeat(100_000));
+        let e = parse("deep.docx", &zipped("word/document.xml", deep.as_bytes()), "cp1251").unwrap_err();
+        assert!(e.starts_with("err:too_large"), "{e}");
     }
 }

@@ -215,6 +215,16 @@ fn read_one(format: Format, path: &Path, codepage: &str) -> FileResult {
         }
         return res;
     }
+    let is_archive = format == Format::EasyWorshipService
+        || (format == Format::Generic
+            && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("docx") || e.eq_ignore_ascii_case("odt")));
+    let max = if is_archive { MAX_ARCHIVE_FILE } else { MAX_TEXT_FILE };
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() > max {
+            res.errors.push(err("too_large", format!("> {}", mb(max))));
+            return res;
+        }
+    }
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
@@ -242,6 +252,59 @@ fn read_one(format: Format, path: &Path, codepage: &str) -> FileResult {
         Err(e) => res.errors.push(e),
     }
     res
+}
+
+/// Limits for files from outside: a crafted or broken file must give a clear error, not use up
+/// the memory of a 4 GB computer (or crash the server for everyone).
+/// A song file read whole (text, XML, ProPresenter).
+pub const MAX_TEXT_FILE: u64 = 32 << 20;
+/// A .docx / .odt / .ewsx file (it may also hold pictures, which aren't read).
+pub const MAX_ARCHIVE_FILE: u64 = 256 << 20;
+/// The one part read from inside a .docx / .odt (the document text) once unpacked.
+pub const MAX_UNPACKED_TEXT: u64 = 32 << 20;
+/// An .ewsx schedule's main.db once unpacked.
+pub const MAX_UNPACKED_DB: u64 = 128 << 20;
+
+fn mb(n: u64) -> String {
+    format!("{} MB", n >> 20)
+}
+
+/// One part of a zip file (.docx, .odt, .ewsx), unpacked up to `limit` bytes. `ignore_crc`
+/// reads on past a checksum error once the whole part is in (EasyWorship writes .ewsx files
+/// with a wrong CRC for main.db; OpenLP doesn't check it either).
+pub(crate) fn read_zip_part(bytes: &[u8], name: &str, limit: u64, err_key: &str, ignore_crc: bool) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| err(err_key, e))?;
+    let f = zip.by_name(name).map_err(|e| err(err_key, e))?;
+    // The size in the zip's directory is only a claim: check it, then never read past the limit.
+    let size = f.size();
+    if size > limit {
+        return Err(err("too_large", format!("{name} > {}", mb(limit))));
+    }
+    let mut out = Vec::with_capacity(size as usize);
+    let mut part = f.take(limit + 1);
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        match part.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) if ignore_crc && out.len() as u64 >= size => {
+                tracing::debug!("{name}: ignoring zip error after full read: {e}");
+                break;
+            }
+            Err(e) => return Err(err(err_key, e)),
+        }
+    }
+    if out.len() as u64 > limit {
+        return Err(err("too_large", format!("{name} > {}", mb(limit))));
+    }
+    Ok(out)
+}
+
+/// For `map_err` on `xmltree::parse`: its own limit errors (`err:too_large`) pass through,
+/// anything else becomes `err:<key>: <detail>`.
+pub(crate) fn xml_error(key: &'static str) -> impl Fn(String) -> String {
+    move |e| if e.starts_with("err:") { e } else { err(key, e) }
 }
 
 /// Error messages the console translates: "err:<key>" optionally followed by ": <detail>".

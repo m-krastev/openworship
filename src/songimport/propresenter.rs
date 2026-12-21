@@ -42,7 +42,7 @@ fn group_type(name: &str) -> &'static str {
 }
 
 pub fn parse(file_name: &str, xml: &str, codepage: &str) -> Result<Vec<ImportedSong>, String> {
-    let root = xmltree::parse(xml, true).map_err(|e| err("xml_syntax", e))?;
+    let root = xmltree::parse(xml, true).map_err(super::xml_error("xml_syntax"))?;
     let version: u32 = root
         .attr("versionNumber")
         .and_then(|v| v.trim().parse().ok())
