@@ -1,11 +1,12 @@
 <script>
   // Positioned items (text, countdown, clock, picture, ticker) on SlideCanvas's 1920x1080
   // stage: an overlay's items, or a slide's. Kept light for the projector laptop: plain boxes,
-  // no shadows or filters, one timer a second only while a countdown or clock is shown, and
-  // pictures fetched from the server already scaled to the size they are drawn at.
-  import { onDestroy } from 'svelte';
+  // no shadows or filters, one timer that wakes only when a countdown's or clock's text
+  // changes (and not at all once every countdown is at zero), and pictures fetched from the
+  // server already scaled to the size they are drawn at.
+  import { onDestroy, untrack } from 'svelte';
   import { pictureUrl } from '../lib/api.js';
-  import { clockText, countdownText, imageWidthFor, itemBoxStyle, needsTick, overlayShown } from '../lib/layoutItems.js';
+  import { clockText, countdownText, imageWidthFor, itemBoxStyle, nextChangeMs, overlayShown } from '../lib/layoutItems.js';
   import TickerItem from './TickerItem.svelte';
 
   let {
@@ -21,27 +22,46 @@
     z = 3
   } = $props();
 
-  const serverNow = () => Date.now() + (offset || 0);
+  // The offset moves a little with every state snapshot; it is read when a tick runs, and
+  // never restarts the timer.
+  const serverNow = () => Date.now() + (untrack(() => offset) || 0);
   let now = $state(serverNow());
   // No start given (Preview, the editor): a duration shows in full and doesn't run down.
   let start = $derived(since || now);
 
-  // One tick a second, on the second, only while something on screen changes with time.
-  let ticking = $derived(needsTick(items));
+  // What the timer depends on. A snapshot brings new item objects every time; only a change
+  // to a countdown or clock (or to when the items were shown) reschedules.
+  let timing = $derived.by(() => {
+    let key = `${since ?? ''}`;
+    for (const it of items || []) {
+      if (it?.type === 'countdown') {
+        const c = it.countdown || {};
+        key += `|c:${c.mode}:${c.time}:${c.duration}`;
+      } else if (it?.type === 'clock') {
+        key += `|k:${it.clock?.seconds ? 1 : 0}`;
+      }
+    }
+    return key;
+  });
+
+  // One timer for the whole layer, woken at the next moment some text changes.
   let timer = null;
-  function schedule() {
+  function tickNow() {
     clearTimeout(timer);
+    timer = null;
     const t = serverNow();
     now = t;
-    timer = setTimeout(schedule, 1000 - (t % 1000) + 5);
+    const next = nextChangeMs(items, since || t, t, since != null);
+    // At most a minute ahead, so a clock change or a laptop waking from sleep is caught.
+    if (next != null) timer = setTimeout(tickNow, Math.min(60000, next - t) + 5);
   }
   $effect(() => {
-    if (!ticking) {
+    void timing;
+    untrack(tickNow);
+    return () => {
       clearTimeout(timer);
-      return;
-    }
-    schedule();
-    return () => clearTimeout(timer);
+      timer = null;
+    };
   });
   onDestroy(() => clearTimeout(timer));
 
