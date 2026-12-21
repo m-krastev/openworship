@@ -47,5 +47,6 @@ export {
   mdiFolderPlusOutline,
   mdiImageOffOutline,
   mdiImagePlusOutline,
-  mdiRepeatOnce
+  mdiRepeatOnce,
+  mdiViewDashboardEditOutline
 } from '@mdi/js';
