@@ -44,7 +44,9 @@ pub fn parse_color(s: &str) -> Option<Rgba> {
                 let d = |i| h(i, 1).map(|v| v * 17);
                 Some(Rgba { r: d(0)?, g: d(1)?, b: d(2)?, a: if hex.len() == 4 { d(3)? } else { 255 } })
             }
-            6 | 8 => Some(Rgba { r: h(0, 2)?, g: h(2, 2)?, b: h(4, 2)?, a: if hex.len() == 8 { h(6, 2)? } else { 255 } }),
+            6 | 8 => {
+                Some(Rgba { r: h(0, 2)?, g: h(2, 2)?, b: h(4, 2)?, a: if hex.len() == 8 { h(6, 2)? } else { 255 } })
+            }
             _ => None,
         };
     }
@@ -62,7 +64,11 @@ pub fn parse_color(s: &str) -> Option<Rgba> {
         };
         let a = match parts.get(3) {
             Some(p) => {
-                let v = if let Some(pct) = p.strip_suffix('%') { pct.parse::<f32>().ok()? / 100.0 } else { p.parse().ok()? };
+                let v = if let Some(pct) = p.strip_suffix('%') {
+                    pct.parse::<f32>().ok()? / 100.0
+                } else {
+                    p.parse().ok()?
+                };
                 (v * 255.0f32).round().clamp(0.0, 255.0) as u8
             }
             None => 255,
@@ -156,7 +162,13 @@ fn style_from_html(html: &str) -> SpanStyle {
         }
     }
     let has_el = |name: &str| h.contains(&format!("<{name}>")) || h.contains(&format!("<{name} "));
-    if has_el("strong") || has_el("b") || h.contains("font-weight: bold") || h.contains("font-weight:bold") || h.contains("font-weight: 700") || h.contains("font-weight:700") {
+    if has_el("strong")
+        || has_el("b")
+        || h.contains("font-weight: bold")
+        || h.contains("font-weight:bold")
+        || h.contains("font-weight: 700")
+        || h.contains("font-weight:700")
+    {
         st.bold = Some(true);
     }
     if has_el("em") || has_el("i") || h.contains("italic") {
@@ -214,7 +226,10 @@ fn tag_table(custom: &[FormatTag]) -> Vec<(String, TagKind)> {
     for t in custom {
         if !t.start_tag.is_empty() && seen.insert(t.start_tag.clone()) {
             let paragraph = t.start_html.to_ascii_lowercase().contains("<p");
-            v.push((t.start_tag.clone(), TagKind::Start { end: t.end_tag.clone(), style: style_from_html(&t.start_html), paragraph }));
+            v.push((
+                t.start_tag.clone(),
+                TagKind::Start { end: t.end_tag.clone(), style: style_from_html(&t.start_html), paragraph },
+            ));
         }
         if !t.end_tag.is_empty() && seen.insert(t.end_tag.clone()) {
             let paragraph = t.start_html.to_ascii_lowercase().contains("<p");
@@ -224,7 +239,7 @@ fn tag_table(custom: &[FormatTag]) -> Vec<(String, TagKind)> {
     if seen.insert("{br}".into()) {
         v.push(("{br}".into(), TagKind::Break));
     }
-    v.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    v.sort_by_key(|t| std::cmp::Reverse(t.0.len()));
     v
 }
 
@@ -860,8 +875,8 @@ pub fn box_blur(m: &mut [u8], w: usize, h: usize, r: usize) {
         for i in 0..n {
             line[i] = m[get(i)];
         }
-        for i in 0..r.min(n) {
-            sum += line[i] as u32;
+        for &v in line.iter().take(r.min(n)) {
+            sum += v as u32;
         }
         for i in 0..n {
             if i + r < n {

@@ -3,13 +3,15 @@
 //! scaled to the screen and letterboxed in black like the browser display.
 
 use crate::scene::{Mask, Scene, Theme};
-use crate::text::{parse_color, parse_tagged, HAlign, Rect, Rgba, Shadow, Span, SpanStyle, TextPainter, TextStyle, VAlign};
+use crate::text::{
+    parse_color, parse_tagged, HAlign, Rect, Rgba, Shadow, Span, SpanStyle, TextPainter, TextStyle, VAlign,
+};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tiny_skia::{
-    FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient,
-    SpreadMode, Transform,
+    FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, PixmapPaint, Point, RadialGradient, SpreadMode,
+    Transform,
 };
 
 /// A finished frame in the window's pixel format (0x00RRGGBB).
@@ -29,7 +31,10 @@ impl Http {
     pub fn new(port: u16) -> Http {
         Http {
             base: format!("http://127.0.0.1:{port}"),
-            agent: ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(20)).build(),
+            agent: ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(3))
+                .timeout(Duration::from_secs(20))
+                .build(),
         }
     }
 
@@ -111,7 +116,8 @@ fn load_scaled(http: &Http, path: &str, bw: u32, bh: u32, fit: Fit) -> Result<Pi
         .into_decoder()
         .map_err(|e| e.to_string())?;
     // Photos taken sideways are shown upright, as browsers do.
-    let orientation = image::ImageDecoder::orientation(&mut decoder).unwrap_or(image::metadata::Orientation::NoTransforms);
+    let orientation =
+        image::ImageDecoder::orientation(&mut decoder).unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
     img.apply_orientation(orientation);
     let (iw, ih) = (img.width().max(1) as f32, img.height().max(1) as f32);
@@ -132,7 +138,8 @@ fn load_scaled(http: &Http, path: &str, bw: u32, bh: u32, fit: Fit) -> Result<Pi
             }
         }
     }
-    Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(dw, dh).ok_or("empty picture")?).ok_or_else(|| "bad picture".into())
+    Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(dw, dh).ok_or("empty picture")?)
+        .ok_or_else(|| "bad picture".into())
 }
 
 pub struct Renderer {
@@ -233,7 +240,8 @@ impl Renderer {
             let slide = slide.unwrap();
             if let Some(image) = &slide.image {
                 let px_w = (1920.0 * s).ceil() as u32;
-                let path = format!("/api/pictures/file?w={}&path={}", bucket(px_w, &[960, 1280, 1920]), url_encode(image));
+                let path =
+                    format!("/api/pictures/file?w={}&path={}", bucket(px_w, &[960, 1280, 1920]), url_encode(image));
                 if let Some(img) = self.images.get(&self.http, &path, sw, sh, Fit::Contain) {
                     draw_centered(pix, &img, 0, 0, sw, sh);
                 }
@@ -257,9 +265,24 @@ impl Renderer {
                     }
                 } else {
                     let text = if p.logo_text.is_empty() { "OpenWorship" } else { &p.logo_text };
-                    let style = self.ui_style(28.0 * PT * s, Rgba::WHITE.with_alpha(0.8), HAlign::Right, Some(800), s, 3.0, 12.0, 0.85);
+                    let style = self.ui_style(
+                        28.0 * PT * s,
+                        Rgba::WHITE.with_alpha(0.8),
+                        HAlign::Right,
+                        Some(800),
+                        s,
+                        3.0,
+                        12.0,
+                        0.85,
+                    );
                     let spans = plain(text);
-                    self.text.draw(pix, Rect { x: 0.0, y: 36.0 * s, w: (1920.0 - 54.0) * s, h: 120.0 * s }, &[&spans], 0.0, &style);
+                    self.text.draw(
+                        pix,
+                        Rect { x: 0.0, y: 36.0 * s, w: (1920.0 - 54.0) * s, h: 120.0 * s },
+                        &[&spans],
+                        0.0,
+                        &style,
+                    );
                 }
             }
             if let Some(cd) = countdown_text(p.countdown_target.as_deref(), now) {
@@ -317,7 +340,14 @@ impl Renderer {
                 let shader = if t.background_direction == "circular" {
                     // radial-gradient(circle, ...): farthest corner from the centre.
                     let c = Point::from_xy(w / 2.0, h / 2.0);
-                    RadialGradient::new(c, c, (w * w + h * h).sqrt() / 2.0, stops, SpreadMode::Pad, Transform::identity())
+                    RadialGradient::new(
+                        c,
+                        c,
+                        (w * w + h * h).sqrt() / 2.0,
+                        stops,
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    )
                 } else {
                     let deg: f32 = match t.background_direction.as_str() {
                         "horizontal" => 90.0,
@@ -383,7 +413,8 @@ impl Renderer {
                         2 => VAlign::Bottom,
                         _ => VAlign::Middle,
                     },
-                    outline: (outline_pt > 0.0).then(|| (color_or(&t.font_main_outline_color, Rgba::BLACK), outline_pt * PT * s)),
+                    outline: (outline_pt > 0.0)
+                        .then(|| (color_or(&t.font_main_outline_color, Rgba::BLACK), outline_pt * PT * s)),
                     shadows,
                     pad_bottom: 0.0,
                     weight: None,
@@ -405,8 +436,20 @@ impl Renderer {
                     outline: None,
                     // 0 4px 18px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.95)
                     shadows: vec![
-                        Shadow { color: Rgba::BLACK.with_alpha(0.9), dx: 0.0, dy: 4.0 * s, spread: 0.0, blur: 18.0 * s },
-                        Shadow { color: Rgba::BLACK.with_alpha(0.95), dx: 0.0, dy: 2.0 * s, spread: 0.0, blur: 4.0 * s },
+                        Shadow {
+                            color: Rgba::BLACK.with_alpha(0.9),
+                            dx: 0.0,
+                            dy: 4.0 * s,
+                            spread: 0.0,
+                            blur: 18.0 * s,
+                        },
+                        Shadow {
+                            color: Rgba::BLACK.with_alpha(0.95),
+                            dx: 0.0,
+                            dy: 2.0 * s,
+                            spread: 0.0,
+                            blur: 4.0 * s,
+                        },
                     ],
                     pad_bottom: 0.0,
                     weight: None,
@@ -449,7 +492,7 @@ impl Renderer {
                         shadows: Vec::new(),
                         pad_bottom: 0.0,
                         weight: None,
-                    balance: false,
+                        balance: false,
                     },
                 )
             }
@@ -498,7 +541,7 @@ impl Renderer {
                         shadows,
                         pad_bottom: if valign == VAlign::Bottom { t.font_main_size / 8.0 * s } else { 0.0 },
                         weight: None,
-                    balance: false,
+                        balance: false,
                     },
                 )
             }
@@ -508,7 +551,17 @@ impl Renderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ui_style(&self, size: f32, color: Rgba, align: HAlign, weight: Option<u16>, s: f32, dy: f32, blur: f32, alpha: f32) -> TextStyle {
+    fn ui_style(
+        &self,
+        size: f32,
+        color: Rgba,
+        align: HAlign,
+        weight: Option<u16>,
+        s: f32,
+        dy: f32,
+        blur: f32,
+        alpha: f32,
+    ) -> TextStyle {
         TextStyle {
             family: self.ui_family.clone(),
             size,
@@ -533,7 +586,8 @@ impl Renderer {
 
     fn countdown(&mut self, pix: &mut Pixmap, label: &str, time: &str, s: f32) {
         let label = if label.is_empty() { "Starting in" } else { label };
-        let mut ls = self.ui_style(40.0 * PT * s, Rgba::WHITE.with_alpha(0.9), HAlign::Center, Some(600), s, 4.0, 16.0, 0.85);
+        let mut ls =
+            self.ui_style(40.0 * PT * s, Rgba::WHITE.with_alpha(0.9), HAlign::Center, Some(600), s, 4.0, 16.0, 0.85);
         ls.letter_spacing = 0.14 * ls.size;
         let ts = self.ui_style(160.0 * PT * s, Rgba::WHITE, HAlign::Center, Some(800), s, 8.0, 36.0, 0.9);
         let label_spans = vec![Span { text: label.to_uppercase(), style: SpanStyle::default() }];
@@ -608,8 +662,7 @@ fn fill_rect(pix: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, c: Rgba) {
 
 fn fill_shader(pix: &mut Pixmap, shader: tiny_skia::Shader) {
     let (w, h) = (pix.width() as f32, pix.height() as f32);
-    let mut paint = Paint::default();
-    paint.shader = shader;
+    let paint = Paint { shader, ..Paint::default() };
     if let Some(r) = tiny_skia::Rect::from_xywh(0.0, 0.0, w, h) {
         let path = PathBuilder::from_rect(r);
         pix.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);

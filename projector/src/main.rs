@@ -112,7 +112,13 @@ enum RenderMsg {
 
 /// The drawing thread: the newest scene at the window's size, again each second while a
 /// countdown runs. Nothing else wakes it.
-fn render_thread(port: u16, font_dirs: Vec<std::path::PathBuf>, verbose: bool, rx: mpsc::Receiver<RenderMsg>, proxy: EventLoopProxy<UserEvent>) {
+fn render_thread(
+    port: u16,
+    font_dirs: Vec<std::path::PathBuf>,
+    verbose: bool,
+    rx: mpsc::Receiver<RenderMsg>,
+    proxy: EventLoopProxy<UserEvent>,
+) {
     let mut renderer = render::Renderer::new(port, &font_dirs);
     let mut scene: Option<Scene> = None;
     let mut shown: Option<Scene> = None;
@@ -120,7 +126,8 @@ fn render_thread(port: u16, font_dirs: Vec<std::path::PathBuf>, verbose: bool, r
     let mut drawn_size = None;
     let mut countdown_shown: Option<String> = None;
     loop {
-        let ticking = scene.as_ref().is_some_and(|s| s.props.countdown_target.is_some() && s.mask != scene::Mask::Black);
+        let ticking =
+            scene.as_ref().is_some_and(|s| s.props.countdown_target.is_some() && s.mask != scene::Mask::Black);
         let first = if ticking {
             let now = now_secs();
             let wait = Duration::from_secs_f64((1.0 - now.fract()).max(0.01) + 0.005);
@@ -209,12 +216,7 @@ fn pick_monitor(el: &ActiveEventLoop, args: &Args) -> Option<MonitorHandle> {
         }
     }
     let primary = el.primary_monitor();
-    monitors
-        .iter()
-        .find(|m| primary.as_ref() != Some(*m))
-        .cloned()
-        .or(primary)
-        .or_else(|| monitors.first().cloned())
+    monitors.iter().find(|m| primary.as_ref() != Some(*m)).cloned().or(primary).or_else(|| monitors.first().cloned())
 }
 
 /// `a` faded into `b`: `t` of 256 parts `b`. Two channels at a time.
@@ -229,10 +231,13 @@ fn blend(a: &[u32], b: &[u32], out: &mut [u32], t: u32) {
 
 impl App {
     fn window_size(&self) -> (u32, u32) {
-        self.window.as_ref().map(|w| {
-            let s = w.inner_size();
-            (s.width.max(1), s.height.max(1))
-        }).unwrap_or((1, 1))
+        self.window
+            .as_ref()
+            .map(|w| {
+                let s = w.inner_size();
+                (s.width.max(1), s.height.max(1))
+            })
+            .unwrap_or((1, 1))
     }
 
     fn fade_t(&self) -> Option<u32> {
@@ -394,7 +399,8 @@ fn render_png(args: &Args, path: &std::path::Path) -> Result<(), String> {
             }
         })
     });
-    let scene = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| format!("no answer from OpenWorship on port {port}"))?;
+    let scene =
+        rx.recv_timeout(Duration::from_secs(10)).map_err(|_| format!("no answer from OpenWorship on port {port}"))?;
     let mut r = render::Renderer::new(port, &args.font_dirs);
     let (w, h) = args.png_size;
     let started = Instant::now();

@@ -122,19 +122,13 @@ pub struct Theme {
     pub vertical_align_footer: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct FormatTag {
     pub start_tag: String,
     pub end_tag: String,
     pub start_html: String,
     pub end_html: String,
-}
-
-impl Default for FormatTag {
-    fn default() -> Self {
-        Self { start_tag: String::new(), end_tag: String::new(), start_html: String::new(), end_html: String::new() }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -307,8 +301,7 @@ impl Scene {
         if (self.mask == Mask::Black) != (old.mask == Mask::Black) {
             return 200;
         }
-        let slide_changed = self.shows_slide() != old.shows_slide()
-            || (self.shows_slide() && self.slide != old.slide);
+        let slide_changed = self.shows_slide() != old.shows_slide() || (self.shows_slide() && self.slide != old.slide);
         if self.animate && slide_changed {
             180
         } else {
