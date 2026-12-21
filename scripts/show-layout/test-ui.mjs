@@ -110,7 +110,10 @@ async function clipped() {
   return page.evaluate(() => {
     const bad = [];
     const name = (el) => el.className.split(' ').filter((c) => !c.startsWith('svelte-')).join('.');
-    for (const el of document.querySelectorAll('.lib-toolbar, .deck-head, .tabs.icon-tabs, .show-sizes')) {
+    for (const l of document.querySelectorAll('.media-kinds span')) {
+      if (l.offsetParent && l.scrollWidth > l.clientWidth + 1) bad.push(`media-kinds: "${l.textContent}" cut off`);
+    }
+    for (const el of document.querySelectorAll('.lib-toolbar, .deck-head, .tabs.icon-tabs, .show-sizes, .media-kinds')) {
       if (!el.offsetParent) continue;
       if (el.scrollWidth > el.clientWidth + 1) bad.push(`${name(el)}: ${el.scrollWidth} > ${el.clientWidth}`);
       const box = el.getBoundingClientRect();
@@ -272,7 +275,7 @@ try {
   check('jump bar: the new section is lit', (await page.locator(`${bar} .section-btn[aria-pressed="true"]`).count()) === 1);
 
   // ------------------------------------------------------------ Show / Black / Theme / Clear
-  for (const [cls, mode] of [['mask-black', 'black'], ['mask-theme', 'theme'], ['mask-clear', 'clear_text'], ['mask-show', 'normal']]) {
+  for (const [cls, mode] of [['mask-black', 'black'], ['mask-theme', 'theme'], ['mask-show', 'normal']]) {
     check(`${cls} is on screen at 1280x800`, await insideBox(`.show-side .${cls}`));
     await page.locator(`.show-side .${cls}`).click();
     await waitState((s) => s.layers.mask === mode, `mask ${mode}`);
@@ -318,16 +321,20 @@ try {
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForTimeout(300);
   }
-  const before = (await state()).service.length;
+  const s00 = await state();
+  const before = s00.service.length;
+  const oldIds = new Set(s00.service.map((x) => x.id));
   await page.waitForSelector('.show-left .library-panel .compact-row');
   // The library toolbar's Add to service, as in Classic (the song is selected by a click).
   await page.locator('.show-left .library-panel .compact-row').first().click();
   await page.locator('.show-left .library-panel .lib-toolbar button').nth(6).click(); // Add to service
   st = await waitState((s) => s.service.length === before + 1, 'a song added from the library');
-  check('the library adds a song to the service', true);
+  const newAt = st.service.findIndex((x) => !oldIds.has(x.id));
+  const liveAt0 = s00.active_service_index;
+  check('the library adds a song right after the live item', newAt === (liveAt0 == null ? before : liveAt0 + 1), `row ${newAt}, live ${liveAt0}`);
   await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before + 1);
   check('the new item appears in the Show grid', true);
-  await api(`/api/service/remove/${before}`, { method: 'POST' });
+  await api(`/api/service/remove/${newAt}`, { method: 'POST' });
   await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before);
   check('a single click in the song list only selects (as in Classic)', (await page.locator('.show-preview').count()) === 0);
   // A double click previews: the preview area opens under the slides with that song.
@@ -350,12 +357,14 @@ try {
     check('a click in the preview area picks the Preview slide, not Live', s1.layers.slide.item?.id === s0.layers.slide.item?.id && s1.layers.slide.slide_index === s0.layers.slide.slide_index);
     await page.evaluate(() => document.activeElement?.blur());
   }
-  // Add to service from the preview area.
+  // Add to service from the preview area: in Show it goes right after the live service item.
+  const liveAt = (await state()).active_service_index;
+  const addAt = liveAt == null ? before : liveAt + 1;
   await page.locator('.show-preview .pv-add').click();
-  st = await waitState((s) => s.service.length === before + 1 && s.service[before].title === pv.title, 'the previewed song added');
-  check('the preview area adds its song to the service', true);
+  st = await waitState((s) => s.service.length === before + 1 && s.service[addAt]?.title === pv.title, 'the previewed song added');
+  check('the preview area adds its song right after the live item', true, `row ${addAt}`);
   await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before + 1);
-  await api(`/api/service/remove/${before}`, { method: 'POST' });
+  await api(`/api/service/remove/${addAt}`, { method: 'POST' });
   await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before);
   // Send live from the preview area, at the picked slide.
   await page.locator('.show-preview .pv-live').click();
@@ -545,10 +554,16 @@ try {
     const labels = await page.evaluate(() => [...document.querySelectorAll('.show-preview .pv-live .tb-label, .show-preview .pv-add .tb-label')].filter((l) => l.offsetParent && l.scrollWidth <= l.clientWidth + 1).length);
     check(`[${lang}] Show 1280x800: the preview area's Send live and Add to service have their labels`, labels === 2, `${labels} of 2`);
     const tabBad = [];
-    for (const [i, tab] of ['bibles', 'custom', 'media', 'images', 'presentations'].entries()) {
+    for (const [i, tab] of ['bibles', 'custom', 'media'].entries()) {
       await page.locator('.show-left .library-panel .icon-tabs button').nth(i + 1).click();
       await page.waitForTimeout(250);
       for (const x of await clipped()) tabBad.push(`${tab}: ${x}`);
+    }
+    // The Media tab's three kinds: video, images, presentations.
+    for (const [i, kind] of ['images', 'presentations', 'video'].entries()) {
+      await page.locator('.show-left .library-panel .media-kinds button').nth([1, 2, 0][i]).click();
+      await page.waitForTimeout(250);
+      for (const x of await clipped()) tabBad.push(`media/${kind}: ${x}`);
     }
     check(`[${lang}] Show 1280x800: every library tab fits (Bible, custom, media, images, presentations)`, tabBad.length === 0, tabBad.join('; '));
     await page.locator('.show-left .library-panel .icon-tabs button').first().click();

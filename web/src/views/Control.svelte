@@ -127,7 +127,29 @@
   let dropTarget = $state(null); // 'preview' | 'live' | 'service' | 'service-row-<idx>'
 
   // Library state
-  let tab = $state('songs'); // songs | bibles | custom | media
+  let tab = $state('songs'); // songs | bibles | custom | media | pco
+  // Inside the Media tab: videos and audio, pictures or presentations (remembered on this computer).
+  const MEDIA_KINDS = [
+    { id: 'video', label: 'media_kind_video' },
+    { id: 'images', label: 'images' },
+    { id: 'presentations', label: 'presentations' }
+  ];
+  let mediaKind = $state(
+    (() => {
+      try {
+        const v = localStorage.getItem('ow_media_kind');
+        return MEDIA_KINDS.some((k) => k.id === v) ? v : 'video';
+      } catch {
+        return 'video';
+      }
+    })()
+  );
+  function setMediaKind(k) {
+    mediaKind = k;
+    try {
+      localStorage.setItem('ow_media_kind', k);
+    } catch {}
+  }
   let pcoPanelMounted = $state(false);
   $effect(() => {
     if (tab === 'pco') pcoPanelMounted = true;
@@ -420,7 +442,7 @@
     return mediaLibrary.filter((m) => `${m.folder || ''} ${m.name}`.toLowerCase().includes(q));
   });
   $effect(() => {
-    if (tab === 'media' && mediaLibrary.length === 0) api.mediaLibrary().then((l) => (mediaLibrary = l)).catch(() => {});
+    if (tab === 'media' && mediaKind === 'video' && mediaLibrary.length === 0) api.mediaLibrary().then((l) => (mediaLibrary = l)).catch(() => {});
   });
 
   function playMedia(path) {
@@ -2154,14 +2176,8 @@
         <button class:active={tab === 'custom'} onclick={() => (tab = 'custom')} title={t('custom_slides')}>
           <Icon path={icons.mdiTextBoxOutline} size={18} />
         </button>
-        <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title={t('media')}>
+        <button class:active={tab === 'media'} onclick={() => (tab = 'media')} title={t('media_tab')}>
           <Icon path={icons.mdiFilmstrip} size={18} />
-        </button>
-        <button class:active={tab === 'images'} onclick={() => (tab = 'images')} title={t('images')}>
-          <Icon path={icons.mdiImageMultipleOutline} size={18} />
-        </button>
-        <button class:active={tab === 'presentations'} onclick={() => (tab = 'presentations')} title={t('presentations')}>
-          <Icon path={icons.mdiPresentation} size={18} />
         </button>
         {#if pcoStatus?.configured}
           <button class:active={tab === 'pco'} onclick={() => (tab = 'pco')} title={t('pco_tab')}>
@@ -2431,14 +2447,23 @@
             </div>
           {/each}
         </div>
-      {:else if tab === 'images'}
-        <FolderLibrary kind="images" {t} {startDrag} {endDrag} {addToService} />
-      {:else if tab === 'presentations'}
-        {#snippet presHeader()}
-          <PresentationSupport {t} />
-        {/snippet}
-        <FolderLibrary kind="presentations" {t} {startDrag} {endDrag} {addToService} header={presHeader} />
       {:else if tab === 'media'}
+        <!-- One tab for everything that isn't text: videos and audio (mpv), pictures, presentations. -->
+        <div class="media-kinds" role="group" aria-label={t('media_tab')}>
+          {#each MEDIA_KINDS as k}
+            <button type="button" class:on={mediaKind === k.id} aria-pressed={mediaKind === k.id} onclick={() => setMediaKind(k.id)}>
+              <span>{t(k.label)}</span>
+            </button>
+          {/each}
+        </div>
+        {#if mediaKind === 'images'}
+          <FolderLibrary kind="images" {t} {startDrag} {endDrag} {addToService} />
+        {:else if mediaKind === 'presentations'}
+          {#snippet presHeader()}
+            <PresentationSupport {t} />
+          {/snippet}
+          <FolderLibrary kind="presentations" {t} {startDrag} {endDrag} {addToService} header={presHeader} />
+        {:else}
         <div class="panel-pad col-gap">
           <div class="hint" title={mpv?.path || ''}>
             mpv: <strong>{mpv?.available ? t('mpv_available') : t('mpv_missing')}</strong>
@@ -2514,6 +2539,7 @@
             />
           </label>
         </div>
+        {/if}
       {/if}
       <!-- Planning Center stays mounted once opened, so switching tabs keeps the chosen plan. -->
       {#if pcoStatus?.configured && (tab === 'pco' || pcoPanelMounted)}
@@ -3122,9 +3148,6 @@
         </button>
         <button type="button" class="mask-btn mask-desktop" class:on={mask === 'desktop'} aria-pressed={mask === 'desktop'} title={withKeys(t('show_desktop'), 'desktop')} onclick={() => api.setMask(mask === 'desktop' ? 'normal' : 'desktop')}>
           <Icon path={icons.mdiLaptop} size={16} /><span>{t('mask_desktop')}</span>
-        </button>
-        <button type="button" class="mask-btn mask-clear" class:on={mask === 'clear_text'} aria-pressed={mask === 'clear_text'} title={t('mask_clear_hint')} onclick={() => (mask === 'clear_text' ? api.setMask('normal') : api.clearLayer('text'))}>
-          <Icon path={icons.mdiTextBoxOutline} size={16} /><span>{t('mask_clear')}</span>
         </button>
       </div>
 
@@ -5380,6 +5403,42 @@
     background: rgba(59, 130, 246, 0.25);
     color: #fff;
   }
+  /* The Media tab's switch: videos and audio | images | presentations. */
+  .media-kinds {
+    display: flex;
+    margin: 8px 8px 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  /* Each as wide as its word (Видео is short, Презентации long), sharing what is left. */
+  .media-kinds button {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    height: 30px;
+    padding: 0 5px;
+    background: transparent;
+    border: none;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .media-kinds button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .media-kinds button + button {
+    border-left: 1px solid var(--border);
+  }
+  .media-kinds button.on {
+    background: rgba(59, 130, 246, 0.25);
+    color: #fff;
+  }
   .show-preview-btn {
     display: inline-flex;
     align-items: center;
@@ -5465,7 +5524,7 @@
   }
   .mask-row {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 3px;
     flex-shrink: 0;
     padding: 6px;
@@ -5510,8 +5569,7 @@
     border-color: var(--live);
   }
   .mask-btn.mask-theme.on,
-  .mask-btn.mask-desktop.on,
-  .mask-btn.mask-clear.on {
+  .mask-btn.mask-desktop.on {
     background: rgba(245, 158, 11, 0.24);
     border-color: var(--preview);
   }
