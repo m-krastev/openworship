@@ -127,3 +127,24 @@ test.describe('OpenLP parity settings', () => {
     await expect.poll(async () => (await api.settings()).all_caps).toBe(true);
   });
 });
+
+test('network password: set and removed in Settings; this computer is never asked', async ({ page, api, lang, t }, ti) => {
+  test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
+  await openConsole(page, lang);
+  await openSettings(page);
+  await page.locator(`${DLG} .dlg-nav button[data-tab="network"]`).click();
+  await page.locator(`${DLG} input[placeholder="${t('net_new_password')}"]`).fill('песен123');
+  await page.locator(`${DLG} input[placeholder="${t('net_confirm_password')}"]`).fill('песен123');
+  await page.locator(`${DLG} .pw-form .ow-btn.primary`).click();
+  await expect.poll(async () => (await api.get('/api/auth/status')).password_set, { timeout: 15_000 }).toBe(true);
+  // The console on this computer keeps working without a login.
+  const st = await api.get('/api/auth/status');
+  expect([st.local, st.logged_in]).toEqual([true, true]);
+  await page.reload();
+  await expect(page.locator('.status-dot.online')).toHaveCount(1);
+  await openSettings(page);
+  await page.locator(`${DLG} .dlg-nav button[data-tab="network"]`).click();
+  page.on('dialog', (d) => d.accept());
+  await page.locator(`${DLG} .pw-form .ow-btn`, { hasText: t('net_remove_password') }).click();
+  await expect.poll(async () => (await api.get('/api/auth/status')).password_set, { timeout: 15_000 }).toBe(false);
+});
