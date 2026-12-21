@@ -20,6 +20,7 @@ mod otz;
 mod otz_api;
 mod pco;
 mod pco_api;
+mod pco_links;
 mod pco_lyrics;
 mod pdf;
 mod pictures;

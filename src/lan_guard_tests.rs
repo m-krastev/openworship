@@ -104,6 +104,59 @@ async fn downloads_and_credentials_are_local_only() {
     assert!(!e.data.join("openworship_pco.json").exists());
 }
 
+/// Linking a Planning Center song to a library song is like editing the song library, which
+/// phones and other computers on the network may do too: allowed, but only with real ids, only
+/// to songs that exist, and it writes nothing but openworship_pco_links.json.
+#[tokio::test]
+async fn pco_links_from_the_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("Data");
+    for sub in ["songs", "bibles", "custom", "songusage", "themes", "alerts", "media", "images", "presentations"] {
+        std::fs::create_dir_all(data.join(sub)).unwrap();
+    }
+    rusqlite::Connection::open(data.join("songs/songs.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE authors (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, display_name TEXT NOT NULL);
+             CREATE TABLE song_books (id INTEGER PRIMARY KEY, name TEXT NOT NULL, publisher TEXT);
+             CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT NOT NULL, alternate_title TEXT, lyrics TEXT NOT NULL, verse_order TEXT,
+                 copyright TEXT, comments TEXT, ccli_number TEXT, theme_name TEXT, search_title TEXT NOT NULL, search_lyrics TEXT NOT NULL,
+                 create_date DATETIME, last_modified DATETIME, \"temporary\" BOOLEAN);
+             CREATE TABLE topics (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+             CREATE TABLE media_files (id INTEGER PRIMARY KEY, song_id INTEGER, file_path TEXT NOT NULL, type TEXT NOT NULL, weight INTEGER, file_hash TEXT);
+             CREATE TABLE authors_songs (author_id INTEGER NOT NULL, song_id INTEGER NOT NULL, author_type TEXT DEFAULT '' NOT NULL);
+             CREATE TABLE songs_songbooks (songbook_id INTEGER NOT NULL, song_id INTEGER NOT NULL, entry TEXT NOT NULL);
+             CREATE TABLE songs_topics (song_id INTEGER NOT NULL, topic_id INTEGER NOT NULL);
+             INSERT INTO songs (id, title, lyrics, search_title, search_lyrics, \"temporary\")
+                 VALUES (336, '79-mrazen-i-syden', '<song version=\"1.0\"><lyrics><verse type=\"v\" label=\"1\"><![CDATA[МРАЗЕН И СЪДЕН]]></verse></lyrics></song>', '79 mrazen i syden@', 'мразен и съден', 0);",
+        )
+        .unwrap();
+    let db = Arc::new(crate::db::Database::open(data.clone()).unwrap());
+    let state = crate::state::AppState::new(db, crate::mpv::MpvController::new(), 0);
+    let e = Env { _dir: dir, data, secret: Default::default(), state };
+
+    let (status, body) = call(&e, LAN, "PUT", "/api/pco/links/7118074", Some(json!({ "song_id": 336, "pco_title": "79.MРАЗЕН И СЪДЕН" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(contains(&body, "79-mrazen-i-syden".as_bytes()));
+    // Not an id (would be a path inside Planning Center's API): refused.
+    let (status, _) = call(&e, LAN, "PUT", "/api/pco/links/..%2F1", Some(json!({ "song_id": 336 }))).await;
+    assert_ne!(status, StatusCode::OK);
+    let (status, _) = call(&e, LAN, "POST", "/api/pco/links", Some(json!({ "links": [{ "pco_song_id": "a/b", "song_id": 336 }] }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // A library song that doesn't exist: refused, nothing saved.
+    let (status, _) = call(&e, LAN, "PUT", "/api/pco/links/1", Some(json!({ "song_id": 9999 }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, body) = call(&e, LAN, "GET", "/api/pco/links", None).await;
+    let list: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["link"]["broken"], json!(false));
+    let saved = std::fs::read_to_string(e.data.join("openworship_pco_links.json")).unwrap();
+    assert!(saved.contains("\"7118074\"") && saved.contains("\"song_id\": 336"));
+    let (status, body) = call(&e, LAN, "DELETE", "/api/pco/links/7118074", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(contains(&body, b"\"removed\":true"));
+}
+
 #[tokio::test]
 async fn pco_ids_must_be_ids() {
     let e = env();

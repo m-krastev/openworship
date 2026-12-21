@@ -12,6 +12,8 @@ use std::collections::HashMap;
 
 mod compare;
 pub mod maintenance;
+mod pco_match;
+pub use pco_match::{LibraryCandidate, PcoQuery};
 mod import_write;
 pub use import_write::{song_lyrics_and_search, song_search_title};
 
@@ -986,6 +988,58 @@ impl SongStore {
                     .map(|(id, t)| (id, t, "title"))
             })
             .collect()
+    }
+
+    /// Library songs that may be these Planning Center songs, best first (see `pco_match`).
+    pub fn suggest_pco_links(&self, queries: &[PcoQuery], max: usize) -> Vec<Vec<LibraryCandidate>> {
+        if queries.is_empty() {
+            return Vec::new();
+        }
+        let with_lyrics = queries.iter().any(|q| !q.lyrics.trim().is_empty());
+        let fts = self.fts.lock().unwrap();
+        let index = pco_match::LibraryIndex::load(&fts, with_lyrics);
+        drop(fts);
+        match index {
+            Ok(mut idx) => idx.suggest(queries, max),
+            Err(e) => {
+                tracing::warn!("Planning Center suggestions: {e}");
+                queries.iter().map(|_| Vec::new()).collect()
+            }
+        }
+    }
+
+    /// Title and songbook entry ("Песни 79"; another book than an English-text one first) of
+    /// library songs, by id. Songs that aren't in the library (deleted) are left out.
+    pub fn song_briefs(&self, ids: &[i64]) -> HashMap<i64, (String, String)> {
+        let mut out = HashMap::new();
+        if ids.is_empty() {
+            return out;
+        }
+        let fts = self.fts.lock().unwrap();
+        let (Ok(mut title), Ok(mut books)) = (
+            fts.prepare("SELECT title FROM songs_meta WHERE song_id = ?1"),
+            fts.prepare("SELECT book_name, entry FROM songs_books_idx WHERE song_id = ?1 ORDER BY rowid"),
+        ) else {
+            return out;
+        };
+        for &id in ids {
+            let Ok(t) = title.query_row(params![id], |r| r.get::<_, String>(0)) else { continue };
+            let list: Vec<(String, String)> = books
+                .query_map(params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map(|rows| rows.flatten().collect())
+                .unwrap_or_default();
+            let pick = list
+                .iter()
+                .find(|(b, _)| {
+                    let b = b.to_lowercase();
+                    !b.contains("англ") && !b.contains("english")
+                })
+                .or(list.first())
+                .map(|(b, e)| if e.trim().is_empty() { b.clone() } else { format!("{} {}", b, e.trim()) })
+                .unwrap_or_default();
+            out.insert(id, (t, pick));
+        }
+        out
     }
 
     /// Point songs that used theme `old` at `new` (OpenLP does this when a theme is renamed).
