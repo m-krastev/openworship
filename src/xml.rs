@@ -224,6 +224,11 @@ pub fn parse_openlp_xml(xml: &str) -> Vec<ParsedVerse> {
     verses
 }
 
+/// Most verses a verse order expands to. Real songs have a few dozen; a broken or crafted
+/// order of a million entries (an imported file's `verseOrder`) must not build a million
+/// slides and send them to every screen each time the song is shown.
+pub const MAX_ORDER_SLIDES: usize = 2000;
+
 /// Expand parsed verses according to OpenLP `verse_order` (e.g. "v1 c1 v2 c1").
 pub fn build_song_slides(
     song_id: i64,
@@ -240,6 +245,9 @@ pub fn build_song_slides(
         // no number ("v").
         let mut list = Vec::new();
         for tok in verse_order.split_whitespace() {
+            if list.len() >= MAX_ORDER_SLIDES {
+                break;
+            }
             let tok = tok.to_lowercase();
             let mut chars = tok.chars();
             let Some(kind) = chars.next() else { continue };

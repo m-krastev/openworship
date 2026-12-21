@@ -231,6 +231,11 @@ pub struct ChapterFetch {
     pub chapter: i64,
 }
 
+/// Most verses one typed reference shows: more than the longest book (Psalms, 2461 verses), so
+/// only a reference repeating whole books ("Пс 1-150; 1-150; ...", from a phone or anyone on
+/// the network) is cut short instead of building an item of millions of slides.
+pub const MAX_REFERENCE_VERSES: usize = 5000;
+
 /// At most this many chapters are downloaded for one reference ("Псалми 1-150" stays cheap).
 const MAX_WEB_CHAPTERS: usize = 6;
 
@@ -634,6 +639,10 @@ impl BibleStore {
         let mut rows = Vec::new();
         for range in &parsed.ranges {
             rows.extend(fetch_range(&conn, book, range)?);
+            if rows.len() >= MAX_REFERENCE_VERSES {
+                rows.truncate(MAX_REFERENCE_VERSES);
+                break;
+            }
         }
         Ok(if rows.is_empty() { None } else { Some(rows) })
     }
