@@ -522,6 +522,11 @@ pub struct AppSettings {
     pub all_caps: bool,
     #[serde(default = "default_true")]
     pub slide_transitions: bool,
+    /// "Even out wrapped lines": the projector (and the console's previews) give slide text
+    /// CSS `text-wrap: balance`, so a long line wraps into two even halves. Explicit line
+    /// breaks stay. Off by default (OpenLP wraps greedily).
+    #[serde(default)]
+    pub balance_lines: bool,
     #[serde(default)]
     pub show_bible_ref_header: bool,
     #[serde(default = "default_true")]
@@ -653,6 +658,7 @@ impl Default for AppSettings {
             default_theme: None,
             all_caps: false,
             slide_transitions: true,
+            balance_lines: false,
             show_bible_ref_header: false,
             seamless_verse_stepping: true,
             default_bible_id: None,
@@ -818,6 +824,16 @@ mod tests {
         assert_eq!(s.effective_video_screen(), 3);
         s.video_screen = 1;
         assert_eq!(s.effective_video_screen(), 1, "an explicit choice wins");
+    }
+
+    #[test]
+    fn even_line_wrapping_is_off_by_default_and_saved() {
+        assert!(!AppSettings::default().balance_lines);
+        let old: AppSettings = serde_json::from_str(r#"{"language":"bg","all_caps":true}"#).unwrap();
+        assert!(!old.balance_lines, "a settings file from before the option: off");
+        let on = AppSettings { balance_lines: true, ..Default::default() };
+        let back: AppSettings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.balance_lines);
     }
 
     #[test]

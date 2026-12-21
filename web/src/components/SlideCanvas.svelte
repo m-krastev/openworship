@@ -4,6 +4,7 @@
   import { pictureUrl } from '../lib/api.js';
   import { cssUrl } from '../lib/cssUrl.js';
   import { footerAlignCss } from '../lib/themeAlign.js';
+  import { renderBalancedLines } from '../lib/balancedLines.js';
 
   let {
     slide = null,
@@ -20,7 +21,9 @@
     /** OpenLP alert look: { location: top|middle|bottom, background, color, size } */
     alertStyle = null,
     /** Colour around a picture slide that doesn't fill the screen (OpenLP Images setting). */
-    imageBackground = '#000000'
+    imageBackground = '#000000',
+    /** Settings > "Even out wrapped lines": text-wrap: balance per written line (lib/balancedLines.js). */
+    balanceLines = false
   } = $props();
 
   let alertCss = $derived.by(() => {
@@ -88,11 +91,10 @@
   }
 
   let showText = $derived(mask === 'normal' && slide != null);
-  let renderedHtml = $derived(renderOpenLpTags(slide?.text || '', customFormatTags));
+  const renderText = (text) => (balanceLines ? renderBalancedLines(text, customFormatTags) : renderOpenLpTags(text, customFormatTags));
+  let renderedHtml = $derived(renderText(slide?.text || ''));
   // Dual Bible: second version rendered in a second column (OpenLP's side-by-side layout).
-  let renderedSecondHtml = $derived(
-    slide?.second_text != null ? renderOpenLpTags(slide.second_text, customFormatTags) : null
-  );
+  let renderedSecondHtml = $derived(slide?.second_text != null ? renderText(slide.second_text) : null);
 
   // Image and presentation slides: the picture, fitted whole on the image background colour
   // (or on the Images theme's background when one is set).
@@ -338,12 +340,12 @@
       {#key `${slide?.id}-${slide?.text}-${allCaps}`}
         <div class="main-box" class:animated={animate} style={mainBoxStyle}>
           {#if renderedSecondHtml != null}
-            <div class="main-text dual">
+            <div class="main-text dual" class:balanced={balanceLines}>
               <div>{@html renderedHtml}</div>
               <div>{@html renderedSecondHtml}</div>
             </div>
           {:else}
-            <div class="main-text">{@html renderedHtml}</div>
+            <div class="main-text" class:balanced={balanceLines}>{@html renderedHtml}</div>
           {/if}
         </div>
       {/key}
@@ -467,6 +469,11 @@
 
   .main-text {
     width: 100%;
+  }
+  /* "Even out wrapped lines": each written line is a block of its own, balanced on its own
+     (Chromium 114+; elsewhere it wraps as before). */
+  .main-text.balanced :global(.ow-line) {
+    text-wrap: balance;
   }
 
   /* Verse numbers ({su}): raised with relative positioning and no line height, so a line that

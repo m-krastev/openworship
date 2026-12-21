@@ -2374,6 +2374,7 @@
             animate={false}
             showProps={false}
             imageBackground={settings?.image_background_color}
+            balanceLines={settings?.balance_lines ?? false}
           />
         </div>
       </div>
@@ -2598,6 +2599,7 @@
             animate={false}
             showProps={true}
             imageBackground={settings?.image_background_color}
+            balanceLines={settings?.balance_lines ?? false}
           />
         </div>
       </div>
