@@ -40,6 +40,7 @@
   import { mdiWrenchOutline } from '@mdi/js';
   import { mdiStar, mdiStarOutline } from '@mdi/js';
   import { favouriteSet, filterFavourites, loadFavouritesOnly, saveFavouritesOnly, toggledValue } from '../lib/favourites.js';
+  import { customSlidesToText, customTextToSlides } from '../lib/customText.js';
   import { MAX_NOTE_CHARS, noteOf, noteScope, notesAt } from '../lib/slideNotes.js';
   import ThemeTransfer from '../components/ThemeTransfer.svelte';
   import PcoPanel from '../components/PcoPanel.svelte';
@@ -1213,12 +1214,6 @@
   }
 
   /** Split editor text into slides: a blank line or a line with [===] starts a new slide. */
-  function customTextToSlides(text) {
-    return text
-      .split(/\n\s*(?:\[===\]\s*\n|\n)/)
-      .map((x) => x.trim())
-      .filter(Boolean);
-  }
 
   function newCustom() {
     customDraft = { id: null, title: '', text: '', credits: '', theme_name: '' };
@@ -1230,7 +1225,7 @@
     customDraft = {
       id,
       title: item.title,
-      text: item.slides.map((sl) => sl.raw_text).join('\n\n'),
+      text: customSlidesToText(item.slides.map((sl) => sl.raw_text)),
       credits: item.subtitle || '',
       theme_name: item.theme_name || ''
     };
