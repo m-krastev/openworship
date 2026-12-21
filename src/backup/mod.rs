@@ -178,6 +178,8 @@ impl BackupService {
             // A new folder (or backups switched back on): check it again now.
             let mut st = self.status.lock().unwrap();
             st.done_day = None;
+            // Today's copy of the small parts is in the old folder: the next write backs up again.
+            st.captured_day = None;
             st.retry_after = None;
             st.auto_error = None;
         }

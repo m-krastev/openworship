@@ -519,7 +519,14 @@
     }
   ];
 
-  onMount(async () => {
+  // onMount must stay synchronous: an async callback returns a promise, and its cleanup never runs.
+  onMount(() => {
+    window.addEventListener('keydown', onKeyDown);
+    loadLibraries();
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  async function loadLibraries() {
     try {
       const [inf, sList, bList, cList, pStatus, tList] = await Promise.all([
         api.info(),
@@ -542,10 +549,7 @@
     } catch (e) {
       console.error(e);
     }
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }
 
   function isTypingTarget(el) {
     if (!el) return false;

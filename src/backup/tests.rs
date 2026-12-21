@@ -657,4 +657,15 @@ fn the_first_write_of_the_day_waits_only_for_the_small_parts() {
     missing.before_write_wait(std::time::Duration::from_secs(30));
     assert!(t.elapsed() < std::time::Duration::from_secs(10));
     assert!(missing.retry_after().is_some());
+
+    // Choosing another folder after today's backup: the next write backs up into the new folder.
+    let other = e.folder.join("moved");
+    std::fs::create_dir_all(&other).unwrap();
+    svc.set_settings(BackupSettings { folder: Some(other.display().to_string()), ..Default::default() });
+    svc.before_write_wait(std::time::Duration::from_secs(30));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !svc.done_today() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(BackupService::list(&other).unwrap().len(), 1, "a backup in the new folder");
 }
