@@ -776,12 +776,13 @@
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.seamless_verse_stepping} />
               </label>
-              <div class="ow-row">
+              <!-- Stacked: the choices are whole sentences, too long for a select beside the text. -->
+              <div class="ow-row ow-stack">
                 <div class="ow-row-text">
                   <span class="ow-row-title">{t('web_bible_title')}</span>
                   <span class="ow-row-hint">{t('web_bible_hint')}</span>
                 </div>
-                <select class="ow-input ow-select" bind:value={draft.web_bible_mode}>
+                <select class="ow-input" bind:value={draft.web_bible_mode}>
                   <option value="keep">{t('web_bible_keep')}</option>
                   <option value="refresh">{t('web_bible_refresh')}</option>
                   <option value="off">{t('web_bible_off')}</option>
@@ -1327,7 +1328,7 @@
   .dlg-pane :global(.ow-select) {
     width: auto;
     min-width: 210px;
-    max-width: 260px;
+    max-width: 280px;
     flex-shrink: 0;
   }
   .dlg-pane :global(.ow-select-sm) {

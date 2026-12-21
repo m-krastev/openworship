@@ -4584,7 +4584,7 @@
      an ellipsis. The search box beside it repeats the mode only as its placeholder. */
   .search-mode {
     width: auto;
-    max-width: 134px;
+    max-width: 138px;
     padding-left: 6px;
     padding-right: 4px;
     flex-shrink: 0;

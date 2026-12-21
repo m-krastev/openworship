@@ -32,8 +32,10 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-e2e-'));
 const data = buildFixture(path.join(root, 'Data'));
 const appData = path.join(root, 'app');
 fs.mkdirSync(appData);
-// Where the tests can find the folder (to check files the server wrote).
+// Where the tests can find the folder (to check files the server wrote); the tests keep the
+// starting settings next to it.
 fs.writeFileSync(path.join(here, '.data-dir'), data);
+fs.rmSync(path.join(here, '.baseline.json'), { force: true });
 
 const env = { ...process.env };
 for (const k of ['PCO_APP_ID', 'PCO_SECRET', 'PCO_BASE_URL', 'OPENWORSHIP_DATA_DIR', 'OPENWORSHIP_PORT']) delete env[k];
@@ -62,6 +64,7 @@ function stop(code = 0) {
   const done = () => {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(path.join(here, '.data-dir'), { force: true });
+    fs.rmSync(path.join(here, '.baseline.json'), { force: true });
     process.exit(code);
   };
   if (child.exitCode != null) done();

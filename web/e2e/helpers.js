@@ -65,7 +65,15 @@ export function makeApi(request) {
   return api;
 }
 
-let baseline = null;
+// The settings the server started with, read once per server run and kept on disk: Playwright
+// starts a new worker (and reloads this module) after every failed test.
+const BASELINE = path.join(here, '.baseline.json');
+async function baselineSettings(api) {
+  if (fs.existsSync(BASELINE)) return JSON.parse(fs.readFileSync(BASELINE, 'utf8'));
+  const s = await api.settings();
+  fs.writeFileSync(BASELINE, JSON.stringify(s));
+  return s;
+}
 
 export const test = base.extend({
   lang: ['en', { option: true }],
@@ -80,8 +88,7 @@ export const test = base.extend({
   },
   _reset: [
     async ({ api, lang, page, layout }, use) => {
-      if (!baseline) baseline = await api.settings();
-      await api.put('/api/settings', { ...baseline, language: lang });
+      await api.put('/api/settings', { ...(await baselineSettings(api)), language: lang });
       await api.post('/api/service/clear');
       await api.post('/api/layers/clear/all');
       await api.mask('normal');
@@ -164,7 +171,8 @@ export async function clippedIn(page, root = 'body', { tall = true } = {}) {
           const cs = getComputedStyle(s);
           ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
           const text = ctx.measureText(s.selectedOptions[0].textContent.trim()).width;
-          const room = s.clientWidth - parseFloat(cs.paddingLeft) - Math.max(parseFloat(cs.paddingRight), 20);
+          // Chrome draws its arrow (~20px) inside the box, besides the padding.
+          const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - (cs.appearance === 'none' ? 0 : 20);
           if (text > room + 1) bad.push(`${name(s)} "${s.selectedOptions[0].textContent.trim()}": ${Math.round(text)}px of text in ${Math.round(room)}px`);
         }
         // Dialogs and their buttons stay inside the window.

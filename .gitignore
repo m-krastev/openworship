@@ -10,3 +10,4 @@ openworship_state.json
 /web/e2e/.results
 /web/e2e/.data-dir
 /web/playwright-report
+/web/e2e/.baseline.json
