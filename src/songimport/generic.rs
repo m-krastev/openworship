@@ -78,7 +78,7 @@ fn song_from_text(page: &str) -> Option<ImportedSong> {
     if !cur.is_empty() {
         blocks.push(cur);
     }
-    let mut seen_labels: Vec<String> = Vec::new();
+    let mut seen_labels: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (i, block) in blocks.iter().enumerate() {
         let joined = block.join("\n");
         if joined.to_lowercase().contains("copyright") || joined.contains('©') {
@@ -117,7 +117,7 @@ fn song_from_text(page: &str) -> Option<ImportedSong> {
             }
             lines = &block[1..];
             def = if num.is_empty() && !seen_labels.contains(&key) { tag.to_string() } else { key.clone() };
-            seen_labels.push(key);
+            seen_labels.insert(key);
         }
         if b.title.is_empty() {
             b.title = lines[0].trim().to_string();

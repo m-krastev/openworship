@@ -21,6 +21,8 @@ mod extras_tests;
 #[cfg(test)]
 mod lan_guard_tests;
 mod file_picker;
+#[cfg(test)]
+mod fuzz_util;
 mod model;
 mod mpv;
 mod obs_api;

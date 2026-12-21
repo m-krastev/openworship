@@ -17,65 +17,53 @@ fn parse_tag(line: &str) -> (String, Option<String>) {
     }
 }
 
-/// CCLI-style " - [G]" / "[G] - " spacing removed, as OpenLP does when keeping chords.
+/// CCLI-style " - [G]" / "[G] - " spacing removed, as OpenLP does when keeping chords:
+/// `re.sub(r' +- +\[', '[', text)` then `re.sub(r'\] +- +', ']', text)`. Each is one pass
+/// from left to right like Python's `re.sub` (rescanning from the start after every
+/// replacement took minutes on a file full of " - [").
 fn clean_chord_spacing(text: &str) -> String {
-    let mut out = text.to_string();
-    // ' +- +\[' -> '['
-    while let Some(pos) = find_spaced_dash(&out, true) {
-        out.replace_range(pos.0..pos.1, "[");
-    }
-    // '\] +- +' -> ']'
-    while let Some(pos) = find_spaced_dash(&out, false) {
-        out.replace_range(pos.0..pos.1, "]");
-    }
-    out
+    sub_spaced_dash(&sub_spaced_dash(text, true), false)
 }
 
-/// Byte range of " +- +[" (before=true) or "] +- +" (before=false).
-fn find_spaced_dash(s: &str, before: bool) -> Option<(usize, usize)> {
+/// One `re.sub` pass of ' +- +\[' -> '[' (before=true) or '\] +- +' -> ']' (before=false).
+fn sub_spaced_dash(s: &str, before: bool) -> String {
     let b = s.as_bytes();
-    for i in 0..b.len() {
-        if before {
-            if b[i] != b' ' || (i > 0 && b[i - 1] == b' ') {
-                continue;
-            }
-            let mut j = i;
-            while j < b.len() && b[j] == b' ' {
-                j += 1;
-            }
-            if b.get(j) != Some(&b'-') {
-                continue;
-            }
-            let mut k = j + 1;
-            let ks = k;
-            while k < b.len() && b[k] == b' ' {
-                k += 1;
-            }
-            if k > ks && b.get(k) == Some(&b'[') {
-                return Some((i, k + 1));
-            }
+    let spaces = |mut k: usize| {
+        while k < b.len() && b[k] == b' ' {
+            k += 1;
+        }
+        k
+    };
+    let mut out = String::with_capacity(s.len());
+    let mut copied = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let found = if before {
+            // Leftmost match starts at the first space of a run.
+            let j = spaces(i);
+            let k = if j > i && b.get(j) == Some(&b'-') { spaces(j + 1) } else { j };
+            (j > i && k > j + 1 && b.get(k) == Some(&b'[')).then_some((k + 1, "["))
+        } else if b[i] == b']' {
+            let j = spaces(i + 1);
+            let k = if j > i + 1 && b.get(j) == Some(&b'-') { spaces(j + 1) } else { j };
+            (j > i + 1 && k > j + 1).then_some((k, "]"))
         } else {
-            if b[i] != b']' {
-                continue;
+            None
+        };
+        match found {
+            Some((end, with)) => {
+                out.push_str(&s[copied..i]);
+                out.push_str(with);
+                copied = end;
+                i = end;
             }
-            let mut j = i + 1;
-            while j < b.len() && b[j] == b' ' {
-                j += 1;
-            }
-            if j == i + 1 || b.get(j) != Some(&b'-') {
-                continue;
-            }
-            let mut k = j + 1;
-            let ks = k;
-            while k < b.len() && b[k] == b' ' {
-                k += 1;
-            }
-            if k > ks {
-                return Some((i, k));
-            }
+            // Not a match here: skip the whole run of spaces (no match can start inside it).
+            None if before && b[i] == b' ' => i = spaces(i),
+            None => i += 1,
         }
     }
-    None
+    out.push_str(&s[copied..]);
+    out
 }
 
 fn add_chordpro_verse(b: &mut SongBuilder, text: &str, verse_type: &str) {
@@ -260,6 +248,23 @@ pub fn parse(content: &str) -> Result<Vec<ImportedSong>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chord_spacing_matches_pythons_re_sub() {
+        // Expected values from Python: re.sub(r'\] +- +', ']', re.sub(r' +- +\[', '[', s)).
+        for (input, want) in [
+            ("a - [G]b [C] - c", "a[G]b [C]c"),
+            ("a  -   [G]x", "a[G]x"),
+            ("a -[G] b- [C] c", "a -[G] b- [C] c"),
+            ("a - - [G]", "a -[G]"),
+            ("[G] - - x", "[G]- x"),
+            ("Слава - [G]на - [D]Бог", "Слава[G]на[D]Бог"),
+            ("  - ", "  - "),
+            ("]  -  ", "]"),
+        ] {
+            assert_eq!(clean_chord_spacing(input), want, "{input:?}");
+        }
+    }
 
     const SONG: &str = "{title: Велик си Ти}\n{subtitle: How Great Thou Art}\n{composer: Карл Боберг}\n{lyricist: Стюарт Хайн}\n{meta: topic Хваление, Поклонение}\n{ccli: 14181}\n# a comment line\n\n{c: Куплет 1}\n[G]Господи мой, ко[C]гато аз с бла[G]гоговение\nсъзерцавам [D]всички Твои [G]дела\n\n{soc}\nТогава пее [C]мойта душа на [G]Теб\n\nВелик си [D]Ти, велик си [G]Ти!\n{eoc}\n\n[G]Когато в гората - [C]из полята скитам\nи слушам птичките\n\n{c: Chorus}\n";
 

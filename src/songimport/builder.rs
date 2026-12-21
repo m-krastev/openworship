@@ -3,7 +3,7 @@
 //! it (verse numbering, repeated verses folded into the verse order, unknown verse types turned
 //! into "Other", text normalised with `normalize_str`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{ImportedAuthor, ImportedSong, ImportedVerse};
 use crate::model::SongbookEntry;
@@ -69,16 +69,20 @@ pub fn normalize_str(s: &str) -> String {
     out
 }
 
-/// Find `needle` (already lower case) in `hay`, comparing case-insensitively. Returns the char
-/// index where it starts.
+/// Find `needle` (already lower case) in `hay` (lowered by [`lower_chars`]), so the search is
+/// case-insensitive. Returns the char index where it starts.
 fn find_ci(hay: &[char], needle: &str) -> Option<usize> {
     let n: Vec<char> = needle.chars().collect();
     if n.is_empty() || n.len() > hay.len() {
         return None;
     }
-    (0..=hay.len() - n.len()).find(|&i| {
-        hay[i..i + n.len()].iter().zip(&n).all(|(a, b)| a.to_lowercase().next() == Some(*b))
-    })
+    (0..=hay.len() - n.len()).find(|&i| hay[i] == n[0] && hay[i..i + n.len()] == n[..])
+}
+
+/// Each character's first lower-case form, for [`find_ci`] (one char per char, so indexes
+/// stay those of the original text).
+fn lower_chars(s: &str) -> Vec<char> {
+    s.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
 }
 
 #[derive(Debug, Default)]
@@ -100,7 +104,23 @@ pub struct SongBuilder {
     /// (verse def like "v1", text, lang)
     verses: Vec<(String, String, Option<String>)>,
     verse_counts: HashMap<char, u32>,
+    // Indexes so a crafted file with hundreds of thousands of verses, authors or comment lines
+    // is read in seconds, not hours (each was a scan of everything added before).
+    /// Trimmed verse text -> the first verse def with that text.
+    verse_by_text: HashMap<String, String>,
+    in_generated_order: HashSet<String>,
+    author_set: HashSet<(String, String)>,
+    /// Highest number used per verse tag letter (`next_verse_number`).
+    max_number: HashMap<char, u32>,
 }
+
+/// Longest copyright / comments text built from a file's lines; real ones are a few lines.
+/// Each addition first searches what is there, so an unbounded one would make a file of a
+/// million comment lines take hours.
+const MAX_NOTE_TEXT: usize = 64 * 1024;
+/// How many "Words by" / "Music:" prefixes in one credit line are split out (see
+/// `check_for_author_prefix`).
+const MAX_AUTHOR_PREFIX_DEPTH: usize = 6;
 
 impl SongBuilder {
     pub fn new() -> Self {
@@ -121,7 +141,7 @@ impl SongBuilder {
     }
 
     pub fn add_comment(&mut self, comment: &str) {
-        if self.comments.contains(comment) {
+        if self.comments.len() > MAX_NOTE_TEXT || self.comments.contains(comment) {
             return;
         }
         if !comment.is_empty() {
@@ -131,7 +151,7 @@ impl SongBuilder {
     }
 
     pub fn add_copyright(&mut self, copyright: &str) {
-        if self.copyright.contains(copyright) {
+        if self.copyright.len() > MAX_NOTE_TEXT || self.copyright.contains(copyright) {
             return;
         }
         if !self.copyright.is_empty() {
@@ -142,13 +162,20 @@ impl SongBuilder {
 
     pub fn add_author(&mut self, name: &str, author_type: &str) {
         let entry = (name.to_string(), author_type.to_string());
-        if !self.authors.contains(&entry) {
+        if self.author_set.insert(entry.clone()) {
             self.authors.push(entry);
         }
     }
 
     /// OpenLP's `_check_for_author_prefix`: "Words by X", "Music: Y", ... anywhere in the text.
-    fn check_for_author_prefix(&mut self, author: &str, default_type: &str) -> bool {
+    fn check_for_author_prefix(&mut self, author: &str, default_type: &str, depth: usize) -> bool {
+        // Each prefix found splits the text and checks both halves again. A crafted line of
+        // a million "Words: " would recurse a million levels (OpenLP stops with a
+        // RecursionError; here the stack would overflow and take the server down), so only a
+        // few levels are looked at: real credits have one or two prefixes.
+        if depth >= MAX_AUTHOR_PREFIX_DEPTH {
+            return false;
+        }
         const MUSIC: &[&str] = &[
             "music by", "music:", "arranged by", "arranged:", "composed by", "composer:", "музика:", "музика от",
             "композитор:", "аранжимент:",
@@ -159,17 +186,18 @@ impl SongBuilder {
         ];
         const TRANSLATION: &[&str] = &["translated by", "translation:", "превод:", "превод от", "преведено от", "превел:"];
         let chars: Vec<char> = author.chars().collect();
+        let lower = lower_chars(author);
         for (prefixes, ty) in [(MUSIC, "music"), (WORDS, "words"), (TRANSLATION, "translation")] {
             for prefix in prefixes {
-                let Some(idx) = find_ci(&chars, prefix) else { continue };
+                let Some(idx) = find_ci(&lower, prefix) else { continue };
                 let plen = prefix.chars().count();
                 let after: String = chars[idx + plen..].iter().collect();
                 if idx == 0 {
-                    self.parse_author(after.trim(), ty);
+                    self.parse_author_at(after.trim(), ty, depth + 1);
                 } else {
                     let before: String = chars[..idx].iter().collect();
-                    self.parse_author(before.trim(), default_type);
-                    self.parse_author(after.trim(), ty);
+                    self.parse_author_at(before.trim(), default_type, depth + 1);
+                    self.parse_author_at(after.trim(), ty, depth + 1);
                 }
                 return true;
             }
@@ -180,7 +208,11 @@ impl SongBuilder {
     /// OpenLP's `parse_author`: split on commas, then on ';', '&', ' and ', '/', '|'
     /// ("John and Mary Smith" becomes "John Smith" + "Mary Smith").
     pub fn parse_author(&mut self, text: &str, author_type: &str) {
-        if self.check_for_author_prefix(text, author_type) {
+        self.parse_author_at(text, author_type, 0);
+    }
+
+    fn parse_author_at(&mut self, text: &str, author_type: &str, depth: usize) {
+        if self.check_for_author_prefix(text, author_type, depth) {
             return;
         }
         for author in text.split(',') {
@@ -232,12 +264,10 @@ impl SongBuilder {
     /// OpenLP's `add_verse`: a verse identical to an earlier one only adds to the verse order;
     /// `verse_def` "v"/"c" gets the next number, "v3" keeps its own.
     pub fn add_verse(&mut self, verse_text: &str, verse_def: &str, lang: Option<&str>) {
-        for (old_def, old_text, _) in &self.verses {
-            if old_text.trim() == verse_text.trim() {
-                self.verse_order_list_generated.push(old_def.clone());
-                self.verse_order_list_generated_useful = true;
-                return;
-            }
+        if let Some(old_def) = self.verse_by_text.get(verse_text.trim()) {
+            self.verse_order_list_generated.push(old_def.clone());
+            self.verse_order_list_generated_useful = true;
+            return;
         }
         let verse_def = if verse_def.is_empty() { "v" } else { verse_def };
         let first = verse_def.chars().next().unwrap();
@@ -251,8 +281,13 @@ impl SongBuilder {
                 *count = n;
             }
         }
+        if let Some(n) = def.strip_prefix(first).and_then(|n| n.parse::<u32>().ok()) {
+            let m = self.max_number.entry(first).or_insert(0);
+            *m = (*m).max(n);
+        }
+        self.verse_by_text.entry(verse_text.trim().to_string()).or_insert_with(|| def.clone());
         self.verses.push((def.clone(), verse_text.trim_end().to_string(), lang.map(String::from)));
-        if !self.verse_order_list_generated.contains(&def) {
+        if self.in_generated_order.insert(def.clone()) {
             self.verse_order_list_generated.push(def);
         }
     }
@@ -260,13 +295,7 @@ impl SongBuilder {
     /// The next free number for verses of this type ('v', 'c', ...): one more than the highest
     /// number used so far.
     pub fn next_verse_number(&self, tag: char) -> u32 {
-        self.verses
-            .iter()
-            .filter(|(def, _, _)| def.starts_with(tag))
-            .filter_map(|(def, _, _)| def[tag.len_utf8()..].parse::<u32>().ok())
-            .max()
-            .unwrap_or(0)
-            + 1
+        self.max_number.get(&tag).copied().unwrap_or(0).saturating_add(1)
     }
 
     /// OpenLP's `repeat_verse`.
@@ -277,7 +306,7 @@ impl SongBuilder {
         match verse_def {
             Some(d) => {
                 let d = if d.chars().count() == 1 { format!("{d}1") } else { d.to_string() };
-                if self.verse_order_list_generated.contains(&d) {
+                if self.in_generated_order.contains(&d) {
                     self.verse_order_list_generated.push(d);
                 }
             }

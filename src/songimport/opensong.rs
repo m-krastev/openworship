@@ -2,7 +2,7 @@
 //! (importers/opensong.py): `[V1]`-style section markers, `.`-chord lines, `|` line breaks,
 //! `||` optional splits, and the `<presentation>` order.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::builder::{VERSE_TAGS, normalize_str};
 use super::xmltree;
@@ -74,6 +74,9 @@ pub fn parse(text: &str) -> Result<Vec<ImportedSong>, String> {
     // verses[tag][num][inst] = lines
     let mut verses: HashMap<char, HashMap<String, HashMap<u32, Vec<String>>>> = HashMap::new();
     let mut order: Vec<(char, String, u32)> = Vec::new();
+    // `order` as a set: a crafted file with hundreds of thousands of sections must not take
+    // minutes of `Vec::contains`.
+    let mut in_order: HashSet<(char, String, u32)> = HashSet::new();
     let mut verse_tag = 'v';
     let mut verse_num = "1".to_string();
     let mut inst: u32 = 1;
@@ -112,7 +115,7 @@ pub fn parse(text: &str) -> Result<Vec<ImportedSong>, String> {
             verse_tag = if tag_s.is_empty() { 'v' } else { loose_tag(&tag_s) };
             verse_num = num;
             inst = 1;
-            if order.contains(&(verse_tag, verse_num.clone(), inst)) {
+            if in_order.contains(&(verse_tag, verse_num.clone(), inst)) {
                 if let Some(insts) = verses.get(&verse_tag).and_then(|m| m.get(&verse_num)) {
                     inst = insts.len() as u32 + 1;
                 }
@@ -128,17 +131,24 @@ pub fn parse(text: &str) -> Result<Vec<ImportedSong>, String> {
         if !entry.contains_key(&inst) {
             entry.insert(inst, Vec::new());
             order.push((verse_tag, verse_num.clone(), inst));
+            in_order.insert((verse_tag, verse_num.clone(), inst));
         }
         if !chords.is_empty() {
-            let mut chars: Vec<char> = line.chars().collect();
-            let mut offset = 0;
+            // Each chord goes in at its column of the lyric line (or at its end), as OpenLP's
+            // insert-with-offset does; built in one pass (columns only grow).
+            let chars: Vec<char> = line.chars().collect();
+            let mut with_chords = String::with_capacity(line.len() + chords.len() * 4);
+            let mut copied = 0;
             for (column, chord) in &chords {
-                let at = (offset + column).min(chars.len());
-                let ins: Vec<char> = format!("[{chord}]").chars().collect();
-                chars.splice(at..at, ins);
-                offset += chord.chars().count() + 2;
+                let at = (*column).clamp(copied, chars.len());
+                with_chords.extend(&chars[copied..at]);
+                copied = at;
+                with_chords.push('[');
+                with_chords.push_str(chord);
+                with_chords.push(']');
             }
-            line = chars.into_iter().collect();
+            with_chords.extend(&chars[copied..]);
+            line = with_chords;
             // OpenLP keeps applying a chord line to every following line; it belongs to one.
             chords.clear();
         }
@@ -148,13 +158,17 @@ pub fn parse(text: &str) -> Result<Vec<ImportedSong>, String> {
     }
     // Join instances of the same verse with an optional split.
     let mut joints: Vec<(String, String)> = Vec::new();
+    let mut joint_at: HashMap<String, usize> = HashMap::new();
     for (tag, num, inst) in &order {
         let lines = verses[tag][num][inst].join("\n");
         let digits: String = num.chars().take_while(|c| c.is_numeric()).collect();
         let def = format!("{tag}{digits}");
-        if let Some(j) = joints.iter_mut().find(|(d, _)| *d == def) {
-            j.1 = format!("{}\n[---]\n{}", j.1, lines);
+        if let Some(&j) = joint_at.get(&def) {
+            let text = &mut joints[j].1;
+            text.push_str("\n[---]\n");
+            text.push_str(&lines);
         } else {
+            joint_at.insert(def.clone(), joints.len());
             joints.push((def, lines));
         }
     }

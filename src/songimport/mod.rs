@@ -9,6 +9,8 @@ mod ccli;
 mod chordpro;
 mod dupes;
 mod easyworship;
+#[cfg(test)]
+mod fuzz_tests;
 mod generic;
 pub mod openlyrics;
 mod openlp_db;
