@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { renderOpenLpTags } from '../lib/formatTags.js';
   import { pictureUrl } from '../lib/api.js';
+  import { cssUrl } from '../lib/cssUrl.js';
 
   let {
     slide = null,
@@ -46,13 +47,18 @@
     updateScale();
     const ro = new ResizeObserver(updateScale);
     if (wrapperEl) ro.observe(wrapperEl);
+    return () => ro.disconnect();
+  });
+
+  // The clock only ticks while a countdown is shown: no timer waking every canvas otherwise.
+  let countdownTarget = $derived(showProps ? propsLayer?.countdown_target || null : null);
+  $effect(() => {
+    if (!countdownTarget) return;
+    nowMs = Date.now();
     const id = setInterval(() => {
       nowMs = Date.now();
     }, 250);
-    return () => {
-      ro.disconnect();
-      clearInterval(id);
-    };
+    return () => clearInterval(id);
   });
 
   // Exact OpenLP _buildTextOutline + _buildTextShadow from openlp/core/display/html/display.js
@@ -277,8 +283,8 @@
   });
 
   let countdownText = $derived.by(() => {
-    if (!showProps || !propsLayer?.countdown_target) return null;
-    const target = Date.parse(propsLayer.countdown_target);
+    if (!countdownTarget) return null;
+    const target = Date.parse(countdownTarget);
     if (Number.isNaN(target)) return null;
     const diff = Math.max(0, Math.floor((target - nowMs) / 1000));
     const m = Math.floor(diff / 60);
@@ -293,9 +299,9 @@
     {#if bgKind === 'image'}
       <div
         class="bg-layer bg-image"
-        style={bgValue ? `background-image: url('${bgValue}');` : ''}
+        style={bgValue ? `background-image: ${cssUrl(bgValue)};` : ''}
       ></div>
-    {:else if bgKind === 'video'}
+    {:else if bgKind === 'video' && isOutput}
       <video
         class="bg-layer bg-video"
         src={bgValue}
@@ -304,6 +310,11 @@
         muted
         playsinline
       ></video>
+    {:else if bgKind === 'video'}
+      <!-- Operator previews show the video's first frame, not the playing video: decoding the
+           same video two or three times over (Preview, Live, projector) is too much for an old
+           laptop. OpenLP's previews don't play theme videos either (they show a plain colour). -->
+      <video class="bg-layer bg-video" src={bgValue} preload="metadata" muted playsinline></video>
     {:else}
       <div class="bg-layer" style="background: {bgValue};"></div>
     {/if}
