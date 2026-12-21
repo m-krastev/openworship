@@ -304,12 +304,117 @@ pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str) -> S
     serialize_openlp_xml(&verses)
 }
 
+/// Characters XML 1.0 allows (lxml refuses the rest, even inside CDATA).
+fn is_xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
+}
+
+/// Text made storable in XML: Word's line/page break characters (vertical tab, form feed)
+/// become line breaks, other characters XML can't hold are dropped.
+pub fn xml_safe_text(s: &str) -> String {
+    s.chars()
+        .filter_map(|c| match c {
+            '\u{0b}' | '\u{0c}' => Some('\n'),
+            c if is_xml_char(c) => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether OpenLP can read this `songs.lyrics` value: its `SongXML.get_verses` drops the first
+/// 38 characters when the text starts with `<?xml` (the length of the declaration lxml writes),
+/// parses the rest with lxml, and `generate_slide_data` needs at least one `<verse>` and a
+/// `type` and `label` on each.
+pub fn openlp_lyrics_readable(xml: &str) -> bool {
+    if !xml.chars().all(is_xml_char) {
+        return false;
+    }
+    let body = if xml.starts_with("<?xml") {
+        let decl: String = xml.chars().take(38).collect();
+        if !decl.ends_with("?>") || decl[..decl.len() - 2].contains("?>") {
+            return false;
+        }
+        &xml[decl.len()..]
+    } else {
+        xml
+    };
+    let mut reader = Reader::from_str(body);
+    let mut depth = 0usize;
+    let mut roots = 0;
+    let mut verses = 0;
+    let verse_ok = |e: &quick_xml::events::BytesStart| {
+        let mut ty = false;
+        let mut label = false;
+        for a in e.attributes() {
+            let Ok(a) = a else { return false };
+            let Ok(v) = a.unescape_value() else { return false };
+            match a.key.as_ref() {
+                b"type" => ty = !v.is_empty(),
+                b"label" => label = !v.is_empty(),
+                _ => {}
+            }
+        }
+        ty && label
+    };
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                if depth == 0 {
+                    roots += 1;
+                    if e.local_name().as_ref() != b"song" {
+                        return false;
+                    }
+                }
+                if e.attributes().any(|a| a.is_err() || a.is_ok_and(|a| a.unescape_value().is_err())) {
+                    return false;
+                }
+                if e.local_name().as_ref() == b"verse" {
+                    if !verse_ok(&e) {
+                        return false;
+                    }
+                    verses += 1;
+                }
+                depth += 1;
+            }
+            Ok(Event::Empty(e)) => {
+                if depth == 0 {
+                    return false;
+                }
+                if e.local_name().as_ref() == b"verse" {
+                    if !verse_ok(&e) {
+                        return false;
+                    }
+                    verses += 1;
+                }
+            }
+            Ok(Event::End(e)) => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            Ok(Event::Text(t)) => {
+                if t.unescape().is_err() || (depth == 0 && !t.iter().all(|b| b.is_ascii_whitespace())) {
+                    return false;
+                }
+            }
+            Ok(Event::CData(_)) if depth == 0 => return false,
+            Ok(Event::Decl(_)) | Ok(Event::DocType(_)) => return false,
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    depth == 0 && roots == 1 && verses > 0
+}
+
 /// Serialize verses back into canonical OpenLP `<song version="1.0"><lyrics>...</lyrics></song>` XML.
 /// Write lyrics XML exactly the way OpenLP's lxml does: OpenLP's header (which OpenLP skips by
 /// slicing off its first 38 characters), then `<song version="1.0"><lyrics><verse …><![CDATA[…]]>`.
+/// Characters XML can't hold are left out (lxml would refuse the whole song).
 pub fn serialize_openlp_xml(verses: &[ParsedVerse]) -> String {
     fn attr(s: &str) -> String {
-        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+        xml_safe_text(s).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
     }
     let mut out = String::from("<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics>");
     for v in verses {
@@ -319,7 +424,7 @@ pub fn serialize_openlp_xml(verses: &[ParsedVerse]) -> String {
         }
         out.push_str("><![CDATA[");
         // "]]>" can't appear inside CDATA: split it across two sections.
-        out.push_str(&v.raw_text.replace("]]>", "]]]]><![CDATA[>"));
+        out.push_str(&xml_safe_text(&v.raw_text).replace("]]>", "]]]]><![CDATA[>"));
         out.push_str("]]></verse>");
     }
     out.push_str("</lyrics></song>");
@@ -382,6 +487,34 @@ mod tests {
         let slides = build_song_slides(7, xml, "v1 c1", None);
         let ids: std::collections::HashSet<_> = slides.iter().map(|s| s.id.clone()).collect();
         assert_eq!(ids.len(), slides.len(), "slide ids stay unique");
+    }
+
+    #[test]
+    fn lyrics_are_checked_the_way_openlp_reads_them() {
+        let good = serialize_openlp_xml(&[ParsedVerse { verse_type: "v".into(), label: "1".into(), raw_text: "Ред".into(), lang: None }]);
+        assert!(openlp_lyrics_readable(&good));
+        assert!(openlp_lyrics_readable(r#"<song version="1.0"><lyrics><verse type="c" label="1">a &amp; b</verse></lyrics></song>"#));
+        assert!(openlp_lyrics_readable("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song><lyrics><verse type=\"v\" label=\"1\"/></lyrics></song>"));
+        for bad in [
+            "",
+            "plain text",
+            r#"<song version="1.0"><lyrics><verse type="v" label="1"><![CDATA[Ред]]></verse>"#,
+            // OpenLP cuts 38 characters off anything starting with "<?xml".
+            r#"<?xml version="1.0"?><song version="1.0"><lyrics><verse type="v" label="1">x</verse></lyrics></song>"#,
+            "<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics><verse type=\"v\" label=\"1\"><![CDATA[Зв\u{7}ънец]]></verse></lyrics></song>",
+            r#"<song version="1.0"><lyrics/></song>"#,
+            r#"<song version="1.0"><lyrics><verse type="" label="1">x</verse></lyrics></song>"#,
+            r#"<song version="1.0"><lyrics><verse type="v">x</verse></lyrics></song>"#,
+            r#"<song><lyrics><verse type="v" label="1">&nbsp;</verse></lyrics></song>"#,
+            r#"<song><lyrics><verse type="v" label="1">x</verse></lyrics></song><song/>"#,
+            r#"<custom><lyrics><verse type="v" label="1">x</verse></lyrics></custom>"#,
+        ] {
+            assert!(!openlp_lyrics_readable(bad), "{bad:?}");
+        }
+        // The serializer never writes characters XML can't hold.
+        let x = serialize_openlp_xml(&[ParsedVerse { verse_type: "v".into(), label: "1".into(), raw_text: "Ред\u{b}две\u{1}\u{ffff}".into(), lang: None }]);
+        assert!(openlp_lyrics_readable(&x));
+        assert_eq!(parse_openlp_xml(&x)[0].raw_text, "Ред\nдве");
     }
 
     #[test]

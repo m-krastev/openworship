@@ -10,7 +10,7 @@ use rusqlite::{Connection, params};
 
 use super::{AUTHOR_UNKNOWN, SongStore, normalize_author_type, openlp_now, table_exists};
 use crate::songimport::ImportedSong;
-use crate::xml::{openlp_clean_string, openlp_search_lyrics, parse_openlp_xml, serialize_openlp_xml};
+use crate::xml::{openlp_clean_string, openlp_lyrics_readable, openlp_search_lyrics, parse_openlp_xml, serialize_openlp_xml};
 
 /// OpenLP's `CONTROL_CHARS` = [\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F].
 fn strip_control(s: &str) -> String {
@@ -33,11 +33,24 @@ pub struct LibrarySongKey {
     pub search_lyrics: String,
 }
 
-/// The lyrics and search values OpenLP would store for this song.
+/// The lyrics and search values OpenLP would store for this song. Lyrics XML from another
+/// OpenLP database is kept as it is only when OpenLP can read it; otherwise (and for every
+/// other source) the lyrics are written from the verses, as OpenLP's SongXML writes them.
 pub fn song_lyrics_and_search(song: &ImportedSong) -> (String, String) {
     let lyrics = match &song.raw_lyrics {
-        Some(x) => x.clone(),
-        None => serialize_openlp_xml(&song.parsed_verses()),
+        Some(x) if openlp_lyrics_readable(x) => x.clone(),
+        _ => {
+            let mut verses = song.parsed_verses();
+            for (i, v) in verses.iter_mut().enumerate() {
+                if v.verse_type.trim().is_empty() {
+                    v.verse_type = "v".into();
+                }
+                if v.label.trim().is_empty() {
+                    v.label = (i + 1).to_string();
+                }
+            }
+            serialize_openlp_xml(&verses)
+        }
     };
     let search_lyrics = openlp_search_lyrics(&parse_openlp_xml(&lyrics));
     (lyrics, search_lyrics)
@@ -122,6 +135,10 @@ fn write_song(tx: &Connection, song: &ImportedSong) -> Result<i64> {
     let alternate_title = clean_title(song.alternate_title.as_deref().unwrap_or(""));
     let search_title = song_search_title(song);
     let (lyrics, search_lyrics) = song_lyrics_and_search(song);
+    // OpenLP's check_complete: a song needs a title and at least one verse.
+    if !openlp_lyrics_readable(&lyrics) {
+        anyhow::bail!("err:incomplete");
+    }
     let copyright = song.copyright.as_ref().map(|c| if c.is_empty() { c.clone() } else { strip_control(c).trim().to_string() });
     let now = openlp_now();
     tx.execute(
@@ -310,8 +327,34 @@ INSERT INTO topics VALUES (1, 'Хваление');";
         // A song without authors gets OpenLP's existing "Author Unknown".
         let unknown: i64 = c.query_row("SELECT author_id FROM authors_songs WHERE song_id=?1", [*res[1].as_ref().unwrap()], |r| r.get(0)).unwrap();
         assert_eq!(unknown, 1);
+        // Lyrics OpenLP can't read are never stored: broken XML from another database is
+        // rewritten from the verses, a song without verses is refused (OpenLP's check_complete).
+        let v = |t: &str| ImportedVerse { verse_type: "v".into(), label: "1".into(), text: t.into(), lang: None };
+        let broken = ImportedSong {
+            title: "Счупен".into(),
+            verses: vec![v("Ред")],
+            raw_lyrics: Some("<song version=\"1.0\"><lyrics><verse type=\"v\" label=\"1\"><![CDATA[Ред]]>".into()),
+            ..Default::default()
+        };
+        let control = ImportedSong { title: "Word".into(), verses: vec![v("едно\u{b}две\u{1}")], ..Default::default() };
+        let no_verses = ImportedSong { title: "Без стихове".into(), ..Default::default() };
+        let empty_xml = ImportedSong {
+            title: "Празен".into(),
+            raw_lyrics: Some("<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics/></song>".into()),
+            ..Default::default()
+        };
+        let r = store.import_songs(&[broken, control, no_verses, empty_xml]).unwrap();
+        assert!(r[2].as_ref().is_err_and(|e| e == "err:incomplete"));
+        assert!(r[3].as_ref().is_err_and(|e| e == "err:incomplete"));
+        for id in [r[0].as_ref().unwrap(), r[1].as_ref().unwrap()] {
+            let lyrics: String = c.query_row("SELECT lyrics FROM songs WHERE id=?1", [id], |r| r.get(0)).unwrap();
+            assert!(crate::xml::openlp_lyrics_readable(&lyrics), "{lyrics}");
+        }
+        let lyrics: String = c.query_row("SELECT lyrics FROM songs WHERE id=?1", [r[1].as_ref().unwrap()], |r| r.get(0)).unwrap();
+        assert!(lyrics.contains("<![CDATA[едно\nдве]]>"));
+
         // The new songs are searchable right away.
         assert_eq!(store.search("Велик", 10).unwrap()[0].id, id);
-        assert_eq!(store.import_keys().unwrap().len(), 2);
+        assert_eq!(store.import_keys().unwrap().len(), 4);
     }
 }
