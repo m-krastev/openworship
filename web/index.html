@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
     <title>OpenWorship</title>
+    <script>
+      // /obs (an OBS Browser Source) is see-through from the first paint, before the app loads.
+      if (/^\/obs\/*$/.test(location.pathname)) document.documentElement.classList.add('ow-transparent');
+    </script>
   </head>
   <body>
     <div id="app"></div>

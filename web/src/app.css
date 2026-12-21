@@ -33,6 +33,14 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+/* /obs is an OBS Browser Source: a see-through page (the class is set in index.html, before the
+   first paint, so OBS never shows the console's dark background while the app loads). */
+html.ow-transparent,
+html.ow-transparent body,
+html.ow-transparent #app {
+  background: transparent;
+}
+
 button,
 input,
 select,
