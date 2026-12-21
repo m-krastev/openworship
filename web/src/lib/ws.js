@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import { checkAccess } from './auth.js';
+import { outputFromPath } from './outputs.js';
 
 export const snapshot = writable(null);
 export const connected = writable(false);
@@ -26,8 +27,10 @@ export function connectWs() {
 function openSocket() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   // Say which page this is, so the server knows whether a projector window is open.
-  const role = location.pathname.replace(/\/+$/, '').split('/').pop() || 'control';
-  const url = `${proto}//${location.host}/ws?role=${encodeURIComponent(role)}`;
+  // A named output (/display/lobby) is a display too, of its own output (src/outputs.rs).
+  const output = outputFromPath(location.pathname);
+  const role = output ? 'display' : location.pathname.replace(/\/+$/, '').split('/').pop() || 'control';
+  const url = `${proto}//${location.host}/ws?role=${encodeURIComponent(role)}${output ? `&output=${encodeURIComponent(output)}` : ''}`;
   try {
     ws = new WebSocket(url);
   } catch {

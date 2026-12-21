@@ -13,7 +13,7 @@
 
   function normalizePath(p) {
     const clean = (p || '/').replace(/\/+$/, '') || '/';
-    if (clean === '/display') return 'display';
+    if (clean === '/display' || /^\/display\/[a-z0-9][a-z0-9-]*$/.test(clean)) return 'display';
     if (clean === '/stage') return 'stage';
     if (clean === '/chords') return 'chords';
     if (clean === '/obs') return 'obs';

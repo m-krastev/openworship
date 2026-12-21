@@ -11,7 +11,16 @@
   import ItemLayer from '../components/ItemLayer.svelte';
   import { capsForItem } from '../lib/caps.js';
 
-  const opts = parseObsOptions(location.search);
+  let {
+    /** A named output's lower-third settings (src/outputs.rs), instead of the address's. */
+    options = null,
+    /** The overlays this output shows were picked on the server: draw them all, not only
+        those marked "also on /obs". */
+    outputOverlays = false
+  } = $props();
+  // Read once: a named output's page draws this anew (keyed) when its settings change.
+  // svelte-ignore state_referenced_locally
+  const opts = options ?? parseObsOptions(location.search);
 
   onMount(() => {
     // OBS needs a truly transparent page: html, body and the app's mount point all have the
@@ -35,7 +44,7 @@
   // Overlays marked "also on /obs", on a 1920x1080 stage scaled to the page. Black and Desktop
   // hide them as they hide the projector picture; Clear and Theme keep them.
   let ovSnap = $derived($snapshot?.overlays);
-  let obsOverlays = $derived(mask === 'black' || mask === 'desktop' ? [] : (ovSnap?.active ?? []).filter((o) => o.obs));
+  let obsOverlays = $derived(mask === 'black' || mask === 'desktop' ? [] : (ovSnap?.active ?? []).filter((o) => outputOverlays || o.obs));
   let clockOffset = $derived(ovSnap?.now_ms ? ovSnap.now_ms - Date.now() : 0);
   let vw = $state(1920);
   let vh = $state(1080);

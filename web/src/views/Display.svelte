@@ -1,13 +1,20 @@
 <script>
   import { snapshot } from '../lib/ws.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
+  import Obs from './Obs.svelte';
+  import { outputLook } from '../lib/outputs.js';
 
+  // /display is the projector; /display/<id> a named output (src/outputs.rs). The server
+  // already took out what an output doesn't show and put its theme in; `output` says how to
+  // draw the rest (lib/outputs.js).
+  let look = $derived(outputLook($snapshot?.output));
   let layers = $derived($snapshot?.layers);
   let item = $derived(layers?.slide?.item);
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
-  let slide = $derived(item?.slides?.[slideIdx] ?? null);
+  let liveSlide = $derived(item?.slides?.[slideIdx] ?? null);
+  let slide = $derived(liveSlide && !look.footer && liveSlide.footer ? { ...liveSlide, footer: '' } : liveSlide);
   let slideNumber = $derived(
-    settings?.include_slide_number_in_footer && item?.slides?.length
+    look.footer && settings?.include_slide_number_in_footer && item?.slides?.length
       ? `${slideIdx + 1}/${item.slides.length}`
       : null
   );
@@ -22,6 +29,18 @@
   let clockOffset = $derived(ov?.now_ms ? ov.now_ms - Date.now() : 0);
   let slideItems = $derived(ov?.live_items?.length ? { items: ov.live_items, since: ov.live_since_ms } : null);
 
+  // A transparent output needs a transparent page (app.css gives it the console's dark one).
+  $effect(() => {
+    const root = document.documentElement;
+    if (!look.transparent) return;
+    root.classList.add('ow-transparent');
+    return () => root.classList.remove('ow-transparent');
+  });
+  // Named outputs say which they are in the window's title (to find the right window).
+  $effect(() => {
+    if (look.title) document.title = look.title;
+  });
+
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().catch(() => {});
@@ -32,7 +51,14 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="display-fullscreen" ondblclick={toggleFullscreen}>
+<div class="display-fullscreen" class:framed={!!look.aspect} ondblclick={toggleFullscreen} style={look.pageStyle}>
+  {#if look.lowerThird}
+    <!-- The words only, as a lower third (the /obs look), on this output's background. -->
+    {#key look.key}
+      <Obs options={look.lowerThird} outputOverlays />
+    {/key}
+  {:else}
+  <div class="display-frame" style={look.frameStyle}>
   <SlideCanvas
     {slide}
     theme={liveTheme}
@@ -53,7 +79,10 @@
     {slideNumber}
     logoImage={settings?.logo_image ?? null}
     logoBackground={settings?.logo_background_color || '#000000'}
+    background={look.background}
   />
+  </div>
+  {/if}
 
   {#if nextPreload}
     <img class="preload" src={nextPreload} alt="" />
@@ -67,6 +96,16 @@
     overflow: hidden;
     background: #000;
     cursor: none;
+  }
+  .display-frame {
+    width: 100%;
+    height: 100%;
+  }
+  /* An output with an aspect hint: that shape, as large as fits, centred. */
+  .display-fullscreen.framed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .preload {

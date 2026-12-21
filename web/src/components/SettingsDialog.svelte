@@ -18,6 +18,8 @@
   import NetworkAccessSettings from './NetworkAccessSettings.svelte';
   import BackupSettings from './BackupSettings.svelte';
   import AudioOutputSettings from './AudioOutputSettings.svelte';
+  import OutputsSettings from './OutputsSettings.svelte';
+  import { mdiMonitorMultiple } from '@mdi/js';
   import { snapshot } from '../lib/ws.js';
 
   let {
@@ -51,13 +53,15 @@
     obs: 'integrations',
     pco: 'integrations',
     integrations: 'integrations',
-    backups: 'backups'
+    backups: 'backups',
+    outputs: 'outputs'
   };
 
-  const INSTANT_TABS = new Set(['network', 'backups']);
+  const INSTANT_TABS = new Set(['network', 'backups', 'outputs']);
 
   const TABS = [
     { id: 'general', labelKey: 'settings_tab_general', icon: mdiMonitor },
+    { id: 'outputs', labelKey: 'settings_tab_outputs', icon: mdiMonitorMultiple },
     { id: 'content', labelKey: 'settings_tab_content', icon: mdiBookOpenPageVariantOutline },
     { id: 'appearance', labelKey: 'settings_tab_appearance', icon: mdiPaletteOutline },
     { id: 'network', labelKey: 'settings_tab_network', icon: mdiShieldLockOutline },
@@ -1003,6 +1007,8 @@
               {/if}
             </div>
 
+          {:else if activeTab === 'outputs'}
+            <OutputsSettings {themes} {info} {lang} />
           {:else if activeTab === 'backups'}
             <BackupSettings {lang} onManage={onOpenBackups} />
           {/if}

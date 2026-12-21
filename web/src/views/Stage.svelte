@@ -1,4 +1,5 @@
 <script>
+  import { timerRunning, timerView } from '../lib/timers.js';
   import { onMount } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import {
@@ -357,7 +358,7 @@
   // the clock or a countdown is shown.
   let showClock = $derived(!!$snapshot?.settings?.stage_show_clock);
   $effect(() => {
-    if (!showClock && !stage?.timer_target) return;
+    if (!showClock && !timerRunning(stage)) return;
     now = new Date();
     const id = setInterval(() => (now = new Date()), 250);
     return () => clearInterval(id);
@@ -367,18 +368,11 @@
     now.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
 
+  // Countdown, countdown to a time of day, or elapsed (lib/timers.js): amber from 5 minutes
+  // left, red at 0:00. Only here, never on the projector.
   let timerInfo = $derived.by(() => {
-    if (!stage?.timer_target) return null;
-    const target = Date.parse(stage.timer_target);
-    if (Number.isNaN(target)) return null;
-    const diffSec = Math.floor((target - now.getTime()) / 1000);
-    const over = diffSec < 0;
-    const abs = Math.abs(diffSec);
-    const m = Math.floor(abs / 60);
-    const s = abs % 60;
-    const text = `${over ? '-' : ''}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-    const level = over ? 'over' : abs < 300 ? 'warn' : 'ok';
-    return { text, level, label: stage.timer_label || t('timer') };
+    const v = timerView(stage, now.getTime());
+    return v && { ...v, label: stage.timer_label || t('timer') };
   });
 </script>
 
@@ -428,7 +422,7 @@
     </div>
     <div class="time-area">
       {#if timerInfo}
-        <div class="timer {timerInfo.level}">
+        <div class="timer {timerInfo.level}" data-timer-level={timerInfo.level}>
           <span class="timer-label">{timerInfo.label}</span>
           <span class="timer-val">{timerInfo.text}</span>
         </div>

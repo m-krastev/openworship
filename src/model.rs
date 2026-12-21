@@ -246,9 +246,17 @@ pub struct LayersState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageState {
     pub message: Option<String>,
+    /// When the stage timer reaches zero (ISO-8601): amber 5 minutes before, red from then.
+    /// None with `timer_started` set: an elapsed timer with no planned length.
     pub timer_target: Option<String>,
     pub timer_label: String,
     pub show_chords: bool,
+    /// When the timer was started (ISO-8601); an elapsed timer counts from here.
+    #[serde(default)]
+    pub timer_started: Option<String>,
+    /// Show the time since `timer_started` (a sermon's length) instead of the time left.
+    #[serde(default)]
+    pub timer_count_up: bool,
 }
 
 impl Default for StageState {
@@ -258,6 +266,8 @@ impl Default for StageState {
             timer_target: None,
             timer_label: "Sermon".to_string(),
             show_chords: false,
+            timer_started: None,
+            timer_count_up: false,
         }
     }
 }

@@ -49,6 +49,7 @@
   import PresentationSupport from '../components/PresentationSupport.svelte';
   import LayoutEditor from '../components/LayoutEditor.svelte';
   import OverlayPanel from '../components/OverlayPanel.svelte';
+  import TimersPanel from '../components/TimersPanel.svelte';
   import { overlaysApi } from '../lib/overlaysApi.js';
   import { indexKeys, slideRefFor, slideRefKey } from '../lib/layoutItems.js';
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
@@ -457,8 +458,6 @@
 
   // Stage & Props controls
   let stageMsg = $state('');
-  let timerMinutes = $state(35);
-  let countdownMinutes = $state(10);
   let alertInput = $state('');
 
   // Omni-search palette (Ctrl+K)
@@ -1579,27 +1578,10 @@
     });
   }
 
-  async function startStageTimer() {
-    const target = new Date(Date.now() + timerMinutes * 60_000).toISOString();
-    await api.updateStage({ ...stage, timer_target: target });
-  }
-
-  async function clearStageTimer() {
-    await api.updateStage({ ...stage, timer_target: null });
-  }
-
   async function toggleStageChords() {
     await api.updateStage({ ...stage, show_chords: !stage?.show_chords });
   }
 
-  async function startCountdown() {
-    const target = new Date(Date.now() + countdownMinutes * 60_000).toISOString();
-    await api.updateProps({ ...layers.props, countdown_target: target });
-  }
-
-  async function clearCountdown() {
-    await api.updateProps({ ...layers.props, countdown_target: null });
-  }
 
   async function setAlert() {
     await api.showAlert(alertInput.trim() ? alertInput.trim() : null);
@@ -3415,18 +3397,13 @@
       </div>
 
       <div class="row-gap wrap">
-        <input class="input num-in" type="number" min="1" max="180" bind:value={timerMinutes} />
-        <button class="btn" onclick={startStageTimer}>{t('stage_timer')}</button>
-        <button class="btn subtle" onclick={clearStageTimer}>{t('media_stop')}</button>
         <button class="btn" class:active={stage?.show_chords} onclick={toggleStageChords}>{t('chords')}</button>
       </div>
 
+      <!-- Stage timer (countdown, until a time, elapsed) and the projector's countdown -->
+      <TimersPanel {stage} props={layers?.props} {lang} />
+
       <div class="sub-label">{t('display_label')} (/display)</div>
-      <div class="row-gap wrap">
-        <input class="input num-in" type="number" min="1" max="90" bind:value={countdownMinutes} />
-        <button class="btn" onclick={startCountdown}>{t('countdown')}</button>
-        <button class="btn subtle" onclick={clearCountdown}>{t('media_stop')}</button>
-      </div>
 
       <div class="row-gap">
         <input

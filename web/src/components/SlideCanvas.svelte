@@ -37,7 +37,10 @@
     slideNumber = null,
     /** Uploaded logo filename (served from /api/settings/logo) and its background color. */
     logoImage = null,
-    logoBackground = '#000000'
+    logoBackground = '#000000',
+    /** A named output's own background (src/outputs.rs): 'transparent' or a colour instead of
+        the theme's, also under Black. null = the theme's, as always. */
+    background = null
   } = $props();
 
   let alertCss = $derived.by(() => {
@@ -317,10 +320,12 @@
   });
 </script>
 
-<div class="canvas-wrapper" bind:this={wrapperEl}>
-  <div class="stage-1080p" style="transform: translate(-50%, -50%) scale({scale});">
+<div class="canvas-wrapper" bind:this={wrapperEl} style={background ? `background: ${background};` : ''}>
+  <div class="stage-1080p" style="transform: translate(-50%, -50%) scale({scale});{background ? ` background: ${background};` : ''}">
     <!-- Layer 1: Background / Theme -->
-    {#if bgKind === 'image'}
+    {#if background}
+      <!-- A named output's own background: no theme picture or video to load at all. -->
+    {:else if bgKind === 'image'}
       <div
         class="bg-layer bg-image"
         style={bgValue ? `background-image: ${cssUrl(bgValue)};` : ''}
@@ -344,7 +349,7 @@
     {/if}
 
     <!-- Optional Scrim (only when no OpenLP theme is active, or explicitly dialed up) -->
-    {#if !theme && !isPicture && media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
+    {#if !background && !theme && !isPicture && media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
       <div class="scrim-layer" style="background: rgba(0, 0, 0, {media.dim});"></div>
     {/if}
 
@@ -411,7 +416,7 @@
     <!-- Layer 4: Black / Desktop Mask -->
     <!-- A browser page can't reveal the OS desktop, so on the projector "desktop" hides
          everything (like black) while staying fullscreen; previews show a label for the operator. -->
-    <div class="black-mask" class:active={mask === 'black' || (mask === 'desktop' && isOutput)}></div>
+    <div class="black-mask" class:active={mask === 'black' || (mask === 'desktop' && isOutput)} style={background ? `background: ${background};` : ''}></div>
     {#if mask === 'desktop' && !isOutput}
       <div class="desktop-mask">DESKTOP</div>
     {/if}

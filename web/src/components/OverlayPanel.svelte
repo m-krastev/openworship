@@ -3,9 +3,11 @@
   // edited in the layout editor, duplicated or deleted, and new ones made. Overlays are
   // independent of the slides: Clear keeps them up, Black hides them with everything else.
   // Classic shows it under Themes; Show shows it compact in the right column.
-  import { mdiContentCopy, mdiDeleteOutline, mdiDotsVertical, mdiLayersOutline, mdiPencilOutline, mdiPlus, mdiTimerSandComplete } from '@mdi/js';
+  import { mdiContentCopy, mdiDeleteOutline, mdiDotsVertical, mdiLayersOutline, mdiMonitorMultiple, mdiPencilOutline, mdiPlus, mdiTimerSandComplete } from '@mdi/js';
   import Icon from './Icon.svelte';
   import { overlaysApi } from '../lib/overlaysApi.js';
+  import { OUTPUTS_CHANGED, outputsApi } from '../lib/outputsApi.js';
+  import { PROP_TEMPLATES, propFromTemplate, targetNames } from '../lib/props.js';
   import { newId, normalizeOverlay } from '../lib/layoutItems.js';
   import { tr } from '../lib/i18n.js';
 
@@ -31,6 +33,47 @@
     void libraryVersion;
     load();
   });
+
+  // Named outputs (src/outputs.rs) and which of them each overlay shows on. With only the
+  // projector there is nothing to choose and the panel looks as it always did.
+  let outputs = $state([]);
+  let targets = $state({});
+  async function loadOutputs() {
+    try {
+      const r = await outputsApi.list();
+      outputs = r.outputs || [];
+      targets = r.prop_targets || {};
+    } catch {
+      outputs = [];
+    }
+  }
+  $effect(() => {
+    loadOutputs();
+    window.addEventListener(OUTPUTS_CHANGED, loadOutputs);
+    return () => window.removeEventListener(OUTPUTS_CHANGED, loadOutputs);
+  });
+
+  function shownOn(o, outputId) {
+    const ids = targets[o.id];
+    return !ids?.length || ids.includes(outputId);
+  }
+
+  function toggleOutput(o, outputId) {
+    const now = outputs.filter((x) => shownOn(o, x.id)).map((x) => x.id);
+    const next = now.includes(outputId) ? now.filter((id) => id !== outputId) : [...now, outputId];
+    // Never none: the last one stays (unticking everything would mean nowhere).
+    if (!next.length) return;
+    run(o.id, async () => {
+      const r = await outputsApi.setTargets(o.id, next.length === outputs.length ? [] : next);
+      targets = r.prop_targets || {};
+    });
+  }
+
+  function fromTemplate(kind) {
+    menuFor = null;
+    if (kind === 'blank') return makeNew();
+    onNew(propFromTemplate(kind, t, overlays.map((o) => o.name)));
+  }
 
   async function load() {
     try {
@@ -93,13 +136,15 @@
   let menuEl = null;
   function openMenu(e, o) {
     e.stopPropagation();
-    if (menuFor === o.id) {
+    // o: an overlay (its ⋯ menu) or a menu's own key ('+new').
+    const key = typeof o === 'string' ? o : o.id;
+    if (menuFor === key) {
       menuFor = null;
       return;
     }
     menuBtn = e.currentTarget;
     menuAnchor = menuBtn.getBoundingClientRect();
-    menuFor = o.id;
+    menuFor = key;
   }
   function placeMenu(node) {
     menuEl = node;
@@ -160,9 +205,27 @@
       {#if activeSet.size}
         <button type="button" class="ov-btn" disabled={busy === '*'} onclick={allOff} title={t('ov_all_off_hint')}>{t('ov_all_off')}</button>
       {/if}
-      <button type="button" class="ov-icon" title={t('ov_new')} aria-label={t('ov_new')} onclick={makeNew}>
+      <button
+        type="button"
+        class="ov-icon"
+        title={t('ov_new')}
+        aria-label={t('ov_new')}
+        aria-haspopup="menu"
+        aria-expanded={menuFor === '+new'}
+        data-new-overlay
+        onclick={(e) => openMenu(e, '+new')}
+      >
         <Icon path={mdiPlus} size={16} />
       </button>
+      {#if menuFor === '+new'}
+        <div class="ov-menu" role="menu" aria-label={t('ov_new_menu')} {@attach placeMenu}>
+          {#each PROP_TEMPLATES as kind (kind)}
+            <button type="button" role="menuitem" data-template={kind} onclick={(e) => { e.stopPropagation(); fromTemplate(kind); }}>
+              {t(`prop_tpl_${kind}`)}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
   </div>
 
@@ -187,6 +250,12 @@
             <span class="ov-sub">
               {summary(o)}
               {#if o.obs}<span class="ov-tag">OBS</span>{/if}
+              {#if outputs.length > 1 && targetNames(targets[o.id], outputs)}
+                {@const names = targetNames(targets[o.id], outputs).join(', ')}
+                <span class="ov-tag ov-out-tag" title={t('ov_outputs_some').replace('{names}', names)}>
+                  <Icon path={mdiMonitorMultiple} size={11} />{names}
+                </span>
+              {/if}
               {#if o.hide_when_done}<span class="ov-tag" title={t('le_overlay_hide_done')}><Icon path={mdiTimerSandComplete} size={11} /></span>{/if}
             </span>
           {/if}
@@ -209,12 +278,33 @@
               <button type="button" role="menuitem" onclick={(e) => { e.stopPropagation(); menuFor = null; onEdit(o); }}>
                 <Icon path={mdiPencilOutline} size={14} />{t('ov_edit')}
               </button>
+              {#if outputs.length > 1}
+                <button type="button" role="menuitem" data-outputs-for={o.id} onclick={(e) => { e.stopPropagation(); menuFor = `out:${o.id}`; }}>
+                  <Icon path={mdiMonitorMultiple} size={14} />{t('ov_outputs')}…
+                </button>
+              {/if}
               <button type="button" role="menuitem" onclick={(e) => { e.stopPropagation(); duplicate(o); }}>
                 <Icon path={mdiContentCopy} size={14} />{t('ov_duplicate')}
               </button>
               <button type="button" role="menuitem" class="danger" onclick={(e) => { e.stopPropagation(); remove(o); }}>
                 <Icon path={mdiDeleteOutline} size={14} />{t('ov_delete')}
               </button>
+            </div>
+          {:else if menuFor === `out:${o.id}`}
+            <div class="ov-menu ov-outputs" role="group" aria-label={t('ov_outputs_hint')} data-outputs-menu={o.id} {@attach placeMenu}>
+              <div class="ov-menu-title">{t('ov_outputs_hint')}</div>
+              {#each outputs as out (out.id)}
+                {@const on = shownOn(o, out.id)}
+                <label class="ov-check">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={busy === o.id || (on && outputs.filter((x) => shownOn(o, x.id)).length === 1)}
+                    onchange={() => toggleOutput(o, out.id)}
+                  />
+                  <span>{out.name || out.id}</span>
+                </label>
+              {/each}
             </div>
           {/if}
         </div>
@@ -440,6 +530,31 @@
   }
   .ov-menu button.danger:hover {
     background: #dc2626;
+  }
+  .ov-menu-title {
+    padding: 4px 8px 6px;
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .ov-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    font-size: 0.84rem;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .ov-check:hover {
+    background: #243045;
+  }
+  .ov-out-tag {
+    gap: 3px;
+    font-weight: 600;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .ov-empty {
     padding: 8px 6px;
