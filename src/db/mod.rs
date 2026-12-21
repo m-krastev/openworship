@@ -1,8 +1,10 @@
 pub mod alerts;
 pub mod bibles;
 pub mod custom;
+pub mod favourites;
 pub mod library;
 pub mod media;
+pub mod sidecar;
 pub mod songs;
 pub mod themes;
 pub mod usage;
@@ -12,6 +14,7 @@ use std::path::{Path, PathBuf};
 use self::alerts::AlertStore;
 use self::bibles::BibleStore;
 use self::custom::CustomStore;
+use self::favourites::Favourites;
 use self::library::FolderLibrary;
 use self::media::MediaLibrary;
 use self::songs::SongStore;
@@ -31,6 +34,8 @@ pub struct Database {
     pub images: FolderLibrary,
     /// OpenLP's Presentations library (presentations/presentations.sqlite).
     pub presentations: FolderLibrary,
+    /// Starred songs (openworship_favourites.json; OpenLP doesn't read it).
+    pub favourites: Favourites,
 }
 
 impl Database {
@@ -45,6 +50,9 @@ impl Database {
         let images = FolderLibrary::open(&data_dir.join("images").join("images.sqlite"), &data_dir, Some(4));
         let presentations =
             FolderLibrary::open(&data_dir.join("presentations").join("presentations.sqlite"), &data_dir, None);
+        let favourites = Favourites::open(&data_dir);
+        // Songs deleted while OpenWorship wasn't running (in OpenLP, say) lose their star.
+        favourites.prune(songs.count(), |ids| songs.song_briefs(ids).into_keys().collect());
 
         Ok(Self {
             data_dir,
@@ -57,6 +65,7 @@ impl Database {
             media,
             images,
             presentations,
+            favourites,
         })
     }
 }

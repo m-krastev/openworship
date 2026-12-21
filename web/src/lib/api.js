@@ -30,6 +30,9 @@ export const api = {
   createSong: (song) => req('/api/songs', { method: 'POST', body: JSON.stringify(song) }),
   updateSong: (id, song) => req(`/api/songs/${id}`, { method: 'PUT', body: JSON.stringify(song) }),
   deleteSong: (id) => fetch(`/api/songs/${id}`, { method: 'DELETE' }),
+  /** Star or unstar a song (openworship_favourites.json). */
+  setFavourite: (id, favourite) =>
+    req(`/api/favourites/${id}`, { method: 'PUT', body: JSON.stringify({ favourite: !!favourite }) }),
   quickEditSong: (id, openlp_key, raw_text, original_raw_text = null) =>
     req(`/api/songs/${id}/quick-edit`, {
       method: 'POST',

@@ -785,6 +785,9 @@ pub struct AppSnapshot {
     pub all_caps: bool,
     pub settings: AppSettings,
     pub auto_loop: LoopState,
+    /// Starred songs (openworship_favourites.json), so every console and phone shows the star.
+    #[serde(default)]
+    pub favourite_songs: Vec<i64>,
 }
 
 #[cfg(test)]

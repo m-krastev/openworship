@@ -35,6 +35,8 @@
   import BackupsDialog from '../components/BackupsDialog.svelte';
   import { backupApi, failureText } from '../lib/backups.js';
   import { mdiWrenchOutline } from '@mdi/js';
+  import { mdiStar, mdiStarOutline } from '@mdi/js';
+  import { favouriteSet, filterFavourites, loadFavouritesOnly, saveFavouritesOnly, toggledValue } from '../lib/favourites.js';
   import ThemeTransfer from '../components/ThemeTransfer.svelte';
   import PcoPanel from '../components/PcoPanel.svelte';
   import { mdiCalendarCheckOutline } from '@mdi/js';
@@ -110,7 +112,7 @@
   // removed from another console or the phone) is dropped, so the toolbar buttons that act on it
   // are disabled instead of failing.
   $effect(() => {
-    if (selectedSongId != null && !songs.some((s) => s.id === selectedSongId)) selectedSongId = null;
+    if (selectedSongId != null && !listSongs.some((s) => s.id === selectedSongId)) selectedSongId = null;
   });
   $effect(() => {
     if (selectedServiceIdx != null && selectedServiceIdx >= service.length) selectedServiceIdx = null;
@@ -303,6 +305,17 @@
 
   let songQuery = $state('');
   let songs = $state([]);
+  // Song favourites: stars from the snapshot, and the "Favourites" filter (lib/favourites.js).
+  let favouritesOnly = $state(loadFavouritesOnly());
+  let favSet = $derived(favouriteSet($snapshot?.favourite_songs));
+  let listSongs = $derived(filterFavourites(songs, favSet, favouritesOnly));
+  async function toggleFavourite(s) {
+    try {
+      await api.setFavourite(s.id, toggledValue(favSet, s.id));
+    } catch (e) {
+      alert(`${t('fav_failed')}: ${e.message}`);
+    }
+  }
 
   let bibles = $state([]);
   let selectedBible = $state('');
@@ -1888,27 +1901,40 @@
             bind:value={songQuery}
             oninput={onSongSearchInput}
             onkeydown={(e) => {
-              if (e.key === 'Enter' && songs.length > 0) {
+              if (e.key === 'Enter' && listSongs.length > 0) {
                 e.preventDefault();
-                const id = selectedSongId != null && songs.some((x) => x.id === selectedSongId) ? selectedSongId : songs[0].id;
+                const id = selectedSongId != null && listSongs.some((x) => x.id === selectedSongId) ? selectedSongId : listSongs[0].id;
                 selectedSongId = id;
                 openSong(id, e.shiftKey);
-              } else if (e.key === 'ArrowDown' && songs.length > 0) {
+              } else if (e.key === 'ArrowDown' && listSongs.length > 0) {
                 e.preventDefault();
-                const i = songs.findIndex((x) => x.id === selectedSongId);
-                selectedSongId = songs[Math.min(songs.length - 1, i + 1)].id;
-              } else if (e.key === 'ArrowUp' && songs.length > 0) {
+                const i = listSongs.findIndex((x) => x.id === selectedSongId);
+                selectedSongId = listSongs[Math.min(listSongs.length - 1, i + 1)].id;
+              } else if (e.key === 'ArrowUp' && listSongs.length > 0) {
                 e.preventDefault();
-                const i = songs.findIndex((x) => x.id === selectedSongId);
-                selectedSongId = songs[Math.max(0, i - 1)].id;
+                const i = listSongs.findIndex((x) => x.id === selectedSongId);
+                selectedSongId = listSongs[Math.max(0, i - 1)].id;
               }
             }}
           />
+          <button
+            class="icon-btn fav-filter"
+            class:active-ico={favouritesOnly}
+            aria-pressed={favouritesOnly}
+            title={t('fav_filter')}
+            onclick={() => { favouritesOnly = !favouritesOnly; saveFavouritesOnly(favouritesOnly); }}
+          >
+            <Icon path={favouritesOnly ? mdiStar : mdiStarOutline} size={16} />
+          </button>
         </div>
         <div class="list compact-list">
-          {#each songs as s (s.id)}
+          {#if favouritesOnly && listSongs.length === 0}
+            <div class="empty-hint">{songQuery.trim() ? t('fav_none_match') : t('fav_empty')}</div>
+          {/if}
+          {#each listSongs as s (s.id)}
             <button
               class="compact-row"
+              class:fav={favSet.has(s.id)}
               class:selected={selectedSongId === s.id}
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'song', id: s.id })}
@@ -1918,6 +1944,15 @@
               oncontextmenu={(e) => { selectedSongId = s.id; openContextMenu(e, 'song', s); }}
               title={s.authors ? `${s.title} (${s.authors})` : s.title}
             >
+              <!-- The star: a click stars / unstars the song (also in the context menu). Not a
+                   nested button (invalid inside the row's button); the row stays one control. -->
+              <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
+              <span
+                class="fav-star"
+                title={favSet.has(s.id) ? t('fav_remove') : t('fav_add')}
+                onclick={(e) => { e.stopPropagation(); toggleFavourite(s); }}
+                ondblclick={(e) => e.stopPropagation()}
+              ><Icon path={favSet.has(s.id) ? mdiStar : mdiStarOutline} size={13} /></span>
               {#if songSearchMode === 'songbook' && s.songbooks}<span class="row-muted">{s.songbooks} · </span>{/if}{s.title}{#if s.authors}<span class="row-muted"> ({s.authors})</span>{/if}
             </button>
           {/each}
@@ -3069,6 +3104,7 @@
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, false); }}>{t('preview')}</button>
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, true); }}>{t('send_live')}</button>
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; addSongToService(s.id); }}>{t('add_to_service')}</button>
+      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; toggleFavourite(s); }}>{favSet.has(ctxMenu.target.id) ? t('fav_remove') : t('fav_add')}</button>
       <div class="sep"></div>
       <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>{t('edit_song')}…</button>
       <button onclick={() => { ctxMenu = null; openSongEditor(null); }}>{t('new_song')}…</button>
@@ -4203,6 +4239,33 @@
     background: #2563eb;
     color: #ffffff;
     font-weight: 600;
+  }
+  /* Song favourites: a filled amber star; the outline shows on hover / selection only. */
+  .fav-star {
+    flex-shrink: 0;
+    display: inline-grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    margin-left: -3px;
+    color: var(--muted, #9aa3b2);
+    opacity: 0;
+    cursor: pointer;
+  }
+  .compact-row:hover .fav-star,
+  .compact-row.selected .fav-star {
+    opacity: 0.7;
+  }
+  .fav-star:hover {
+    opacity: 1 !important;
+    color: #fbbf24;
+  }
+  .compact-row.fav .fav-star {
+    opacity: 1;
+    color: #fbbf24;
+  }
+  .fav-filter {
+    flex-shrink: 0;
   }
   .service-item-row.active-service:not(.selected) {
     background: rgba(239, 68, 68, 0.16);

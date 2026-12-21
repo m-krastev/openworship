@@ -148,6 +148,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::api_pictures::routes())
         // Network access: login, pairing, devices (src/auth_api.rs)
         .merge(crate::auth_api::routes())
+        // Song favourites and team notes on slides (src/api_extras.rs)
+        .merge(crate::api_extras::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
@@ -657,6 +659,9 @@ async fn delete_song(
         .songs
         .delete_song(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if state.db.favourites.set(id, false).unwrap_or(false) {
+        state.broadcast_now();
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

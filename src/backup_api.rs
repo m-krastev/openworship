@@ -287,6 +287,7 @@ async fn restore(
             tracing::warn!("Song index after restore: {e:#}");
         }
         state.pco.links.reload();
+        state.db.favourites.reload();
     }
     if result.changed.iter().any(|p| matches!(p, Part::Themes | Part::ThemeFiles)) {
         let _ = state.db.themes.reload();

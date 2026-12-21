@@ -12,6 +12,8 @@
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
+  import { mdiStar, mdiStarOutline } from '@mdi/js';
+  import { favouriteSet, filterFavourites, toggledValue } from '../lib/favourites.js';
 
   let settings = $derived($snapshot?.settings);
   let lang = $derived(settings?.language || 'en');
@@ -110,9 +112,20 @@
   let songQuery = $state('');
   let songs = $state([]);
   let songTimer;
+  // Favourites: the star on each song (logged-in phones may star, like any change), and a
+  // filter. With the filter on, the whole library is searched so no favourite is cut off.
+  let favSet = $derived(favouriteSet($snapshot?.favourite_songs));
+  let favOnly = $state(sessionStorage.getItem('ow-remote-favs') === '1');
+  let shownSongs = $derived(filterFavourites(songs, favSet, favOnly));
   async function searchSongs() {
-    songs = await api.searchSongs(songQuery.trim(), 60).catch(() => []);
+    songs = await api.searchSongs(songQuery.trim(), favOnly ? 10000 : 60).catch(() => []);
   }
+  function toggleFavOnly() {
+    favOnly = !favOnly;
+    sessionStorage.setItem('ow-remote-favs', favOnly ? '1' : '0');
+    searchSongs();
+  }
+  const songStar = (s) => run(() => api.setFavourite(s.id, toggledValue(favSet, s.id)));
   function onSongInput() {
     clearTimeout(songTimer);
     songTimer = setTimeout(searchSongs, 250);
@@ -327,10 +340,21 @@
       </div>
 
       {#if searchKind === 'songs'}
-        <input class="search" type="search" placeholder={t('remote_search_songs')} bind:value={songQuery} oninput={onSongInput} enterkeyhint="search" />
+        <div class="inline">
+          <input class="search" type="search" placeholder={t('remote_search_songs')} bind:value={songQuery} oninput={onSongInput} enterkeyhint="search" />
+          <button class="act fav-toggle" class:on={favOnly} aria-pressed={favOnly} aria-label={t('fav_filter')} title={t('fav_filter')} onclick={toggleFavOnly}>
+            <Icon path={favOnly ? mdiStar : mdiStarOutline} size={22} />
+          </button>
+        </div>
         <div class="list">
-          {#each songs as s (s.id)}
+          {#if favOnly && shownSongs.length === 0}
+            <p class="empty">{songQuery.trim() ? t('fav_none_match') : t('fav_empty_phone')}</p>
+          {/if}
+          {#each shownSongs as s (s.id)}
             <div class="row">
+              <button class="act star" class:on={favSet.has(s.id)} aria-pressed={favSet.has(s.id)} aria-label={favSet.has(s.id) ? t('fav_remove') : t('fav_add')} onclick={() => songStar(s)}>
+                <Icon path={favSet.has(s.id) ? mdiStar : mdiStarOutline} size={20} />
+              </button>
               <span class="row-main pad">
                 <span class="row-title">{s.title}</span>
                 {#if s.snippet}<span class="row-sub">{s.snippet}</span>{/if}
@@ -699,6 +723,24 @@
     border-color: var(--accent);
     color: #fff;
     font-weight: 700;
+  }
+  /* Song favourites: amber when starred. */
+  .act.star {
+    min-width: 40px;
+    padding: 0 6px;
+    border-color: transparent;
+    color: var(--muted, #9aa3b2);
+  }
+  .act.star.on,
+  .act.fav-toggle.on {
+    color: #fbbf24;
+  }
+  .act.fav-toggle {
+    height: 46px;
+  }
+  .inline .search {
+    flex: 1;
+    min-width: 0;
   }
   .act.danger {
     color: #f87171;

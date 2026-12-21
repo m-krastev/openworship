@@ -22,7 +22,8 @@ use std::time::{Duration, Instant, SystemTime};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
-    /// songs/songs.sqlite, openworship_arrangements.json, openworship_pco_links.json
+    /// songs/songs.sqlite, openworship_arrangements.json, openworship_pco_links.json,
+    /// openworship_favourites.json
     Songs,
     /// songs/audio/** (songs' linked audio files)
     SongAudio,
@@ -50,7 +51,7 @@ impl Part {
 /// The databases of the "other" part (OpenLP plugin databases).
 pub const OTHER_DBS: [&str; 6] = ["alerts", "images", "media", "presentations", "projector", "songusage"];
 /// OpenWorship's files that go with the songs.
-pub const SONG_FILES: [&str; 2] = ["openworship_arrangements.json", "openworship_pco_links.json"];
+pub const SONG_FILES: [&str; 3] = ["openworship_arrangements.json", "openworship_pco_links.json", "openworship_favourites.json"];
 /// OpenWorship's settings files. `openworship_pco.json` (Planning Center credentials) is left
 /// out on purpose: a backup in a cloud folder should not carry passwords.
 pub const SETTINGS_FILES: [&str; 2] = ["openworship_settings.json", "openworship_state.json"];

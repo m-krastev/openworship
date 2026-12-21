@@ -239,6 +239,7 @@ impl AppState {
             all_caps: st.settings.all_caps,
             settings: st.settings.clone(),
             auto_loop: st.auto_loop.clone(),
+            favourite_songs: self.db.favourites.ids(),
         }
     }
 
