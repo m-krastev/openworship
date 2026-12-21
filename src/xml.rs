@@ -283,17 +283,20 @@ pub fn build_song_slides(
 }
 
 /// Update a single verse (by `openlp_key` like `"v1"`) inside OpenLP XML and re-serialize.
-pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str) -> String {
+/// Quick Edit: replace ONE verse. A song can hold several verses with the same key (two "c1"
+/// sections); `original` (the edited slide's text before the edit) picks which one, else the
+/// first with that key is changed. Never more than one verse is rewritten.
+pub fn update_verse_in_xml(xml: &str, openlp_key: &str, new_raw_text: &str, original: Option<&str>) -> String {
     let mut verses = parse_openlp_xml(xml);
     let target = openlp_key.to_ascii_lowercase();
-    let mut updated = false;
-    for v in &mut verses {
-        if v.key() == target {
-            v.raw_text = new_raw_text.to_string();
-            updated = true;
-        }
-    }
-    if !updated {
+    let same_key: Vec<usize> = (0..verses.len()).filter(|&i| verses[i].key() == target).collect();
+    let pick = original
+        .map(str::trim)
+        .and_then(|o| same_key.iter().copied().find(|&i| verses[i].raw_text.trim() == o))
+        .or_else(|| same_key.first().copied());
+    if let Some(i) = pick {
+        verses[i].raw_text = new_raw_text.to_string();
+    } else {
         verses.push(ParsedVerse {
             verse_type: "v".to_string(),
             label: (verses.len() + 1).to_string(),
@@ -520,9 +523,21 @@ mod tests {
     #[test]
     fn updates_verse_roundtrip() {
         let xml = r#"<?xml version='1.0' encoding='UTF-8'?><song version="1.0"><lyrics><verse type="v" label="1"><![CDATA[Old]]></verse></lyrics></song>"#;
-        let updated = update_verse_in_xml(xml, "v1", "New [G]text");
+        let updated = update_verse_in_xml(xml, "v1", "New [G]text", None);
         let parsed = parse_openlp_xml(&updated);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].raw_text, "New [G]text");
+    }
+
+    #[test]
+    fn quick_edit_changes_only_the_edited_one_of_two_same_key_verses() {
+        let xml = r#"<?xml version='1.0' encoding='UTF-8'?><song version="1.0"><lyrics><verse type="c" label="1"><![CDATA[Първи припев]]></verse><verse type="v" label="1"><![CDATA[Куплет]]></verse><verse type="c" label="1"><![CDATA[Втори припев]]></verse></lyrics></song>"#;
+        let p = parse_openlp_xml(&update_verse_in_xml(xml, "c1", "Нов текст", Some("Втори припев")));
+        let texts: Vec<&str> = p.iter().map(|v| v.raw_text.as_str()).collect();
+        assert_eq!(texts, ["Първи припев", "Куплет", "Нов текст"]);
+        // Without the original text only the first one changes, never both.
+        let p = parse_openlp_xml(&update_verse_in_xml(xml, "c1", "Нов текст", None));
+        let texts: Vec<&str> = p.iter().map(|v| v.raw_text.as_str()).collect();
+        assert_eq!(texts, ["Нов текст", "Куплет", "Втори припев"]);
     }
 }

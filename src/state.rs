@@ -1037,11 +1037,12 @@ impl AppState {
         song_id: i64,
         openlp_key: &str,
         new_raw_text: &str,
+        original_raw_text: Option<&str>,
     ) -> anyhow::Result<AppSnapshot> {
         let updated = self
             .db
             .songs
-            .quick_edit_verse(song_id, openlp_key, new_raw_text)?;
+            .quick_edit_verse(song_id, openlp_key, new_raw_text, original_raw_text)?;
         let mut st = self.inner.lock().unwrap();
         if let Some(ref fresh) = updated {
             // Refresh Live if same song

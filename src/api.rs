@@ -597,6 +597,9 @@ async fn delete_song(
 struct QuickEditReq {
     openlp_key: String,
     raw_text: String,
+    /// The slide's text before the edit: which of several same-key verses was edited.
+    #[serde(default)]
+    original_raw_text: Option<String>,
 }
 
 async fn quick_edit_song(
@@ -605,7 +608,7 @@ async fn quick_edit_song(
     Json(req): Json<QuickEditReq>,
 ) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
     state
-        .quick_edit_song_verse(id, &req.openlp_key, &req.raw_text)
+        .quick_edit_song_verse(id, &req.openlp_key, &req.raw_text, req.original_raw_text.as_deref())
         .map(Json)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }

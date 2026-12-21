@@ -476,6 +476,7 @@ impl SongStore {
         song_id: i64,
         openlp_key: &str,
         new_raw_text: &str,
+        original_raw_text: Option<&str>,
     ) -> Result<Option<ServiceItem>> {
         if !self.db_path.exists() {
             return Ok(None);
@@ -487,7 +488,7 @@ impl SongStore {
                 params![song_id],
                 |r| r.get(0),
             )?;
-            let new_xml = update_verse_in_xml(&current_xml, openlp_key, new_raw_text);
+            let new_xml = update_verse_in_xml(&current_xml, openlp_key, new_raw_text, original_raw_text);
             let verses = parse_openlp_xml(&new_xml);
             let search_lyrics = openlp_search_lyrics(&verses);
             let now = openlp_now();

@@ -1055,13 +1055,14 @@
       songId: item.source_id,
       openlpKey: slide.openlp_key,
       tag: slide.tag,
-      rawText: slide.raw_text
+      rawText: slide.raw_text,
+      originalRawText: slide.raw_text
     };
   }
 
   async function saveQuickEdit() {
     if (!editModal) return;
-    await api.quickEditSong(editModal.songId, editModal.openlpKey, editModal.rawText);
+    await api.quickEditSong(editModal.songId, editModal.openlpKey, editModal.rawText, editModal.originalRawText);
     editModal = null;
   }
 
