@@ -131,6 +131,8 @@ pub fn parse(content: &str) -> Result<Vec<ImportedSong>, String> {
     let mut current_verse = String::new();
     let mut current_type = "v";
     let mut skip_block = false;
+    // After a CCLI / © footer line: the rest of this song isn't lyrics.
+    let mut in_footer = false;
     let mut chorus_added: Vec<String> = Vec::new();
 
     for raw in content.lines() {
@@ -217,15 +219,22 @@ pub fn parse(content: &str) -> Result<Vec<ImportedSong>, String> {
                     chorus_added.clear();
                     current_type = "v";
                     current_verse.clear();
+                    in_footer = false;
                 }
                 _ => {}
             }
         } else if line.starts_with('#') || line == "['|]" {
             continue;
         } else if line.starts_with("CCLI") || line.starts_with('©') {
-            // CCLI or copyright footer: the song ends here.
-            break;
-        } else if skip_block {
+            // CCLI or copyright footer: this song's lyrics end here. OpenLP stops reading the
+            // file, which loses every later {new_song} in a multi-song file.
+            if !current_verse.trim().is_empty() {
+                add_chordpro_verse(&mut b, &current_verse, current_type);
+                current_type = "v";
+                current_verse.clear();
+            }
+            in_footer = true;
+        } else if skip_block || in_footer {
             continue;
         } else if line.is_empty() && !current_verse.trim().is_empty() && current_type != "c" {
             add_chordpro_verse(&mut b, &current_verse, current_type);
@@ -281,5 +290,18 @@ mod tests {
         assert_eq!(songs[0].title, "Аз имам радост, радост");
         assert_eq!(songs[1].title, "Втора");
         assert_eq!(songs[1].verses.len(), 1);
+    }
+
+    #[test]
+    fn ccli_footer_ends_only_its_own_song() {
+        // SongSelect-style ChordPro with several songs: each song's CCLI / © footer used to end
+        // the whole file (as in OpenLP), losing every song after the first.
+        let text = "{title: Първа}\n[G]Първи ред\n\nCCLI Song # 1111\n© 2001 Издател\nCCLI License # 2222\n{new_song}\n{title: Втора}\n[D]Втори ред\n\n© 2005 Друг\nтова е от футъра\n{new_song}\n{title: Трета}\nТрети ред\n";
+        let songs = parse(text).unwrap();
+        let titles: Vec<&str> = songs.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["Първа", "Втора", "Трета"]);
+        assert_eq!(songs[0].verses.len(), 1);
+        assert_eq!(songs[1].verses.len(), 1, "lines after the footer aren't lyrics");
+        assert_eq!(songs[2].verses[0].text, "Трети ред");
     }
 }
