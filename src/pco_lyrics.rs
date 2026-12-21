@@ -20,8 +20,8 @@ pub struct PcoLyrics {
     pub generated_useful: bool,
     /// Section heading as written in the lyrics ("chorus", "verse 2") -> verse key ("c1", "v2").
     labels: HashMap<String, String>,
-    /// The verse the last block went into, for a following block that continues it.
-    last_key: Option<String>,
+    /// Sections stored so far (verse key, stanzas), to spot a repeated section.
+    seen: Vec<(String, Vec<String>)>,
 }
 
 /// OpenLP's PCO marker word -> OpenLP verse type. OpenLP accepts `v|verse|c|chorus|bridge|
@@ -110,46 +110,32 @@ fn strip_angle_tags(line: &str) -> String {
 }
 
 impl PcoLyrics {
-    /// One block of lyrics: a new verse, or (`continues`) the next slide of the verse added last,
-    /// stored as another verse with the same type and label. OpenLP shows every verse with that
-    /// label where the order names it (the church's own library has such songs).
-    fn add_block(&mut self, counts: &mut HashMap<String, u32>, verse_type: &str, number: &str, text: &str, heading: &str, continues: bool) {
-        let Some(key) = continues.then(|| self.last_key.clone()).flatten() else {
-            self.add_verse(counts, verse_type, number, text, heading);
-            return;
-        };
-        let text = text.trim_end();
-        if text.trim().is_empty() || self.verses.iter().any(|v| v.key() == key && v.raw_text.trim() == text.trim()) {
-            // A repeated section's later slides are already stored with its first.
+    /// One section of lyrics (a heading and every stanza under it, or one stanza before any
+    /// heading), as `SongImport.add_verse` would store it: a section identical to an earlier one
+    /// (all its stanzas) is not stored again, only repeated in the order. Otherwise each stanza
+    /// becomes a verse with the section's type and label, so the section's verse key shows all
+    /// of them where the order names it (OpenLP does the same; the church library has such songs).
+    fn add_section(&mut self, counts: &mut HashMap<String, u32>, section: &Section) {
+        let blocks: Vec<String> =
+            section.blocks.iter().map(|b| b.trim_end().to_string()).filter(|b| !b.trim().is_empty()).collect();
+        if blocks.is_empty() {
             return;
         }
-        let Some(first) = self.verses.iter().find(|v| v.key() == key).cloned() else { return };
-        self.verses.push(ParsedVerse { raw_text: text.to_string(), ..first });
-    }
-
-    /// `SongImport.add_verse`: identical text is not stored twice, only repeated in the order.
-    fn add_verse(&mut self, counts: &mut HashMap<String, u32>, verse_type: &str, number: &str, text: &str, heading: &str) {
-        let text = text.trim_end();
-        if text.trim().is_empty() {
-            return;
-        }
-        if let Some(old) = self.verses.iter().find(|v| v.raw_text.trim() == text.trim()) {
-            let key = old.key();
-            self.last_key = Some(key.clone());
+        if let Some(key) = self.seen.iter().find(|(_, b)| *b == blocks).map(|(k, _)| k.clone()) {
             self.generated_order.push(key.clone());
             self.generated_useful = true;
-            if !heading.is_empty() {
-                self.labels.entry(heading.to_string()).or_insert(key);
+            if !section.heading.is_empty() {
+                self.labels.entry(section.heading.clone()).or_insert(key);
             }
             return;
         }
-        let t = if verse_type.is_empty() { "v" } else { verse_type };
+        let t = if section.verse_type.is_empty() { "v" } else { section.verse_type.as_str() };
         let count = counts.entry(t.to_string()).or_insert(0);
         *count += 1;
-        let mut label = if number.is_empty() {
+        let mut label = if section.number.is_empty() {
             count.to_string()
         } else {
-            let n: u32 = number.parse().unwrap_or(*count);
+            let n: u32 = section.number.parse().unwrap_or(*count);
             if n > *count {
                 *count = n;
             }
@@ -160,16 +146,17 @@ impl PcoLyrics {
             *count += 1;
             label = count.to_string();
         }
-        let verse = ParsedVerse { verse_type: t.to_string(), label, raw_text: text.to_string(), lang: None };
-        let key = verse.key();
-        if !heading.is_empty() {
-            self.labels.entry(heading.to_string()).or_insert(key.clone());
+        let key = format!("{t}{label}");
+        for text in &blocks {
+            self.verses.push(ParsedVerse { verse_type: t.to_string(), label: label.clone(), raw_text: text.clone(), lang: None });
+        }
+        if !section.heading.is_empty() {
+            self.labels.entry(section.heading.clone()).or_insert(key.clone());
         }
         if !self.generated_order.contains(&key) {
             self.generated_order.push(key.clone());
         }
-        self.last_key = Some(key);
-        self.verses.push(verse);
+        self.seen.push((key, blocks));
     }
 
     /// The OpenLP verse key for a Planning Center sequence entry ("Verse 1", "Chorus", "C2", "Tag").
@@ -214,58 +201,66 @@ impl PcoLyrics {
 /// Text without any lyrics gives one verse holding `fallback_title` (OpenLP's
 /// "song has no lyrics" case).
 pub fn parse_pco_lyrics(lyrics: &str, fallback_title: &str) -> PcoLyrics {
-    let mut out = PcoLyrics::default();
-    let mut counts: HashMap<String, u32> = HashMap::new();
     let lyrics = lyrics.replace("\r\n", "\n").replace('\r', "\n");
-    let mut verse_type = String::new();
-    let mut verse_number = String::new();
-    let mut heading = String::new();
-    let mut verse_text = String::new();
-    let mut continues = false;
-    let mut ended = false;
-    for block in lyrics.split("\n\n") {
+    // Sections first: a heading owns every stanza up to the next heading; before any heading,
+    // every stanza is a section of its own.
+    let mut sections: Vec<Section> = Vec::new();
+    let mut current: Option<Section> = None;
+    let mut text = String::new();
+    let flush = |text: &mut String, current: &mut Option<Section>, sections: &mut Vec<Section>| {
+        if text.is_empty() {
+            return;
+        }
+        let block = std::mem::take(text);
+        match current {
+            Some(s) => s.blocks.push(block),
+            None => sections.push(Section { blocks: vec![block], ..Section::default() }),
+        }
+    };
+    'blocks: for block in lyrics.split("\n\n") {
         for raw_line in block.split('\n') {
             if is_end_marker(raw_line) {
                 // Unlike OpenLP, which still reads the rest of this block, stop right here.
-                ended = true;
-                break;
+                flush(&mut text, &mut current, &mut sections);
+                break 'blocks;
             }
             let line = strip_angle_tags(&strip_brace_codes(raw_line));
             let line = line.trim();
             if let Some((t, n)) = parse_marker(line) {
-                if !verse_text.is_empty() {
-                    out.add_block(&mut counts, &verse_type, &verse_number, &verse_text, &heading, continues);
-                    verse_text.clear();
-                }
-                verse_type = t.to_string();
-                verse_number = n;
-                heading = normalize_label(line);
-                continues = false;
+                flush(&mut text, &mut current, &mut sections);
+                sections.extend(current.take());
+                current = Some(Section { verse_type: t.to_string(), number: n, heading: normalize_label(line), blocks: Vec::new() });
                 continue;
             }
-            if !verse_text.is_empty() {
-                verse_text.push('\n');
-                verse_text.push_str(line);
-            } else {
-                verse_text = line.to_string();
+            if !text.is_empty() {
+                text.push('\n');
             }
+            text.push_str(line);
         }
-        if !verse_text.is_empty() {
-            out.add_block(&mut counts, &verse_type, &verse_number, &verse_text, &heading, continues);
-            verse_text.clear();
-            // A following block without its own heading is the next slide of the same section:
-            // Planning Center's sequence names only "Verse 1", so a new number would drop it from
-            // the order. Before any heading, every block is its own verse.
-            continues = !heading.is_empty();
-        }
-        if ended {
-            break;
-        }
+        flush(&mut text, &mut current, &mut sections);
+    }
+    flush(&mut text, &mut current, &mut sections);
+    sections.extend(current.take());
+
+    let mut out = PcoLyrics::default();
+    let mut counts: HashMap<String, u32> = HashMap::new();
+    for section in &sections {
+        out.add_section(&mut counts, section);
     }
     if out.verses.is_empty() && !fallback_title.trim().is_empty() {
-        out.add_verse(&mut counts, "v", "", fallback_title.trim(), "");
+        let title = Section { blocks: vec![fallback_title.trim().to_string()], ..Section::default() };
+        out.add_section(&mut counts, &title);
     }
     out
+}
+
+/// A heading ("Verse 1": type, number, normalized heading) and the stanzas under it.
+#[derive(Default)]
+struct Section {
+    verse_type: String,
+    number: String,
+    heading: String,
+    blocks: Vec<String>,
 }
 
 /// Lyrics from a chord chart when an arrangement has no plain lyrics: drops chord-only lines
@@ -478,6 +473,34 @@ mod tests {
         let p = parse_pco_lyrics("VERSE 1\nfirst\n\nsecond", "T");
         assert_eq!(keys(&p), vec!["v1", "v1"]);
         assert_eq!(p.verses[1].raw_text, "second");
+    }
+
+    #[test]
+    fn two_identical_stanzas_in_one_section_are_both_kept() {
+        let p = parse_pco_lyrics("VERSE 1\nСлава\n\nСлава", "T");
+        assert_eq!(keys(&p), vec!["v1", "v1"]);
+    }
+
+    #[test]
+    fn repeated_heading_with_a_changed_stanza_is_a_new_section() {
+        // The second chorus changes its last stanza: the first chorus keeps its own two slides.
+        let p = parse_pco_lyrics("CHORUS\nа\n\nб\n\nVERSE 2\nв\n\nCHORUS\nа\n\nб2", "T");
+        assert_eq!(keys(&p), vec!["c1", "c1", "v2", "c2", "c2"]);
+        assert_eq!(p.verse_order(&[]), "");
+        let texts: Vec<&str> = p.verses.iter().filter(|v| v.key() == "c1").map(|v| v.raw_text.as_str()).collect();
+        assert_eq!(texts, vec!["а", "б"]);
+        // An exact repeat of the whole section is stored once and repeated in the order.
+        let p = parse_pco_lyrics("CHORUS\nа\n\nб\n\nVERSE 2\nв\n\nCHORUS\nа\n\nб", "T");
+        assert_eq!(keys(&p), vec!["c1", "c1", "v2"]);
+        assert_eq!(p.verse_order(&[]), "c1 v2 c1");
+    }
+
+    #[test]
+    fn a_verse_equal_to_another_sections_second_stanza_keeps_its_own_key() {
+        let p = parse_pco_lyrics("VERSE 1\nа\n\nб\n\nVERSE 2\nб", "T");
+        assert_eq!(keys(&p), vec!["v1", "v1", "v2"]);
+        let seq: Vec<String> = ["Verse 1", "Verse 2"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(p.verse_order(&seq), "v1 v2");
     }
 
     #[test]
