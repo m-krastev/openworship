@@ -3213,9 +3213,8 @@
     max-width: 520px;
     padding: 8px 10px;
     font-size: 0.84rem;
-    background: var(--panel);
-    border: 1px solid #a16207;
-    border-left: 4px solid #f59e0b;
+    background: linear-gradient(rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.12)), var(--panel);
+    border: 1px solid #d97706;
     border-radius: 8px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
   }
