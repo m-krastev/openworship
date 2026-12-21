@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
-use crate::pco::{PcoError, PcoErrorKind};
+use crate::pco::{PLAN_OFFSET_MAX, PLAN_PAGE_MAX, PcoError, PcoErrorKind, PlanQuery, parse_plan_date, parse_plan_month};
 use crate::state::AppState;
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -48,7 +48,7 @@ impl IntoResponse for PcoHttpError {
     fn into_response(self) -> Response {
         let e = self.0;
         let status = match e.kind {
-            PcoErrorKind::NotConfigured => StatusCode::BAD_REQUEST,
+            PcoErrorKind::NotConfigured | PcoErrorKind::BadRequest => StatusCode::BAD_REQUEST,
             PcoErrorKind::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             PcoErrorKind::Timeout => StatusCode::GATEWAY_TIMEOUT,
             _ => StatusCode::BAD_GATEWAY,
@@ -93,13 +93,106 @@ async fn service_types(State(state): State<Arc<AppState>>, Query(q): Query<Fresh
     Ok(Json(state.pco.list_service_types_opt(q.fresh()).await?))
 }
 
-async fn plans(
-    State(state): State<Arc<AppState>>,
-    Path(st): Path<String>,
-    Query(q): Query<FreshQuery>,
-) -> ApiResult<Vec<crate::pco::PcoPlan>> {
+/// `GET …/plans` lists plans. Without parameters: OpenLP's list (the next 10 and the last 10),
+/// as a plain array. With any of these it returns one page, `{plans, total, next_offset}`:
+/// - `range=upcoming` / `range=past` (with `offset`, `limit`),
+/// - `month=YYYY-MM`: the plans of that month, oldest first,
+/// - `after=YYYY-MM-DD` and/or `before=YYYY-MM-DD` (`after` is the first day included,
+///   `before` the first day left out).
+#[derive(Deserialize, Default)]
+struct PlansQuery {
+    #[serde(default)]
+    fresh: Option<String>,
+    #[serde(default)]
+    range: Option<String>,
+    #[serde(default)]
+    month: Option<String>,
+    #[serde(default)]
+    after: Option<String>,
+    #[serde(default)]
+    before: Option<String>,
+    #[serde(default)]
+    offset: Option<String>,
+    #[serde(default)]
+    limit: Option<String>,
+}
+
+fn bad_request(msg: &str) -> PcoHttpError {
+    PcoHttpError(PcoError { kind: PcoErrorKind::BadRequest, message: msg.into(), retry_after: None })
+}
+
+fn small_number(s: Option<&str>, what: &str) -> Result<Option<u32>, PcoHttpError> {
+    match s {
+        None | Some("") => Ok(None),
+        Some(v) if v.len() <= 6 && v.bytes().all(|b| b.is_ascii_digit()) => Ok(v.parse().ok()),
+        Some(_) => Err(bad_request(&format!("Invalid {what}"))),
+    }
+}
+
+/// The page asked for, or `None` for the old parameterless list. Dates are checked strictly
+/// (real `YYYY-MM-DD` dates only) before anything is put into a Planning Center URL.
+fn plan_query(q: &PlansQuery) -> Result<Option<PlanQuery>, PcoHttpError> {
+    let given = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
+    if !(given(&q.range) || given(&q.month) || given(&q.after) || given(&q.before) || given(&q.offset) || given(&q.limit)) {
+        return Ok(None);
+    }
+    let offset = small_number(q.offset.as_deref(), "offset")?.unwrap_or(0);
+    if offset > PLAN_OFFSET_MAX {
+        return Err(bad_request("Invalid offset"));
+    }
+    let limit = small_number(q.limit.as_deref(), "limit")?;
+    if limit == Some(0) {
+        return Err(bad_request("Invalid limit"));
+    }
+    let date = |v: &Option<String>, what: &str| -> Result<Option<chrono::NaiveDate>, PcoHttpError> {
+        match v.as_deref() {
+            None | Some("") => Ok(None),
+            Some(s) => parse_plan_date(s).map(Some).ok_or_else(|| bad_request(&format!("Invalid {what} date (use YYYY-MM-DD)"))),
+        }
+    };
+    let dated = given(&q.month) || given(&q.after) || given(&q.before);
+    match q.range.as_deref().unwrap_or("") {
+        "" => {}
+        r @ ("upcoming" | "past") => {
+            if dated {
+                return Err(bad_request("range cannot be combined with month, after or before"));
+            }
+            let limit = limit.unwrap_or(25).min(PLAN_PAGE_MAX);
+            return Ok(Some(if r == "upcoming" { PlanQuery::Upcoming { offset, limit } } else { PlanQuery::Past { offset, limit } }));
+        }
+        _ => return Err(bad_request("Invalid range (upcoming or past)")),
+    }
+    let asked = limit;
+    // A month or a date range: everything in it fits in one page.
+    let limit = limit.unwrap_or(PLAN_PAGE_MAX).min(PLAN_PAGE_MAX);
+    if let Some(m) = q.month.as_deref().filter(|s| !s.is_empty()) {
+        if given(&q.after) || given(&q.before) {
+            return Err(bad_request("month cannot be combined with after or before"));
+        }
+        let (first, next) = parse_plan_month(m).ok_or_else(|| bad_request("Invalid month (use YYYY-MM)"))?;
+        return Ok(Some(PlanQuery::Range { after: Some(first), before: Some(next), offset, limit }));
+    }
+    let after = date(&q.after, "after")?;
+    let before = date(&q.before, "before")?;
+    if let (Some(a), Some(b)) = (after, before) {
+        if a >= b {
+            return Err(bad_request("after must be before before"));
+        }
+    }
+    if after.is_none() && before.is_none() {
+        // Only offset/limit: past plans, like "load older".
+        return Ok(Some(PlanQuery::Past { offset, limit: asked.unwrap_or(25).min(PLAN_PAGE_MAX) }));
+    }
+    Ok(Some(PlanQuery::Range { after, before, offset, limit }))
+}
+
+async fn plans(State(state): State<Arc<AppState>>, Path(st): Path<String>, Query(q): Query<PlansQuery>) -> Result<Response, PcoHttpError> {
     check_ids(&[&st])?;
-    Ok(Json(state.pco.list_plans_opt(&st, q.fresh()).await?))
+    let fresh = matches!(q.fresh.as_deref(), Some("1") | Some("true"));
+    Ok(match plan_query(&q)? {
+        None => Json(state.pco.list_plans_opt(&st, fresh).await?).into_response(),
+        Some(pq) => Json(state.pco.list_plans_page(&st, &pq, fresh).await?).into_response(),
+    })
 }
 
 async fn plan_items(
@@ -268,4 +361,95 @@ async fn unlink(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> L
         .await?
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "removed": removed })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn q(pairs: &[(&str, &str)]) -> PlansQuery {
+        let mut q = PlansQuery::default();
+        for (k, v) in pairs {
+            let v = Some(v.to_string());
+            match *k {
+                "range" => q.range = v,
+                "month" => q.month = v,
+                "after" => q.after = v,
+                "before" => q.before = v,
+                "offset" => q.offset = v,
+                "limit" => q.limit = v,
+                "fresh" => q.fresh = v,
+                _ => panic!("{k}"),
+            }
+        }
+        q
+    }
+
+    fn d(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn rejected(pairs: &[(&str, &str)]) -> bool {
+        matches!(plan_query(&q(pairs)), Err(PcoHttpError(PcoError { kind: PcoErrorKind::BadRequest, .. })))
+    }
+
+    #[test]
+    fn no_parameters_keep_the_old_list() {
+        assert_eq!(plan_query(&q(&[])).ok().unwrap(), None);
+        assert_eq!(plan_query(&q(&[("fresh", "1")])).ok().unwrap(), None);
+        assert_eq!(plan_query(&q(&[("month", "")])).ok().unwrap(), None);
+    }
+
+    #[test]
+    fn pages_months_and_ranges() {
+        let ok = |p: &[(&str, &str)]| plan_query(&q(p)).ok().unwrap().unwrap();
+        assert_eq!(ok(&[("range", "upcoming")]), PlanQuery::Upcoming { offset: 0, limit: 25 });
+        assert_eq!(ok(&[("range", "past"), ("limit", "15"), ("offset", "30")]), PlanQuery::Past { offset: 30, limit: 15 });
+        // Limits are capped at Planning Center's page size.
+        assert_eq!(ok(&[("range", "past"), ("limit", "5000")]), PlanQuery::Past { offset: 0, limit: 100 });
+        assert_eq!(ok(&[("limit", "15")]), PlanQuery::Past { offset: 0, limit: 15 });
+        assert_eq!(
+            ok(&[("month", "2025-12")]),
+            PlanQuery::Range { after: Some(d("2025-12-01")), before: Some(d("2026-01-01")), offset: 0, limit: 100 }
+        );
+        assert_eq!(
+            ok(&[("month", "2024-02")]),
+            PlanQuery::Range { after: Some(d("2024-02-01")), before: Some(d("2024-03-01")), offset: 0, limit: 100 }
+        );
+        assert_eq!(
+            ok(&[("before", "2025-12-26"), ("limit", "5")]),
+            PlanQuery::Range { after: None, before: Some(d("2025-12-26")), offset: 0, limit: 5 }
+        );
+        assert_eq!(
+            ok(&[("after", "2025-12-01"), ("before", "2026-01-01")]),
+            PlanQuery::Range { after: Some(d("2025-12-01")), before: Some(d("2026-01-01")), offset: 0, limit: 100 }
+        );
+    }
+
+    #[test]
+    fn malformed_parameters_are_refused() {
+        for bad in [
+            "2025-12-1", "2025-1-01", "25-12-01", "2025/12/01", "2025-12-01T00", "2025-02-30", "2025-13-01",
+            "2025-00-10", "2025-12-00", "+025-12-01", "2025-12-01&x", "２０２５-12-01", " 2025-12-01", "1899-12-31",
+        ] {
+            assert!(rejected(&[("before", bad)]), "{bad}");
+            assert!(rejected(&[("after", bad)]), "{bad}");
+        }
+        for bad in ["2025-1", "2025-13", "2025-00", "2025-12-01", "2025_12", "abcd-ef", "2025-1x"] {
+            assert!(rejected(&[("month", bad)]), "{bad}");
+        }
+        assert!(rejected(&[("range", "all")]));
+        assert!(rejected(&[("range", "past"), ("month", "2025-12")]));
+        assert!(rejected(&[("month", "2025-12"), ("before", "2025-12-24")]));
+        assert!(rejected(&[("after", "2026-01-01"), ("before", "2025-12-01")]));
+        assert!(rejected(&[("after", "2025-12-01"), ("before", "2025-12-01")]));
+        assert!(rejected(&[("range", "past"), ("limit", "0")]));
+        assert!(rejected(&[("range", "past"), ("limit", "-1")]));
+        assert!(rejected(&[("range", "past"), ("offset", "1e3")]));
+        assert!(rejected(&[("range", "past"), ("offset", "200000")]));
+        // Leap day exists in 2024 only.
+        assert!(!rejected(&[("before", "2024-02-29")]));
+        assert!(rejected(&[("before", "2025-02-29")]));
+    }
 }
