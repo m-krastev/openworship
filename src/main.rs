@@ -24,6 +24,7 @@ mod model;
 mod mpv;
 mod obs_api;
 mod obs_text;
+mod openlp_settings;
 mod osz;
 mod osz_pictures;
 mod otz;

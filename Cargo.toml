@@ -46,6 +46,11 @@ getrandom = "0.2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Planning Center credentials shared with OpenLP, which keeps them in the registry on Windows
+# (src/openlp_settings.rs). Already in the build through tokio and others.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry"] }
+
 [dev-dependencies]
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
