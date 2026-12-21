@@ -1,3 +1,5 @@
+import { goToLogin } from './auth.js';
+
 async function req(url, opts = {}) {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
@@ -5,6 +7,8 @@ async function req(url, opts = {}) {
   });
   if (!res.ok) {
     const msg = await res.text().catch(() => res.statusText);
+    // A password was set or this device was removed on the main computer: log in again.
+    if (res.status === 401 && msg.includes('login_required')) goToLogin();
     throw new Error(msg || `HTTP ${res.status}`);
   }
   const ct = res.headers.get('content-type') || '';

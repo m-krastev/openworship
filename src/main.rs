@@ -6,6 +6,8 @@
 mod api;
 mod api_maintenance;
 mod api_pictures;
+mod auth;
+mod auth_api;
 mod bgcache;
 mod db;
 mod display_launch;

@@ -6,6 +6,7 @@
   import Stage from './views/Stage.svelte';
   import Obs from './views/Obs.svelte';
   import Remote from './views/Remote.svelte';
+  import Login from './views/Login.svelte';
 
   let route = $state(normalizePath(location.pathname));
 
@@ -16,11 +17,13 @@
     if (clean === '/chords') return 'chords';
     if (clean === '/obs') return 'obs';
     if (clean === '/remote') return 'remote';
+    if (clean === '/login') return 'login';
     return 'control';
   }
 
   onMount(() => {
-    connectWs();
+    // The login page has no access to the live state yet.
+    if (route !== 'login') connectWs();
     const onPop = () => {
       route = normalizePath(location.pathname);
     };
@@ -29,7 +32,9 @@
   });
 </script>
 
-{#if route === 'display'}
+{#if route === 'login'}
+  <Login />
+{:else if route === 'display'}
   <Display />
 {:else if route === 'stage'}
   <Stage />

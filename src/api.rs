@@ -23,9 +23,10 @@ type Peer = axum::extract::ConnectInfo<std::net::SocketAddr>;
 
 /// Routes that read or write files by a path the client names, start downloads, change
 /// credentials or start programs answer only the computer running OpenWorship (the server
-/// listens on the whole network so phones can use /remote, and has no login).
+/// listens on the whole network so phones can use /remote; the network password, when set,
+/// only decides which devices may control, not these).
 pub(crate) fn local_only(addr: &std::net::SocketAddr) -> Result<(), (StatusCode, String)> {
-    if addr.ip().is_loopback() {
+    if crate::auth::is_local(addr.ip()) {
         Ok(())
     } else {
         Err((StatusCode::FORBIDDEN, "Only on the computer running OpenWorship".into()))
@@ -143,10 +144,15 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::songimport::api::routes())
         // Images and Presentations libraries (api_pictures.rs)
         .merge(crate::api_pictures::routes())
+        // Network access: login, pairing, devices (src/auth_api.rs)
+        .merge(crate::auth_api::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this
-        // origin, and refusing cross-origin requests stops other websites from changing the library.
+        // origin. The guard refuses state changes from other websites' pages (Origin), names that
+        // aren't this computer's (Host, against DNS rebinding) and, with a password set, devices
+        // that haven't logged in.
+        .layer(axum::middleware::from_fn_with_state(Arc::clone(&state), crate::auth_api::guard))
         .with_state(state)
 }
 
@@ -160,9 +166,12 @@ async fn ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
     Query(q): Query<WsQuery>,
+    access: Option<axum::Extension<crate::auth::Access>>,
 ) -> impl IntoResponse {
     let is_display = q.role.as_deref() == Some("display");
-    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display))
+    // Set by the guard (src/auth_api.rs), which already refused devices without access.
+    let access = access.map(|a| a.0).unwrap_or(crate::auth::Access::Local);
+    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access))
 }
 
 /// Counts a connected projector window for as long as its socket lives.
@@ -173,7 +182,10 @@ impl Drop for DisplayGuard {
     }
 }
 
-async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool) {
+/// The WebSocket only sends state snapshots out: it never takes commands (everything that changes
+/// something is a REST route behind the guard), so a read-only screen's socket can't control
+/// anything. It closes when its device loses access (removed, password set, viewing switched off).
+async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access) {
     let _display_guard = is_display.then(|| {
         state.display_clients.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         DisplayGuard(Arc::clone(&state))
@@ -204,10 +216,19 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool) {
         }
     });
 
-    // Drain incoming pings / messages cleanly
-    while let Some(Ok(msg)) = receiver.next().await {
-        if matches!(msg, Message::Close(_)) {
-            break;
+    // Incoming frames are only pings / close: drained and ignored.
+    let mut access_changed = state.auth.subscribe();
+    loop {
+        tokio::select! {
+            msg = receiver.next() => match msg {
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            },
+            changed = access_changed.changed() => {
+                if changed.is_err() || !state.auth.still_allowed(&access) {
+                    break;
+                }
+            }
         }
     }
     send_task.abort();
@@ -245,11 +266,12 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
-async fn get_qr_svg(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+async fn get_qr_svg(State(state): State<Arc<AppState>>, axum::extract::ConnectInfo(peer): Peer) -> impl IntoResponse {
     let ip = local_ip_address::local_ip()
         .map(|ip| ip.to_string())
         .unwrap_or_else(|_| "127.0.0.1".to_string());
-    let url = format!("http://{}:{}/remote", ip, state.port);
+    // With a password set, the console's QR code logs the phone in (a one-time pairing code).
+    let url = crate::auth_api::remote_url(&state, &peer, &format!("http://{}:{}", ip, state.port));
     let svg_str = QrCode::new(url.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()
@@ -261,7 +283,7 @@ async fn get_qr_svg(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         .unwrap_or_default();
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")],
+        [(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"), (header::CACHE_CONTROL, "no-store")],
         svg_str,
     )
 }

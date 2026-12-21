@@ -2,6 +2,7 @@ import { PICTURE_STRINGS } from './i18n_pictures.js';
 import { OBS_STRINGS } from './i18n_obs.js';
 import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
+import { AUTH_STRINGS } from './i18n_auth.js';
 
 const STRINGS = {
   en: {
@@ -1591,6 +1592,10 @@ Object.assign(STRINGS.bg, PCO_LINK_STRINGS.bg);
 // Browsing Planning Center services by date.
 Object.assign(STRINGS.en, PCO_BROWSE_STRINGS.en);
 Object.assign(STRINGS.bg, PCO_BROWSE_STRINGS.bg);
+
+// Network access: login page, Settings > Network access.
+Object.assign(STRINGS.en, AUTH_STRINGS.en);
+Object.assign(STRINGS.bg, AUTH_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

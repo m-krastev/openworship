@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import { checkAccess } from './auth.js';
 
 export const snapshot = writable(null);
 export const connected = writable(false);
@@ -49,6 +50,8 @@ function openSocket() {
 
   ws.onclose = () => {
     connected.set(false);
+    // Closed because this device lost access (removed, a password was set)? Then log in.
+    checkAccess();
     scheduleRetry();
   };
 
