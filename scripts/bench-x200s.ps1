@@ -1,3 +1,12 @@
+# How to run (on the Windows laptop):
+#   1. Close OpenLP. Copy %APPDATA%\openlp\data to C:\bench-data (the benchmark uses the copy).
+#   2. Put this file in the unzipped OpenWorship folder, next to openworship.exe (or pass
+#      -OpenWorshipExe C:\path\to\openworship.exe). Connect the projector. Plug in the power.
+#   3. In that folder, Shift + right-click > "Open PowerShell window here", then:
+#        powershell -ExecutionPolicy Bypass -File .\bench-x200s.ps1 -DataDir C:\bench-data
+#      Add -VideoFile C:\path\to\video.mp4 to measure mpv too; -Apps OpenWorship for one program.
+#   4. Leave the laptop alone (3-4 minutes per program per run, 3 runs). Results: the
+#      bench-<date> folder next to this file; summary.txt first.
 <#
 .SYNOPSIS
   Measures OpenWorship (and OpenLP, if it is installed) on the church laptop: start-up time,
