@@ -1837,9 +1837,9 @@
       ondrop={handleDropPreview}
     >
       <div class="deck-head preview-head">
-        <div class="row-gap">
+        <div class="row-gap deck-title">
           <Icon path={icons.mdiMagnify} size={15} />
-          <strong>{preview?.item?.title || t('preview')}</strong>
+          <strong title={preview?.item?.title || ''}>{preview?.item?.title || t('preview')}</strong>
         </div>
         <SlideViewToggle panel="preview" bind:view={previewView} bind:size={previewCardSize} {lang} />
       </div>
@@ -1966,9 +1966,9 @@
       ondrop={handleDropLive}
     >
       <div class="deck-head live-head">
-        <div class="row-gap">
+        <div class="row-gap deck-title">
           <Icon path={icons.mdiMonitor} size={15} />
-          <strong>{live?.item?.title || t('live')}</strong>
+          <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
         </div>
         <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
       </div>
@@ -3562,6 +3562,21 @@
     background: var(--panel-2);
     border-bottom: 1px solid var(--border);
     font-size: 0.88rem;
+  }
+
+  /* A long item title is cut short (full title on hover): the List/Grid switch stays visible. */
+  .deck-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .deck-title :global(svg) {
+    flex-shrink: 0;
+  }
+  .deck-title strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .deck-badge {
