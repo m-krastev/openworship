@@ -288,16 +288,20 @@ pub const OPTIONAL_SPLIT: &str = "[---]";
 const OPTIONAL_SPLIT_MAX_LINES: usize = 8;
 
 /// The verse's forced-split pieces as stored (`SongMediaItem.generate_slide_data` splits at
-/// `[--}{--]` + newline; a marker without one, e.g. at the very end, splits too).
+/// `[--}{--]` + newline; a marker without one, e.g. at the very end, splits too). The newline
+/// may be a Windows "\r\n".
 fn forced_pieces(raw: &str) -> Vec<&str> {
-    raw.split(FORCED_SPLIT).map(|p| p.strip_prefix('\n').unwrap_or(p)).collect()
+    raw.split(FORCED_SPLIT).map(|p| p.strip_prefix("\r\n").or_else(|| p.strip_prefix('\n')).unwrap_or(p)).collect()
 }
 
 /// A forced piece's optional parts grouped into pages: parts are joined while the page stays
-/// within `OPTIONAL_SPLIT_MAX_LINES` lines, like OpenLP joins them while they fit.
+/// within `OPTIONAL_SPLIT_MAX_LINES` lines, like OpenLP joins them while they fit. Pages use
+/// "\n" line breaks.
 fn optional_pages(piece: &str) -> Vec<String> {
     let mut pages: Vec<String> = Vec::new();
-    for part in piece.split(OPTIONAL_SPLIT).map(|p| p.trim_matches('\n').trim_end()) {
+    for part in piece.split(OPTIONAL_SPLIT) {
+        let part = part.replace("\r\n", "\n");
+        let part = part.trim_matches(['\n', '\r']).trim_end();
         if part.trim().is_empty() {
             continue;
         }
@@ -312,10 +316,11 @@ fn optional_pages(piece: &str) -> Vec<String> {
     pages
 }
 
-/// The slides one verse shows, markers removed (an empty verse still gives one empty slide).
+/// The slides one verse shows, markers removed (an empty verse, or one with nothing but split
+/// markers, still gives one empty slide).
 pub fn slide_pages(raw: &str) -> Vec<String> {
     let pages: Vec<String> = forced_pieces(raw.trim()).into_iter().flat_map(optional_pages).collect();
-    if pages.is_empty() { vec![raw.trim().to_string()] } else { pages }
+    if pages.is_empty() { vec![String::new()] } else { pages }
 }
 
 /// `raw` with the slide page equal to `original` replaced by `new`, keeping every other page and
@@ -542,6 +547,22 @@ mod tests {
         assert_eq!(slide_pages(long), vec!["1\n2\n3\n4\n5", "6\n7\n8\n9"]);
         assert_eq!(slide_pages("plain\ntext"), vec!["plain\ntext"]);
         assert_eq!(slide_pages(""), vec![""]);
+    }
+
+    #[test]
+    fn split_markers_with_windows_line_breaks_and_marker_only_verses() {
+        // "\r\n" after a marker is the marker's line break, not a blank first line.
+        assert_eq!(slide_pages("one\r\ntwo[--}{--]\r\nthree\r\nfour"), vec!["one\ntwo", "three\nfour"]);
+        assert_eq!(slide_pages("a\r\n[--}{--]\r\nb\r\n[---]\r\nc"), vec!["a", "b\nc"]);
+        // Nothing but markers: one empty slide, never the marker text.
+        assert_eq!(slide_pages("[--}{--]"), vec![""]);
+        assert_eq!(slide_pages("[---]\n[--}{--]\r\n  "), vec![""]);
+        let xml = song_xml(&[("v", "1", "[--}{--]\n[---]")]);
+        let slides = build_song_slides(1, &xml, "", None);
+        assert_eq!(slides.iter().map(|s| s.raw_text.as_str()).collect::<Vec<_>>(), vec![""]);
+        // Quick Edit of the second piece of a "\r\n" verse finds it and keeps the first.
+        let raw = "first[--}{--]\r\nsecond";
+        assert_eq!(replace_slide_page(raw, "second", "SECOND").as_deref(), Some("first[--}{--]\nSECOND"));
     }
 
     #[test]

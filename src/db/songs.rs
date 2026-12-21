@@ -21,6 +21,11 @@ pub struct SongStore {
     db_path: PathBuf,
     arrangements_path: PathBuf,
     fts: Mutex<Connection>,
+    /// Bumped by every `rebuild_index` (the only way the search index changes).
+    index_generation: std::sync::atomic::AtomicU64,
+    /// The Planning Center matcher's view of the library (folded titles, lyrics words), kept
+    /// until the index changes: building it tokenizes every song.
+    pco_index: Mutex<Option<(u64, pco_match::LibraryIndex)>>,
 }
 
 impl SongStore {
@@ -70,6 +75,8 @@ impl SongStore {
             db_path: db_path.to_path_buf(),
             arrangements_path,
             fts: Mutex::new(fts),
+            index_generation: Default::default(),
+            pco_index: Mutex::new(None),
         };
         if db_path.exists() {
             store.rebuild_index()?;
@@ -213,6 +220,7 @@ impl SongStore {
             }
         }
         tx.commit()?;
+        self.index_generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 
@@ -995,16 +1003,21 @@ impl SongStore {
         if queries.is_empty() {
             return Vec::new();
         }
-        let fts = self.fts.lock().unwrap();
-        let index = pco_match::LibraryIndex::load(&fts);
-        drop(fts);
-        match index {
-            Ok(mut idx) => idx.suggest(queries, max),
-            Err(e) => {
-                tracing::warn!("Planning Center suggestions: {e}");
-                queries.iter().map(|_| Vec::new()).collect()
+        let mut cache = self.pco_index.lock().unwrap_or_else(|e| e.into_inner());
+        let current = self.index_generation.load(std::sync::atomic::Ordering::SeqCst);
+        if cache.as_ref().is_none_or(|(generation, _)| *generation != current) {
+            let fts = self.fts.lock().unwrap();
+            // Read under the index lock: a rebuild bumps the generation before letting go of it.
+            let generation = self.index_generation.load(std::sync::atomic::Ordering::SeqCst);
+            match pco_match::LibraryIndex::load(&fts) {
+                Ok(idx) => *cache = Some((generation, idx)),
+                Err(e) => {
+                    tracing::warn!("Planning Center suggestions: {e}");
+                    return queries.iter().map(|_| Vec::new()).collect();
+                }
             }
         }
+        cache.as_mut().map(|(_, idx)| idx.suggest(queries, max)).unwrap_or_default()
     }
 
     /// Title and songbook entry ("Песни 79"; another book than an English-text one first) of
