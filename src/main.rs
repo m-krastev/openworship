@@ -30,6 +30,7 @@ mod state;
 mod web;
 mod webbible;
 mod xml;
+mod zip_limits;
 
 use clap::Parser;
 use std::net::SocketAddr;
