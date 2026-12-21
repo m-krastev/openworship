@@ -66,6 +66,15 @@
   const SONG_LIST_LIMIT = 10000;
   const SONG_SEARCH_MODES = ['all', 'title', 'lyrics', 'author', 'songbook', 'topic', 'ccli', 'copyright', 'theme'];
   let songSearchMode = $state('all');
+  // A selection that no longer exists (a song deleted or filtered out of the list, a service item
+  // removed from another console or the phone) is dropped, so the toolbar buttons that act on it
+  // are disabled instead of failing.
+  $effect(() => {
+    if (selectedSongId != null && !songs.some((s) => s.id === selectedSongId)) selectedSongId = null;
+  });
+  $effect(() => {
+    if (selectedServiceIdx != null && selectedServiceIdx >= service.length) selectedServiceIdx = null;
+  });
   $effect(() => {
     // Keep the keyboard-selected song visible in the list.
     selectedSongId;

@@ -86,3 +86,31 @@ test('chords go above the words; plain text keeps ChordPro', () => {
   assert.match(html, /<span class="ch">F#m<\/span><span class="ly">НИНАТА<\/span>/);
   assert.match(text, /\[E\]ДОЙДЕ НА СВЕ\[B\]ТА,/);
 });
+
+test('presentations and image items: kind label, page count / picture names (like OpenLP)', () => {
+  const pres = {
+    id: 'p', kind: 'presentation', title: 'Проповед.pptx', media_path: 'C:\\Users\\x\\Проповед.pptx', notes: '',
+    slides: [1, 2, 3].map((n) => slide(String(n), null, '', '', { image: `/cache/p${n}.png` }))
+  };
+  const renamed = { ...pres, id: 'p2', title: 'Sermon slides', slides: pres.slides.slice(0, 1) };
+  const images = {
+    id: 'i', kind: 'image', title: 'Обяви', notes: '',
+    slides: [slide('1', null, 'a.jpg', 'a.jpg', { image: '/x/a.jpg' }), slide('2', null, 'b.jpg', 'b.jpg', { image: '/x/b.jpg' })]
+  };
+  const { html, text } = buildServiceSheet([pres, renamed, images], ALL, { t, lang: 'en' });
+  assert.match(html, /<span class="kind">Presentation<\/span>/);
+  assert.doesNotMatch(html, /<span class="kind">presentation<\/span>/);
+  assert.match(html, /<div class="itemMeta">3 pages<\/div>/);
+  assert.match(html, /<div class="itemMeta">1 page · Проповед\.pptx<\/div>/);
+  assert.match(html, /<span class="kind">Images<\/span>/);
+  assert.match(html, /<ol class="imageList">\n<li>a\.jpg<\/li>\n<li>b\.jpg<\/li>/);
+  assert.match(text, /1\. Проповед\.pptx\n {3}3 pages/);
+  assert.match(text, / {3}- b\.jpg/);
+  // Without slide text only the titles remain, as in OpenLP.
+  const bare = buildServiceSheet([pres, images], { ...ALL, slide_text: false }, { t, lang: 'en' });
+  assert.doesNotMatch(bare.html, /class="itemMeta"|class="imageList"/);
+  // Bulgarian labels exist.
+  const bg = buildServiceSheet([pres], ALL, { t: (k) => tr('bg', k), lang: 'bg' });
+  assert.match(bg.html, /Презентация/);
+  assert.match(bg.html, /3 страници/);
+});

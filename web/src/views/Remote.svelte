@@ -93,8 +93,13 @@
   // ---------- Service ----------
   let editing = $state(false);
   const kindIcon = (k) =>
-    ({ song: icons.mdiMusicNote, bible: icons.mdiBookOpenPageVariantOutline, media: icons.mdiFilmstrip })[k] ||
-    icons.mdiTextBoxOutline;
+    ({
+      song: icons.mdiMusicNote,
+      bible: icons.mdiBookOpenPageVariantOutline,
+      media: icons.mdiFilmstrip,
+      image: icons.mdiImageMultipleOutline,
+      presentation: icons.mdiPresentation
+    })[k] || icons.mdiTextBoxOutline;
   const move = (from, to) => run(() => api.serviceMove(from, to));
   function remove(idx) {
     if (!confirm(t('remote_remove_confirm').replace('{title}', service[idx]?.title ?? ''))) return;
