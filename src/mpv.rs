@@ -259,12 +259,13 @@ impl MpvController {
 
             // Not known for a new mpv (its mpv.conf may name one): the first check always sets it.
             *self.audio_applied.lock().unwrap() = None;
+            let hwdec = format!("--hwdec={}", hwdec_choice(std::env::var("OPENWORSHIP_MPV_HWDEC").ok().as_deref()));
             let spawned = Command::new(&binary)
                 .args([
                     "--idle=yes",
                     "--no-terminal",
                     "--force-window=no",
-                    "--hwdec=auto-safe",
+                    &hwdec,
                     "--keep-open=no",
                     // Videos cover the projector, above the browser display window.
                     "--fullscreen",
@@ -554,6 +555,16 @@ fn mpv_in(dir: &Path) -> Vec<PathBuf> {
     ]
 }
 
+/// mpv's video decoder: `auto-safe` (hardware decoding where mpv trusts it), unless
+/// `OPENWORSHIP_MPV_HWDEC` names another, e.g. `dxva2-copy` for an old Intel GMA 4500 that has
+/// DXVA2 but no Direct3D 11 video decoding, or `no` for software decoding.
+fn hwdec_choice(env: Option<&str>) -> String {
+    match env.map(str::trim) {
+        Some(v) if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ',')) => v.to_string(),
+        _ => "auto-safe".to_string(),
+    }
+}
+
 /// Where to look for mpv, in order: OPENWORSHIP_MPV, next to the OpenWorship program (the
 /// package's copy), the copy older versions downloaded, the usual install folders, then PATH.
 fn candidates() -> Vec<PathBuf> {
@@ -697,6 +708,16 @@ mod tests {
 
     fn dev(name: &str, description: &str) -> AudioDevice {
         AudioDevice { name: name.into(), description: description.into() }
+    }
+
+    #[test]
+    fn hwdec_defaults_to_auto_safe_and_takes_a_plain_name() {
+        assert_eq!(hwdec_choice(None), "auto-safe");
+        assert_eq!(hwdec_choice(Some("  ")), "auto-safe");
+        assert_eq!(hwdec_choice(Some("dxva2-copy")), "dxva2-copy");
+        assert_eq!(hwdec_choice(Some("d3d11va,dxva2-copy")), "d3d11va,dxva2-copy");
+        // Not an mpv option smuggled in through the value.
+        assert_eq!(hwdec_choice(Some("no --vo=null")), "auto-safe");
     }
 
     #[test]
