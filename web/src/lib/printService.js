@@ -5,7 +5,7 @@
  * Classes follow OpenLP's printserviceform.py (serviceTitle, item, itemTitle, itemText,
  * itemFooter, itemNotes, media, customNotes, newPage) so the sheet reads the same way.
  */
-import { parseChordLine } from './chords.js';
+import { isChord, parseChordLine } from './chords.js';
 
 const MEDIA_AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i;
 
@@ -67,7 +67,7 @@ export function htmlWords(text, customTags = []) {
 
 /** One lyric line with its [chords] set above the syllables. */
 function chordLineHtml(line, customTags) {
-  if (!/\[[A-GH][^\]]*\]/.test(line)) return `<div class="cl">${htmlWords(line, customTags) || '&nbsp;'}</div>`;
+  if (![...line.matchAll(/\[([^\]]*)\]/g)].some((m) => isChord(m[1]))) return `<div class="cl">${htmlWords(line, customTags) || '&nbsp;'}</div>`;
   const segs = parseChordLine(plainWords(line, customTags));
   const parts = segs.map(
     (s) =>
