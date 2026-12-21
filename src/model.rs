@@ -609,6 +609,9 @@ pub struct AppSettings {
     pub add_song_from_service: bool,
     #[serde(default)]
     pub stage_show_chords: bool,
+    /// The time of day in the corner of /stage (off by default: phones and watches have one).
+    #[serde(default)]
+    pub stage_show_clock: bool,
     #[serde(default)]
     pub custom_format_tags: Vec<CustomFormatTag>,
     // View dock visibility (persisted just like OpenLP)
@@ -817,6 +820,7 @@ impl Default for AppSettings {
             song_usage_tracking: true,
             add_song_from_service: true,
             stage_show_chords: false,
+            stage_show_clock: false,
             custom_format_tags: Vec::new(),
             show_library: true,
             show_preview: true,

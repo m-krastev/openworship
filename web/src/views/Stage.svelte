@@ -22,9 +22,6 @@
   let twoCols = $state(typeof matchMedia === 'function' && matchMedia(TWO_COLS).matches);
 
   onMount(() => {
-    const id = setInterval(() => {
-      now = new Date();
-    }, 250);
     const mq = matchMedia(TWO_COLS);
     const onMq = () => (twoCols = mq.matches);
     mq.addEventListener('change', onMq);
@@ -48,7 +45,6 @@
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      clearInterval(id);
       window.removeEventListener('keydown', onKey);
       mq.removeEventListener('change', onMq);
     };
@@ -354,6 +350,16 @@
     };
   }
 
+  // Settings > "Show the clock on the stage monitor" (off by default). The page ticks only while
+  // the clock or a countdown is shown.
+  let showClock = $derived(!!$snapshot?.settings?.stage_show_clock);
+  $effect(() => {
+    if (!showClock && !stage?.timer_target) return;
+    now = new Date();
+    const id = setInterval(() => (now = new Date()), 250);
+    return () => clearInterval(id);
+  });
+
   let clockStr = $derived(
     now.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
@@ -424,7 +430,7 @@
           <span class="timer-val">{timerInfo.text}</span>
         </div>
       {/if}
-      <div class="clock">{clockStr}</div>
+      {#if showClock}<div class="clock">{clockStr}</div>{/if}
     </div>
   </header>
 

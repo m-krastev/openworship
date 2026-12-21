@@ -629,6 +629,12 @@
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.stage_show_chords} />
               </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_stage_clock')} (<code>/stage</code>)</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.stage_show_clock} />
+              </label>
               <div class="ow-row">
                 <div class="ow-row-text">
                   <span class="ow-row-title">{t('settings_chord_notation')}</span>
