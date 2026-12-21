@@ -27,6 +27,7 @@ mod presentations;
 mod print;
 mod songimport;
 mod state;
+mod streaming;
 mod web;
 mod webbible;
 mod xml;

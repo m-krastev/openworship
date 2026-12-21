@@ -11,7 +11,14 @@ cd "$(dirname "$0")/.."
 
 MPV_VERSION=v0.42.0
 os=$(uname -s)
-arch=$(uname -m)
+# Package for what cargo builds (rustc's host), not the shell's: a Terminal running under
+# Rosetta says x86_64 on an Apple-silicon Mac whose Rust builds arm64.
+host=$(rustc -vV | sed -n 's/^host: //p')
+case "$host" in
+  x86_64-*)  arch=x86_64 ;;
+  aarch64-*) arch=$([ "$os" = Darwin ] && echo arm64 || echo aarch64) ;;
+  *)         arch=${host%%-*} ;;
+esac
 asset=""
 sha=""
 case "$os-$arch" in
@@ -57,6 +64,8 @@ if [ -n "$pdf_asset" ]; then
   cp "$ptmp"/lib/libpdfium.* "$out/"
   cp "$ptmp/LICENSE" "$out/PDFIUM-LICENSE.txt"
   rm -rf "$ptmp"
+else
+  echo "No PDFium download for $os-$arch: PDF presentations need PDFium (see README)."
 fi
 
 cat > "$out/MPV-LICENSE.txt" <<EOF

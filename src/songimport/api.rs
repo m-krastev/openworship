@@ -168,7 +168,7 @@ struct UploadQuery {
 async fn upload(
     State(state): State<Arc<AppState>>,
     Query(q): Query<UploadQuery>,
-    body: axum::body::Bytes,
+    req: axum::extract::Request,
 ) -> Result<Json<Value>, ApiError> {
     if q.format.wants_folder() {
         return Err((StatusCode::BAD_REQUEST, "This format needs a folder on the computer running OpenWorship".into()));
@@ -177,23 +177,29 @@ async fn upload(
     // Keep only the file name: the browser's name must not choose where we write.
     let name: String = q.name.rsplit(['/', '\\']).next().unwrap_or("song").chars().filter(|c| !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
     let name = if name.trim().is_empty() || name.starts_with('.') { format!("song{name}") } else { name };
+    // The body goes straight to the temporary file as it arrives, not into memory.
+    let dir = std::env::temp_dir().join(format!("openworship-import-{}", uuid::Uuid::new_v4()));
+    let path: PathBuf = dir.join(&name);
+    let saved = match tokio::fs::create_dir_all(&dir).await {
+        Ok(()) => crate::streaming::body_to_path(req, &path).await,
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    };
+    if let Err(e) = saved {
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        return Err(e);
+    }
     let st = Arc::clone(&state);
     let cp = codepage.clone();
-    let files = tokio::task::spawn_blocking(move || -> Result<Vec<FilePreview>, String> {
-        let dir = std::env::temp_dir().join(format!("openworship-import-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path: PathBuf = dir.join(&name);
-        let res = std::fs::write(&path, &body).map_err(|e| e.to_string()).map(|_| read_sources(q.format, std::slice::from_ref(&path), &cp));
+    let files = tokio::task::spawn_blocking(move || {
+        let mut files = read_sources(q.format, std::slice::from_ref(&path), &cp);
         let _ = std::fs::remove_dir_all(&dir);
-        let mut files = res?;
         for f in &mut files {
             f.file = name.clone();
         }
-        Ok(annotate(&st, files))
+        annotate(&st, files)
     })
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "files": files, "codepage": codepage })))
 }
 

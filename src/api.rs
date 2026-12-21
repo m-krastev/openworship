@@ -456,27 +456,34 @@ async fn service_mark_saved(State(state): State<Arc<AppState>>) -> Json<AppSnaps
     Json(state.mark_service_saved())
 }
 
-/// Save the current service as an OpenLP 3 `.osz` (download).
+/// Save the current service as an OpenLP 3 `.osz` (download). Written to a temporary file and
+/// streamed from there: song audio and pictures make big zips.
 async fn service_export_osz(State(state): State<Arc<AppState>>) -> axum::response::Response {
     let snap = state.snapshot();
+    let st = Arc::clone(&state);
     // OpenLP's "service theme" is its own setting, not our global default: leave it unset.
-    match crate::osz::export(&state.db, &snap.service, None) {
-        Ok((bytes, skipped)) => {
+    let zipped = tokio::task::spawn_blocking(move || -> anyhow::Result<(std::fs::File, Vec<String>)> {
+        use std::io::{Seek, SeekFrom};
+        let (mut file, skipped) = crate::osz::export_to(&st.db, &snap.service, None, crate::streaming::anonymous_temp_file()?)?;
+        file.seek(SeekFrom::Start(0))?;
+        Ok((file, skipped))
+    })
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|r| r);
+    match zipped {
+        Ok((file, skipped)) => {
             state.mark_service_saved();
             let name = format!("service-{}.osz", chrono::Local::now().format("%Y-%m-%d"));
-            (
-                [
+            crate::streaming::file_response(
+                file,
+                vec![
                     (header::CONTENT_TYPE, "application/zip".to_string()),
                     (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", name)),
-                    (
-                        header::HeaderName::from_static("x-openworship-skipped"),
-                        // Titles can be any language; keep the header ASCII-safe.
-                        skipped.len().to_string(),
-                    ),
+                    // Titles can be any language; keep the header ASCII-safe.
+                    (header::HeaderName::from_static("x-openworship-skipped"), skipped.len().to_string()),
                 ],
-                bytes,
             )
-                .into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
@@ -488,19 +495,20 @@ struct ImportOszParams {
     mode: Option<String>,
 }
 
-/// Open an OpenLP `.osz` (raw file bytes in the body).
+/// Open an OpenLP `.osz` (raw file bytes in the body, saved to a temporary file as they arrive).
 async fn service_import_osz(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): Peer,
     Query(p): Query<ImportOszParams>,
-    body: axum::body::Bytes,
+    req: axum::extract::Request,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    let body = std::io::BufReader::new(crate::streaming::body_to_temp_file(req).await?);
     let settings = state.get_settings();
     let (layout, add_songs) = (settings.bible_layout_style, settings.add_song_from_service);
     let metrics = state.bible_box_metrics();
     // Off the async workers: presentations in the file are drawn (or converted) while importing.
     let st = Arc::clone(&state);
-    let imported = tokio::task::spawn_blocking(move || crate::osz::import(&st.db, &body, layout, &metrics, add_songs))
+    let imported = tokio::task::spawn_blocking(move || crate::osz::import(&st.db, body, layout, &metrics, add_songs))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
@@ -1536,6 +1544,7 @@ async fn get_theme_bg(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
     Query(q): Query<BgQuery>,
+    headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
     let path = match (state.db.themes.bg_path(&name), q.w) {
         (Some(p), Some(w)) if is_still_image(&p) => {
@@ -1543,7 +1552,8 @@ async fn get_theme_bg(
         }
         (p, _) => p,
     };
-    serve_file_asset(path.filter(|p| !p.as_os_str().is_empty())).await
+    // Streamed, with Range: a video background is never read into memory, and <video> can seek.
+    crate::streaming::serve_file(path.filter(|p| !p.as_os_str().is_empty()), &headers).await
 }
 
 fn is_still_image(p: &std::path::Path) -> bool {
@@ -1554,23 +1564,5 @@ fn is_still_image(p: &std::path::Path) -> bool {
 }
 
 pub(crate) async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    let Some(p) = path else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    match tokio::fs::read(&p).await {
-        Ok(bytes) => {
-            let mime = mime_guess::from_path(&p).first_or_octet_stream();
-            (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                    (header::CACHE_CONTROL, "public, max-age=86400".to_string()),
-                ],
-                bytes,
-            )
-                .into_response()
-        }
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
+    crate::streaming::serve_file(path, &axum::http::HeaderMap::new()).await
 }

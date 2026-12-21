@@ -3,8 +3,7 @@
 
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::{ConnectInfo, Path, Query, State},
+    extract::{ConnectInfo, Path, Query, Request, State},
     http::{StatusCode, header},
     response::IntoResponse,
     routing::{get, post},
@@ -39,27 +38,34 @@ fn local_only(addr: &SocketAddr) -> Result<(), ApiError> {
     }
 }
 
-/// GET /api/themes/{name}/export.otz: the theme folder zipped as OpenLP 3 does it.
+/// GET /api/themes/{name}/export.otz: the theme folder zipped as OpenLP 3 does it, written to a
+/// temporary file and streamed from there (video backgrounds make big zips).
 async fn export_theme(State(state): State<Arc<AppState>>, Path(name): Path<String>) -> axum::response::Response {
     let Some(dir) = state.db.themes.theme_dir(&name) else {
         return (StatusCode::NOT_FOUND, format!("Theme \"{name}\" not found")).into_response();
     };
     let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| name.clone());
-    match tokio::task::spawn_blocking(move || otz::export_theme_dir(&dir)).await {
-        Ok(Ok(bytes)) => {
-            let file = format!("{folder}.otz");
-            let ascii: String = file.chars().map(|c| if c.is_ascii_graphic() && c != '"' || c == ' ' { c } else { '_' }).collect();
-            (
-                [
+    let zipped = tokio::task::spawn_blocking(move || -> anyhow::Result<std::fs::File> {
+        use std::io::{Seek, SeekFrom};
+        let mut file = otz::export_theme_dir_to(&dir, crate::streaming::anonymous_temp_file()?)?;
+        file.seek(SeekFrom::Start(0))?;
+        Ok(file)
+    })
+    .await;
+    match zipped {
+        Ok(Ok(file)) => {
+            let name = format!("{folder}.otz");
+            let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' || c == ' ' { c } else { '_' }).collect();
+            crate::streaming::file_response(
+                file,
+                vec![
                     (header::CONTENT_TYPE, "application/zip".to_string()),
                     (
                         header::CONTENT_DISPOSITION,
-                        format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", urlencoding::encode(&file)),
+                        format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", urlencoding::encode(&name)),
                     ),
                 ],
-                bytes,
             )
-                .into_response()
         }
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -149,12 +155,14 @@ struct UploadParams {
 }
 
 /// POST /api/otz/upload?file=..: import one .otz sent as the request body (consoles on other
-/// computers, where the server's file dialog can't be used).
-async fn upload(State(state): State<Arc<AppState>>, Query(p): Query<UploadParams>, body: Bytes) -> Result<Json<Value>, ApiError> {
+/// computers, where the server's file dialog can't be used). The body goes to a temporary file
+/// as it arrives, not into memory.
+async fn upload(State(state): State<Arc<AppState>>, Query(p): Query<UploadParams>, req: Request) -> Result<Json<Value>, ApiError> {
+    let body = crate::streaming::body_to_temp_file(req).await?;
     let st = Arc::clone(&state);
     let on_conflict = OnConflict::parse(p.on_conflict.as_deref(), p.new_name.as_deref());
     let outcome = tokio::task::spawn_blocking(move || {
-        otz::import_otz(&st.db.themes, &st.db.data_dir, std::io::Cursor::new(body), &on_conflict)
+        otz::import_otz(&st.db.themes, &st.db.data_dir, std::io::BufReader::new(body), &on_conflict)
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
