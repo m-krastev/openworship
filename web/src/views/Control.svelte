@@ -459,9 +459,13 @@
     alerts: () => openAlerts(),
     configure: () => openSettings('general'),
     go_live: (e) => {
-      // On a focused button the key presses that button instead.
-      if (e.target?.closest?.('button, a, [role="button"], summary') || !preview?.item) return false;
+      // On a focused button the key presses that button instead. Not on a slide of the Preview
+      // or Live list/grid: clicking one already selected it, so the key is go-live there too.
+      const btn = e.target?.closest?.('button, a, [role="button"], summary');
+      if ((btn && !btn.matches(SLIDE_ROWS)) || !preview?.item) return false;
       api.previewToLive();
+      // Like OpenLP after "go live": the keys drive Live again, not the Preview slides.
+      if (btn && e.target.closest('.deck-panel:not(.live-panel)')) btn.blur();
     },
     next_slide: () => api.liveNext(),
     next_slide_more: () => api.liveNext(),
@@ -485,6 +489,9 @@
     tag_b: () => api.liveJumpTag('B'),
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`tag_v${n}`, () => api.liveJumpTag(`V${n}`)]))
   };
+
+  // The slides in the Preview and Live panels (list rows and grid cards).
+  const SLIDE_ROWS = '.deck-panel .slide-card, .deck-panel .sg-card';
 
   let shortcutBindings = $derived(effectiveBindings(settings?.shortcuts));
   let keymap = $derived(buildKeymap(shortcutBindings));
@@ -1830,9 +1837,9 @@
       ondrop={handleDropPreview}
     >
       <div class="deck-head preview-head">
-        <div class="row-gap">
+        <div class="row-gap deck-title">
           <Icon path={icons.mdiMagnify} size={15} />
-          <strong>{preview?.item?.title || t('preview')}</strong>
+          <strong title={preview?.item?.title || ''}>{preview?.item?.title || t('preview')}</strong>
         </div>
         <SlideViewToggle panel="preview" bind:view={previewView} bind:size={previewCardSize} {lang} />
       </div>
@@ -1959,9 +1966,9 @@
       ondrop={handleDropLive}
     >
       <div class="deck-head live-head">
-        <div class="row-gap">
+        <div class="row-gap deck-title">
           <Icon path={icons.mdiMonitor} size={15} />
-          <strong>{live?.item?.title || t('live')}</strong>
+          <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
         </div>
         <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
       </div>
@@ -3555,6 +3562,21 @@
     background: var(--panel-2);
     border-bottom: 1px solid var(--border);
     font-size: 0.88rem;
+  }
+
+  /* A long item title is cut short (full title on hover): the List/Grid switch stays visible. */
+  .deck-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .deck-title :global(svg) {
+    flex-shrink: 0;
+  }
+  .deck-title strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .deck-badge {

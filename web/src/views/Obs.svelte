@@ -13,10 +13,9 @@
 
   onMount(() => {
     // OBS needs a truly transparent page: html, body and the app's mount point all have the
-    // console's dark background in app.css.
-    for (const el of [document.documentElement, document.body, document.getElementById('app')]) {
-      if (el) el.style.background = 'transparent';
-    }
+    // console's dark background in app.css. index.html already set this class before the first
+    // paint; this is for a page that came here without loading /obs itself.
+    document.documentElement.classList.add('ow-transparent');
   });
 
   let layers = $derived($snapshot?.layers);

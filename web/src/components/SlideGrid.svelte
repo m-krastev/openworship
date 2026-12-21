@@ -13,7 +13,7 @@
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
-  import { CARD_PICTURE_WIDTH, baseName, cardBackground, cardTextColor, gridColumns, gridMove } from '../lib/slideGrid.js';
+  import { CARD_PICTURE_WIDTH, baseName, cardBackground, cardTextColor, cssColor, gridColumns, gridMove } from '../lib/slideGrid.js';
 
   let {
     item = null,
@@ -42,7 +42,11 @@
   let cards = $derived.by(() => {
     const slides = item?.slides ?? [];
     const media = item?.kind === 'media';
+    // Cards are kept per item: another item gets new cards (a reused card would show the last
+    // item's picture until the new one loads), the same item keeps them across state updates.
+    const itemKey = item?.id ?? '';
     return slides.map((sl, idx) => ({
+      key: `${itemKey}|${idx}`,
       sl,
       picture: sl.image ? pictureUrl(sl.image, CARD_PICTURE_WIDTH) : null,
       media,
@@ -56,7 +60,7 @@
   // One background for all text cards of the item, set once on the grid (not per card).
   let gridStyle = $derived.by(() => {
     const pictures = cards.some((c) => c.picture);
-    const bg = pictures && !theme ? imageBackground || '#000000' : cardBackground(theme);
+    const bg = pictures && !theme ? cssColor(imageBackground) : cardBackground(theme);
     return `--sg-bg: ${bg}; --sg-fg: ${cardTextColor(theme)};`;
   });
 
@@ -95,6 +99,13 @@
       activate(idx);
       return;
     }
+    // Space presses the focused card (selects it) like any button, and in the Preview grid it
+    // belongs to the grid like the arrows: it never steps Live there. In Live it stays the
+    // next-slide key (the console's handler takes it).
+    if (navigate && !mods && (e.key === ' ' || e.code === 'Space')) {
+      e.stopPropagation();
+      return;
+    }
     if (!navigate || mods || !NAV_KEYS.has(e.key)) return;
     // These keys belong to the grid here, even at its edges: they never reach Live.
     e.preventDefault();
@@ -118,7 +129,7 @@
     bind:this={gridEl}
     {onkeydown}
   >
-    {#each cards as c, idx}
+    {#each cards as c, idx (c.key)}
       <button
         type="button"
         class="sg-card"

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GRID_SIZES, SLIDE_VIEWS, baseName, cardBackground, cardTextColor, gridMove, loadSlidePref, saveSlidePref } from './slideGrid.js';
+import { GRID_SIZES, SLIDE_VIEWS, baseName, cardBackground, cardTextColor, cssColor, gridMove, loadSlidePref, saveSlidePref } from './slideGrid.js';
 
 function memoryStorage() {
   const m = new Map();
@@ -77,4 +77,43 @@ test('text colour and file names', () => {
   assert.equal(baseName('C:\\Users\\EPC\\Videos\\intro.mp4'), 'intro.mp4');
   assert.equal(baseName('/home/a/b.mov'), 'b.mov');
   assert.equal(baseName(null), '');
+});
+
+test('theme colours: only plain CSS colours reach the inline style', () => {
+  for (const ok of ['#000', '#FFFFFF', '#11223344', '#abcd', 'black', 'transparent', 'rgb(1, 2, 3)', 'rgba(0,0,0,0.5)', 'rgb(0 0 0 / 50%)', 'hsl(120deg, 50%, 40%)']) {
+    assert.equal(cssColor(ok), ok, ok);
+  }
+  for (const bad of [
+    '',
+    null,
+    42,
+    '#12',
+    '#1234567',
+    'red; position: fixed; inset: 0',
+    'red;background-image:url(http://x/y)',
+    'url(http://x/y)',
+    'rgb(0,0,0); color: red',
+    'var(--x)',
+    'red/**/',
+    'expression(alert(1))',
+    'rgb(1,2,3) url(x)'
+  ]) {
+    assert.equal(cssColor(bad), '#000000', String(bad));
+  }
+  assert.equal(cssColor('  #fff  '), '#fff');
+  const t0 = Date.now();
+  assert.equal(cssColor(`rgb(${'1'.repeat(5000)}`), '#000000');
+  assert.ok(Date.now() - t0 < 50);
+  assert.equal(cssColor('nope;', '#ffffff'), '#ffffff');
+});
+
+test('card background and text colour drop a theme colour that is not a colour', () => {
+  const evil = 'red; position: fixed; inset: 0; z-index: 99';
+  assert.equal(cardBackground({ background_type: 'solid', background_color: evil }), '#000000');
+  assert.equal(
+    cardBackground({ background_type: 'gradient', background_color: '#222', background_start_color: evil, background_end_color: '#fff', background_direction: 'circular' }),
+    'radial-gradient(circle, #222, #fff)'
+  );
+  assert.ok(!cardBackground({ background_type: 'image', background_color: evil, bg_url: '/x.png' }).includes(';'));
+  assert.equal(cardTextColor({ font_main_color: evil }), '#ffffff');
 });
