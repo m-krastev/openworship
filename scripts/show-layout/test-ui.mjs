@@ -15,6 +15,7 @@
 // survives a reload; the jump bar stays one row on a narrow screen; no page errors.
 import { buildService } from './build-service.mjs';
 import { sectionButtons } from '../../web/src/lib/showLayout.js';
+import { tr } from '../../web/src/lib/i18n.js';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:4503';
 const PW = process.env.PW || '/private/tmp/claude-501/s/919150317624/scratchpad/pw/node_modules/playwright-core/index.mjs';
@@ -89,6 +90,40 @@ async function insideBox(sel, containerSel = null) {
   );
 }
 
+/** Nothing in the toolbars of the panels on screen is cut off, nor a Show mask label. */
+async function clipped() {
+  return page.evaluate(() => {
+    const bad = [];
+    for (const tb of document.querySelectorAll('.deck-toolbar')) {
+      if (!tb.offsetParent) continue;
+      const box = tb.getBoundingClientRect();
+      const btns = [...tb.querySelectorAll('button, select')].filter((b) => b.offsetParent);
+      const last = btns[btns.length - 1];
+      const r = last?.getBoundingClientRect();
+      const panel = tb.closest('section, .panel')?.className.split(' ').filter((c) => !c.startsWith('svelte-')).join('.');
+      if (tb.scrollWidth > tb.clientWidth + 1 || (r && r.right > box.right + 1)) bad.push(`${panel}: ${tb.scrollWidth} > ${tb.clientWidth}`);
+    }
+    for (const sp of document.querySelectorAll('.mask-btn span')) if (sp.scrollWidth > sp.clientWidth + 1) bad.push(`mask label ${sp.textContent}`);
+    return bad;
+  });
+}
+async function setLanguage(lang) {
+  const cur = await api('/api/settings');
+  await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...cur, language: lang }) });
+  await page.waitForFunction((l) => document.documentElement.lang === l || document.querySelector('.menu-left .menu-trigger')?.textContent.trim() === (l === 'bg' ? 'Файл' : 'File'), lang, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(400);
+}
+const ovIds = ['o-test-1', 'o-test-2', 'o-test-3', 'o-test-4'];
+async function makeOverlays() {
+  for (const [i, id] of ovIds.entries()) {
+    await api(`/api/overlays/${id}`, { method: 'PUT', body: JSON.stringify({ id, name: `Test overlay ${i + 1}`, items: [], obs: false, hide_when_done: false }) });
+  }
+}
+async function removeOverlays() {
+  for (const id of ovIds) await fetch(`${BASE}/api/overlays/${id}`, { method: 'DELETE' }).catch(() => {});
+}
+const lang0 = (await api('/api/settings')).language;
+
 try {
   // ------------------------------------------------------------ Classic by default
   await page.goto(`${BASE}/control`);
@@ -135,6 +170,50 @@ try {
   await page.keyboard.press('ArrowUp');
   st = await waitState((s) => s.layers.slide.slide_index === 3, 'ArrowUp to step back');
   check('ArrowUp still steps back', true);
+
+  // ------------------------------------------------------------ a stale focused card: Enter / Space
+  // Click a card (Chrome focuses the button), then Live moves to another item elsewhere (a
+  // clicker, the phone). Enter or Space must not press the old card and pull Live back.
+  {
+    const otherRow = songRow === 1 ? 2 : 1;
+    await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="2"]`).click();
+    await waitState((s) => s.active_service_index === songRow && s.layers.slide.slide_index === 2, 'slide 2 live');
+    await api(`/api/service/${otherRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+    await page.waitForSelector(`.show-block[data-row="${otherRow}"].live-block`);
+    for (const key of ['Enter', 'Space']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(500);
+      const s = await state();
+      const ok = s.active_service_index === otherRow && s.layers.slide.item?.id === s.service[otherRow].id;
+      check(`${key} after Live moved elsewhere doesn't put the clicked card back live`, ok, `live row ${s.active_service_index}, slide ${s.layers.slide.slide_index}`);
+      await api(`/api/service/${otherRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+    }
+    // Put the song back live for the next checks.
+    await api(`/api/service/${songRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+    await api('/api/live/slide/3', { method: 'POST' });
+    await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="3"]`);
+  }
+
+  // ------------------------------------------------------------ a Live step leaves the other items alone
+  {
+    const muts = await page.evaluate(async () => {
+      const blocks = [...document.querySelectorAll('.show-block[data-row]:not(.live-block)')];
+      let n = 0;
+      const mo = new MutationObserver((l) => (n += l.length));
+      for (const b of blocks) mo.observe(b, { subtree: true, childList: true, attributes: true, characterData: true });
+      window.__owMo = { mo, get: () => n };
+      return blocks.length;
+    });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('ArrowDown');
+    await waitState((s) => s.layers.slide.slide_index === 4, 'ArrowDown');
+    await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="4"]`);
+    await page.keyboard.press('ArrowUp');
+    await waitState((s) => s.layers.slide.slide_index === 3, 'ArrowUp');
+    await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="3"]`);
+    const n = await page.evaluate(() => { window.__owMo.mo.disconnect(); return window.__owMo.get(); });
+    check('a Live step changes nothing in the other items\' cards', n === 0, `${muts} blocks watched, ${n} DOM changes`);
+  }
 
   // ------------------------------------------------------------ the grid follows the live slide
   await page.locator('.show-scroll').evaluate((el) => (el.scrollTop = 0));
@@ -197,12 +276,96 @@ try {
   await api(`/api/service/remove/${before}`, { method: 'POST' });
   await page.locator('.show-lib-btn').click();
   check('the Library button closes the drawer', (await page.locator('.show-drawer').count()) === 0);
+
+  // ------------------------------------------------------------ Escape and the drawer
+  // Escape bound to Show Desktop (OpenLP's alternate key): with the drawer open it only closes the
+  // drawer, typing in its search field or not; with nothing open it is the shortcut again.
+  {
+    const saved = await api('/api/settings');
+    const plain = { ...(saved.shortcuts || {}) };
+    delete plain.desktop;
+    const shortcuts = { ...plain, desktop: ['D', 'Escape'] };
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...saved, shortcuts }) });
+    await page.waitForTimeout(400);
+    await api('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode: 'normal' }) });
+    for (const where of ['grid', 'search field']) {
+      await page.locator('.show-lib-btn').click();
+      await page.waitForSelector('.show-drawer .library-panel');
+      if (where === 'search field') await page.locator('.show-drawer .library-panel input').first().focus();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+      const s = await state();
+      check(`Escape (${where}) closes the drawer`, (await page.locator('.show-drawer').count()) === 0);
+      check(`Escape (${where}) with the drawer open leaves the projector alone`, s.layers.mask === 'normal', s.layers.mask);
+    }
+    // The Show grid's slide menu offers Quick edit for a song, with that slide's own text.
+    {
+      const lang = (await api('/api/settings')).language || 'en';
+      const label = tr(lang, 'quick_edit_slide');
+      await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="1"]`).click({ button: 'right' });
+      await page.waitForSelector('.ctx-menu');
+      const qe = page.locator('.ctx-menu button', { hasText: label });
+      check('Show grid: the slide menu of a song has Quick edit', (await qe.count()) === 1);
+      if (await qe.count()) {
+        await qe.click();
+        await page.waitForSelector('.modal textarea');
+        const want = (await state()).service[songRow].slides[1].raw_text;
+        const got = await page.locator('.modal textarea').inputValue();
+        check('Show grid: Quick edit opens on the right-clicked slide', got === want, `${JSON.stringify(got.slice(0, 30))} vs ${JSON.stringify(want.slice(0, 30))}`);
+        await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+        await page.waitForSelector('.modal textarea', { state: 'detached' });
+      }
+    }
+    // A slide menu open: Escape closes it and nothing else.
+    await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="0"]`).click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    check('Escape with a slide menu open closes it and leaves the projector alone', (await page.locator('.ctx-menu').count()) === 0 && (await state()).layers.mask === 'normal');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Escape');
+    await waitState((s) => s.layers.mask === 'desktop', 'Escape as Show Desktop');
+    check('Escape with nothing open is the Show Desktop shortcut', true);
+    await api('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode: 'normal' }) });
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...saved, shortcuts: plain }) });
+    await page.waitForTimeout(300);
+  }
   check('Blank/Black stay on screen with the drawer closed', await insideBox('.show-side .mask-black'));
 
   // ------------------------------------------------------------ survives a reload
   await page.reload();
   await page.waitForSelector('.workspace');
   check('Show survives a reload', (await page.locator('.show-workspace').count()) === 1);
+
+  // ------------------------------------------------------------ 1280x800: nothing cut off (en and bg)
+  // Four overlays in the compact list under Next; a song live (with its jump bar); the drawer
+  // open with a song in its Preview, whose toolbar has the "Edit song" button.
+  await makeOverlays();
+  await page.waitForFunction(() => document.querySelectorAll('.show-side .ov-row').length >= 4, null, { timeout: 5000 }).catch(() => {});
+  await api(`/api/service/${songRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+  await api('/api/live/slide/2', { method: 'POST' });
+  await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="2"]`);
+  for (const lang of ['en', 'bg']) {
+    await setLanguage(lang);
+    const next = await page.evaluate(() => {
+      const c = document.querySelector('.show-next .sg-card')?.getBoundingClientRect();
+      const n = document.querySelector('.show-next').getBoundingClientRect();
+      const side = document.querySelector('.show-side').getBoundingClientRect();
+      if (!c) return null;
+      return { ok: c.height > 40 && c.top >= n.top - 1 && c.bottom <= n.bottom + 1 && c.bottom <= side.bottom + 1 && c.bottom <= innerHeight, card: [Math.round(c.top), Math.round(c.bottom)], next: [Math.round(n.top), Math.round(n.bottom)] };
+    });
+    check(`[${lang}] Show 1280x800: the Next card is whole with 4 overlays listed`, next?.ok, JSON.stringify(next));
+    check(`[${lang}] Show 1280x800: the overlays are listed under it`, (await page.locator('.show-side .ov-row').count()) >= 4);
+    await page.locator('.show-lib-btn').click();
+    await page.waitForSelector('.show-drawer .library-panel .compact-row');
+    await page.locator('.show-drawer .library-panel .compact-row').first().dblclick();
+    await page.waitForSelector('.show-drawer .deck-panel .deck-toolbar .text-btn');
+    await page.waitForTimeout(300);
+    const bad = await clipped();
+    check(`[${lang}] Show 1280x800 with the drawer: no toolbar or mask label cut off`, bad.length === 0, bad.join('; '));
+    await page.locator('.show-lib-btn').click();
+  }
+  await setLanguage(lang0 || 'en');
 
   // ------------------------------------------------------------ narrow screen: one row that scrolls
   await page.setViewportSize({ width: 700, height: 1000 });
@@ -230,12 +393,36 @@ try {
   st = await waitState((s) => s.layers.slide.slide_index === firstIndexOfTag(s.layers.slide.item, ctarget), `Classic jump to ${ctarget}`);
   await page.waitForFunction((t) => document.querySelector('.live-panel .section-bar .section-btn.active')?.textContent.trim() === t, ctarget);
   check(`Classic: ${ctarget} jumps and lights`, true);
+
+  // ------------------------------------------------------------ Classic 1280x800: toolbars whole
+  await page.locator('.workspace .library-panel .compact-row').first().dblclick();
+  await page.waitForSelector('.workspace .deck-panel .deck-toolbar .text-btn');
+  for (const lang of ['en', 'bg']) {
+    await setLanguage(lang);
+    const bad = await clipped();
+    check(`[${lang}] Classic 1280x800: no toolbar cut off (Live's last mask button on screen)`, bad.length === 0, bad.join('; '));
+    check(`[${lang}] Classic 1280x800: Blank to black is inside the window`, await insideBox('.live-panel .deck-toolbar .icon-btn:last-child'));
+  }
+  await setLanguage(lang0 || 'en');
+
+  // ------------------------------------------------------------ Classic: Service and Themes hidden
+  {
+    const cur = await api('/api/settings');
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...cur, show_service: false, show_themes: false }) });
+    await page.waitForFunction(() => !document.querySelector('.workspace .service-panel'), null, { timeout: 5000 }).catch(() => {});
+    check('Classic: with Service and Themes hidden the overlays stay', await page.locator('.workspace .right-col .ov-panel').isVisible());
+    check('Classic: ... and their list is whole', (await page.locator('.workspace .right-col .ov-row').count()) >= 4);
+    const now = await api('/api/settings');
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...now, show_service: cur.show_service ?? true, show_themes: cur.show_themes ?? true }) });
+    await page.waitForSelector('.workspace .service-panel');
+  }
   await page.reload();
   await page.waitForSelector('.workspace .library-panel');
   check('Classic survives a reload', (await page.locator('.show-workspace').count()) === 0);
 } catch (e) {
   check('test run', false, e.message);
 } finally {
+  await removeOverlays();
   check('no page errors', pageErrors.length === 0, pageErrors.slice(0, 5).join(' | '));
   await browser.close();
 }

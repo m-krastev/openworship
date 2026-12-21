@@ -237,13 +237,16 @@
     max-height: 32vh;
     overflow: hidden;
   }
+  /* Show's right column: the overlays get what is left under the Next slide and their list
+     scrolls; they never squeeze the Next card. At least the header and one row stay. */
   .ov-panel.compact {
     border-radius: 0;
     border: none;
     border-top: 1px solid var(--border);
     background: transparent;
-    max-height: 30%;
-    flex-shrink: 0;
+    max-height: none;
+    flex: 0 1 auto;
+    min-height: 68px;
   }
   .ov-head {
     display: flex;

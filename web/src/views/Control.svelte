@@ -1,5 +1,5 @@
 <script>
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import { api, pictureUrl } from '../lib/api.js';
   import { authApi } from '../lib/auth.js';
@@ -13,6 +13,7 @@
   import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref, saveSlidePref } from '../lib/slideGrid.js';
   import {
     itemThemeName,
+    keepEqual,
     liveServiceIndex,
     loadLayout,
     nextSlide,
@@ -49,6 +50,14 @@
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
+  import { mdiFileDocumentEditOutline } from '@mdi/js';
+
+  // The server's state, with the parts that didn't change since the last snapshot kept as the
+  // same objects (lib/showLayout.js keepEqual). A Live step then changes only the live slide,
+  // and the service, themes and settings (with every card and row drawn from them) are left as
+  // they are instead of being rebuilt on every step.
+  let lastSnap = null;
+  let snap = $derived.by(() => (lastSnap = keepEqual(lastSnap, $snapshot)));
 
   // Menu bar & modals
   let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
@@ -304,7 +313,7 @@
     if (alertDraft.id === a.id) alertDraft = { id: null, text: '' };
     savedAlerts = await api.listAlerts();
   }
-  let serviceModified = $derived($snapshot?.service_modified ?? false);
+  let serviceModified = $derived(snap?.service_modified ?? false);
   $effect(() => {
     document.title = `${serviceModified ? '* ' : ''}OpenWorship`;
   }); // theme picked in the Theme Manager (not the default)
@@ -313,7 +322,7 @@
   let songs = $state([]);
   // Song favourites: stars from the snapshot, and the "Favourites" filter (lib/favourites.js).
   let favouritesOnly = $state(loadFavouritesOnly());
-  let favSet = $derived(favouriteSet($snapshot?.favourite_songs));
+  let favSet = $derived(favouriteSet(snap?.favourite_songs));
   let listSongs = $derived(filterFavourites(songs, favSet, favouritesOnly));
   async function toggleFavourite(s) {
     try {
@@ -416,38 +425,39 @@
   let pcoMsg = $state('');
 
   // Derived snapshot state
-  let layers = $derived($snapshot?.layers);
-  let preview = $derived($snapshot?.preview);
+  let layers = $derived(snap?.layers);
+  let preview = $derived(snap?.preview);
   let live = $derived(layers?.slide);
-  let service = $derived($snapshot?.service || []);
-  let activeServiceIdx = $derived($snapshot?.active_service_index);
-  let macros = $derived($snapshot?.macros || []);
-  let recentPassages = $derived($snapshot?.recent_passages || []);
-  let mpv = $derived($snapshot?.mpv);
+  let service = $derived(snap?.service || []);
+  let activeServiceIdx = $derived(snap?.active_service_index);
+  let macros = $derived(snap?.macros || []);
+  let recentPassages = $derived(snap?.recent_passages || []);
+  let mpv = $derived(snap?.mpv);
   let mask = $derived(layers?.mask || 'normal');
-  let canUndo = $derived($snapshot?.can_undo || false);
-  let usageTracking = $derived($snapshot?.song_usage_tracking ?? true);
-  let stage = $derived($snapshot?.stage);
-  let defaultTheme = $derived($snapshot?.default_theme ?? null);
-  let liveTheme = $derived($snapshot?.live_theme ?? null);
-  let previewTheme = $derived($snapshot?.preview_theme ?? null);
-  let settings = $derived($snapshot?.settings);
+  let canUndo = $derived(snap?.can_undo || false);
+  let usageTracking = $derived(snap?.song_usage_tracking ?? true);
+  let stage = $derived(snap?.stage);
+  let defaultTheme = $derived(snap?.default_theme ?? null);
+  let liveTheme = $derived(snap?.live_theme ?? null);
+  let previewTheme = $derived(snap?.preview_theme ?? null);
+  let settings = $derived(snap?.settings);
   let lang = $derived(settings?.language || 'en');
   const t = (key) => tr(lang, key);
   let allCaps = $derived(settings?.all_caps ?? false);
-  let customFormatTags = $derived(settings?.custom_format_tags ?? []);
+  const NO_TAGS = [];
+  let customFormatTags = $derived(settings?.custom_format_tags ?? NO_TAGS);
   let showLibrary = $derived(settings?.show_library ?? true);
   let showPreview = $derived(settings?.show_preview ?? true);
   let showLive = $derived(settings?.show_live ?? true);
   let showService = $derived(settings?.show_service ?? true);
   let showThemes = $derived(settings?.show_themes ?? true);
-  let autoLoop = $derived($snapshot?.auto_loop ?? { enabled: false, interval_secs: 8 });
+  let autoLoop = $derived(snap?.auto_loop ?? { enabled: false, interval_secs: 8 });
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
 
   // Overlays and slide layouts (LayoutEditor, OverlayPanel; src/overlays.rs).
   let layoutEditor = $state(null); // { mode: 'slide', item, index, theme } | { mode: 'overlay', overlay }
-  let ovSnap = $derived($snapshot?.overlays ?? null);
+  let ovSnap = $derived(snap?.overlays ?? null);
   let clockOffset = $derived(ovSnap?.now_ms ? ovSnap.now_ms - Date.now() : 0);
   let liveSlideItems = $derived(ovSnap?.live_items?.length ? { items: ovSnap.live_items, since: ovSnap.live_since_ms } : null);
   let previewSlideItems = $derived(ovSnap?.preview_items?.length ? { items: ovSnap.preview_items, since: null } : null);
@@ -467,14 +477,15 @@
     const r = slideRefFor(item, idx);
     return !!r && slideItemKeys.has(slideRefKey(r));
   }
-  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (Preview songs), Edit layout
-      and the team note. */
+  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (songs in the Preview and
+      the Show grid), Edit layout and the team note. `where` is 'preview', 'live' or 'service' (a
+      Show grid item, with its row as serviceIndex). */
   function slideMenu(e, item, idx, where, theme, serviceIndex = null) {
-    if (!item || idx < 0) return;
+    if (!item || !(idx >= 0)) return;
     openContextMenu(e, 'slide', { item, idx, where, theme, serviceIndex, sl: item.slides?.[idx] });
   }
   // Team notes on slides (lib/slideNotes.js): shown here and on /stage, never on the projector.
-  let teamNotes = $derived($snapshot?.team_notes);
+  let teamNotes = $derived(snap?.team_notes);
   let previewNotes = $derived(notesAt(teamNotes, 'preview'));
   let liveNotes = $derived(notesAt(teamNotes, 'live'));
   let filteredThemes = $derived.by(() => {
@@ -611,16 +622,32 @@
 
   function onKeyDown(e) {
     if (e.key === 'Escape') {
-      // Escape dismisses menus and viewers. Editors (song, theme, settings, quick edit, notes,
-      // PCO, stage) keep their content and close with their own Cancel/Save buttons.
+      // Escape dismisses menus and viewers, one layer at a time: a menu, then the Show layout's
+      // library drawer. Editors (song, theme, settings, quick edit, notes, PCO, stage) keep their
+      // content and close with their own Cancel/Save buttons.
       const dismissed = !!(openMenu || ctxMenu || omniOpen || qrOpen || aboutOpen);
       openMenu = null;
       ctxMenu = null;
       omniOpen = false;
       qrOpen = false;
       aboutOpen = false;
+      if (dismissed) return;
+      // A component's own menu (the overlay ⋯ menu, a library folder menu): they close on any
+      // click outside them, so hand them one.
+      if (document.querySelector('[role="menu"]')) {
+        window.dispatchEvent(new MouseEvent('click'));
+        return;
+      }
+      if (layout === 'show' && showDrawer) {
+        // Not behind a dialog opened from the drawer: that dialog is what Escape is about.
+        if (!anyModalOpen()) {
+          showDrawer = false;
+          e.preventDefault();
+        }
+        return;
+      }
       // Only when nothing was open can Escape be a shortcut (OpenLP's Show Desktop alternate).
-      if (dismissed || !keymap.has(comboFromEvent(e))) return;
+      if (!keymap.has(comboFromEvent(e))) return;
     }
     if (runShortcut(e)) return;
     // Printing the console page itself is never useful (Ctrl+P may be rebound or blocked by a dialog).
@@ -1210,6 +1237,40 @@
     return () => cancelAnimationFrame(raf);
   }
 
+  /** A panel toolbar that doesn't fit its panel (a 1280x800 laptop, longer Bulgarian labels)
+      first moves its buttons closer ('tight'), then shows its labelled buttons as icons with the
+      label in the tooltip ('icons-only'). Measured, not guessed, so it holds for any language
+      and window. Checked again only when the toolbar's size or content changes, at most once a
+      frame: measuring forces a layout, which must not happen in the middle of every update while
+      the console loads (that cost ~50 ms of load time at 4x CPU throttle). */
+  function fitToolbar(node) {
+    const fits = () => node.scrollWidth <= node.clientWidth + 1;
+    let frame = 0;
+    const fit = () => {
+      frame = 0;
+      if (!node.isConnected) return;
+      const tight = node.classList.contains('tight');
+      // Already fitting without help: nothing to change, nothing more to measure.
+      if (!tight && fits()) return;
+      node.classList.remove('tight', 'icons-only');
+      if (fits()) return;
+      node.classList.add('tight');
+      if (!fits()) node.classList.add('icons-only');
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(fit);
+    };
+    const ro = new ResizeObserver(later);
+    ro.observe(node);
+    const mo = new MutationObserver(later);
+    mo.observe(node, { childList: true, subtree: true, characterData: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }
+
   // Show layout: which service row is live, what comes next, and what a click on a slide does.
   let liveRow = $derived(liveServiceIndex(service, activeServiceIdx, live?.item));
   let upNext = $derived(layout === 'show' ? nextSlide(service, liveRow, live?.item, live?.slide_index ?? 0) : null);
@@ -1231,26 +1292,45 @@
 
   // Card backgrounds and text colours in the Show grid come from each item's own theme (as the
   // server resolves it), fetched once per theme name in use; edited themes are fetched again.
+  // The list of names is kept as the same array while it doesn't change, so the fetch below runs
+  // when the service or the themes change, not on every Live step. A theme that fails to load
+  // (deleted, renamed) is not asked for again until the theme list changes.
   let showThemeCache = $state({});
   let themeNameSet = $derived(new Set(themes.map((th) => th.name)));
-  let showItemThemes = $derived(
-    layout === 'show' ? service.map((it) => itemThemeName(it, settings, (n) => themeNameSet.has(n))) : []
-  );
-  $effect(() => {
-    void themes;
-    showThemeCache = {};
+  let lastShowThemeNames = [];
+  let showItemThemes = $derived.by(() => {
+    const names = layout === 'show' ? service.map((it) => itemThemeName(it, settings, (n) => themeNameSet.has(n))) : [];
+    return (lastShowThemeNames = keepEqual(lastShowThemeNames, names));
   });
   const showThemeRequests = new Set();
+  let showThemeFailed = new Set();
+  let showThemesOf = null; // the theme list the cache belongs to
   $effect(() => {
-    for (const n of showItemThemes) {
-      if (!n || showThemeCache[n] || showThemeRequests.has(n)) continue;
-      showThemeRequests.add(n);
-      api
-        .getTheme(n)
-        .then((th) => (showThemeCache = { ...showThemeCache, [n]: th }))
-        .catch(() => {})
-        .finally(() => showThemeRequests.delete(n));
-    }
+    const names = showItemThemes;
+    const list = themes;
+    untrack(() => {
+      if (list !== showThemesOf) {
+        showThemesOf = list;
+        showThemeCache = {};
+        showThemeFailed = new Set();
+        showThemeRequests.clear();
+      }
+      for (const n of names) {
+        if (!n || showThemeCache[n] || showThemeRequests.has(n) || showThemeFailed.has(n)) continue;
+        showThemeRequests.add(n);
+        api
+          .getTheme(n)
+          .then((th) => {
+            if (showThemesOf === list) showThemeCache = { ...showThemeCache, [n]: th };
+          })
+          .catch(() => {
+            if (showThemesOf === list) showThemeFailed.add(n);
+          })
+          .finally(() => {
+            if (showThemesOf === list) showThemeRequests.delete(n);
+          });
+      }
+    });
   });
   function showThemeFor(row) {
     if (row === liveRow && liveTheme) return liveTheme;
@@ -1260,12 +1340,12 @@
   /** Right-click on a Preview slide (list row or grid card): the slide menu. */
   function previewSlideMenu(e, sl, idx) {
     if (!preview?.item) return;
-    slideMenu(e, preview.item, idx ?? preview.item.slides.indexOf(sl), 'preview', previewTheme);
+    slideMenu(e, preview.item, idx, 'preview', previewTheme);
   }
   /** Right-click on a Live slide (list row or grid card): the slide menu. */
   function liveSlideMenu(e, sl, idx) {
     if (!live?.item) return;
-    slideMenu(e, live.item, idx ?? live.item.slides.indexOf(sl), 'live', liveTheme);
+    slideMenu(e, live.item, idx, 'live', liveTheme);
   }
   function openSlideNote({ where, item, sl, idx, serviceIndex = null }) {
     if (!item) return;
@@ -1681,7 +1761,7 @@
   <!-- Main OpenLP-Style 4-Pane Studio Workspace -->
   <div
     class="workspace"
-    style="grid-template-columns: {showLibrary ? '275px ' : ''}{showPreview ? '1fr ' : ''}{showLive ? '1fr ' : ''}{showService || showThemes ? '300px' : ''};"
+    style="grid-template-columns: {showLibrary ? '275px ' : ''}{showPreview ? '1fr ' : ''}{showLive ? '1fr ' : ''}300px;"
   >
     <!-- LEFT: Dockable Library (icon-only tabs + OpenLP select+toolbar + right-click menu) -->
     {#if showLibrary}
@@ -1771,7 +1851,7 @@
       </div>
       {/if}
 
-      <div class="deck-toolbar">
+      <div class="deck-toolbar" {@attach fitToolbar}>
         <div class="row-gap">
           <button class="icon-btn" title={withKeys(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
             <Icon path={icons.mdiArrowUp} size={16} />
@@ -1804,11 +1884,12 @@
     </section>
     {/if}
 
-    <!-- RIGHT: Service + OpenLP Themes -->
-    {#if showService || showThemes}
+    <!-- RIGHT: Service + OpenLP Themes, and the overlays (always: they have no View toggle, so
+         hiding Service and Themes leaves the column to them) -->
     <section
       class="right-col"
-      style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'} auto;"
+      class:overlays-only={!showService && !showThemes}
+      style="grid-template-rows: {showService && showThemes ? '1fr 1fr auto' : showService || showThemes ? '1fr auto' : 'minmax(0, 1fr)'};"
     >
       {#if showService}
       {@render servicePanel()}
@@ -1899,7 +1980,6 @@
         onNew={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
       />
     </section>
-    {/if}
   </div>
   {/if}
 
@@ -2354,7 +2434,7 @@
       </div>
       {/if}
 
-      <div class="deck-toolbar">
+      <div class="deck-toolbar" {@attach fitToolbar}>
         <div class="row-gap">
           <button
             class="icon-btn"
@@ -2394,8 +2474,9 @@
                 disabled={!previewSlide?.openlp_key}
                 onclick={() => openQuickEdit(preview.item, previewSlide)}
               ><Icon path={icons.mdiPencilOutline} size={16} /></button>
-              <button class="icon-btn text-btn" title={t('edit_song')} onclick={() => openSongEditor(preview.item.source_id)}>
-                {t('edit_song')}
+              <button class="icon-btn text-btn" title={t('edit_song')} aria-label={t('edit_song')} onclick={() => openSongEditor(preview.item.source_id)}>
+                <span class="tb-icon"><Icon path={mdiFileDocumentEditOutline} size={16} /></span>
+                <span class="tb-label">{t('edit_song')}</span>
               </button>
             {:else if preview.item.kind === 'custom' && preview.item.source_id}
               <button class="icon-btn" title={t('edit_custom')} onclick={() => editCustom(preview.item.source_id)}>
@@ -2512,7 +2593,7 @@
           {/if}
         </div>
         <!-- OpenLP-style bottom Service Manager action toolbar -->
-        <div class="deck-toolbar">
+        <div class="deck-toolbar" {@attach fitToolbar}>
           <div class="row-gap">
             <button
               class="icon-btn"
@@ -2739,7 +2820,7 @@
               hint={t('show_slide_hint')}
               notes={liveNotes}
               onselect={(idx) => api.liveSelectSlide(idx)}
-              oncardmenu={(e, sl) => slideMenu(e, live.item, live.item.slides.indexOf(sl), 'live', liveTheme)}
+              oncardmenu={(e, sl, idx) => slideMenu(e, live.item, idx, 'live', liveTheme)}
               marked={(idx) => slideHasLayout(live.item, idx)}
               markHint={t('le_has_layout')}
             />
@@ -2763,7 +2844,12 @@
                 class="icon-btn"
                 title={t('show_item_go_live')}
                 disabled={!item.slides?.length}
-                onclick={() => showSelect(row, 0)}
+                onclick={(e) => {
+                  showSelect(row, 0);
+                  // Like OpenLP after "go live": the keys drive Live again, and a later Enter
+                  // doesn't press this button and restart the item.
+                  e.currentTarget.blur();
+                }}
               ><Icon path={icons.mdiPlay} size={15} /></button>
             </div>
             <SlideGrid
@@ -2783,7 +2869,7 @@
               emptyText="—"
               notes={notesAt(teamNotes, 'service', row)}
               onselect={(idx) => showSelect(row, idx)}
-              oncardmenu={(e, sl, idx) => slideMenu(e, item, idx ?? item.slides.indexOf(sl), 'service', showThemeFor(row), row)}
+              oncardmenu={(e, sl, idx) => slideMenu(e, item, idx, 'service', showThemeFor(row), row)}
               marked={(idx) => slideHasLayout(item, idx)}
               markHint={t('le_has_layout')}
             />
@@ -3265,7 +3351,9 @@
     {:else if ctxMenu.kind === 'slide'}
       {@const tg = ctxMenu.target}
       {@const sl = tg.item.slides?.[tg.idx]}
-      {#if tg.where === 'preview' && tg.item.kind === 'song' && tg.item.source_id && sl?.openlp_key}
+      <!-- Quick edit: a song's slide in the Preview or in the Show grid (a service item). Saving
+           updates that song wherever it is (Preview, Live, service), as from the Preview. -->
+      {#if (tg.where === 'preview' || tg.where === 'service') && tg.item.kind === 'song' && tg.item.source_id && sl?.openlp_key}
         <button onclick={() => { const { item } = tg; const slide = sl; ctxMenu = null; openQuickEdit(item, slide); }}>{t('quick_edit_slide')}…</button>
       {/if}
       <button
@@ -3938,6 +4026,36 @@
     white-space: nowrap;
     font-size: 0.78rem;
   }
+  .text-btn .tb-icon {
+    display: none;
+  }
+  /* A toolbar too narrow for its buttons (fitToolbar): buttons closer together, then labels as
+     icons (the label stays in the tooltip). */
+  .deck-toolbar:global(.tight) {
+    gap: 4px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .deck-toolbar:global(.tight) .row-gap {
+    gap: 2px;
+  }
+  .deck-toolbar:global(.tight) .icon-btn {
+    width: 26px;
+  }
+  .deck-toolbar:global(.tight) .icon-btn.text-btn {
+    width: auto;
+    padding: 0 6px;
+  }
+  .deck-toolbar:global(.icons-only) .icon-btn.text-btn {
+    width: 26px;
+    padding: 0;
+  }
+  .deck-toolbar:global(.icons-only) .text-btn .tb-icon {
+    display: inline-flex;
+  }
+  .deck-toolbar:global(.icons-only) .text-btn .tb-label {
+    display: none;
+  }
 
   .icon-btn {
     background: transparent;
@@ -4003,6 +4121,11 @@
     grid-template-rows: 1fr 1fr;
     gap: 8px;
     min-height: 0;
+  }
+  /* Service and Themes hidden: the overlays have the whole column. */
+  .right-col.overlays-only :global(.ov-panel) {
+    max-height: 100%;
+    align-self: start;
   }
 
   .deck-toolbar {
@@ -4977,9 +5100,9 @@
   .mask-row {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
-    padding: 6px 8px;
+    padding: 6px;
     border-top: 1px solid var(--border);
   }
   .mask-btn {
@@ -4990,7 +5113,9 @@
     gap: 2px;
     min-width: 0;
     min-height: 46px;
-    padding: 4px 2px;
+    /* Narrow sides and gaps: "Изчисти" (Bulgarian Clear) fits whole at 1280x800, with a few px
+       to spare for other fonts. */
+    padding: 4px 1px;
     background: var(--panel-2);
     border: 1px solid var(--border);
     border-radius: 7px;
@@ -5028,10 +5153,10 @@
     width: 38px;
     height: 34px;
   }
+  /* Never shrinks: when the column is short (overlays, a background-audio bar), the overlay
+     list below gives way and scrolls instead of the Next card being cut off. */
   .show-next {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: hidden;
+    flex: 1 0 auto;
     padding: 6px 8px;
   }
   .show-next-label {
