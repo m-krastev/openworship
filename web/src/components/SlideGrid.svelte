@@ -42,7 +42,11 @@
   let cards = $derived.by(() => {
     const slides = item?.slides ?? [];
     const media = item?.kind === 'media';
+    // Cards are kept per item: another item gets new cards (a reused card would show the last
+    // item's picture until the new one loads), the same item keeps them across state updates.
+    const itemKey = item?.id ?? '';
     return slides.map((sl, idx) => ({
+      key: `${itemKey}|${idx}`,
       sl,
       picture: sl.image ? pictureUrl(sl.image, CARD_PICTURE_WIDTH) : null,
       media,
@@ -125,7 +129,7 @@
     bind:this={gridEl}
     {onkeydown}
   >
-    {#each cards as c, idx}
+    {#each cards as c, idx (c.key)}
       <button
         type="button"
         class="sg-card"
