@@ -288,6 +288,10 @@ async fn restore(
         }
         state.pco.links.reload();
     }
+    // Slide items go with the songs, the overlay library with the settings.
+    if result.changed.iter().any(|p| matches!(p, Part::Songs | Part::Settings)) {
+        state.overlays.reload();
+    }
     if result.changed.iter().any(|p| matches!(p, Part::Themes | Part::ThemeFiles)) {
         let _ = state.db.themes.reload();
     }

@@ -12,6 +12,10 @@
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
   let slideTransitions = $derived(settings?.slide_transitions ?? true);
   let nextPreload = $derived($snapshot?.next_preload_media);
+  // Overlays and the live slide's items (src/overlays.rs), timed by the server's clock.
+  let ov = $derived($snapshot?.overlays);
+  let clockOffset = $derived(ov?.now_ms ? ov.now_ms - Date.now() : 0);
+  let slideItems = $derived(ov?.live_items?.length ? { items: ov.live_items, since: ov.live_since_ms } : null);
 
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
@@ -37,6 +41,9 @@
     showProps={true}
     isOutput={true}
     imageBackground={settings?.image_background_color}
+    {slideItems}
+    overlays={ov?.active}
+    {clockOffset}
   />
 
   {#if nextPreload}

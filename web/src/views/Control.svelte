@@ -40,6 +40,10 @@
   import { mdiCalendarCheckOutline } from '@mdi/js';
   import FolderLibrary from '../components/FolderLibrary.svelte';
   import PresentationSupport from '../components/PresentationSupport.svelte';
+  import LayoutEditor from '../components/LayoutEditor.svelte';
+  import OverlayPanel from '../components/OverlayPanel.svelte';
+  import { overlaysApi } from '../lib/overlaysApi.js';
+  import { indexKeys, slideRefFor, slideRefKey } from '../lib/layoutItems.js';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -425,6 +429,35 @@
   let autoLoop = $derived($snapshot?.auto_loop ?? { enabled: false, interval_secs: 8 });
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
+
+  // Overlays and slide layouts (LayoutEditor, OverlayPanel; src/overlays.rs).
+  let layoutEditor = $state(null); // { mode: 'slide', item, index, theme } | { mode: 'overlay', overlay }
+  let ovSnap = $derived($snapshot?.overlays ?? null);
+  let clockOffset = $derived(ovSnap?.now_ms ? ovSnap.now_ms - Date.now() : 0);
+  let liveSlideItems = $derived(ovSnap?.live_items?.length ? { items: ovSnap.live_items, since: ovSnap.live_since_ms } : null);
+  let previewSlideItems = $derived(ovSnap?.preview_items?.length ? { items: ovSnap.preview_items, since: null } : null);
+  let activeOverlayIds = $derived((ovSnap?.active ?? []).map((o) => o.id));
+  // Which slides have a layout (a small mark on them), reloaded when slide items change.
+  let slideItemKeys = $state(new Set());
+  let slideItemsVersion = $derived(ovSnap?.items_version ?? 0);
+  $effect(() => {
+    void slideItemsVersion;
+    overlaysApi
+      .index()
+      .then((ix) => (slideItemKeys = indexKeys(ix)))
+      .catch(() => {});
+  });
+  function slideHasLayout(item, idx) {
+    if (!slideItemKeys.size) return false;
+    const r = slideRefFor(item, idx);
+    return !!r && slideItemKeys.has(slideRefKey(r));
+  }
+  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (Preview songs) and
+      Edit layout. */
+  function slideMenu(e, item, idx, where, theme) {
+    if (!item || idx < 0) return;
+    openContextMenu(e, 'slide', { item, idx, where, theme });
+  }
   let filteredThemes = $derived.by(() => {
     // The default theme sits at the top of the Themes panel (OpenLP marks it "(default)").
     const q = themeQuery.trim().toLowerCase();
@@ -622,7 +655,8 @@
       duplicates: duplicatesOpen,
       backups: backupsOpen,
       song_import: songImportOpen,
-      theme_import: themeAsking
+      theme_import: themeAsking,
+      layout_editor: !!layoutEditor
     };
     return Object.keys(dialogs).filter((k) => dialogs[k]);
   }
@@ -1206,9 +1240,11 @@
     const n = showItemThemes[row];
     return n ? (showThemeCache[n] ?? null) : null;
   }
-  /** Right-click on a Preview slide (list row or grid card): Quick Edit for song verses. */
+  /** Right-click on a Preview slide (list row or grid card): the slide menu (Quick Edit for
+      song verses, Edit layout). */
   function previewSlideMenu(e, sl) {
-    if (preview?.item?.kind === 'song' && sl.openlp_key) { e.preventDefault(); openQuickEdit(preview.item, sl); }
+    if (!preview?.item) return;
+    slideMenu(e, preview.item, preview.item.slides.indexOf(sl), 'preview', previewTheme);
   }
 
   // Quick Edit
@@ -1670,6 +1706,9 @@
         live
         emptyText="← / →"
         onselect={(idx) => api.liveSelectSlide(idx)}
+        oncardmenu={(e, sl) => slideMenu(e, live.item, live.item.slides.indexOf(sl), 'live', liveTheme)}
+        marked={(idx) => slideHasLayout(live?.item, idx)}
+        markHint={t('le_has_layout')}
       />
       {:else}
       <div class="slides-grid">
@@ -1679,8 +1718,10 @@
               class="slide-card live-slide-btn"
               class:selected={live.slide_index === idx}
               onclick={() => api.liveSelectSlide(idx)}
+              oncontextmenu={(e) => slideMenu(e, live.item, idx, 'live', liveTheme)}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              {#if slideHasLayout(live.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
             </button>
@@ -1728,7 +1769,7 @@
     {#if showService || showThemes}
     <section
       class="right-col"
-      style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'};"
+      style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'} auto;"
     >
       {#if showService}
       {@render servicePanel()}
@@ -1809,6 +1850,15 @@
         </div>
       </div>
       {/if}
+
+      <!-- Overlays: switched on and off live, independent of the slides -->
+      <OverlayPanel
+        {lang}
+        active={activeOverlayIds}
+        libraryVersion={ovSnap?.library_version ?? 0}
+        onEdit={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
+        onNew={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
+      />
     </section>
     {/if}
   </div>
@@ -2214,11 +2264,13 @@
         size={previewCardSize}
         {lang}
         navigate
-        hint={preview?.item?.kind === 'song' ? t('slide_row_hint') : ''}
+        hint={t('slide_row_hint_layout')}
         emptyText={t('empty_preview')}
         onselect={(idx) => api.setPreviewSlide(idx)}
         onactivate={(idx) => api.setLive(preview.item, idx)}
         oncardmenu={previewSlideMenu}
+        marked={(idx) => slideHasLayout(preview?.item, idx)}
+        markHint={t('le_has_layout')}
       />
       {:else}
       <div class="slides-grid">
@@ -2230,9 +2282,10 @@
               onclick={() => api.setPreviewSlide(idx)}
               ondblclick={() => api.setLive(preview.item, idx)}
               oncontextmenu={(e) => previewSlideMenu(e, sl)}
-              title={preview.item.kind === 'song' ? t('slide_row_hint') : ''}
+              title={t('slide_row_hint_layout')}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              {#if slideHasLayout(preview.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}</span>
             </button>
@@ -2308,6 +2361,7 @@
             animate={false}
             showProps={false}
             imageBackground={settings?.image_background_color}
+            slideItems={previewSlideItems}
           />
         </div>
       </div>
@@ -2532,6 +2586,9 @@
             animate={false}
             showProps={true}
             imageBackground={settings?.image_background_color}
+            slideItems={liveSlideItems}
+            overlays={ovSnap?.active}
+            {clockOffset}
           />
         </div>
       </div>
@@ -2620,6 +2677,9 @@
               strip
               hint={t('show_slide_hint')}
               onselect={(idx) => api.liveSelectSlide(idx)}
+              oncardmenu={(e, sl) => slideMenu(e, live.item, live.item.slides.indexOf(sl), 'live', liveTheme)}
+              marked={(idx) => slideHasLayout(live.item, idx)}
+              markHint={t('le_has_layout')}
             />
           </div>
         {/if}
@@ -2660,6 +2720,9 @@
               hint={t('show_slide_hint')}
               emptyText="—"
               onselect={(idx) => showSelect(row, idx)}
+              oncardmenu={(e, sl) => slideMenu(e, item, item.slides.indexOf(sl), 'show', showThemeFor(row))}
+              marked={(idx) => slideHasLayout(item, idx)}
+              markHint={t('le_has_layout')}
             />
           </div>
         {/each}
@@ -2761,6 +2824,14 @@
           <div class="show-next-end">{t('show_next_end')}</div>
         {/if}
       </div>
+      <OverlayPanel
+        compact
+        {lang}
+        active={activeOverlayIds}
+        libraryVersion={ovSnap?.library_version ?? 0}
+        onEdit={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
+        onNew={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
+      />
     </section>
   </div>
 {/snippet}
@@ -3039,6 +3110,25 @@
 <BackupsDialog open={backupsOpen} {lang} onClose={() => (backupsOpen = false)} onRestored={onBackupRestored} onSettings={() => openSettings('backups')} />
 <!-- OpenLP theme files (.otz): import / export, with its questions and result toasts -->
 <ThemeTransfer bind:this={themeTransfer} bind:asking={themeAsking} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
+
+<!-- Layout editor: items on a slide, or an overlay -->
+{#if layoutEditor}
+  <LayoutEditor
+    mode={layoutEditor.mode}
+    item={layoutEditor.item ?? null}
+    index={layoutEditor.index ?? 0}
+    overlay={layoutEditor.overlay ?? null}
+    theme={layoutEditor.mode === 'slide' ? layoutEditor.theme : liveTheme}
+    media={layers?.media}
+    sampleSlide={mask === 'normal' ? liveSlide : null}
+    {allCaps}
+    {customFormatTags}
+    imageBackground={settings?.image_background_color}
+    {lang}
+    isLocal={isLocalConsole}
+    onClose={() => (layoutEditor = null)}
+  />
+{/if}
 <!-- File > Import > Songs (OpenLP's Song Import Wizard) -->
 <SongImportWizard
   open={songImportOpen}
@@ -3108,6 +3198,17 @@
       <div class="sep"></div>
       <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; editCustom(c.id); }}>{t('edit_custom')}…</button>
       <button class="danger-item" onclick={() => { const c = ctxMenu.target; ctxMenu = null; removeCustom(c); }}>{t('delete_custom')}</button>
+    {:else if ctxMenu.kind === 'slide'}
+      {@const tg = ctxMenu.target}
+      {@const sl = tg.item.slides?.[tg.idx]}
+      {#if tg.where === 'preview' && tg.item.kind === 'song' && tg.item.source_id && sl?.openlp_key}
+        <button onclick={() => { ctxMenu = null; openQuickEdit(tg.item, sl); }}>{t('quick_edit_slide')}…</button>
+      {/if}
+      <button
+        disabled={!slideRefFor(tg.item, tg.idx)}
+        title={slideRefFor(tg.item, tg.idx) ? '' : t('le_slide_no_items')}
+        onclick={() => { ctxMenu = null; layoutEditor = { mode: 'slide', item: tg.item, index: tg.idx, theme: tg.theme }; }}
+      >{t('le_edit_layout')}</button>
     {:else if ctxMenu.kind === 'theme'}
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</button>
       <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</button>
@@ -4286,6 +4387,12 @@
     padding: 2px 7px;
     border-radius: 5px;
     flex-shrink: 0;
+  }
+  .layout-mark {
+    display: inline-flex;
+    align-self: center;
+    flex-shrink: 0;
+    color: #93c5fd;
   }
   .slide-preview-text {
     white-space: pre-wrap;

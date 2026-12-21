@@ -70,6 +70,8 @@ pub struct AppState {
     pub auth: crate::auth::Auth,
     /// Daily backups (src/backup). Its schedule is started by main, not here.
     pub backup: Arc<crate::backup::BackupService>,
+    /// Overlays and slide items (src/overlays.rs).
+    pub overlays: crate::overlays::Overlays,
 }
 
 impl AppState {
@@ -135,6 +137,7 @@ impl AppState {
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
         let backup = crate::backup::BackupService::new(db.data_dir.clone(), inner.settings.backup.clone());
         let obs_text = crate::obs_text::ObsTextOutput::new();
+        let overlays = crate::overlays::Overlays::open(&db.data_dir);
         // The restored live slide, if the OBS text files are on.
         obs_text.update(&inner.layers, &inner.settings);
         Arc::new_cyclic(|me| Self {
@@ -143,6 +146,7 @@ impl AppState {
             obs_text,
             auth: crate::auth::Auth::open(crate::auth::default_store_path()),
             backup,
+            overlays,
             db,
             mpv,
             pco,
@@ -218,6 +222,10 @@ impl AppState {
 
         let live_theme = self.resolve_theme(st.layers.slide.item.as_ref(), &st.settings);
         let preview_theme = self.resolve_theme(st.preview.item.as_ref(), &st.settings);
+        let overlays = self.overlays.snapshot(
+            st.layers.slide.item.as_ref().map(|i| (i, st.layers.slide.slide_index)),
+            st.preview.item.as_ref().map(|i| (i, st.preview.slide_index)),
+        );
 
         AppSnapshot {
             version: st.version,
@@ -239,6 +247,7 @@ impl AppState {
             all_caps: st.settings.all_caps,
             settings: st.settings.clone(),
             auto_loop: st.auto_loop.clone(),
+            overlays,
         }
     }
 

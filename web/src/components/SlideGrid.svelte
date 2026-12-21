@@ -7,7 +7,7 @@
   // blur or big shadows per card; pictures are the server's small cached copies, loaded lazily.
   // Clicks and keys call the same handlers the list uses.
   import { untrack } from 'svelte';
-  import { mdiPlay } from '@mdi/js';
+  import { mdiPlay, mdiViewDashboardEditOutline } from '@mdi/js';
   import Icon from './Icon.svelte';
   import { pictureUrl } from '../lib/api.js';
   import { sectionColor } from '../lib/chords.js';
@@ -38,7 +38,10 @@
     strip = false,
     /** Show layout: the grid is one block of a longer page and doesn't scroll by itself. An
         `index` of -1 then means no card of this item is selected (another item is live). */
-    flow = false
+    flow = false,
+    /** (index) => true for slides that have a layout (items placed on them): a small mark. */
+    marked = null,
+    markHint = ''
   } = $props();
   const t = (key) => tr(lang, key);
 
@@ -163,6 +166,7 @@
           <span class="sg-chip" style="--chip: {c.color};">{c.sl.tag}</span>
           {#if c.name}<span class="sg-name">{c.name}</span>{/if}
           {#if c.num}<span class="sg-num">{c.num}</span>{/if}
+          {#if marked?.(idx)}<span class="sg-mark" title={markHint}><Icon path={mdiViewDashboardEditOutline} size={11} /></span>{/if}
         </span>
       </button>
     {/each}
@@ -172,6 +176,11 @@
 {/if}
 
 <style>
+  .sg-mark {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: #93c5fd;
+  }
   /* Narrowest card per size. On a 1280x800 laptop the Preview and Live panels are ~300 px
      wide: 3 / 2 / 1 cards per row; at 1440 px wide, 3 / 2 / 2. */
   .sg {

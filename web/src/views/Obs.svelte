@@ -8,6 +8,7 @@
   import { snapshot } from '../lib/ws.js';
   import { renderOpenLpTags } from '../lib/formatTags.js';
   import { fitLines, parseObsOptions, slideHasWords } from '../lib/obs.js';
+  import ItemLayer from '../components/ItemLayer.svelte';
 
   const opts = parseObsOptions(location.search);
 
@@ -30,6 +31,15 @@
   let reference = $derived(opts.ref && isBible ? slide?.verse_ref || '' : '');
   let allCaps = $derived(settings?.all_caps ?? false);
   let animate = $derived(settings?.slide_transitions ?? true);
+  // Overlays marked "also on /obs", on a 1920x1080 stage scaled to the page. Black and Desktop
+  // hide them as they hide the projector picture; Clear and Theme keep them.
+  let ovSnap = $derived($snapshot?.overlays);
+  let obsOverlays = $derived(mask === 'black' || mask === 'desktop' ? [] : (ovSnap?.active ?? []).filter((o) => o.obs));
+  let clockOffset = $derived(ovSnap?.now_ms ? ovSnap.now_ms - Date.now() : 0);
+  let vw = $state(1920);
+  let vh = $state(1080);
+  let stageScale = $derived(Math.min(vw / 1920, vh / 1080) || 1);
+
   let html = $derived(
     visible ? renderOpenLpTags(fitLines(slide.text, opts.lines).join('\n'), settings?.custom_format_tags ?? []) : ''
   );
@@ -85,6 +95,18 @@
   });
 </script>
 
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
+
+{#if obsOverlays.length}
+  <div class="ow-obs-overlays">
+    <div class="ow-obs-stage" style="transform: translate(-50%, -50%) scale({stageScale});">
+      {#each obsOverlays as o (o.id)}
+        <ItemLayer items={o.items} since={o.since_ms} offset={clockOffset} scale={stageScale} hideWhenDone={o.hide_when_done} />
+      {/each}
+    </div>
+  </div>
+{/if}
+
 <div class={[rootClass, isBible && 'ow-obs--bible', allCaps && 'ow-obs--caps']} style={rootStyle}>
   {#if visible && html}
     {#key html + reference + allCaps}
@@ -99,6 +121,21 @@
 </div>
 
 <style>
+  .ow-obs-overlays {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .ow-obs-stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: center center;
+  }
+
   /* Everything in :where(), so any rule in OBS's Custom CSS wins over these. */
   :global {
     :where(.ow-obs) {

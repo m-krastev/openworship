@@ -455,3 +455,20 @@ fn settings_are_kept_from_phones() {
     state.update_settings(s);
     assert_eq!(state.get_settings().backup, mine);
 }
+
+#[test]
+fn overlays_and_slide_items_are_backed_up() {
+    let e = env();
+    let overlays = r#"{"version": 1, "overlays": [{"id": "o1", "name": "Начало", "items": []}]}"#;
+    let slide_items = r#"{"version": 1, "songs": {"7": {"v1": [{"type": "text", "text": "x"}]}}, "custom": {}}"#;
+    std::fs::write(e.data.join(crate::overlays::OVERLAYS_FILE), overlays).unwrap();
+    std::fs::write(e.data.join(crate::overlays::SLIDE_ITEMS_FILE), slide_items).unwrap();
+    let svc = service(&e);
+    let name = written(svc.run("manual", true).unwrap());
+    let inside = entries(&e.folder.join(&name));
+    assert!(inside.contains(&crate::overlays::OVERLAYS_FILE.to_string()), "{inside:?}");
+    assert!(inside.contains(&crate::overlays::SLIDE_ITEMS_FILE.to_string()), "{inside:?}");
+    use restore::{Entry, classify};
+    assert_eq!(classify(crate::overlays::OVERLAYS_FILE).unwrap(), Entry::Part(Part::Settings));
+    assert_eq!(classify(crate::overlays::SLIDE_ITEMS_FILE).unwrap(), Entry::Part(Part::Songs));
+}

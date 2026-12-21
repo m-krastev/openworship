@@ -24,6 +24,8 @@ mod osz;
 mod osz_pictures;
 mod otz;
 mod otz_api;
+mod overlays;
+mod overlays_api;
 mod pco;
 mod pco_api;
 mod pco_links;

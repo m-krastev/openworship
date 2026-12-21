@@ -22,7 +22,8 @@ use std::time::{Duration, Instant, SystemTime};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
-    /// songs/songs.sqlite, openworship_arrangements.json, openworship_pco_links.json
+    /// songs/songs.sqlite, openworship_arrangements.json, openworship_pco_links.json,
+    /// openworship_slide_items.json
     Songs,
     /// songs/audio/** (songs' linked audio files)
     SongAudio,
@@ -34,7 +35,7 @@ pub enum Part {
     ThemeFiles,
     /// bibles/*.sqlite
     Bibles,
-    /// openworship_settings.json, openworship_state.json, OpenLP's *.conf
+    /// openworship_settings.json, openworship_state.json, openworship_overlays.json, OpenLP's *.conf
     Settings,
     /// alerts, images, media, presentations, projector, songusage databases
     Other,
@@ -50,10 +51,10 @@ impl Part {
 /// The databases of the "other" part (OpenLP plugin databases).
 pub const OTHER_DBS: [&str; 6] = ["alerts", "images", "media", "presentations", "projector", "songusage"];
 /// OpenWorship's files that go with the songs.
-pub const SONG_FILES: [&str; 2] = ["openworship_arrangements.json", "openworship_pco_links.json"];
+pub const SONG_FILES: [&str; 3] = ["openworship_arrangements.json", "openworship_pco_links.json", crate::overlays::SLIDE_ITEMS_FILE];
 /// OpenWorship's settings files. `openworship_pco.json` (Planning Center credentials) is left
 /// out on purpose: a backup in a cloud folder should not carry passwords.
-pub const SETTINGS_FILES: [&str; 2] = ["openworship_settings.json", "openworship_state.json"];
+pub const SETTINGS_FILES: [&str; 3] = ["openworship_settings.json", "openworship_state.json", crate::overlays::OVERLAYS_FILE];
 /// Folders in themes/ that are not themes (OpenLP's thumbnails and temporary files).
 pub const THEME_SKIP_DIRS: [&str; 2] = ["thumbnails", "temp"];
 /// Changes in these files alone don't make a new backup (they change at every service).
