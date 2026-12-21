@@ -37,6 +37,14 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 libloading = "0.8"
 # Unpacks the PDFium download (.tgz); already used by the zip crate.
 flate2 = "1"
+# Network access password (src/auth.rs): Argon2id, pure Rust (blake2 + base64ct come along).
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+# Salts, device tokens and pairing codes from the system's random source (already used by uuid).
+getrandom = "0.2"
+
+# The computer's own name, for the Host check (src/auth.rs); Windows reads %COMPUTERNAME%.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
@@ -57,4 +65,15 @@ opt-level = 3
 [profile.release.package.png]
 opt-level = 3
 [profile.release.package.fdeflate]
+opt-level = 3
+
+# The password check runs Argon2 on old church laptops: keep it fast (see src/auth.rs).
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+# Tests check passwords many times.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
 opt-level = 3

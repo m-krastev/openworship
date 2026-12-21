@@ -66,6 +66,8 @@ pub struct AppState {
     background_audio_for: Mutex<Option<String>>,
     /// Text files for OBS text sources, kept up to date from every state change.
     pub obs_text: crate::obs_text::ObsTextOutput,
+    /// Network access: password, logged-in devices, pairing codes (src/auth.rs).
+    pub auth: crate::auth::Auth,
 }
 
 impl AppState {
@@ -136,6 +138,7 @@ impl AppState {
             me: me.clone(),
             background_audio_for: Mutex::new(None),
             obs_text,
+            auth: crate::auth::Auth::open(crate::auth::default_store_path()),
             db,
             mpv,
             pco,

@@ -370,3 +370,329 @@ async fn phone_flows_with_real_data() {
     let snap: Value = serde_json::from_slice(&snap).unwrap();
     assert_eq!(snap["service"].as_array().unwrap().len(), before + 2);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Network password (src/auth.rs, src/auth_api.rs): no password → open as before; with one,
+// devices log in once and keep a cookie; this computer is never asked; other websites' pages
+// and foreign host names are refused.
+
+const PASSWORD: &str = "amazing-grace";
+
+struct Resp {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    body: Vec<u8>,
+}
+
+impl Resp {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+    /// The device token in Set-Cookie, as a Cookie header value.
+    fn cookie(&self) -> String {
+        let set = self.headers.get("set-cookie").expect("set-cookie").to_str().unwrap();
+        set.split(';').next().unwrap().to_string()
+    }
+}
+
+async fn send(env: &Env, peer: [u8; 4], method: &str, uri: &str, headers: &[(&str, &str)], body: Option<Value>) -> Resp {
+    let app = crate::api::router(Arc::clone(&env.state)).layer(MockConnectInfo(SocketAddr::from((peer, 50000))));
+    let mut req = Request::builder().method(method).uri(uri);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let body = match body {
+        Some(v) => {
+            req = req.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let resp = app.oneshot(req.body(body).unwrap()).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap().to_vec();
+    Resp { status, headers, body }
+}
+
+fn with_password(e: &Env) {
+    e.state.auth.set_password(Some(PASSWORD), false).unwrap();
+}
+
+async fn log_in(e: &Env, peer: [u8; 4]) -> String {
+    let r = send(e, peer, "POST", "/api/auth/login", &[("user-agent", "Mozilla/5.0 (iPhone) Safari/604.1")], Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let set = r.headers.get("set-cookie").unwrap().to_str().unwrap();
+    assert!(set.contains("HttpOnly") && set.contains("SameSite=Strict") && set.contains("Max-Age="), "{set}");
+    r.cookie()
+}
+
+const WS: [(&str, &str); 4] = [
+    ("connection", "upgrade"),
+    ("upgrade", "websocket"),
+    ("sec-websocket-version", "13"),
+    ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+];
+
+#[tokio::test]
+async fn no_password_the_network_is_open_as_before() {
+    let e = env();
+    assert!(!e.state.auth.password_set());
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &[], None).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LAN, "POST", "/api/live/next", &[], None).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LAN, "GET", "/remote", &[], None).await.status, StatusCode::OK);
+    assert_ne!(send(&e, LAN, "GET", "/ws?role=control", &WS, None).await.status, StatusCode::UNAUTHORIZED);
+    let st = send(&e, LAN, "GET", "/api/auth/status", &[], None).await.json();
+    assert_eq!(st["access"], "open");
+    assert_eq!(st["password_set"], false);
+}
+
+#[tokio::test]
+async fn with_a_password_devices_must_log_in() {
+    let e = env();
+    with_password(&e);
+    // Control routes from another device: refused (pages go to the login page).
+    for (method, uri) in [("GET", "/api/state"), ("POST", "/api/live/next"), ("GET", "/api/songs"), ("PUT", "/api/settings"), ("GET", "/api/qr.svg")] {
+        let r = send(&e, LAN, method, uri, &[], None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        assert_eq!(r.json()["error"], "login_required");
+    }
+    for page in ["/", "/control", "/remote?tab=service"] {
+        let r = send(&e, LAN, "GET", page, &[], None).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{page}");
+        let to = r.headers.get("location").unwrap().to_str().unwrap();
+        assert_eq!(to, format!("/login?next={}", urlencoding::encode(page)));
+    }
+    // The WebSocket without a cookie (as a console or phone page).
+    assert_eq!(send(&e, LAN, "GET", "/ws?role=control", &WS, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&e, LAN, "GET", "/ws?role=remote", &WS, None).await.status, StatusCode::UNAUTHORIZED);
+    // The login page and its files open.
+    assert_eq!(send(&e, LAN, "GET", "/login?next=%2Fremote", &[], None).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LAN, "GET", "/api/auth/status", &[], None).await.json()["access"], "none");
+
+    // This computer is never asked.
+    assert_eq!(send(&e, LOCAL, "GET", "/api/state", &[], None).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LOCAL, "POST", "/api/live/next", &[], None).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LOCAL, "GET", "/control", &[], None).await.status, StatusCode::OK);
+    assert_ne!(send(&e, LOCAL, "GET", "/ws?role=control", &WS, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&e, LOCAL, "GET", "/api/auth/status", &[], None).await.json()["access"], "local");
+
+    // Wrong password: no cookie. Right password: a cookie that opens everything.
+    let r = send(&e, LAN, "POST", "/api/auth/login", &[], Some(json!({ "password": "wrong" }))).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert!(r.headers.get("set-cookie").is_none());
+    let cookie = log_in(&e, LAN).await;
+    let c = [("cookie", cookie.as_str())];
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &c, None).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LAN, "POST", "/api/live/next", &c, None).await.status, StatusCode::OK);
+    assert_eq!(send(&e, LAN, "GET", "/remote", &c, None).await.status, StatusCode::OK);
+    let ws_with_cookie: Vec<_> = WS.iter().copied().chain(c).collect();
+    assert_ne!(send(&e, LAN, "GET", "/ws?role=remote", &ws_with_cookie, None).await.status, StatusCode::UNAUTHORIZED);
+    let st = send(&e, LAN, "GET", "/api/auth/status", &c, None).await.json();
+    assert_eq!(st["access"], "device");
+    assert_eq!(st["device"]["label"], "iPhone · Safari");
+    // A made-up token is not a device.
+    let fake = [("cookie", "ow_device=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")];
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &fake, None).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn only_this_computer_manages_network_access() {
+    let e = env();
+    // Not even before a password is set (an open network must not let a phone lock it).
+    let r = send(&e, LAN, "POST", "/api/auth/password", &[], Some(json!({ "password": "taken-over" }))).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(!e.state.auth.password_set());
+    let r = send(&e, LOCAL, "POST", "/api/auth/password", &[], Some(json!({ "password": "short" }))).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "too short");
+    let r = send(&e, LOCAL, "POST", "/api/auth/password", &[], Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["password_set"], true);
+
+    let cookie = log_in(&e, LAN).await;
+    let c = [("cookie", cookie.as_str())];
+    // A logged-in device still can't see or change the device list or the password.
+    for (method, uri, body) in [
+        ("GET", "/api/auth/settings", None),
+        ("POST", "/api/auth/password", Some(json!({ "password": null }))),
+        ("PUT", "/api/auth/viewers", Some(json!({ "allow": false }))),
+        ("DELETE", "/api/auth/devices", None),
+    ] {
+        assert_eq!(send(&e, LAN, method, uri, &c, body).await.status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    let list = send(&e, LOCAL, "GET", "/api/auth/settings", &[], None).await.json();
+    let devices = list["devices"].as_array().unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0]["last_ip"], "192.168.88.50");
+    assert!(devices[0].get("token_sha256").is_none(), "token hashes stay on the server");
+    let id = devices[0]["id"].as_str().unwrap().to_string();
+
+    // Rename.
+    let r = send(&e, LOCAL, "PUT", &format!("/api/auth/devices/{id}"), &[], Some(json!({ "label": "Pastor's phone" }))).await;
+    assert_eq!(r.json()["devices"][0]["label"], "Pastor's phone");
+
+    // Changing the password keeps devices logged in…
+    send(&e, LOCAL, "POST", "/api/auth/password", &[], Some(json!({ "password": "new-password-2" }))).await;
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &c, None).await.status, StatusCode::OK);
+    // …unless "log out all devices" is ticked.
+    send(&e, LOCAL, "POST", "/api/auth/password", &[], Some(json!({ "password": PASSWORD, "logout_all": true }))).await;
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &c, None).await.status, StatusCode::UNAUTHORIZED);
+
+    // Removing one device ends its cookie at once.
+    let cookie = log_in(&e, LAN).await;
+    let c = [("cookie", cookie.as_str())];
+    let other = log_in(&e, [192, 168, 88, 51]).await;
+    let list = send(&e, LOCAL, "GET", "/api/auth/settings", &[], None).await.json();
+    let first = list["devices"][0]["id"].as_str().unwrap().to_string();
+    let r = send(&e, LOCAL, "DELETE", &format!("/api/auth/devices/{first}"), &[], None).await;
+    assert_eq!(r.json()["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &c, None).await.status, StatusCode::UNAUTHORIZED, "revoked");
+    let o = [("cookie", other.as_str())];
+    assert_eq!(send(&e, [192, 168, 88, 51], "GET", "/api/state", &o, None).await.status, StatusCode::OK);
+    // Remove all.
+    send(&e, LOCAL, "DELETE", "/api/auth/devices", &[], None).await;
+    assert_eq!(send(&e, [192, 168, 88, 51], "GET", "/api/state", &o, None).await.status, StatusCode::UNAUTHORIZED);
+
+    // Removing the password opens the network again.
+    send(&e, LOCAL, "POST", "/api/auth/password", &[], Some(json!({ "password": null }))).await;
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &[], None).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_device_can_log_itself_out() {
+    let e = env();
+    with_password(&e);
+    let cookie = log_in(&e, LAN).await;
+    let c = [("cookie", cookie.as_str())];
+    let r = send(&e, LAN, "POST", "/api/auth/logout", &c, None).await;
+    assert!(r.headers.get("set-cookie").unwrap().to_str().unwrap().contains("Max-Age=0"));
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &c, None).await.status, StatusCode::UNAUTHORIZED);
+    assert!(e.state.auth.devices().is_empty());
+}
+
+#[tokio::test]
+async fn qr_pairing_codes_work_once_and_expire() {
+    let e = env();
+    let local: SocketAddr = (LOCAL, 1).into();
+    let lan: SocketAddr = (LAN, 1).into();
+    // No password: the plain address.
+    assert_eq!(crate::auth_api::remote_url(&e.state, &local, "http://x:1"), "http://x:1/remote");
+    with_password(&e);
+    // Only this computer's console gets a code.
+    assert_eq!(crate::auth_api::remote_url(&e.state, &lan, "http://x:1"), "http://x:1/remote");
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1");
+    let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
+    assert!(url.ends_with("&next=%2Fremote"), "{url}");
+    assert!(code.len() >= 20, "a long random code: {code}");
+    // The QR picture itself, from either side.
+    assert_eq!(send(&e, LOCAL, "GET", "/api/qr.svg", &[], None).await.status, StatusCode::OK);
+
+    let r = send(&e, LAN, "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let cookie = r.cookie();
+    assert_eq!(send(&e, LAN, "GET", "/api/state", &[("cookie", cookie.as_str())], None).await.status, StatusCode::OK);
+    // Used once: a second phone with the same picture is not let in.
+    let r = send(&e, [192, 168, 88, 52], "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(r.json()["error"], "bad_code");
+
+    // Expired codes don't work.
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1");
+    let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
+    e.state.auth.expire_pair_codes();
+    let r = send(&e, [192, 168, 88, 53], "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // Setting a new password drops codes not yet used.
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1");
+    let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
+    e.state.auth.set_password(Some("another-one"), false).unwrap();
+    let r = send(&e, [192, 168, 88, 54], "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn login_attempts_are_limited_per_address() {
+    let e = env();
+    with_password(&e);
+    let mut last = Value::Null;
+    for _ in 0..5 {
+        let r = send(&e, LAN, "POST", "/api/auth/login", &[], Some(json!({ "password": "guess" }))).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+        last = r.json();
+    }
+    assert!(last["retry_after"].as_u64().unwrap() >= 1, "the 5th wrong try starts a wait: {last}");
+    // While waiting, even the right password is not checked.
+    let r = send(&e, LAN, "POST", "/api/auth/login", &[], Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(r.headers.get("retry-after").is_some());
+    // Bad pairing codes count too.
+    let r = send(&e, LAN, "POST", "/api/auth/pair", &[], Some(json!({ "code": "AAAA" }))).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    // Another device is not held up.
+    assert_eq!(log_in(&e, [192, 168, 88, 60]).await.is_empty(), false);
+    // The waits double.
+    let a = e.state.auth.login_failed([10, 0, 0, 1].into());
+    for _ in 0..4 {
+        e.state.auth.login_failed([10, 0, 0, 1].into());
+    }
+    assert_eq!(a, None);
+    assert_eq!(e.state.auth.login_failed([10, 0, 0, 1].into()), Some(2));
+    assert_eq!(e.state.auth.login_failed([10, 0, 0, 1].into()), Some(4));
+}
+
+#[tokio::test]
+async fn read_only_screens_open_without_login_when_allowed() {
+    let e = env();
+    with_password(&e);
+    assert!(e.state.auth.allow_viewers(), "on by default");
+    for page in ["/display", "/stage", "/obs?box=1", "/chords"] {
+        assert_eq!(send(&e, LAN, "GET", page, &[], None).await.status, StatusCode::OK, "{page}");
+    }
+    for role in ["display", "stage", "obs", "chords"] {
+        let r = send(&e, LAN, "GET", &format!("/ws?role={role}"), &WS, None).await;
+        assert_ne!(r.status, StatusCode::UNAUTHORIZED, "{role}");
+    }
+    assert_ne!(send(&e, LAN, "GET", "/api/themes/Blue/bg?v=1", &[], None).await.status, StatusCode::UNAUTHORIZED);
+    // …but they can't change anything, or read the library.
+    for (method, uri) in [("POST", "/api/live/next"), ("POST", "/api/layers/mask"), ("GET", "/api/songs"), ("GET", "/api/state"), ("POST", "/display")] {
+        assert_eq!(send(&e, LAN, method, uri, &[], None).await.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+    // Switched off on this computer: the screens need a login too.
+    send(&e, LOCAL, "PUT", "/api/auth/viewers", &[], Some(json!({ "allow": false }))).await;
+    assert_eq!(send(&e, LAN, "GET", "/display", &[], None).await.status, StatusCode::SEE_OTHER);
+    assert_eq!(send(&e, LAN, "GET", "/ws?role=display", &WS, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&e, LOCAL, "GET", "/display", &[], None).await.status, StatusCode::OK, "the projector window on this computer");
+}
+
+#[tokio::test]
+async fn other_websites_and_foreign_host_names_are_refused() {
+    let e = env();
+    let same = [("host", "127.0.0.1:4317"), ("origin", "http://127.0.0.1:4317")];
+    assert_eq!(send(&e, LOCAL, "POST", "/api/live/next", &same, None).await.status, StatusCode::OK);
+    // No Origin (curl, OBS): fine.
+    assert_eq!(send(&e, LOCAL, "POST", "/api/live/next", &[("host", "127.0.0.1:4317")], None).await.status, StatusCode::OK);
+    // A page from another website, open in a browser on this computer.
+    for origin in ["https://evil.example.com", "http://localhost:5173", "null", "http://127.0.0.1:4318"] {
+        let h = [("host", "127.0.0.1:4317"), ("origin", origin)];
+        let r = send(&e, LOCAL, "POST", "/api/quit", &h, None).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{origin}");
+        assert_eq!(r.json()["error"], "cross_site");
+        let ws: Vec<_> = WS.iter().copied().chain(h).collect();
+        assert_eq!(send(&e, LOCAL, "GET", "/ws?role=control", &ws, None).await.status, StatusCode::FORBIDDEN, "ws {origin}");
+    }
+    // Reading with a GET from another page is the browser's business (no CORS headers): allowed.
+    let h = [("host", "127.0.0.1:4317"), ("origin", "https://evil.example.com")];
+    assert_eq!(send(&e, LOCAL, "GET", "/api/info", &h, None).await.status, StatusCode::OK);
+    // DNS rebinding: a name that isn't this computer's, even for reads.
+    let h = [("host", "evil.example.com:4317")];
+    assert_eq!(send(&e, LOCAL, "GET", "/api/state", &h, None).await.status, StatusCode::FORBIDDEN);
+    let h = [("host", "evil.example.com:4317"), ("origin", "http://evil.example.com:4317")];
+    assert_eq!(send(&e, LOCAL, "POST", "/api/quit", &h, None).await.status, StatusCode::FORBIDDEN);
+    // The phone, by this computer's LAN address.
+    let h = [("host", "192.168.88.10:4317"), ("origin", "http://192.168.88.10:4317")];
+    assert_eq!(send(&e, LAN, "POST", "/api/live/next", &h, None).await.status, StatusCode::OK);
+    // A file upload from the console (streamed to disk) passes the guard.
+    let h = [("host", "127.0.0.1:4317"), ("origin", "http://127.0.0.1:4317")];
+    let r = send(&e, LOCAL, "POST", "/api/songs/import/upload?name=x.txt", &h, None).await;
+    assert_ne!(r.status, StatusCode::FORBIDDEN);
+}
