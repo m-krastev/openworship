@@ -311,12 +311,15 @@ pub fn part_label(p: Part) -> &'static str {
 
 /// Put staged files in place. Databases that exist are overwritten through SQLite's backup
 /// API (works while other connections have them open, and they see the new contents); other
-/// files are renamed over the old ones. Returns the parts changed and per-file errors.
-pub fn apply(data_dir: &Path, staged: &Staged) -> (Vec<Part>, Vec<String>) {
+/// files are renamed over the old ones. Returns the parts changed, per-file errors, and the
+/// files that were not there before.
+pub fn apply(data_dir: &Path, staged: &Staged) -> (Vec<Part>, Vec<String>, Vec<String>) {
     let mut changed: Vec<Part> = Vec::new();
     let mut errors = Vec::new();
+    let mut added = Vec::new();
     for f in &staged.files {
         let target = rel_path(data_dir, &f.rel);
+        let existed = target.exists();
         let res = (|| -> Result<()> {
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -333,6 +336,9 @@ pub fn apply(data_dir: &Path, staged: &Staged) -> (Vec<Part>, Vec<String>) {
         })();
         match res {
             Ok(()) => {
+                if !existed {
+                    added.push(f.rel.clone());
+                }
                 if !changed.contains(&f.part) {
                     changed.push(f.part);
                 }
@@ -340,7 +346,7 @@ pub fn apply(data_dir: &Path, staged: &Staged) -> (Vec<Part>, Vec<String>) {
             Err(e) => errors.push(format!("{}: {e:#}", f.rel)),
         }
     }
-    (changed, errors)
+    (changed, errors, added)
 }
 
 /// Is OpenLP running on this computer? `None` when that can't be told cheaply.

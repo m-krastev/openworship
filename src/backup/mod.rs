@@ -350,9 +350,9 @@ impl BackupService {
             _ => return Err(anyhow!("The safety backup was not made")),
         };
         let _job = self.job.lock().unwrap_or_else(|e| e.into_inner());
-        let (changed, errors) = restore::apply(&self.data_dir, &staged);
+        let (changed, errors, added) = restore::apply(&self.data_dir, &staged);
         let _ = std::fs::remove_dir_all(restore::staging_dir(&self.data_dir));
-        Ok(RestoreResult { safety_backup: safety, changed, errors, warnings: staged.warnings.clone(), settings: staged.settings.clone() })
+        Ok(RestoreResult { safety_backup: safety, changed, errors, added, warnings: staged.warnings.clone(), settings: staged.settings.clone() })
     }
 }
 
@@ -361,6 +361,8 @@ pub struct RestoreResult {
     pub safety_backup: String,
     pub changed: Vec<Part>,
     pub errors: Vec<String>,
+    /// Files that were not in the Data folder before.
+    pub added: Vec<String>,
     pub warnings: Vec<restore::Warning>,
     pub settings: Option<crate::model::AppSettings>,
 }

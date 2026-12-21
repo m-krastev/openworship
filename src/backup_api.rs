@@ -291,7 +291,9 @@ async fn restore(
     if result.changed.iter().any(|p| matches!(p, Part::Themes | Part::ThemeFiles)) {
         let _ = state.db.themes.reload();
     }
-    if result.changed.contains(&Part::Bibles) {
+    // Bible files that weren't there are picked up at the next start (BibleStore lists them
+    // once); restored versions of Bibles it has are read from disk as they are.
+    if result.added.iter().any(|f| f.starts_with("bibles/")) {
         notes.push("bibles_restart");
     }
     let mut settings_restored = false;

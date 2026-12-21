@@ -491,10 +491,26 @@ pub fn write_backup(plan: &Plan) -> Result<Written> {
     file.sync_all().with_context(|| format!("{} could not be written to disk", temp_path.display()))?;
     let size = file.metadata()?.len();
     drop(file);
-    std::fs::rename(&temp_path, &final_path).with_context(|| format!("{} could not be renamed", temp_path.display()))?;
+    rename_retrying(&temp_path, &final_path).with_context(|| format!("{} could not be renamed", temp_path.display()))?;
     guard.0 = None;
     sync_dir(plan.folder);
     Ok(Written { name: plan.final_name.clone(), size, manifest })
+}
+
+/// Rename, trying again for a moment: on Windows a virus scanner or indexer that has just
+/// opened the new file makes the rename fail with a sharing violation.
+fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if tries < 10 && e.kind() != std::io::ErrorKind::NotFound => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 fn copy_stream(from: &mut dyn Read, to: &mut dyn Write, buf: &mut [u8]) -> Result<()> {
