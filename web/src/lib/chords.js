@@ -1,27 +1,53 @@
+// ---------------------------------------------------------------------------
+// What a chord is. One grammar for showing and transposing, after OpenLP's
+// render.py (_construct_chord_regex): optional "=", "(" or "|" prefixes, a
+// note, then only known suffix words, and an optional "/" bass. So [Chorus],
+// [Hold] or [Amen] stay text, as in OpenLP, and C(Add9) keeps its "Add".
+// OpenLP's suffixes, plus ♯/♭, capitalised words (Add, Sus) and ° ø Δ.
+
+const SUFFIX = '(?:maj|Maj|MAJ|min|Min|sus|Sus|SUS|dim|Dim|add|Add|ADD|aug|Aug|dom|Dom|omit|no|[0-9]|[b#♯♭x+\\-Mm()°øΔ])*';
+const NOTE = '[A-H](?:#|b|♯|♭)?';
+const CHORD_SRC = `([(=|]*)(?:(${NOTE})(${SUFFIX})(?:/(${NOTE})(${SUFFIX}))?|(N\\.C\\.))`;
+const CHORD_RE = new RegExp(`^${CHORD_SRC}$`);
+
+/**
+ * The parts of a chord tag's text, or null if it is not a chord:
+ * { prefix, root, quality, bass, bassQuality } (bass '' when there is none),
+ * or { prefix, nc: true } for N.C. ("no chord").
+ */
+export function parseChord(tag) {
+  const m = CHORD_RE.exec(tag || '');
+  if (!m) return null;
+  if (m[6]) return { prefix: m[1], nc: true };
+  return { prefix: m[1], root: m[2], quality: m[3], bass: m[4] || '', bassQuality: m[5] || '' };
+}
+
+/** Is this the text of an inline [tag] a chord (and not [Chorus] or a split marker)? */
+export function isChord(tag) {
+  return CHORD_RE.test(tag || '');
+}
+
+const TAG_RE = /\[([^\]\n]*)\]/g;
+
 /**
  * Parse a ChordPro line like "[G]Хвалете с [Em]възторг" into segments
- * for rendering chords above lyrics on /stage.
+ * for rendering chords above lyrics on /stage. Tags that are not chords
+ * ([Chorus], [x2]) stay in the text.
  */
 export function parseChordLine(line) {
   const segments = [];
-  const regex = /\[([A-GH][A-Za-z0-9#b/+\-°Δ()]*)\]/g;
   let lastIndex = 0;
   let pendingChord = '';
-  let match;
-
-  while ((match = regex.exec(line)) !== null) {
-    const textBefore = line.slice(lastIndex, match.index);
-    if (textBefore.length > 0 || pendingChord) {
-      segments.push({ chord: pendingChord, text: textBefore });
-    }
-    pendingChord = match[1];
-    lastIndex = regex.lastIndex;
+  let text = '';
+  for (const m of line.matchAll(TAG_RE)) {
+    if (!isChord(m[1])) continue;
+    text = line.slice(lastIndex, m.index);
+    if (text.length > 0 || pendingChord) segments.push({ chord: pendingChord, text });
+    pendingChord = m[1];
+    lastIndex = m.index + m[0].length;
   }
-
   const tail = line.slice(lastIndex);
-  if (tail.length > 0 || pendingChord) {
-    segments.push({ chord: pendingChord, text: tail });
-  }
+  if (tail.length > 0 || pendingChord) segments.push({ chord: pendingChord, text: tail });
   return segments;
 }
 
@@ -58,12 +84,9 @@ const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 };
 const FLAT_MAJOR = new Set([5, 10, 3, 8, 1]); // F Bb Eb Ab Db
 const SHARP_MAJOR = new Set([7, 2, 9, 4, 11, 6]); // G D A E B F#
 
-// A note at the start of a chord, of its bass after "/", or after OpenLP's
-// "(", "=" or "|" prefixes. "b5" in "Cm7b5" is not at such a place.
-const NOTE_RE = /(^|[/(=|])([A-H])(#|b|♯|♭)?/g;
-const CHORD_TAG_RE = /\[([^\]\n]*)\]/g;
-
-function pitchOf(letter, accidental, german) {
+function pitchOf(note, german) {
+  const letter = note[0];
+  const accidental = note.slice(1);
   let p = LETTER[letter];
   if (german && letter === 'B') p = 10; // German B is English Bb, H is B
   if (accidental === '#' || accidental === '♯') p += 1;
@@ -71,32 +94,29 @@ function pitchOf(letter, accidental, german) {
   return (p + 12) % 12;
 }
 
-/** Is this the text of an inline [tag] a chord (and not a split marker)? */
-export function isChord(tag) {
-  return /^[(=|]?[A-H]/.test(tag);
+/** The chords of a song's slides, parsed, in order. */
+function* chordsOf(rawTexts) {
+  for (const raw of rawTexts) {
+    for (const m of (raw || '').matchAll(TAG_RE)) {
+      const c = parseChord(m[1]);
+      if (c && !c.nc) yield c;
+    }
+  }
 }
 
 /** The first chord of a song stands in for its key: { pitch, minor } or null. */
 export function songKey(rawTexts, german = false) {
-  for (const raw of rawTexts) {
-    for (const m of (raw || '').matchAll(CHORD_TAG_RE)) {
-      if (!isChord(m[1])) continue;
-      const k = m[1].replace(/^[(=|]/, '').match(/^([A-H])(#|b|♯|♭)?(.*)$/);
-      if (!k) continue;
-      const rest = k[3];
-      const minor = /^(m(?!aj)|mi|-)/.test(rest);
-      return { pitch: pitchOf(k[1], k[2], german), minor };
-    }
+  for (const c of chordsOf(rawTexts)) {
+    const minor = /^(m(?!aj)|mi|-)/.test(c.quality);
+    return { pitch: pitchOf(c.root, german), minor };
   }
   return null;
 }
 
-/** German notation (H for B) if any chord root is an H. */
+/** German notation (H for B) if any chord's root or bass is an H. */
 export function usesGermanNotation(rawTexts) {
-  for (const raw of rawTexts) {
-    for (const m of (raw || '').matchAll(CHORD_TAG_RE)) {
-      if (/(^|[/(=|])H/.test(m[1])) return true;
-    }
+  for (const c of chordsOf(rawTexts)) {
+    if (c.root[0] === 'H' || c.bass[0] === 'H') return true;
   }
   return false;
 }
@@ -131,17 +151,18 @@ export function keyName(key, steps = 0, german = false) {
 export function transposeChord(chord, steps, key = null, german = false) {
   const s = ((steps % 12) + 12) % 12;
   if (!s || !chord) return chord;
+  const c = parseChord(chord);
+  if (!c || c.nc) return chord;
   const target = key ? { pitch: (key.pitch + s) % 12, minor: key.minor } : null;
   const names = spellingFor(target);
-  return chord.replace(NOTE_RE, (_, before, letter, acc) => {
-    return before + spell((pitchOf(letter, acc, german) + s) % 12, names, german);
-  });
+  const move = (note) => spell((pitchOf(note, german) + s) % 12, names, german);
+  return c.prefix + move(c.root) + c.quality + (c.bass ? '/' + move(c.bass) + c.bassQuality : '');
 }
 
 /** Transpose every inline [chord] of a slide's raw text; other tags stay. */
 export function transposeText(raw, steps, key = null, german = false) {
   if (!raw || !(((steps % 12) + 12) % 12)) return raw || '';
-  return raw.replace(CHORD_TAG_RE, (whole, tag) =>
+  return raw.replace(TAG_RE, (whole, tag) =>
     isChord(tag) ? `[${transposeChord(tag, steps, key, german)}]` : whole
   );
 }
