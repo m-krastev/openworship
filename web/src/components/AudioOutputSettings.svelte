@@ -6,7 +6,13 @@
   import { AUTO_DEVICE, deviceOptions, isThisComputer, mediaApi, missingDeviceText } from '../lib/media.js';
   import { tr } from '../lib/i18n.js';
 
-  let { lang = 'en', settings = null } = $props();
+  let {
+    lang = 'en',
+    settings = null,
+    /** The chosen output mpv couldn't find (the state snapshot's mpv.audio_device_missing):
+        null when it is there, undefined when there is no snapshot yet. */
+    missing = undefined
+  } = $props();
   const t = (k) => tr(lang, k);
 
   const isLocal = isThisComputer(location.hostname);
@@ -37,6 +43,8 @@
   let selected = $derived(info?.selected ?? settings?.audio_device ?? AUTO_DEVICE);
   let selectedDescription = $derived(info?.selected_description ?? settings?.audio_device_description ?? '');
   let options = $derived(deviceOptions(info?.devices ?? null, selected, selectedDescription, t));
+  // The live state wins over what was read when the outputs were listed.
+  let missingName = $derived(missing !== undefined ? missing : (info?.missing ?? null));
   let chosenLabel = $derived(options.find((o) => o.value === selected)?.label ?? selected);
 
   async function choose(e) {
@@ -83,7 +91,7 @@
   <p class="hint">{t('audio_device_current').replace('{name}', chosenLabel)}</p>
   <p class="hint">{t('audio_device_local_only')}</p>
 {/if}
-{#if info?.missing}<p class="hint ao-error">{missingDeviceText(t, info.missing)}</p>{/if}
+{#if missingName}<p class="hint ao-error" data-audio-missing>{missingDeviceText(t, missingName)}</p>{/if}
 {#if info?.error}<p class="hint ao-error">{info.error}</p>{/if}
 {#if err}<p class="hint ao-error">{t('error_msg').replace('{msg}', err)}</p>{/if}
 <p class="hint">{t('audio_device_hint')}</p>

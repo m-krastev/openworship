@@ -8,6 +8,7 @@
   import NetworkAccessSettings from './NetworkAccessSettings.svelte';
   import BackupSettings from './BackupSettings.svelte';
   import AudioOutputSettings from './AudioOutputSettings.svelte';
+  import { snapshot } from '../lib/ws.js';
 
   let {
     open = false,
@@ -216,7 +217,7 @@
             </select>
             <p class="dlg-hint" style="margin-top: 4px;">{t('settings_video_screen_hint')}</p>
 
-            <AudioOutputSettings {lang} settings={currentSettings} />
+            <AudioOutputSettings {lang} settings={currentSettings} missing={$snapshot ? ($snapshot.mpv?.audio_device_missing ?? null) : undefined} />
 
             <h4>{t('settings_visible_panels')}</h4>
             <label class="field-check">
