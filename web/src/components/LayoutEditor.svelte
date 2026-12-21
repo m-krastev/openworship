@@ -29,6 +29,7 @@
   import { api } from '../lib/api.js';
   import { overlaysApi } from '../lib/overlaysApi.js';
   import { tr } from '../lib/i18n.js';
+  import { comboFromEvent } from '../lib/shortcuts.js';
   import { MAX_ITEMS, MAX_NAME, newItem, normalizeItem, normalizeItems, normalizeOverlay, slideRefFor, validColor } from '../lib/layoutItems.js';
   import { HANDLES, createHistory, moveRect, nudgeRect, resizeRect, snapMove, snapResize, toPercent } from '../lib/layoutGeometry.js';
 
@@ -279,7 +280,8 @@
     const tag = e.target?.tagName;
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+    // Ctrl+Z by the key's place too: a Bulgarian layout types "ю" / "з" there.
+    if (comboFromEvent(e) === 'Ctrl+Z') {
       if (typing) return; // the field's own undo
       e.preventDefault();
       e.stopPropagation();

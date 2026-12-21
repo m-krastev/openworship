@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
+  import { comboFromEvent } from '../lib/shortcuts.js';
 
   let {
     open = false,
@@ -101,7 +102,8 @@
     if (e.key === 'Escape') {
       e.preventDefault();
       requestClose();
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    } else if (comboFromEvent(e) === 'Ctrl+S') {
+      // By the key's place too, so Ctrl+S saves with a Bulgarian layout (e.key is "я" / "с").
       e.preventDefault();
       save();
     }

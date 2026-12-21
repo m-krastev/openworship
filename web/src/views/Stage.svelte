@@ -12,6 +12,7 @@
   import { renderOpenLpTags, stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import { capsForItem } from '../lib/caps.js';
+  import { comboFromEvent } from '../lib/shortcuts.js';
 
   /** /chords is /stage opened in chords mode (the link for musicians). */
   let { chordsPage = false } = $props();
@@ -28,18 +29,20 @@
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target?.closest?.('input, textarea, select')) return;
+      // Letters by the key's place on a Bulgarian (Cyrillic) layout, as in the console.
+      const k = comboFromEvent(e)?.replace(/^Shift\+/, '');
       if (!showChords) {
-        if (e.key === 'c' || e.key === 'C') {
+        if (k === 'C') {
           setMode('chords');
           e.preventDefault();
         }
         return;
       }
-      if (e.key === '+' || e.key === '=') shift(1);
-      else if (e.key === '-' || e.key === '_') shift(-1);
-      else if (e.key === '0') resetKey();
-      else if (e.key === 's' || e.key === 'S') setView(view === 'song' ? 'slide' : 'song');
-      else if (e.key === 'c' || e.key === 'C') setMode('lyrics');
+      if (k === '+' || k === '=') shift(1);
+      else if (k === '-' || k === '_') shift(-1);
+      else if (k === '0') resetKey();
+      else if (k === 'S') setView(view === 'song' ? 'slide' : 'song');
+      else if (k === 'C') setMode('lyrics');
       else return;
       e.preventDefault();
     };
