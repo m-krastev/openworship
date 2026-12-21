@@ -134,6 +134,19 @@ with open(png, "wb") as f:
 folder = call("POST", "/api/images/folders", {"name": "Проверка"})
 call("POST", "/api/images/add", {"paths": [png], "folder_id": folder["id"]})
 
+# Theme files (.otz) as OpenWorship exports them, for OpenLP's own theme import: up to six
+# themes of each background type (an image or video background goes in the zip).
+os.makedirs(os.path.join(OUT, "otz"), exist_ok=True)
+by_type = {}
+for t in sorted(themes, key=lambda t: t["name"]):
+    by_type.setdefault(t.get("background_type"), []).append(t)
+sample = [t for typ, ts in by_type.items() for t in ts[:6]]
+for t in sample:
+    data = call("GET", f"/api/themes/{q(t['name'])}/export.otz")
+    with open(os.path.join(OUT, "otz", f"{len(os.listdir(os.path.join(OUT, 'otz')))}.otz"), "wb") as f:
+        f.write(data)
+report["themes"]["exported_otz"] = len(sample)
+
 # A service: songs, custom slides, a Bible passage from every Bible.
 call("POST", "/api/service/clear", {})
 added = []

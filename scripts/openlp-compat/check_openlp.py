@@ -41,6 +41,8 @@ EXPORT_DIR = sys.argv[sys.argv.index("--export-openlyrics") + 1] if "--export-op
 # <file -> song id> of the songs OpenWorship imported from those files: compare them with
 # OpenLP's own import of the same files.
 COMPARE = sys.argv[sys.argv.index("--compare-import") + 1] if "--compare-import" in sys.argv else None
+# A folder of .otz files (OpenWorship's theme export) to open with OpenLP's theme import.
+OTZ_DIR = sys.argv[sys.argv.index("--otz-dir") + 1] if "--otz-dir" in sys.argv else None
 sys.path.insert(0, SRC)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -397,6 +399,43 @@ def check_other_databases():
             problem("databases", what, f"{type(e).__name__}: {e}")
 
 
+def check_otz():
+    """Each .otz through OpenLP's ThemeManager.unzip_theme (Themes > Import), into a scratch
+    themes folder, then loaded like any theme and compared with the theme in the Data folder."""
+    from pathlib import Path
+    import openlp.core.ui.thememanager as tm
+
+    errors = []
+    tm.critical_error_message_box = lambda *a, **k: errors.append(a)  # no dialog, just record
+
+    class Manager:
+        theme_path = Path(SCRATCH) / "otz-themes"
+        log_debug = log_error = log_exception = staticmethod(lambda *a, **k: None)
+        over_write_message_box = staticmethod(lambda name: True)
+
+    Manager.theme_path.mkdir()
+    n = 0
+    for f in sorted(Path(OTZ_DIR).glob("*.otz")):
+        before = len(errors)
+        name = tm.ThemeManager.unzip_theme(Manager, f)
+        if name is None or len(errors) > before:
+            problem("otz", f.name, "OpenLP's theme import refused it")
+            continue
+        n += 1
+        js = Manager.theme_path / name / f"{name}.json"
+        if not js.exists():
+            problem("otz", f.name, f"no {name}/{name}.json after OpenLP unpacked it")
+            continue
+        theme = Theme()
+        theme.load_theme(js.read_text(encoding="utf-8"), Manager.theme_path)
+        original = Path(DATA) / "themes" / name / f"{name}.json"
+        if original.exists() and json.loads(original.read_text(encoding="utf-8")) != json.loads(js.read_text(encoding="utf-8")):
+            problem("otz", f.name, f"theme {name!r} differs from the one in the Data folder")
+        if theme.background_type in ("image", "video") and theme.background_filename and not Path(theme.background_filename).exists():
+            problem("otz", f.name, f"background {theme.background_filename} not in the theme file")
+    report["counts"]["otz_imported_by_openlp"] = n
+
+
 def check_bibles():
     """Each Bible opened as OpenLP's BibleDB (its own models, schema upgrade), every verse
     loaded through them, with books, chapters and verse counts as its Bible panel reads them.
@@ -481,6 +520,8 @@ if songs_manager and COMPARE:
     compare_import(songs_manager)
 check_custom()
 check_themes()
+if OTZ_DIR:
+    check_otz()
 check_bibles()
 check_other_databases()
 if OSZ:

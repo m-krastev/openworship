@@ -10,7 +10,8 @@
 #   2. start OpenWorship (debug build) on it and load + save every song, custom slide and theme
 #      and save/reopen a service through its HTTP API (resave.py),
 #   3. snapshot again and diff field by field (snapshot.py diff),
-#   4. read the result back with OpenLP 3's own code (check_openlp.py), before and after, if
+#   4. read the result back with OpenLP 3's own code (check_openlp.py), before and after
+#      (and a sample of themes exported as .otz through OpenLP's own theme import), if
 #      an OpenLP source tree and a Python with its dependencies are given; then every song is
 #      also exported with OpenLP's OpenLyrics export, imported again with OpenWorship's import
 #      wizard (API), and each imported song compared field by field with OpenLP's own import
@@ -107,6 +108,7 @@ if [ -n "$HAVE_OPENLP" ]; then
   echo "OpenLP 3 reading the copy after OpenWorship saved everything, and the service file:"
   COMPARE_ARGS=()
   [ -f "$OUT/openworship-import.json" ] && COMPARE_ARGS=(--export-openlyrics "$OUT/openlyrics" --compare-import "$OUT/openworship-import.json")
+  [ -d "$OUT/otz" ] && COMPARE_ARGS+=(--otz-dir "$OUT/otz")
   openlp_check after "$WORK" "$OUT/service.osz" "${COMPARE_ARGS[@]+"${COMPARE_ARGS[@]}"}" || true
   # New problems only: the ones OpenLP already had with the original data don't count.
   python3 -I - "$OUT/openlp-before.json" "$OUT/openlp-after.json" <<'PY' || STATUS=1
