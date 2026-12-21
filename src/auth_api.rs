@@ -139,7 +139,8 @@ pub async fn guard(
         }
     }
 
-    let access = state.auth.access(peer.ip(), token(headers).as_deref());
+    let device_token = token(headers);
+    let access = state.auth.access(peer.ip(), device_token.as_deref());
     let path = req.uri().path().to_string();
     let access = if access.allowed() {
         access
@@ -155,8 +156,18 @@ pub async fn guard(
     } else {
         return refuse(StatusCode::UNAUTHORIZED, "login_required", "Log in on this device first");
     };
+    // Browsers keep a cookie at most 400 days (Chrome), whatever it asks for: each page a
+    // logged-in device opens gives it the same token again, so a device used once a year or
+    // more often stays logged in until it is removed.
+    let refresh = matches!(access, Access::Device(_)) && req.method() == Method::GET && is_page(&path);
     req.extensions_mut().insert(access);
-    next.run(req).await
+    let mut resp = next.run(req).await;
+    if let (true, Some(t)) = (refresh, device_token) {
+        if let Ok(v) = header::HeaderValue::from_str(&auth::set_cookie(&t)) {
+            resp.headers_mut().append(header::SET_COOKIE, v);
+        }
+    }
+    resp
 }
 
 async fn status(

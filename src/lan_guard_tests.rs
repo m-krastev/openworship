@@ -485,7 +485,10 @@ async fn with_a_password_devices_must_log_in() {
     let c = [("cookie", cookie.as_str())];
     assert_eq!(send(&e, LAN, "GET", "/api/state", &c, None).await.status, StatusCode::OK);
     assert_eq!(send(&e, LAN, "POST", "/api/live/next", &c, None).await.status, StatusCode::OK);
-    assert_eq!(send(&e, LAN, "GET", "/remote", &c, None).await.status, StatusCode::OK);
+    let page = send(&e, LAN, "GET", "/remote", &c, None).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(page.cookie(), cookie, "pages renew the cookie (browsers keep one at most 400 days)");
+    assert!(send(&e, LAN, "GET", "/api/state", &c, None).await.headers.get("set-cookie").is_none(), "API calls don't");
     let ws_with_cookie: Vec<_> = WS.iter().copied().chain(c).collect();
     assert_ne!(send(&e, LAN, "GET", "/ws?role=remote", &ws_with_cookie, None).await.status, StatusCode::UNAUTHORIZED);
     let st = send(&e, LAN, "GET", "/api/auth/status", &c, None).await.json();

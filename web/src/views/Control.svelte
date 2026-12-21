@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import { api, pictureUrl } from '../lib/api.js';
+  import { authApi } from '../lib/auth.js';
   import { mediaItem } from '../lib/items.js';
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
@@ -335,6 +336,17 @@
 
   // QR & Stage/Macros drawer modals
   let qrOpen = $state(false);
+  // Tools > Phone remote: whether a password is set, and a new QR picture (and pairing code)
+  // every 4 minutes while it is open (codes last 5).
+  let qrAuth = $state(null);
+  let qrKey = $state(0);
+  $effect(() => {
+    if (!qrOpen) return;
+    qrKey = Date.now();
+    authApi.status().then((st) => (qrAuth = st)).catch(() => (qrAuth = null));
+    const timer = setInterval(() => (qrKey = Date.now()), 4 * 60 * 1000);
+    return () => clearInterval(timer);
+  });
   let stageModalOpen = $state(false);
 
   // Planning Center Services modal
@@ -2406,10 +2418,17 @@
   <div class="modal-backdrop" onclick={() => (qrOpen = false)}>
     <div class="modal qr-modal" onclick={(e) => e.stopPropagation()}>
       <h3>{t('qr_title')}</h3>
-      <img src="/api/qr.svg" alt={t('qr_code')} class="qr-img" />
+      <!-- With a password set, each picture carries a new one-time pairing code (5 minutes). -->
+      <img src={`/api/qr.svg?k=${qrKey}`} alt={t('qr_code')} class="qr-img" />
       <p class="dlg-hint">{t('qr_hint')}</p>
       {#if info?.urls?.remote}
         <code class="qr-url">{info.urls.remote}</code>
+      {/if}
+      {#if qrAuth?.password_set}
+        <p class="dlg-hint">{t('qr_pair_hint')}</p>
+      {:else if qrAuth}
+        <p class="qr-warn">{t('qr_open_warning')}</p>
+        <button class="btn" onclick={() => { qrOpen = false; openSettings('network'); }}>{t('qr_set_password')}</button>
       {/if}
       <button class="btn" onclick={() => (qrOpen = false)}>{t('close')}</button>
     </div>
@@ -4010,6 +4029,15 @@
     border-radius: 8px;
     background: #fff;
     padding: 6px;
+  }
+  .qr-warn {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 0.84rem;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fcd34d;
   }
   .qr-url {
     font-size: 0.82rem;

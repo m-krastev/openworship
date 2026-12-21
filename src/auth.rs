@@ -43,8 +43,9 @@ pub const MIN_PASSWORD: usize = 6;
 pub const MAX_PASSWORD: usize = 200;
 const MAX_LABEL: usize = 60;
 
-/// Argon2id settings: OWASP's baseline (19 MiB, 2 passes, 1 lane). About 25 ms on a 2021 Mac
-/// with this build; an old Core 2 Duo laptop needs roughly 10–20× that, still well under a second.
+/// Argon2id settings: OWASP's baseline (19 MiB, 2 passes, 1 lane). One check takes about 21 ms
+/// on an Apple M5 Pro (release build); an old Core 2 Duo laptop needs roughly 10–20× that
+/// (0.2–0.4 s), still well under a second.
 const ARGON_M_KIB: u32 = 19 * 1024;
 const ARGON_T: u32 = 2;
 const ARGON_P: u32 = 1;
@@ -303,7 +304,8 @@ pub fn token_from_cookies(cookie_headers: &[&str]) -> Option<String> {
 
 /// The Set-Cookie value for a new device token: permanent until the device is removed.
 pub fn set_cookie(token: &str) -> String {
-    // Ten years. HttpOnly: page scripts can't read it; SameSite=Strict: other sites' pages
+    // Ten years asked; Chrome keeps it 400 days, and the guard sends it again on every page a
+    // logged-in device opens (src/auth_api.rs). HttpOnly: page scripts can't read it; SameSite=Strict: other sites' pages
     // can't make the browser send it. No `Secure`: OpenWorship is served over plain http.
     format!("{COOKIE}={token}; Path=/; Max-Age=315360000; HttpOnly; SameSite=Strict")
 }

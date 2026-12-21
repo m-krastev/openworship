@@ -5,6 +5,7 @@
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import ObsSettings from './ObsSettings.svelte';
+  import NetworkAccessSettings from './NetworkAccessSettings.svelte';
 
   let {
     open = false,
@@ -159,6 +160,8 @@
           <button class:active={activeTab === 'pco'} onclick={() => (activeTab = 'pco')}>Planning Center</button>
           <button class:active={activeTab === 'remote'} onclick={() => (activeTab = 'remote')}>{t('settings_tab_remote')}</button>
           <button class:active={activeTab === 'obs'} onclick={() => (activeTab = 'obs')}>{t('settings_tab_obs')}</button>
+          <!-- Network access (components/NetworkAccessSettings.svelte) -->
+          <button class:active={activeTab === 'network'} onclick={() => (activeTab = 'network')}>{t('settings_tab_network')}</button>
         </nav>
 
         <div class="dlg-pane">
@@ -423,6 +426,8 @@
             <img src="/api/qr.svg" alt={t('qr_code')} class="qr-small" />
           {:else if activeTab === 'obs'}
             <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
+          {:else if activeTab === 'network'}
+            <NetworkAccessSettings {lang} />
           {/if}
         </div>
       </div>
