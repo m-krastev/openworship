@@ -136,6 +136,50 @@ try {
   st = await waitState((s) => s.layers.slide.slide_index === 3, 'ArrowUp to step back');
   check('ArrowUp still steps back', true);
 
+  // ------------------------------------------------------------ a stale focused card: Enter / Space
+  // Click a card (Chrome focuses the button), then Live moves to another item elsewhere (a
+  // clicker, the phone). Enter or Space must not press the old card and pull Live back.
+  {
+    const otherRow = songRow === 1 ? 2 : 1;
+    await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="2"]`).click();
+    await waitState((s) => s.active_service_index === songRow && s.layers.slide.slide_index === 2, 'slide 2 live');
+    await api(`/api/service/${otherRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+    await page.waitForSelector(`.show-block[data-row="${otherRow}"].live-block`);
+    for (const key of ['Enter', 'Space']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(500);
+      const s = await state();
+      const ok = s.active_service_index === otherRow && s.layers.slide.item?.id === s.service[otherRow].id;
+      check(`${key} after Live moved elsewhere doesn't put the clicked card back live`, ok, `live row ${s.active_service_index}, slide ${s.layers.slide.slide_index}`);
+      await api(`/api/service/${otherRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+    }
+    // Put the song back live for the next checks.
+    await api(`/api/service/${songRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+    await api('/api/live/slide/3', { method: 'POST' });
+    await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="3"]`);
+  }
+
+  // ------------------------------------------------------------ a Live step leaves the other items alone
+  {
+    const muts = await page.evaluate(async () => {
+      const blocks = [...document.querySelectorAll('.show-block[data-row]:not(.live-block)')];
+      let n = 0;
+      const mo = new MutationObserver((l) => (n += l.length));
+      for (const b of blocks) mo.observe(b, { subtree: true, childList: true, attributes: true, characterData: true });
+      window.__owMo = { mo, get: () => n };
+      return blocks.length;
+    });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('ArrowDown');
+    await waitState((s) => s.layers.slide.slide_index === 4, 'ArrowDown');
+    await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="4"]`);
+    await page.keyboard.press('ArrowUp');
+    await waitState((s) => s.layers.slide.slide_index === 3, 'ArrowUp');
+    await page.waitForSelector(`.show-block[data-row="${songRow}"] .sg-card.selected[data-idx="3"]`);
+    const n = await page.evaluate(() => { window.__owMo.mo.disconnect(); return window.__owMo.get(); });
+    check('a Live step changes nothing in the other items\' cards', n === 0, `${muts} blocks watched, ${n} DOM changes`);
+  }
+
   // ------------------------------------------------------------ the grid follows the live slide
   await page.locator('.show-scroll').evaluate((el) => (el.scrollTop = 0));
   await api(`/api/service/${farRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
@@ -197,6 +241,42 @@ try {
   await api(`/api/service/remove/${before}`, { method: 'POST' });
   await page.locator('.show-lib-btn').click();
   check('the Library button closes the drawer', (await page.locator('.show-drawer').count()) === 0);
+
+  // ------------------------------------------------------------ Escape and the drawer
+  // Escape bound to Show Desktop (OpenLP's alternate key): with the drawer open it only closes the
+  // drawer, typing in its search field or not; with nothing open it is the shortcut again.
+  {
+    const saved = await api('/api/settings');
+    const plain = { ...(saved.shortcuts || {}) };
+    delete plain.desktop;
+    const shortcuts = { ...plain, desktop: ['D', 'Escape'] };
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...saved, shortcuts }) });
+    await page.waitForTimeout(400);
+    await api('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode: 'normal' }) });
+    for (const where of ['grid', 'search field']) {
+      await page.locator('.show-lib-btn').click();
+      await page.waitForSelector('.show-drawer .library-panel');
+      if (where === 'search field') await page.locator('.show-drawer .library-panel input').first().focus();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+      const s = await state();
+      check(`Escape (${where}) closes the drawer`, (await page.locator('.show-drawer').count()) === 0);
+      check(`Escape (${where}) with the drawer open leaves the projector alone`, s.layers.mask === 'normal', s.layers.mask);
+    }
+    // A slide menu open: Escape closes it and nothing else.
+    await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="0"]`).click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    check('Escape with a slide menu open closes it and leaves the projector alone', (await page.locator('.ctx-menu').count()) === 0 && (await state()).layers.mask === 'normal');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Escape');
+    await waitState((s) => s.layers.mask === 'desktop', 'Escape as Show Desktop');
+    check('Escape with nothing open is the Show Desktop shortcut', true);
+    await api('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode: 'normal' }) });
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...saved, shortcuts: plain }) });
+    await page.waitForTimeout(300);
+  }
   check('Blank/Black stay on screen with the drawer closed', await insideBox('.show-side .mask-black'));
 
   // ------------------------------------------------------------ survives a reload

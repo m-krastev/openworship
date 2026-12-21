@@ -107,6 +107,10 @@
   $effect(() => {
     void selectedKey;
     untrack(() => {
+      // Show layout: Live left this item while one of its cards had the focus (it was clicked,
+      // then a clicker or the phone moved on). Drop that focus, or Enter / Space would press the
+      // old card and pull Live back to it.
+      if (flow && index < 0 && gridEl?.contains(document.activeElement)) document.activeElement.blur();
       const el = gridEl?.children?.[index];
       if (!el || !el.classList.contains('sg-card')) return;
       if (gridEl.contains(document.activeElement) && document.activeElement !== el) el.focus({ preventScroll: true });

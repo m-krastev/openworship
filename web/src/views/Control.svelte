@@ -620,16 +620,32 @@
 
   function onKeyDown(e) {
     if (e.key === 'Escape') {
-      // Escape dismisses menus and viewers. Editors (song, theme, settings, quick edit, notes,
-      // PCO, stage) keep their content and close with their own Cancel/Save buttons.
+      // Escape dismisses menus and viewers, one layer at a time: a menu, then the Show layout's
+      // library drawer. Editors (song, theme, settings, quick edit, notes, PCO, stage) keep their
+      // content and close with their own Cancel/Save buttons.
       const dismissed = !!(openMenu || ctxMenu || omniOpen || qrOpen || aboutOpen);
       openMenu = null;
       ctxMenu = null;
       omniOpen = false;
       qrOpen = false;
       aboutOpen = false;
+      if (dismissed) return;
+      // A component's own menu (the overlay ⋯ menu, a library folder menu): they close on any
+      // click outside them, so hand them one.
+      if (document.querySelector('[role="menu"]')) {
+        window.dispatchEvent(new MouseEvent('click'));
+        return;
+      }
+      if (layout === 'show' && showDrawer) {
+        // Not behind a dialog opened from the drawer: that dialog is what Escape is about.
+        if (!anyModalOpen()) {
+          showDrawer = false;
+          e.preventDefault();
+        }
+        return;
+      }
       // Only when nothing was open can Escape be a shortcut (OpenLP's Show Desktop alternate).
-      if (dismissed || !keymap.has(comboFromEvent(e))) return;
+      if (!keymap.has(comboFromEvent(e))) return;
     }
     if (runShortcut(e)) return;
     // Printing the console page itself is never useful (Ctrl+P may be rebound or blocked by a dialog).
@@ -2791,7 +2807,12 @@
                 class="icon-btn"
                 title={t('show_item_go_live')}
                 disabled={!item.slides?.length}
-                onclick={() => showSelect(row, 0)}
+                onclick={(e) => {
+                  showSelect(row, 0);
+                  // Like OpenLP after "go live": the keys drive Live again, and a later Enter
+                  // doesn't press this button and restart the item.
+                  e.currentTarget.blur();
+                }}
               ><Icon path={icons.mdiPlay} size={15} /></button>
             </div>
             <SlideGrid
