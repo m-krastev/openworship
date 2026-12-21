@@ -149,21 +149,41 @@ pub fn plain_text(text: &str, custom_tags: &[CustomFormatTag], all_caps: bool) -
     out.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n")
 }
 
+/// Numbers the temporary files of [`write_atomic`].
+static TMP_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Replace `path` with `contents` in one step: write a temporary file in the same folder, then
 /// rename it over the old one (a rename within a folder is atomic on NTFS and Unix file
 /// systems, so a reader sees the old file or the new one, never half of either).
 pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
     let dir = path.parent().ok_or_else(|| std::io::Error::other("no folder"))?;
     let name = path.file_name().ok_or_else(|| std::io::Error::other("no file name"))?;
-    let tmp = dir.join(format!(".{}.tmp", name.to_string_lossy()));
-    std::fs::write(&tmp, contents.as_bytes())?;
+    // A new file with a name nobody else uses, created only if nothing (not even a symlink) is
+    // there yet, so the write can't land in some other file.
+    let mut attempts = 0;
+    let (tmp, mut file) = loop {
+        let n = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".{}.{}-{n}.tmp", name.to_string_lossy(), std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempts < 1000 => attempts += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    if let Err(e) = file.write_all(contents.as_bytes()) {
+        drop(file);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    drop(file);
     // Windows refuses to replace a file another program has open; OBS keeps it open only for
     // the moment it takes to read it, so try again a few times.
     let mut tries = 0;
     loop {
         match std::fs::rename(&tmp, path) {
             Ok(()) => return Ok(()),
-            Err(e) if tries < 10 && e.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(e) if tries < 10 && is_busy(&e) => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -172,6 +192,23 @@ pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
                 return Err(e);
             }
         }
+    }
+}
+
+/// Another program has the file open: worth trying again in a moment. On Windows that is
+/// ERROR_ACCESS_DENIED (5, what `PermissionDenied` stands for), ERROR_SHARING_VIOLATION (32)
+/// or ERROR_LOCK_VIOLATION (33), raised while OBS or a virus scanner reads the file.
+fn is_busy(e: &std::io::Error) -> bool {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        matches!(e.raw_os_error(), Some(32) | Some(33))
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }
 
@@ -194,7 +231,9 @@ pub fn folder_for(settings: &AppSettings) -> PathBuf {
 }
 
 enum Job {
-    Write(PathBuf, ObsTexts),
+    /// Write the texts there; `retry`: keep trying (every two seconds) while it fails. Off for
+    /// emptying the files when the output is switched off or OpenWorship closes: tried once.
+    Write { folder: PathBuf, texts: ObsTexts, retry: bool },
     /// Write what is queued, then answer.
     Flush(mpsc::Sender<()>),
 }
@@ -207,6 +246,8 @@ pub struct ObsTextOutput {
     queued: Mutex<Option<(PathBuf, ObsTexts)>>,
     /// The last write error, for the settings dialog; cleared by the next good write.
     error: std::sync::Arc<Mutex<Option<String>>>,
+    /// How long a failed write waits before it is tried again.
+    retry_every: Duration,
 }
 
 impl Default for ObsTextOutput {
@@ -217,7 +258,7 @@ impl Default for ObsTextOutput {
 
 impl ObsTextOutput {
     pub fn new() -> Self {
-        Self { tx: Mutex::new(None), queued: Mutex::new(None), error: Default::default() }
+        Self { tx: Mutex::new(None), queued: Mutex::new(None), error: Default::default(), retry_every: Duration::from_secs(2) }
     }
 
     pub fn last_error(&self) -> Option<String> {
@@ -236,8 +277,9 @@ impl ObsTextOutput {
         };
         let job = match (&*queued, &next) {
             (a, b) if a == b => return,
-            (_, Some((folder, texts))) => Job::Write(folder.clone(), texts.clone()),
-            (Some((folder, _)), None) => Job::Write(folder.clone(), ObsTexts::default()),
+            (_, Some((folder, texts))) => Job::Write { folder: folder.clone(), texts: texts.clone(), retry: true },
+            // Switched off: empty the files once; if the folder can't be written, give up.
+            (Some((folder, _)), None) => Job::Write { folder: folder.clone(), texts: ObsTexts::default(), retry: false },
             (None, None) => return,
         };
         *queued = next;
@@ -250,7 +292,7 @@ impl ObsTextOutput {
             Some((folder, _)) => folder,
             None => return,
         };
-        self.send(Job::Write(folder, ObsTexts::default()));
+        self.send(Job::Write { folder, texts: ObsTexts::default(), retry: false });
         let (done_tx, done_rx) = mpsc::channel();
         self.send(Job::Flush(done_tx));
         let _ = done_rx.recv_timeout(Duration::from_secs(2));
@@ -261,9 +303,10 @@ impl ObsTextOutput {
         if tx.is_none() {
             let (sender, receiver) = mpsc::channel();
             let error = std::sync::Arc::clone(&self.error);
+            let retry_every = self.retry_every;
             let spawned = std::thread::Builder::new()
                 .name("obs-text-files".into())
-                .spawn(move || writer_loop(receiver, error));
+                .spawn(move || writer_loop(receiver, error, retry_every));
             if spawned.is_err() {
                 return;
             }
@@ -275,14 +318,15 @@ impl ObsTextOutput {
     }
 }
 
-fn writer_loop(rx: mpsc::Receiver<Job>, error: std::sync::Arc<Mutex<Option<String>>>) {
+fn writer_loop(rx: mpsc::Receiver<Job>, error: std::sync::Arc<Mutex<Option<String>>>, retry_every: Duration) {
     // Text last written to each file, so unchanged files are left alone.
     let mut written: HashMap<PathBuf, String> = HashMap::new();
-    // A write that failed is tried again every two seconds until it works or newer text comes.
-    let mut pending: Option<(PathBuf, ObsTexts)> = None;
+    // A write that failed is tried again every two seconds until it works or newer text comes
+    // (only while the output is on).
+    let mut pending: Option<(PathBuf, ObsTexts, bool)> = None;
     loop {
         let first = if pending.is_some() {
-            match rx.recv_timeout(Duration::from_secs(2)) {
+            match rx.recv_timeout(retry_every) {
                 Ok(j) => Some(j),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -297,17 +341,19 @@ fn writer_loop(rx: mpsc::Receiver<Job>, error: std::sync::Arc<Mutex<Option<Strin
         let mut flushes = Vec::new();
         for job in first.into_iter().chain(rx.try_iter()) {
             match job {
-                Job::Write(folder, texts) => pending = Some((folder, texts)),
+                Job::Write { folder, texts, retry } => pending = Some((folder, texts, retry)),
                 Job::Flush(done) => flushes.push(done),
             }
         }
-        if let Some((folder, texts)) = pending.take() {
+        if let Some((folder, texts, retry)) = pending.take() {
             match write_texts(&folder, &texts, &mut written) {
                 Ok(()) => *error.lock().unwrap() = None,
                 Err(e) => {
                     tracing::warn!("OBS text files in {}: {e}", folder.display());
                     *error.lock().unwrap() = Some(format!("{}: {e}", folder.display()));
-                    pending = Some((folder, texts));
+                    if retry {
+                        pending = Some((folder, texts, retry));
+                    }
                 }
             }
         }
@@ -525,5 +571,82 @@ mod tests {
         flush(&out);
         assert_eq!((read("current.txt").as_str(), read("title.txt").as_str()), ("", ""));
         assert!(out.last_error().is_none());
+    }
+
+    #[test]
+    fn temp_files_get_unique_new_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("current.txt");
+        // Whatever sits at the old fixed temp name is left alone.
+        let old_tmp = dir.path().join(".current.txt.tmp");
+        std::fs::write(&old_tmp, "someone else's").unwrap();
+        write_atomic(&p, "a").unwrap();
+        assert_eq!(std::fs::read_to_string(&old_tmp).unwrap(), "someone else's");
+        // Two writers at once never share a temp file.
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let p = &p;
+                s.spawn(move || {
+                    for _ in 0..20 {
+                        write_atomic(p, &format!("writer {i} {}", "x".repeat(4000))).unwrap();
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.starts_with("writer ") && text.len() == "writer 0 ".len() + 4000, "a whole file");
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn temp_file_never_follows_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("elsewhere.txt");
+        std::fs::write(&target, "keep").unwrap();
+        // Plant links at the next temp names this process would use.
+        let next = TMP_SEQ.load(std::sync::atomic::Ordering::Relaxed);
+        for k in next..next + 64 {
+            let _ = std::os::unix::fs::symlink(&target, dir.path().join(format!(".current.txt.{}-{k}.tmp", std::process::id())));
+        }
+        write_atomic(&dir.path().join("current.txt"), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+        assert_eq!(std::fs::read_to_string(dir.path().join("current.txt")).unwrap(), "new");
+    }
+
+    #[test]
+    fn switched_off_with_an_unwritable_folder_stops_trying() {
+        let dir = tempfile::tempdir().unwrap();
+        // The folder can't be made: a file has its name.
+        let folder = dir.path().join("obs");
+        std::fs::write(&folder, "not a folder").unwrap();
+        let out = ObsTextOutput { retry_every: Duration::from_millis(30), ..ObsTextOutput::new() };
+        let mut settings = AppSettings { obs_text_files: true, obs_text_folder: Some(folder.to_string_lossy().into()), ..Default::default() };
+        let flush = |out: &ObsTextOutput| {
+            let (tx, rx) = mpsc::channel();
+            out.send(Job::Flush(tx));
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        };
+        let song = item(ServiceItemKind::Song, "Song", vec![slide("One")]);
+        out.update(&live(song.clone(), 0, MaskMode::Normal), &settings);
+        flush(&out);
+        assert!(out.last_error().is_some());
+        // While on, the write is tried again once the folder can be made.
+        std::fs::remove_file(&folder).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !folder.join("current.txt").exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(std::fs::read_to_string(folder.join("current.txt")).unwrap(), "One");
+        // Unwritable again, then switched off: emptying is tried once, then given up.
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "not a folder").unwrap();
+        settings.obs_text_files = false;
+        out.update(&live(song, 0, MaskMode::Normal), &settings);
+        flush(&out);
+        std::fs::remove_file(&folder).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!folder.exists(), "no retry while the output is off");
     }
 }
