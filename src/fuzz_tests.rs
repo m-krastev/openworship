@@ -477,3 +477,37 @@ proptest! {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Uploads: the browser's file name must not choose where the server writes
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 40, failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn upload_file_names_never_escape(name in mutated(&["песен.cho", "../../../../tmp/evil.cho", "C:\\Windows\\x.cho", "..", ".", "a/b/c.cho", ".hidden", "con.cho"], &["..", "/", "\\", ":", "\0", "*", "?", "\"", "<", ">", "|", "%2e%2e", "\u{202e}"])) {
+        use axum::body::Body;
+        use axum::extract::connect_info::MockConnectInfo;
+        use axum::http::Request;
+        use tower::ServiceExt;
+        let env = crate::extras_tests::env();
+        let app = crate::api::router(Arc::clone(&env.state)).layer(MockConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 5000))));
+        let uri = format!("/api/songs/import/upload?format=chord_pro&name={}", urlencoding::encode(&name));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let (status, body) = rt.block_on(async {
+            let r = app.oneshot(Request::post(uri).body(Body::from("{title: Песен}\nред")).unwrap()).await.unwrap();
+            let status = r.status();
+            (status, axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap())
+        });
+        prop_assert!(status.is_success() || status.is_client_error(), "{status}");
+        if status.is_success() {
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let file = v["files"][0]["file"].as_str().unwrap_or("").to_string();
+            prop_assert!(!file.contains(['/', '\\', ':']) && file != ".." && !file.starts_with('.'), "{file:?}");
+        }
+        // Nothing was left behind next to the temporary folder.
+        let leftovers = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("evil")).count();
+        prop_assert_eq!(leftovers, 0);
+    }
+}

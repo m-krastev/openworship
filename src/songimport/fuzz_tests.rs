@@ -226,3 +226,54 @@ fn pathological_inputs_finish_quickly() {
     }
     assert!(slow.is_empty(), "too slow or panicked: {slow:?}");
 }
+
+/// A value as EasyWorship (or a damaged database) may hold it in any column.
+fn any_sql_value() -> impl Strategy<Value = rusqlite::types::Value> {
+    use rusqlite::types::Value as V;
+    prop_oneof![
+        Just(V::Null),
+        any::<i64>().prop_map(V::Integer),
+        any::<f64>().prop_map(V::Real),
+        mutated(&["Велик е Бог", "Chris Tomlin/Jesse Reeves", "© 2004", ""], &[]).prop_map(V::Text),
+        proptest::collection::vec(any::<u8>(), 0..40).prop_map(V::Blob),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 120, failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn easyworship_folder_never_panics(
+        rows in proptest::collection::vec((any_sql_value(), any_sql_value(), any_sql_value(), any_sql_value(), any_sql_value(), mutated(RTF, RTF_TOKENS), any::<bool>()), 0..6),
+        garbage in proptest::option::of(proptest::collection::vec(any::<u8>(), 0..2000)),
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("Data").join("v6.1").join("Databases").join("Data");
+        std::fs::create_dir_all(&sub).unwrap();
+        let songs = sub.join("Songs.db");
+        let words = sub.join("SongWords.db");
+        match &garbage {
+            Some(bytes) => {
+                std::fs::write(&songs, bytes).unwrap();
+                std::fs::write(&words, bytes).unwrap();
+            }
+            None => {
+                let s = rusqlite::Connection::open(&songs).unwrap();
+                // Loosely typed like EasyWorship's own tables (SQLite stores what it is given).
+                s.execute_batch("CREATE TABLE song (rowid INTEGER PRIMARY KEY, title, author, copyright, vendor_id)").unwrap();
+                let w = rusqlite::Connection::open(&words).unwrap();
+                w.execute_batch("CREATE TABLE word (song_id, words)").unwrap();
+                for (i, (title, author, copyright, vendor, id_val, rtf, rtf_as_blob)) in rows.iter().enumerate() {
+                    s.execute("INSERT INTO song (rowid, title, author, copyright, vendor_id) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        rusqlite::params![i as i64 + 1, title, author, copyright, vendor]).unwrap();
+                    let words_val = if *rtf_as_blob { rusqlite::types::Value::Blob(rtf.clone().into_bytes()) } else { rusqlite::types::Value::Text(rtf.clone()) };
+                    w.execute("INSERT INTO word (song_id, words) VALUES (?1, ?2)", rusqlite::params![i as i64 + 1, words_val]).unwrap();
+                    w.execute("INSERT INTO word (song_id, words) VALUES (?1, ?2)", rusqlite::params![id_val, words_val]).unwrap();
+                }
+            }
+        }
+        let p = dir.path().to_path_buf();
+        let res = bounded(30, move || read_one(Format::EasyWorshipDb, &p, "cp1251"));
+        check_writable(&res.songs);
+    }
+}

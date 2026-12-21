@@ -173,8 +173,7 @@ async fn upload(
     }
     let codepage = codepage_or_default(&state, q.codepage);
     // Keep only the file name: the browser's name must not choose where we write.
-    let name: String = q.name.rsplit(['/', '\\']).next().unwrap_or("song").chars().filter(|c| !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
-    let name = if name.trim().is_empty() || name.starts_with('.') { format!("song{name}") } else { name };
+    let name = upload_file_name(&q.name);
     // The body goes straight to the temporary file as it arrives, not into memory.
     let dir = std::env::temp_dir().join(format!("openworship-import-{}", uuid::Uuid::new_v4()));
     let path: PathBuf = dir.join(&name);
@@ -199,6 +198,24 @@ async fn upload(
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "files": files, "codepage": codepage })))
+}
+
+/// The browser's file name, made safe to create in a temporary folder on any system: no folder
+/// part, no characters Windows refuses (or control characters such as NUL), and not a Windows
+/// device name ("CON.txt" would open the console). The extension stays: it picks the format
+/// (CCLI .usr / .txt, Word .docx) and ProPresenter takes the title from the name.
+fn upload_file_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("song");
+    let name: String = base.chars().filter(|c| !c.is_control() && !matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+    let name = name.trim_end_matches(['.', ' ']).to_string();
+    let stem = name.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
+    if name.trim().is_empty() || name.starts_with('.') || device {
+        format!("song-{name}")
+    } else {
+        name
+    }
 }
 
 #[derive(Deserialize)]
@@ -232,4 +249,22 @@ async fn commit(State(state): State<Arc<AppState>>, Json(mut req): Json<CommitRe
     let imported = results.iter().filter(|r| r.is_ok()).count();
     tracing::info!("Song import: {imported} of {} songs written to songs.sqlite", results.len());
     Ok(Json(json!({ "results": list, "imported": imported, "song_count": state.db.songs.count() })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::upload_file_name;
+
+    #[test]
+    fn upload_names_are_safe_file_names() {
+        assert_eq!(upload_file_name("Песен 12.cho"), "Песен 12.cho");
+        assert_eq!(upload_file_name("../../etc/passwd"), "passwd");
+        assert_eq!(upload_file_name("C:\\Users\\x\\Song.pro6"), "Song.pro6");
+        assert_eq!(upload_file_name("a\0b.usr"), "ab.usr");
+        assert_eq!(upload_file_name("con.txt"), "song-con.txt");
+        assert_eq!(upload_file_name("COM1.usr"), "song-COM1.usr");
+        assert_eq!(upload_file_name("Comfort.txt"), "Comfort.txt");
+        assert_eq!(upload_file_name(".."), "song-");
+        assert_eq!(upload_file_name("x.txt. "), "x.txt");
+    }
 }
