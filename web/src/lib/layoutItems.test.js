@@ -17,6 +17,7 @@ import {
   itemBoxStyle,
   itemsEndMs,
   needsTick,
+  nextChangeMs,
   newItem,
   normalizeItem,
   normalizeItems,
@@ -27,6 +28,7 @@ import {
   secondsLeft,
   slideRefFor,
   slideRefKey,
+  tickerRun,
   tickerSeconds,
   timeOfDayTarget,
   validColor
@@ -218,6 +220,44 @@ test('ticker crossing time', () => {
   assert.equal(tickerSeconds(1920, 1152, 8), 20);
   assert.equal(tickerSeconds(0, 0, 8), 1, 'never zero');
   assert.equal(tickerSeconds(1920, 0, 0), tickerSeconds(1920, 0, 8), 'a missing speed is the default');
+});
+
+test('a ticker reaches through its padding, and run once it ends where it can be read', () => {
+  // 1920 px box, 10 px padding each side: 1900 inside; 500 px of text; 8% of 1920 = 153.6 px/s.
+  const loop = tickerRun(1900, 10, 500, 8, true);
+  assert.equal(loop.from, 1910, 'starts past the right edge, padding included');
+  assert.equal(loop.to, -510, 'goes until it has left past the left padding');
+  assert.equal(loop.secs, Math.round((2420 / 153.6) * 100) / 100);
+  const once = tickerRun(1900, 10, 500, 8, false);
+  assert.equal(once.from, 1910);
+  assert.equal(once.to, 0, 'short text stops at the start of the box, all of it visible');
+  assert.equal(tickerRun(1900, 10, 2500, 8, false).to, -600, 'long text stops with its end at the right');
+  assert.equal(tickerRun(0, 0, 0, 8, true).secs, 1, 'never zero');
+});
+
+test('the next moment a countdown or clock changes, and none once every countdown is at zero', () => {
+  const since = at(9, 0);
+  const cd = (duration) => ({ type: 'countdown', countdown: { mode: 'duration', duration } });
+  // 10 s countdown, 2.3 s in: 8 s left (7.7 rounded up) until 9:00:03, then 7.
+  assert.equal(nextChangeMs([cd(10)], since, since + 2300), since + 3000);
+  assert.equal(nextChangeMs([cd(10)], since, since + 9500), since + 10000, 'the last change is at zero');
+  assert.equal(nextChangeMs([cd(10)], since, since + 10000), null, 'at zero: nothing more to do');
+  assert.equal(nextChangeMs([cd(10)], since, since + 60000), null);
+  assert.equal(nextChangeMs([cd(10)], since, since, false), null, 'a duration that does not run down');
+  // A countdown that started off the second keeps its own beat.
+  assert.equal(nextChangeMs([cd(10)], since + 300, since + 1000), since + 1300);
+  // Clocks: every second, or every minute without seconds.
+  const clock = (seconds) => ({ type: 'clock', clock: { seconds } });
+  assert.equal(nextChangeMs([clock(true)], since, since + 1200), since + 2000);
+  assert.equal(nextChangeMs([clock(false)], since, since + 1200), since + 60000);
+  // The earliest of several, and a finished countdown next to a clock still lets the clock run.
+  assert.equal(nextChangeMs([cd(10), clock(false)], since, since + 2300), since + 3000);
+  assert.equal(nextChangeMs([cd(10), clock(true)], since, since + 20500), since + 21000);
+  assert.equal(nextChangeMs([{ type: 'text', text: 'x' }], since, since), null);
+  // A time of day: changes until it comes, then nothing.
+  const tod = { type: 'countdown', countdown: { mode: 'time', time: '9:10' } };
+  assert.equal(nextChangeMs([tod], since, at(9, 9, 59) + 200), at(9, 10));
+  assert.equal(nextChangeMs([tod], since, at(9, 10)), null);
 });
 
 test('rgba from hex and opacity', () => {
