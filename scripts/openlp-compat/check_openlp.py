@@ -35,6 +35,12 @@ SRC = sys.argv[1]
 DATA = sys.argv[2]
 OSZ = sys.argv[3] if len(sys.argv) > 3 and not sys.argv[3].startswith("--") else None
 REPORT = sys.argv[sys.argv.index("--report") + 1] if "--report" in sys.argv else None
+# Write every song as OpenLP's OpenLyrics export (<dir>/<id>.xml), and what OpenLP's own
+# OpenLyrics import makes of each file (<dir>/openlp-import.json), for the import comparison.
+EXPORT_DIR = sys.argv[sys.argv.index("--export-openlyrics") + 1] if "--export-openlyrics" in sys.argv else None
+# <file -> song id> of the songs OpenWorship imported from those files: compare them with
+# OpenLP's own import of the same files.
+COMPARE = sys.argv[sys.argv.index("--compare-import") + 1] if "--compare-import" in sys.argv else None
 sys.path.insert(0, SRC)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -196,6 +202,91 @@ def check_songs():
     return manager
 
 
+def song_fields(song):
+    """A song as OpenLP's models hold it, for comparing two imports of the same file."""
+    verses = [[v[0].get("type"), v[0].get("label"), v[0].get("lang"), v[1]] for v in SongXML().get_verses(song.lyrics)]
+    return {
+        "title": song.title, "alternate_title": song.alternate_title or "", "search_title": song.search_title,
+        "search_lyrics": song.search_lyrics, "verse_order": song.verse_order or "", "copyright": song.copyright or "",
+        "comments": song.comments or "", "ccli_number": song.ccli_number or "", "verses": verses,
+        "authors": sorted([a.author.display_name, a.author_type or ""] for a in song.authors_songs),
+        "author_names": sorted([a.author.first_name or "", a.author.last_name or "", a.author.display_name] for a in song.authors_songs),
+        "topics": sorted(t.name for t in song.topics),
+        "songbooks": sorted([e.songbook.name, e.entry or ""] for e in song.songbook_entries),
+        "temporary": bool(song.temporary),
+    }
+
+
+def openlp_file_import(importer, path):
+    """OpenLyricsImport.do_import (importers/openlyrics.py) for one file, without its wizard:
+    parse without blank text, strip the whitespace around <lines> and <br/>, xml_to_song."""
+    from lxml import etree
+    from openlp.plugins.songs.lib.importers.openlyrics import OpenLyricsImport
+    parser = etree.XMLParser(remove_blank_text=True, remove_pis=True)
+    with open(path, "rb") as f:
+        root = etree.parse(f, parser).getroot()
+    for elem in root.iter("{*}lines"):
+        OpenLyricsImport._strip_whitespace(None, elem)
+        for subelem in elem.iter("{*}br"):
+            OpenLyricsImport._strip_whitespace(None, subelem, subelem.getnext())
+    return importer.xml_to_song(etree.tostring(root).decode())
+
+
+def export_openlyrics(manager):
+    """Every song through OpenLP's OpenLyrics export (File > Export), then through OpenLP's own
+    OpenLyrics file import (File > Import) into a copy of the same song database, so authors,
+    topics and songbooks are found by name as they are for OpenWorship's import."""
+    os.makedirs(EXPORT_DIR, exist_ok=True)
+    copy = os.path.join(SCRATCH, "openlp-import.sqlite")
+    shutil.copyfile(os.path.join(DATA, "songs", "songs.sqlite"), copy)
+    target = DBManager("songs", songs_db.init_schema, db_file_path=copy, upgrade_mod=songs_upgrade)
+    importer = OpenLyrics(target)
+    out = {}
+    for song in manager.get_all_objects(songs_db.Song):
+        xml = OpenLyrics(manager).song_to_xml(song)
+        xml = xml.decode("utf-8") if isinstance(xml, bytes) else xml
+        name = f"{song.id}.xml"
+        path = os.path.join(EXPORT_DIR, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(xml)
+        try:
+            out[name] = song_fields(openlp_file_import(importer, path))
+        except Exception as e:  # noqa: BLE001
+            problem("openlyrics", name, f"OpenLP's own import failed: {type(e).__name__}: {e}")
+    with open(os.path.join(EXPORT_DIR, "openlp-import.json"), "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+    report["counts"]["openlyrics_exported"] = len(out)
+
+
+def compare_import(manager):
+    """OpenWorship's import of each exported file against OpenLP's import of the same file."""
+    with open(COMPARE, encoding="utf-8") as f:
+        imported = json.load(f)
+    with open(os.path.join(EXPORT_DIR, "openlp-import.json"), encoding="utf-8") as f:
+        expected = json.load(f)
+    same = 0
+    differ = {}
+    for name, sid in imported.items():
+        song = manager.get_object(songs_db.Song, sid)
+        if song is None:
+            problem("import", name, f"song {sid} not found")
+            continue
+        got, want = song_fields(song), expected.get(name)
+        if want is None:
+            continue
+        diffs = [k for k in want if got.get(k) != want[k]]
+        if diffs:
+            for k in diffs:
+                differ.setdefault(k, []).append([name, want[k], got.get(k)])
+        else:
+            same += 1
+    report["counts"]["import_same_as_openlp"] = same
+    report["counts"]["import_compared"] = len(imported)
+    report["import_differences"] = {k: {"count": len(v), "examples": v[:3]} for k, v in differ.items()}
+    for k, v in differ.items():
+        problem("import", k, f"{len(v)} songs differ from OpenLP's own import, e.g. {v[0][0]}: OpenLP {str(v[0][1])[:160]!r} OpenWorship {str(v[0][2])[:160]!r}")
+
+
 def check_custom():
     db_path = scratch_copy(os.path.join("custom", "custom.sqlite"))
     report["custom_schema"] = compare_schema("custom", custom_db.init_schema, db_path)
@@ -337,6 +428,10 @@ def check_service(song_manager):
 
 
 songs_manager = check_songs()
+if songs_manager and EXPORT_DIR and not COMPARE:
+    export_openlyrics(songs_manager)
+if songs_manager and COMPARE:
+    compare_import(songs_manager)
 check_custom()
 check_themes()
 check_bibles()

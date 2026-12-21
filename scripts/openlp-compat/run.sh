@@ -11,14 +11,19 @@
 #      and save/reopen a service through its HTTP API (resave.py),
 #   3. snapshot again and diff field by field (snapshot.py diff),
 #   4. read the result back with OpenLP 3's own code (check_openlp.py), before and after, if
-#      an OpenLP source tree and a Python with its dependencies are given.
+#      an OpenLP source tree and a Python with its dependencies are given; then every song is
+#      also exported with OpenLP's OpenLyrics export, imported again with OpenWorship's import
+#      wizard (API), and each imported song compared field by field with OpenLP's own import
+#      of the same file.
 #
 # Setting up OpenLP's code (once; treat the download as untrusted, it is only ever run with
 # python -I and never from inside its own folder):
 #   git clone --depth 1 --branch 3.1.7 https://gitlab.com/openlp/openlp.git /private/tmp/claude-501/openlp-317/repo
 #   uv venv --python 3.12 /private/tmp/claude-501/openlp-venv
-#   VIRTUAL_ENV=/private/tmp/claude-501/openlp-venv uv pip install "sqlalchemy<2.1" alembic lxml PyQt5 PyQtWebEngine \
+#   VIRTUAL_ENV=/private/tmp/claude-501/openlp-venv uv pip install "sqlalchemy<2.1" alembic "lxml==5.3.0" PyQt5 PyQtWebEngine \
 #       chardet platformdirs packaging beautifulsoup4 requests Mako QtAwesome
+# (lxml 5.3.0 is what OpenLP 3.1.7 ships; libxml2's handling of blank text between chords
+# changed in later versions.)
 #
 # Results go to --out (default: $TMPDIR/openworship-openlp-compat-<date>; they hold the
 # church's lyrics, so keep them out of git): before/after snapshots, diff.txt, resave.json,
@@ -58,15 +63,17 @@ mkdir -p "$SCRATCH/home" "$SCRATCH/appdata"
 PY="python3 -I"
 $PY "$HERE/snapshot.py" dump "$WORK" "$OUT/before.json"
 
-openlp_check() { # <label> <Data folder> [service.osz]
-  QT_QPA_PLATFORM=offscreen "$VENV/bin/python" -I "$HERE/check_openlp.py" "$OPENLP_SRC" "$2" ${3:-} \
-    --report "$OUT/openlp-$1.json" 2>"$OUT/openlp-$1.log"
+openlp_check() { # <label> <Data folder> [service.osz] [more options]
+  local label="$1" data="$2" osz="${3:-}"
+  shift 2; [ $# -gt 0 ] && shift
+  QT_QPA_PLATFORM=offscreen "$VENV/bin/python" -I "$HERE/check_openlp.py" "$OPENLP_SRC" "$data" $osz "$@" \
+    --report "$OUT/openlp-$label.json" 2>"$OUT/openlp-$label.log"
 }
 HAVE_OPENLP=""
 if [ -n "$OPENLP_SRC" ] && [ -n "$VENV" ]; then
   HAVE_OPENLP=1
-  echo "OpenLP 3 reading the copy before OpenWorship touches it:"
-  openlp_check before "$WORK" || true
+  echo "OpenLP 3 reading the copy before OpenWorship touches it (and exporting every song as OpenLyrics):"
+  openlp_check before "$WORK" "" --export-openlyrics "$OUT/openlyrics" || true
 fi
 
 BIN="${OPENWORSHIP_BIN:-$REPO/target/debug/openworship}"
@@ -83,7 +90,9 @@ for _ in $(seq 1 120); do
   sleep 0.5
 done
 echo "OpenWorship running (pid $PID); re-saving everything"
-$PY "$HERE/resave.py" "http://127.0.0.1:$PORT" "$OUT"
+IMPORT_ARGS=()
+[ -n "$HAVE_OPENLP" ] && [ -d "$OUT/openlyrics" ] && IMPORT_ARGS=(--import-openlyrics "$OUT/openlyrics")
+$PY "$HERE/resave.py" "http://127.0.0.1:$PORT" "$OUT" "${IMPORT_ARGS[@]+"${IMPORT_ARGS[@]}"}"
 kill $PID; wait $PID 2>/dev/null || true
 trap - EXIT
 
@@ -96,7 +105,9 @@ set -e
 STATUS=$DIFF_STATUS
 if [ -n "$HAVE_OPENLP" ]; then
   echo "OpenLP 3 reading the copy after OpenWorship saved everything, and the service file:"
-  openlp_check after "$WORK" "$OUT/service.osz" || true
+  COMPARE_ARGS=()
+  [ -f "$OUT/openworship-import.json" ] && COMPARE_ARGS=(--export-openlyrics "$OUT/openlyrics" --compare-import "$OUT/openworship-import.json")
+  openlp_check after "$WORK" "$OUT/service.osz" "${COMPARE_ARGS[@]+"${COMPARE_ARGS[@]}"}" || true
   # New problems only: the ones OpenLP already had with the original data don't count.
   python3 -I - "$OUT/openlp-before.json" "$OUT/openlp-after.json" <<'PY' || STATUS=1
 import json, sys

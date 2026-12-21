@@ -11,6 +11,9 @@ use crate::model::SongbookEntry;
 pub fn parse_file(xml: &str) -> Result<ImportedSong, String> {
     let mut root = xmltree::parse(xml, true).map_err(super::xml_error("xml_syntax"))?;
     for_each_lines(&mut root);
+    // OpenLyricsImport hands the cleaned-up file to xml_to_song as `etree.tostring(root)`, which
+    // parses it again: blank text between chords that the first parse kept can go here.
+    let root = xmltree::parse(&root.to_ascii_xml(), true).map_err(super::xml_error("xml_syntax"))?;
     xml_to_song(&root)?.ok_or_else(|| super::NO_SONGS.to_string())
 }
 
@@ -325,6 +328,28 @@ pub fn xml_to_song(root: &Element) -> Result<Option<ImportedSong>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blank_text_between_chords_as_openlp_3_1_7() {
+        // Found by importing OpenLP's own OpenLyrics export of the church's songs and comparing
+        // with OpenLP's import of the same files (lxml 5.3.0 / libxml2 2.12, as OpenLP ships).
+        let song = |lines: &str| {
+            format!(
+                r#"<?xml version='1.0' encoding='UTF-8'?>
+<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.8"><properties><titles><title>T</title></titles></properties><lyrics><verse name="v1"><lines>{lines}</lines></verse></lyrics></song>"#
+            )
+        };
+        let text = |s: ImportedSong| s.verses[0].text.clone();
+        // Words without spaces between them: OpenLP's file import (which parses the file a
+        // second time as ASCII) loses the space between two chords; a service file keeps it.
+        let x = song(r#"<chord name="Dm"/>СЛА<chord name="C7"/>ВА,<br/><chord name="B"/>НОСТ<chord name="Gm"/><chord name="Dm"/> <chord name="C7"/>СА"#);
+        assert_eq!(text(parse_file(&x).unwrap()), "[Dm]СЛА[C7]ВА,\n[B]НОСТ[Gm][Dm][C7]СА");
+        assert_eq!(text(parse_service_xml(&x).unwrap().unwrap()), "[Dm]СЛА[C7]ВА,\n[B]НОСТ[Gm][Dm] [C7]СА");
+        // A space between words earlier in the line keeps it in both.
+        let x = song(r#"<chord name="D"/>ДА, ТОЙ Е<chord name="A"/> <chord name="D"/>БОГ!"#);
+        assert_eq!(text(parse_file(&x).unwrap()), "[D]ДА, ТОЙ Е[A] [D]БОГ!");
+        assert_eq!(text(parse_service_xml(&x).unwrap().unwrap()), "[D]ДА, ТОЙ Е[A] [D]БОГ!");
+    }
 
     const PRETTY: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <song xmlns="http://openlyrics.info/namespace/2009/song" version="0.8" createdIn="OpenLP 3.1.3" modifiedIn="OpenLP 3.1.3" modifiedDate="2024-04-21T12:52:00">

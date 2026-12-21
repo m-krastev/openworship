@@ -25,6 +25,9 @@ import urllib.request
 BASE = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://127.0.0.1:4405"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "."
 SERVICE_SONGS = int(sys.argv[sys.argv.index("--service-songs") + 1]) if "--service-songs" in sys.argv else 40
+# A folder of OpenLyrics files (OpenLP's own export): import them with the song import wizard's
+# API (preview, then commit), and write <out>/openworship-import.json: file name -> new song id.
+IMPORT_DIR = sys.argv[sys.argv.index("--import-openlyrics") + 1] if "--import-openlyrics" in sys.argv else None
 
 
 def call(method, path, body=None, raw=None, ctype="application/json"):
@@ -149,11 +152,30 @@ report["service"] = {
     "osz_bytes": len(osz),
     "reopened_items": len(items_back),
     "reopened_skipped": back.get("skipped"),
+    # Songs the service didn't match in the library and added again (should be none).
+    "reopened_added_songs": back.get("added_songs"),
+    "titles_differ": [[a[2], b.get("title")] for a, b in zip(added, items_back) if a[2] != b.get("title")],
     "slide_counts_differ": [
         [a[0], a[2], a[3], len(b.get("slides", []))]
         for a, b in zip(added, items_back) if a[3] != len(b.get("slides", []))
     ],
 }
+
+if IMPORT_DIR:
+    preview = call("POST", "/api/songs/import/preview", {"format": "open_lyrics", "paths": [IMPORT_DIR]})
+    files = [f for f in preview["files"] if f["file"].endswith(".xml")]
+    songs, names = [], []
+    for f in files:
+        for p in f["songs"]:
+            songs.append(p["song"])
+            names.append(f["file"].replace("\\", "/").rsplit("/", 1)[-1])
+    errors = [[f["file"], f["errors"]] for f in files if f["errors"]]
+    res = call("POST", "/api/songs/import/commit", {"songs": songs})
+    mapping = {n: r["id"] for n, r in zip(names, res["results"]) if "id" in r}
+    with open(f"{OUT}/openworship-import.json", "w", encoding="utf-8") as f:
+        json.dump(mapping, f)
+    report["openlyrics_import"] = {"files": len(files), "songs": len(songs), "imported": res["imported"],
+                                   "file_errors": errors, "failed": [r for r in res["results"] if "id" not in r]}
 
 with open(f"{OUT}/resave.json", "w", encoding="utf-8") as f:
     json.dump(report, f, ensure_ascii=False, indent=1)
