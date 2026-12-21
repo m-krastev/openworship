@@ -117,9 +117,15 @@ def schema_of(url):
     return out
 
 
-def compare_schema(name, init_schema, db_path):
+def compare_schema(name, init_schema, db_path, base=None):
     fresh = os.path.join(SCRATCH, f"fresh-{name}.sqlite")
-    init_schema(f"sqlite:///{fresh}")
+    if base is not None:
+        # init_schema of Media / Presentations ignores its URL (it opens the data folder's).
+        eng = create_engine(f"sqlite:///{fresh}")
+        base.metadata.create_all(eng)
+        eng.dispose()
+    else:
+        init_schema(f"sqlite:///{fresh}")
     want, have = schema_of(f"sqlite:///{fresh}"), schema_of(f"sqlite:///{db_path}")
     for t, w in want.items():
         h = have.get(t)
@@ -350,6 +356,47 @@ def check_themes():
     report["counts"]["themes"] = n
 
 
+def check_other_databases():
+    """Alerts, song usage and the Images / Media / Presentations libraries, which OpenWorship
+    also writes: schema compared with OpenLP's, every row loaded with OpenLP's models."""
+    import importlib
+    from openlp.plugins.images.lib import upgrade as images_upgrade
+    from openlp.plugins.songusage.lib import upgrade as usage_upgrade
+    for plugin, rel, upgrade_mod, classes in (
+        ("alerts", "alerts/alerts.sqlite", None, ["AlertItem"]),
+        ("songusage", "songusage/songusage.sqlite", usage_upgrade, ["SongUsageItem"]),
+        ("images", "images/images.sqlite", images_upgrade, ["Folder", "Item"]),
+        ("media", "media/media.sqlite", None, ["Folder", "Item"]),
+        ("presentations", "presentations/presentations.sqlite", None, ["Folder", "Item"]),
+    ):
+        if not os.path.exists(os.path.join(DATA, rel)):
+            continue
+        what = rel
+        try:
+            mod = importlib.import_module(f"openlp.plugins.{plugin}.lib.db")
+            db_path = scratch_copy(rel)
+            if plugin in ("media", "presentations"):
+                # Their init_schema opens <data folder>/<plugin>/<plugin>.sqlite whatever it is
+                # given: put the copy there (the scratch data folder).
+                section = os.path.join(SCRATCH, "data", plugin)
+                os.makedirs(section, exist_ok=True)
+                shutil.copyfile(db_path, os.path.join(section, f"{plugin}.sqlite"))
+                db_path = os.path.join(section, f"{plugin}.sqlite")
+            report.setdefault("other_schema", {})[plugin] = compare_schema(plugin, mod.init_schema, db_path, getattr(mod, "Base", None))
+            manager = DBManager(plugin, mod.init_schema, db_file_path=db_path, upgrade_mod=upgrade_mod)
+            if manager.session is None:
+                problem("databases", what, "OpenLP's DBManager could not open it")
+                continue
+            for cls in classes:
+                rows = manager.get_all_objects(getattr(mod, cls))
+                report["counts"][f"{plugin}_{cls.lower()}"] = len(rows)
+                for r in rows:
+                    for col in r.__table__.columns.keys():
+                        getattr(r, col)  # PathType columns decode their JSON here
+        except Exception as e:  # noqa: BLE001
+            problem("databases", what, f"{type(e).__name__}: {e}")
+
+
 def check_bibles():
     """Each Bible opened as OpenLP's BibleDB (its own models, schema upgrade), every verse
     loaded through them, with books, chapters and verse counts as its Bible panel reads them.
@@ -435,6 +482,7 @@ if songs_manager and COMPARE:
 check_custom()
 check_themes()
 check_bibles()
+check_other_databases()
 if OSZ:
     check_service(songs_manager)
 shutil.rmtree(SCRATCH, ignore_errors=True)

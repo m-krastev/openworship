@@ -120,6 +120,20 @@ for t in themes:
     except (urllib.error.URLError, ValueError, KeyError) as e:
         report["themes"]["failed"].append([name, str(e)])
 
+# An alert, and a song shown live (recorded in songusage.sqlite when Song Usage is on).
+alert = call("POST", "/api/alerts", {"text": "Колата с номер СА 1234 АВ да бъде преместена"})
+call("POST", "/api/live", {"item": call("GET", f"/api/songs/{song_ids[0]}"), "slide_index": 0})
+call("POST", "/api/live", {"item": call("GET", f"/api/songs/{song_ids[-1]}"), "slide_index": 0})
+
+# A folder and a picture in the Images library (images.sqlite, OpenLP's Path JSON).
+import base64
+import os
+png = os.path.abspath(os.path.join(OUT, "Снимка за проверка.png"))
+with open(png, "wb") as f:
+    f.write(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+folder = call("POST", "/api/images/folders", {"name": "Проверка"})
+call("POST", "/api/images/add", {"paths": [png], "folder_id": folder["id"]})
+
 # A service: songs, custom slides, a Bible passage from every Bible.
 call("POST", "/api/service/clear", {})
 added = []
