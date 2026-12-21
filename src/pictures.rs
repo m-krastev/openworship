@@ -50,6 +50,11 @@ pub fn cache_dir() -> PathBuf {
 static LARGE: Mutex<()> = Mutex::new(());
 static SMALL: Mutex<()> = Mutex::new(());
 
+/// The decode slot for a copy `target` pixels wide (theme backgrounds use the same two).
+pub fn decode_slot(target: u32) -> std::sync::MutexGuard<'static, ()> {
+    if target <= 320 { SMALL.lock() } else { LARGE.lock() }.unwrap_or_else(|e| e.into_inner())
+}
+
 /// The file to serve for `original` drawn `requested` pixels wide: the original when it is
 /// already about that size, otherwise a cached smaller copy (made now if needed).
 pub fn sized(original: &Path, requested: u32) -> Result<PathBuf> {
@@ -87,7 +92,7 @@ pub fn sized(original: &Path, requested: u32) -> Result<PathBuf> {
     if let Some(p) = cached(target) {
         return Ok(p);
     }
-    let _slot = if target <= 320 { SMALL.lock() } else { LARGE.lock() }.unwrap_or_else(|e| e.into_inner());
+    let _slot = decode_slot(target);
     // Another request may have made it while this one waited.
     if let Some(p) = cached(target) {
         return Ok(p);
