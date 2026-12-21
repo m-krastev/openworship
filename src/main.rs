@@ -10,6 +10,7 @@ mod api_pictures;
 mod atomic;
 mod auth;
 mod auth_api;
+mod autostart;
 mod backup;
 mod backup_api;
 mod bgcache;
@@ -76,6 +77,11 @@ struct Args {
     /// Don't open the console (and projector window) in the browser at startup
     #[arg(long, env = "OPENWORSHIP_NO_OPEN")]
     no_open: bool,
+
+    /// Close a running OpenWorship (as its Quit menu does) and exit. The installer runs this
+    /// before it replaces or removes the program.
+    #[arg(long)]
+    quit: bool,
 }
 
 /// No console window to print to (Windows release builds).
@@ -83,8 +89,14 @@ const NO_CONSOLE: bool = cfg!(all(windows, not(debug_assertions)));
 
 #[tokio::main]
 async fn main() {
+    let args = Args::parse();
+    if args.quit {
+        // Before logging starts: the log file belongs to the running copy.
+        quit_running(args.port).await;
+        return;
+    }
     init_logging();
-    if let Err(e) = run(Args::parse()).await {
+    if let Err(e) = run(args).await {
         tracing::error!("{e:#}");
         if NO_CONSOLE {
             display_launch::show_error(&format!("OpenWorship could not start:\n\n{e:#}"));
@@ -110,6 +122,27 @@ fn init_logging() {
             .with_writer(std::sync::Mutex::new(f))
             .init(),
         None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
+/// `--quit`: ask the OpenWorship on this computer to close (its Quit menu, which stops mpv too),
+/// then wait up to 10 s for it to be gone. Nothing running: nothing to do.
+async fn quit_running(port: Option<u16>) {
+    let port = port.or_else(server_port::saved).unwrap_or(server_port::DEFAULT_PORT);
+    if !already_running(port).await {
+        return;
+    }
+    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)).build() else {
+        return;
+    };
+    let _ = client.post(format!("http://127.0.0.1:{port}/api/quit")).send().await;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if !already_running(port).await {
+            // The port closes a moment before the process (and its file locks) is gone.
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            return;
+        }
     }
 }
 

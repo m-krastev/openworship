@@ -53,6 +53,24 @@ OpenWorship targets 64-bit Windows 10. The Windows package holds `openworship.ex
   Node.js, and makes a 64-bit package.
 - The versions and checksums of mpv and PDFium live in `scripts/deps.env`, read by all three scripts.
 
+### Windows installer and releases
+`scripts/build-installer.sh` builds the package above and then the installer, `dist/OpenWorship-Setup.exe`, with
+[NSIS](https://nsis.sourceforge.io) (`brew install makensis` or `apt-get install nsis`; `installer/openworship.nsi`).
+It installs for the current user without an administrator password into `%LOCALAPPDATA%\Programs\OpenWorship`,
+adds a Start menu entry, an optional desktop shortcut and an optional "Start with Windows" (the same Run value as
+Settings → General → Start OpenWorship with Windows), and an uninstaller under Windows Settings → Apps. Running a newer
+installer closes the running OpenWorship first (`openworship.exe --quit`) and keeps every setting.
+
+GitHub Actions (`.github/workflows/build.yml`) runs the tests and builds the installer and zip on every push to `main`.
+To publish a release, set the version in `Cargo.toml`, commit, and push a matching tag:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The tag's workflow attaches `OpenWorship-Setup.exe` and `OpenWorship-windows-x64.zip` to a GitHub Release. The
+download page in `site/` (deployed by `.github/workflows/pages.yml`) always links to the latest release.
+
 OpenWorship looks for mpv in this order: `OPENWORSHIP_MPV`, next to its own program (inside the app bundle on macOS),
 the app-data folder where older versions downloaded it (`OpenWorship/mpv`, still used if it is there), the usual
 install folders, then `PATH`. When mpv is missing the Media tab says what doesn't work and which files the package

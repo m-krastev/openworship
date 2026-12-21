@@ -195,6 +195,32 @@
     }
   }
 
+  // "Start with Windows" (src/autostart.rs): on this computer only, and saved at once (it is a
+  // Windows setting, not one of OpenWorship's), so it is not part of the draft.
+  let autostart = $state(null); // { supported, enabled } | null
+  let autostartErr = $state('');
+  $effect(() => {
+    if (!open) return;
+    fetch('/api/system/autostart')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((v) => (autostart = v))
+      .catch(() => (autostart = null));
+  });
+  async function setAutostart(enabled) {
+    autostartErr = '';
+    try {
+      const r = await fetch('/api/system/autostart', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled })
+      });
+      if (!r.ok) throw new Error((await r.text()) || `HTTP ${r.status}`);
+      autostart = await r.json();
+    } catch (e) {
+      autostartErr = e.message;
+    }
+  }
+
   // The draft is taken once, when the dialog opens (or when the settings first arrive). Every
   // state update from the server (a slide change, the OBS folder, Apply) brings a new settings
   // object: that must not reset the tab or throw away unsaved edits.
@@ -482,6 +508,15 @@
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.open_on_start} />
               </label>
+              {#if autostart?.supported}
+                <label class="ow-row ow-row-click">
+                  <span class="ow-row-text">
+                    <span class="ow-row-title">{t('settings_autostart')}</span>
+                    <span class="ow-row-hint">{autostartErr || t('settings_autostart_hint')}</span>
+                  </span>
+                  <input class="ow-switch" type="checkbox" checked={autostart.enabled} onchange={(e) => setAutostart(e.currentTarget.checked)} />
+                </label>
+              {/if}
               <div class="ow-row ow-stack">
                 <div class="screen-actions">
                   <button class="ow-btn" type="button" onclick={detectScreens}>{t('settings_screens_detect')}</button>

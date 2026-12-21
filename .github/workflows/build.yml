@@ -1,0 +1,99 @@
+# Tests, then the Windows program and installer, built on Linux exactly as on a Mac
+# (scripts/build-installer.sh: mingw-w64 + NSIS). A tag vX.Y.Z (matching Cargo.toml) also
+# publishes a GitHub Release with the installer and the zip under fixed names, so the download
+# page can link to releases/latest/download/OpenWorship-Setup.exe.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: mingw-w64 and NSIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 nsis zip unzip
+
+      - name: Web tests and build
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Rust tests
+        run: cargo test --release
+
+      - name: Version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag=${GITHUB_REF#refs/tags/v}
+            if [[ "$tag" != "$v" ]]; then
+              echo "::error::Tag v$tag but Cargo.toml says $v"
+              exit 1
+            fi
+          else
+            v="$v-dev.$GITHUB_RUN_NUMBER"
+          fi
+          echo "OPENWORSHIP_VERSION=$v" >> "$GITHUB_ENV"
+
+      # mpv and PDFium downloads, checked against scripts/deps.env on every run anyway.
+      - uses: actions/cache@v4
+        with:
+          path: vendor-cache
+          key: vendor-${{ hashFiles('scripts/deps.env') }}
+
+      - name: Windows package and installer
+        run: |
+          scripts/build-installer.sh
+          cp dist/openworship-windows-x86_64.zip dist/OpenWorship-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenWorship-${{ env.OPENWORSHIP_VERSION }}
+          path: |
+            dist/OpenWorship-Setup.exe
+            dist/OpenWorship-windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/OpenWorship-Setup.exe out/OpenWorship-windows-x64.zip \
+            --repo "$GITHUB_REPOSITORY" --title "OpenWorship ${GITHUB_REF_NAME#v}" --generate-notes

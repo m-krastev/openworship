@@ -157,6 +157,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         // Network access: login, pairing, devices (src/auth_api.rs)
         .merge(crate::auth_api::routes())
         .merge(crate::server_port::routes())
+        .merge(crate::autostart::routes())
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
         // (src/overlays_api.rs)
         .merge(crate::overlays_api::routes())
