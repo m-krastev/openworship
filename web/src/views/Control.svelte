@@ -9,7 +9,7 @@
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import ShortcutsDialog from '../components/ShortcutsDialog.svelte';
-  import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, worksWhileTyping } from '../lib/shortcuts.js';
+  import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, parseCombo, worksWhileTyping } from '../lib/shortcuts.js';
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import SongImportWizard from '../components/SongImportWizard.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
@@ -66,6 +66,15 @@
   const SONG_LIST_LIMIT = 10000;
   const SONG_SEARCH_MODES = ['all', 'title', 'lyrics', 'author', 'songbook', 'topic', 'ccli', 'copyright', 'theme'];
   let songSearchMode = $state('all');
+  // A selection that no longer exists (a song deleted or filtered out of the list, a service item
+  // removed from another console or the phone) is dropped, so the toolbar buttons that act on it
+  // are disabled instead of failing.
+  $effect(() => {
+    if (selectedSongId != null && !songs.some((s) => s.id === selectedSongId)) selectedSongId = null;
+  });
+  $effect(() => {
+    if (selectedServiceIdx != null && selectedServiceIdx >= service.length) selectedServiceIdx = null;
+  });
   $effect(() => {
     // Keep the keyboard-selected song visible in the list.
     selectedSongId;
@@ -78,6 +87,7 @@
   let selectedThemeName = $state(null);
   let themeMulti = $state([]); // Ctrl/Shift-click selection in the Themes panel (for Export Theme)
   let themeTransfer = $state(null); // .otz import / export (ThemeTransfer)
+  let themeAsking = $state(false); // ThemeTransfer's "theme already exists" question is up
   let expandedService = $state({}); // item id -> true when its slides are shown (OpenLP expand/collapse)
   let itemThemeModal = $state(null); // { idx, title, theme }
   let screenPicker = $state(null); // { screens: [...], chosen, note }
@@ -507,6 +517,11 @@
     if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) e.preventDefault();
   }
 
+  // Keys that move and pick in a list. In the library (Songs, Bibles, Custom, Media, Images,
+  // Presentations, Planning Center) they belong to that list and never change Live; clicker keys
+  // (PgUp/PgDn, ".", F5) and the verse/blank letters still work from there.
+  const LIST_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Space']);
+
   /** Run the action bound to this key, if it may run here. True when the key belongs to one. */
   function runShortcut(e) {
     const hit = actionForEvent(keymap, e);
@@ -514,34 +529,45 @@
     const { action, combo } = hit;
     // Typing in a field never triggers a shortcut, except Ctrl/Alt/F-key ones meant to (Ctrl+S…).
     if (isTypingTarget(e.target) && !(action.fields && worksWhileTyping(combo))) return false;
-    if (!action.modals && anyModalOpen()) return false;
+    if (LIST_KEYS.has(parseCombo(combo).key) && e.target?.closest?.('.library-panel')) return false;
+    // Nothing runs behind a dialog. A dialog opener (Ctrl+K, F7, Ctrl+,) may still run while its
+    // own dialog is the only one open, to close or refresh it.
+    const open = openDialogs();
+    if (open.length && !(action.modals && open.length === 1 && open[0] === action.id)) return false;
     const run = shortcutHandlers[action.id];
     if (!run) return false;
     if (run(e) !== false) e.preventDefault();
     return true;
   }
 
+  /** The dialogs that are open, by name (a dialog opened by a shortcut has the action's id). */
+  function openDialogs() {
+    const dialogs = {
+      quick_search: omniOpen,
+      quick_edit: !!editModal,
+      note: !!noteModal,
+      qr: qrOpen,
+      pco: pcoOpen,
+      stage: stageModalOpen,
+      configure: settingsOpen,
+      shortcuts: shortcutsOpen,
+      alerts: alertsOpen,
+      screens: !!screenPicker,
+      item_theme: !!itemThemeModal,
+      about: aboutOpen,
+      print_service: printOpen,
+      song_editor: songEditorOpen,
+      theme_editor: themeEditorOpen,
+      song_maintenance: songMaintOpen,
+      duplicates: duplicatesOpen,
+      song_import: songImportOpen,
+      theme_import: themeAsking
+    };
+    return Object.keys(dialogs).filter((k) => dialogs[k]);
+  }
+
   function anyModalOpen() {
-    return (
-      omniOpen ||
-      !!editModal ||
-      !!noteModal ||
-      qrOpen ||
-      pcoOpen ||
-      stageModalOpen ||
-      settingsOpen ||
-      shortcutsOpen ||
-      alertsOpen ||
-      !!screenPicker ||
-      !!itemThemeModal ||
-      aboutOpen ||
-      printOpen ||
-      songEditorOpen ||
-      themeEditorOpen ||
-      songMaintOpen ||
-      duplicatesOpen ||
-      songImportOpen
-    );
+    return openDialogs().length > 0;
   }
 
   /** Next/previous service item goes live (OpenLP's next/previous service item). */
@@ -2537,7 +2563,7 @@
 <SongMaintenanceDialog open={songMaintOpen} {lang} onClose={() => (songMaintOpen = false)} onChanged={refreshSongs} />
 <DuplicateSongsDialog open={duplicatesOpen} {lang} onClose={() => (duplicatesOpen = false)} onChanged={refreshSongs} />
 <!-- OpenLP theme files (.otz): import / export, with its questions and result toasts -->
-<ThemeTransfer bind:this={themeTransfer} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
+<ThemeTransfer bind:this={themeTransfer} bind:asking={themeAsking} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
 <!-- File > Import > Songs (OpenLP's Song Import Wizard) -->
 <SongImportWizard
   open={songImportOpen}

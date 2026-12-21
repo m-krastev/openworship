@@ -243,7 +243,7 @@ export function buildServiceSheet(service, o, ctx) {
   const customTags = ctx.customTags || [];
   const lengths = ctx.lengths || {};
   const title = (o.title || '').trim() || t('print_default_title');
-  const kindLabel = { song: t('print_kind_song'), bible: t('print_kind_bible'), custom: t('print_kind_custom'), media: t('print_kind_media'), image: t('print_kind_image') };
+  const kindLabel = { song: t('print_kind_song'), bible: t('print_kind_bible'), custom: t('print_kind_custom'), media: t('print_kind_media'), image: t('print_kind_image'), presentation: t('print_kind_presentation') };
 
   const h = [];
   const x = [];
@@ -324,6 +324,15 @@ export function buildServiceSheet(service, o, ctx) {
         x.push(`   - ${name}`);
       }
       h.push('</ol>');
+    } else if (o.slide_text && item.kind === 'presentation') {
+      // OpenLP prints only a presentation's title (its file name); the page count tells the band
+      // how long it is. The file is named too when the title differs from it.
+      const pages = (item.slides || []).length;
+      const file = (item.media_path || '').split(/[\\/]/).pop() || '';
+      const parts = [pages === 1 ? t('print_page_one') : t('print_pages').replace('{n}', String(pages))];
+      if (file && file !== item.title) parts.push(file);
+      h.push(`<div class="itemMeta">${escapeHtml(parts.join(' · '))}</div>`);
+      x.push(`   ${parts.join(' · ')}`);
     }
 
     if (o.copyright) {

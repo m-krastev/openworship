@@ -11,6 +11,7 @@
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import { buildServiceSheet } from '../lib/printService.js';
+  import { comboFromEvent } from '../lib/shortcuts.js';
 
   /** OpenLP's Print Service dialog: options, live preview, Print (also "Save as PDF"), copy. */
   let { service = [], settings = null, lang = 'en', onClose = () => {} } = $props();
@@ -207,7 +208,8 @@
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+    } else if (comboFromEvent(e) === 'Ctrl+P') {
+      // By the console's key rule, so it also works on a Bulgarian (Cyrillic) layout.
       e.preventDefault();
       printSheet();
     }

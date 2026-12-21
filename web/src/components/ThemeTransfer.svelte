@@ -8,7 +8,9 @@
   // Export: each selected theme downloads as <name>.otz, the zip OpenLP itself writes.
   import { tr } from '../lib/i18n.js';
 
-  let { lang = 'en', isLocal = false, onImported = () => {} } = $props();
+  // asking: true while the "theme already exists" question is up, so the console treats it as an
+  // open dialog (no live shortcuts behind it; its F5 and Ctrl+P guards still apply).
+  let { lang = 'en', isLocal = false, onImported = () => {}, asking = $bindable(false) } = $props();
   const t = (k) => tr(lang, k);
 
   let busy = $state(false);
@@ -182,21 +184,23 @@
     else toast('ok', ok);
   }
 
-  // While the question is up, keys belong to it: the console's live shortcuts (Space = next
-  // slide, Enter = go live, ...) must not fire behind it. Typing, Enter and Space on its own
-  // controls still work (those are default actions); Escape skips the theme.
+  // While the question is up the console sees it as an open dialog (asking), so its live
+  // shortcuts (Space = next slide, Enter = go live, ...) don't fire behind it, and its guards
+  // (F5 from a clicker never reloads, Ctrl+P never prints the page) keep working. Escape skips.
   let nameInput = $state(null);
+  $effect(() => {
+    asking = !!conflict;
+  });
   $effect(() => {
     if (!conflict) return;
     const onKey = (e) => {
-      e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
         answer('skip');
       }
     };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
   $effect(() => {
     if (nameInput) {
