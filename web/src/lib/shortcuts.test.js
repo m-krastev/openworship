@@ -139,3 +139,49 @@ test('the default table has no clashes and at most two keys per action', () => {
     }
   }
 });
+
+// Real key events (key = what the layout types, code = the key's position) for the two Bulgarian
+// layouts, from xkeyboard-config symbols/bg ("bds" and "phonetic").
+test('Bulgarian BDS layout: punctuation is the character typed, the Period key stays Blank', () => {
+  const ctrl = { ctrlKey: true };
+  const cases = [
+    [ev('.', 'Equal'), 'blank'], // "." is on the Equal key in BDS
+    [ev('л', 'Period'), 'blank'], // the clicker's blank key types л in BDS
+    [ev('б', 'Slash'), null], // "/" position: nothing bound
+    [ev('Б', 'Slash', { shiftKey: true }), null],
+    [ev(',', 'KeyQ'), null], // "," alone does nothing
+    [ev(',', 'KeyQ', ctrl), 'configure'], // Ctrl + the BDS comma key = Ctrl+,
+    [ev('р', 'Comma', ctrl), 'configure'], // and the key with the "," legend too
+    [ev('ы', 'KeyQ', { shiftKey: true }), null],
+    [ev('ъ', 'KeyC'), 'tag_c'], // letters by position
+    [ev('з', 'KeyP', ctrl), 'print_service'],
+    [ev('ю', 'KeyZ', ctrl), 'undo_live'],
+    [ev('я', 'KeyS', ctrl), 'save_service'],
+    [ev('(', 'Backquote'), null]
+  ];
+  for (const [e, want] of cases) assert.equal(actionOf(e), want, `${e.code} "${e.key}"${e.ctrlKey ? ' +Ctrl' : ''}`);
+  assert.equal(comboFromEvent(ev(',', 'KeyQ', ctrl)), 'Ctrl+,');
+  assert.equal(comboFromEvent(ev('б', 'Slash')), '/');
+});
+
+test('Bulgarian Phonetic layout: US punctuation, Cyrillic letters by position', () => {
+  const ctrl = { ctrlKey: true };
+  const cases = [
+    [ev('.', 'Period'), 'blank'],
+    [ev('/', 'Slash'), null],
+    [ev(',', 'Comma', ctrl), 'configure'],
+    [ev('я', 'KeyQ', ctrl), null], // Ctrl+Q: nothing bound
+    [ev('ш', 'BracketLeft'), null],
+    [ev('ц', 'KeyC'), 'tag_c'],
+    [ev('б', 'KeyB'), 'tag_b'],
+    [ev('ь', 'KeyX'), 'blank'],
+    [ev('п', 'KeyP', ctrl), 'print_service'],
+    [ev('к', 'KeyK', ctrl), 'quick_search']
+  ];
+  for (const [e, want] of cases) assert.equal(actionOf(e), want, `${e.code} "${e.key}"${e.ctrlKey ? ' +Ctrl' : ''}`);
+});
+
+test('only dialog openers may run while their own dialog is open; Live undo never behind a dialog', () => {
+  const withModals = SHORTCUT_ACTIONS.filter((a) => a.modals).map((a) => a.id).sort();
+  assert.deepEqual(withModals, ['alerts', 'configure', 'quick_search']);
+});

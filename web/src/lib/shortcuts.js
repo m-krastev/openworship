@@ -9,6 +9,12 @@
 // Letters and digits are recognised by the key's position (event.code) whenever the layout
 // doesn't give a Latin letter or digit, so with a Bulgarian (Cyrillic) layout the key labelled
 // "C"/"С" still jumps to the chorus. On a Latin layout the letter printed on the key counts.
+//
+// Punctuation counts as the character the key types, as in OpenLP. On the Bulgarian BDS layout
+// "." is on the Equal key and "," on the Q key, so those are Blank and Ctrl+, there. A key that
+// types a letter where a US keyboard has punctuation also counts as that punctuation: BDS types
+// "л" on the Period key, and presentation clickers send exactly that key for "blank screen", so
+// it must stay Blank whatever the layout ("б" on the Slash key is "/", which nothing uses).
 
 /** Categories in the order the dialog shows them (labels are i18n keys). */
 export const SHORTCUT_CATEGORIES = [
@@ -22,7 +28,8 @@ export const SHORTCUT_CATEGORIES = [
 ];
 
 // fields: may also fire while typing in a text field (only ever with Ctrl/Alt held or on an F-key).
-// modals: may also fire while a dialog is open.
+// modals: opens a dialog of its own, and may also fire while that dialog (and no other) is open,
+//   so Ctrl+K closes Quick Search again. Nothing ever fires behind another dialog.
 // These defaults are exactly the keys the console had before shortcuts became configurable.
 export const SHORTCUT_ACTIONS = [
   { id: 'open_service', cat: 'file', label: 'open_service', keys: ['Ctrl+O', ''], fields: true },
@@ -43,7 +50,7 @@ export const SHORTCUT_ACTIONS = [
   { id: 'blank', cat: 'live', label: 'sc_blank', keys: ['.', 'X'] },
   { id: 'theme', cat: 'live', label: 'sc_theme', keys: ['L', ''] },
   { id: 'desktop', cat: 'live', label: 'sc_desktop', keys: ['D', ''] },
-  { id: 'undo_live', cat: 'live', label: 'live_undo', keys: ['Ctrl+Z', ''], modals: true },
+  { id: 'undo_live', cat: 'live', label: 'live_undo', keys: ['Ctrl+Z', ''] },
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
     id: `tag_v${n}`,
     cat: 'tags',

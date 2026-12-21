@@ -4,7 +4,7 @@
   // Preview, Go Live or Add to Service; pictures selected together become one item with one
   // slide per picture, and a folder brings the pictures in it. Rows can be dragged to Preview,
   // Live or the service, or onto a folder to move them there.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from '../lib/api.js';
   import Icon from './Icon.svelte';
   import * as icons from '../lib/icons.js';
@@ -261,7 +261,12 @@
   }
 
   function onKey(e) {
-    if (e.target !== listEl) return;
+    // The list or one of its rows (a clicked row keeps the focus).
+    if (e.target !== listEl && !e.target.closest?.('.lib-row')) return;
+    // These keys drive the projector at console level (next/previous slide, Enter = go live,
+    // Space = next slide): here they belong to this list only.
+    if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'Delete'].includes(e.key)) e.stopPropagation();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const keys = rows.map((r) => r.key);
     const cur = keys.indexOf(selected[selected.length - 1]);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -270,7 +275,13 @@
       if (next) {
         selected = [next];
         anchor = next;
-        queueMicrotask(() => listEl?.querySelector('.lib-row.selected')?.scrollIntoView({ block: 'nearest' }));
+        const onRow = e.target !== listEl;
+        tick().then(() => {
+          const row = listEl?.querySelector('.lib-row.selected');
+          // The focus moves with the selection, so Space/Enter act on the row now selected.
+          if (onRow) row?.focus();
+          row?.scrollIntoView({ block: 'nearest' });
+        });
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
