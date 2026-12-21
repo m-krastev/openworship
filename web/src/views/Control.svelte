@@ -1534,7 +1534,7 @@
         pcoSelectedType = pcoTypes[0].id;
         await loadPcoPlans(pcoSelectedType);
       }
-      pcoMsg = t('pco_connected_types').replace('{n}', String(pcoTypes.length));
+      pcoMsg = t('pco_connected_types').replace('{n}', String(pcoTypes.length)) + pcoOpenlpNote(res.status);
     } catch (e) {
       pcoMsg = t('error_msg').replace('{msg}', e.message);
     } finally {
@@ -1548,7 +1548,12 @@
     pcoTypes = [];
     pcoPlans = [];
     pcoSelectedType = '';
-    pcoMsg = t('pco_disconnected');
+    pcoMsg = t('pco_disconnected') + pcoOpenlpNote(pcoStatus);
+  }
+
+  // OpenLP's settings couldn't be changed (OpenWorship's own copy was).
+  function pcoOpenlpNote(st) {
+    return st?.openlp_error ? ' ' + t('pco_openlp_write_failed').replace('{msg}', st.openlp_error) : '';
   }
 
   async function loadPcoTypes() {
@@ -3350,6 +3355,9 @@
           </a>
           {t('pco_enter_creds')}
         </p>
+        {#if pcoStatus?.shared_with_openlp}
+          <p class="hint">{t('pco_shared_openlp')}</p>
+        {/if}
         <input class="input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
         <input class="input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
         <div class="row-gap end">
