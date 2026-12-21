@@ -13,9 +13,11 @@
 
 use anyhow::{Context, Result, anyhow};
 use serde::Serialize;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Mutex;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::model::{ServiceItem, ServiceItemKind};
 
@@ -172,22 +174,30 @@ fn file_url(p: &Path) -> String {
     if enc.starts_with('/') { format!("file://{enc}") } else { format!("file:///{enc}") }
 }
 
+/// How long one office conversion may take before it is stopped.
+const CONVERT_LIMIT: Duration = Duration::from_secs(300);
+
 fn convert_libreoffice(doc: &Path, out: &Path) -> Result<()> {
     let soffice = find_soffice().ok_or_else(|| anyhow!("LibreOffice is not installed"))?;
+    let doc = std::path::absolute(doc)?;
+    let out = std::path::absolute(out)?;
     let out_dir = out.parent().context("output folder")?;
-    // A profile of our own: a LibreOffice the user has open would otherwise swallow the job.
-    let profile = cache_root().join("libreoffice-profile");
+    // A fresh profile for every run: a LibreOffice the user has open would otherwise swallow
+    // the job, and a stuck or crashed earlier run can't hold its lock or leave it broken.
+    let profile = std::env::temp_dir().join(format!("openworship-soffice-{}", uuid::Uuid::new_v4()));
     let mut cmd = Command::new(&soffice);
     cmd.arg(format!("-env:UserInstallation={}", file_url(&profile)))
         .args(["--headless", "--invisible", "--norestore", "--nolockcheck", "--convert-to", "pdf", "--outdir"])
         .arg(out_dir)
-        .arg(doc);
+        .arg(&doc);
     hide_window(&mut cmd);
-    let output = run_with_timeout(cmd, std::time::Duration::from_secs(300))?;
+    let result = run_with_timeout(cmd, CONVERT_LIMIT, |_| {});
+    let _ = std::fs::remove_dir_all(&profile);
+    let output = result?;
     let produced = out_dir.join(format!("{}.pdf", doc.file_stem().unwrap_or_default().to_string_lossy()));
     if produced.is_file() {
         if produced != out {
-            std::fs::rename(&produced, out)?;
+            std::fs::rename(&produced, &out)?;
         }
         return Ok(());
     }
@@ -208,32 +218,60 @@ fn powerpoint_installed() -> bool {
     false
 }
 
+/// Drives PowerPoint through COM. The paths come in through environment variables, never as
+/// part of the script: a file name may hold any of the quote characters PowerShell knows
+/// (' and the curly ones). Opens the file read-only without a window, saves it as PDF
+/// (ppSaveAsPDF = 32), and quits PowerPoint only if it wasn't already showing the operator's
+/// own presentations. When PowerPoint wasn't running, the script first prints the id of the
+/// PowerPoint it started, so one that hangs (on a password or repair prompt nobody can see)
+/// can be stopped; a PowerPoint the operator had open is never stopped.
+#[cfg_attr(not(windows), allow(dead_code))]
+const POWERPOINT_SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
+$running = @(Get-Process POWERPNT -ErrorAction SilentlyContinue).Count -gt 0
+$pp = New-Object -ComObject PowerPoint.Application
+if (-not $running) {
+  $proc = @(Get-Process POWERPNT -ErrorAction SilentlyContinue) | Select-Object -First 1
+  if ($proc) { [Console]::Out.WriteLine('OWPID=' + $proc.Id); [Console]::Out.Flush() }
+}
+$had = $pp.Presentations.Count
+try {
+  $p = $pp.Presentations.Open($env:OW_DOC, -1, 0, 0)
+  $p.SaveAs($env:OW_OUT, 32)
+  $p.Close()
+} finally {
+  if ($had -eq 0 -and $pp.Presentations.Count -eq 0) { $pp.Quit() }
+}"#;
+
+/// The PowerPoint process id the script printed (only when it started PowerPoint itself).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn started_powerpoint_pid(stdout: &[u8]) -> Option<u32> {
+    String::from_utf8_lossy(stdout).lines().find_map(|l| l.trim().strip_prefix("OWPID=")?.trim().parse().ok())
+}
+
 #[cfg(windows)]
 fn convert_powerpoint(doc: &Path, out: &Path) -> Result<()> {
     if !powerpoint_installed() {
         return Err(anyhow!("PowerPoint is not installed"));
     }
-    let q = |p: &Path| p.to_string_lossy().replace('\'', "''");
-    // Open read-only without a window, save as PDF (ppSaveAsPDF = 32), and quit PowerPoint only
-    // if it wasn't already showing the operator's own presentations.
-    let script = format!(
-        "$ErrorActionPreference = 'Stop'\n\
-         $pp = New-Object -ComObject PowerPoint.Application\n\
-         $had = $pp.Presentations.Count\n\
-         try {{\n\
-           $p = $pp.Presentations.Open('{}', -1, 0, 0)\n\
-           $p.SaveAs('{}', 32)\n\
-           $p.Close()\n\
-         }} finally {{\n\
-           if ($had -eq 0 -and $pp.Presentations.Count -eq 0) {{ $pp.Quit() }}\n\
-         }}",
-        q(doc),
-        q(out)
-    );
+    // PowerPoint resolves relative paths against its own folder, not ours.
+    let doc = std::path::absolute(doc)?;
+    let out = std::path::absolute(out)?;
     let mut cmd = Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+    // -STA: Office COM automation wants a single-threaded apartment (said explicitly rather
+    // than relying on PowerShell's default).
+    cmd.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", POWERPOINT_SCRIPT])
+        .env("OW_DOC", &doc)
+        .env("OW_OUT", &out);
     hide_window(&mut cmd);
-    let output = run_with_timeout(cmd, std::time::Duration::from_secs(300))?;
+    let output = run_with_timeout(cmd, CONVERT_LIMIT, |stdout| {
+        if let Some(pid) = started_powerpoint_pid(stdout) {
+            tracing::warn!("PowerPoint (process {pid}) did not finish the conversion in time: stopping it");
+            let mut kill = Command::new("taskkill");
+            kill.args(["/PID", &pid.to_string(), "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
+            hide_window(&mut kill);
+            let _ = kill.status();
+        }
+    })?;
     if out.is_file() {
         Ok(())
     } else {
@@ -254,21 +292,96 @@ fn hide_window(_cmd: &mut Command) {
     }
 }
 
-fn run_with_timeout(mut cmd: Command, limit: std::time::Duration) -> Result<std::process::Output> {
-    use std::process::Stdio;
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+struct RunOutput {
+    #[allow(dead_code)] // what the program printed; the PowerPoint path reads it while it runs
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// Most output kept from a converter (the rest is read and dropped).
+const KEEP_OUTPUT: usize = 64 * 1024;
+
+/// Run `cmd` with both output pipes read while it runs (a program blocks once a pipe it writes
+/// to is full, so an unread pipe would hang it until the time limit). After `limit` the program
+/// and every program it started are stopped (`taskkill /T` on Windows, its process group
+/// elsewhere: soffice hands the work to soffice.bin), and `on_timeout` gets what it had printed
+/// to stdout, to stop anything it started outside its own process tree (PowerPoint via COM).
+fn run_with_timeout(mut cmd: Command, limit: Duration, on_timeout: impl FnOnce(&[u8])) -> Result<RunOutput> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn()?;
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let collect = |pipe: Option<Box<dyn Read + Send>>| {
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let done = done_tx.clone();
+        match pipe {
+            Some(mut pipe) => {
+                let buf = Arc::clone(&buf);
+                std::thread::spawn(move || {
+                    let mut chunk = [0u8; 8192];
+                    while let Ok(n) = pipe.read(&mut chunk) {
+                        if n == 0 {
+                            break;
+                        }
+                        let mut b = buf.lock().unwrap_or_else(|e| e.into_inner());
+                        let room = KEEP_OUTPUT.saturating_sub(b.len());
+                        b.extend_from_slice(&chunk[..n.min(room)]);
+                    }
+                    let _ = done.send(());
+                });
+            }
+            None => {
+                let _ = done.send(());
+            }
+        }
+        buf
+    };
+    let stdout = collect(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let stderr = collect(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let take = |b: &Arc<Mutex<Vec<u8>>>| std::mem::take(&mut *b.lock().unwrap_or_else(|e| e.into_inner()));
     let start = std::time::Instant::now();
     loop {
         if child.try_wait()?.is_some() {
-            return Ok(child.wait_with_output()?);
+            // The pipes close when the program ends, unless something it left running still
+            // holds them: don't wait long for that.
+            for _ in 0..2 {
+                let _ = done_rx.recv_timeout(Duration::from_secs(2));
+            }
+            return Ok(RunOutput { stdout: take(&stdout), stderr: take(&stderr) });
         }
         if start.elapsed() > limit {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_tree(&mut child);
+            on_timeout(&take(&stdout));
             return Err(anyhow!("the conversion took too long and was stopped"));
         }
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Stop `child` and everything it started.
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        let mut kill = Command::new("taskkill");
+        kill.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
+        hide_window(&mut kill);
+        let _ = kill.status();
+    }
+    #[cfg(unix)]
+    {
+        // The child leads its own process group (process_group(0) above).
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", child.id())])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// OpenLP's own thumbnails for a presentation (`Data/presentations/thumbnails/<sha256>/`), used
@@ -289,4 +402,89 @@ mod tests {
         assert!(is_presentation(Path::new("x.PPTX")));
         assert!(!is_presentation(Path::new("x.key")));
     }
+
+    #[test]
+    fn powerpoint_script_takes_paths_from_the_environment() {
+        // No path is ever part of the PowerShell source: quotes in file names can't break it.
+        assert!(POWERPOINT_SCRIPT.contains("Open($env:OW_DOC, -1, 0, 0)"));
+        assert!(POWERPOINT_SCRIPT.contains("SaveAs($env:OW_OUT, 32)"));
+        assert_eq!(started_powerpoint_pid(b"OWPID=4242\r\n"), Some(4242));
+        assert_eq!(started_powerpoint_pid(b"something else\n"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn converter_output_is_drained() {
+        // 4 MB on each pipe: with unread pipes the program would block at ~64 KB until the limit.
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "head -c 4000000 /dev/zero; head -c 4000000 /dev/zero >&2; echo done >&2"]);
+        let t = std::time::Instant::now();
+        let out = run_with_timeout(cmd, Duration::from_secs(20), |_| panic!("timed out")).unwrap();
+        assert!(t.elapsed() < Duration::from_secs(10));
+        assert_eq!(out.stdout.len(), KEEP_OUTPUT);
+        assert_eq!(out.stderr.len(), KEEP_OUTPUT);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_stops_the_program_and_what_it_started() {
+        // Like soffice, the program hands the work to a child process and waits for it.
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 60 & echo $!; wait"]);
+        let mut printed = Vec::new();
+        let t = std::time::Instant::now();
+        let r = run_with_timeout(cmd, Duration::from_millis(500), |out| printed = out.to_vec());
+        assert!(r.is_err());
+        assert!(t.elapsed() < Duration::from_secs(5));
+        let pid = String::from_utf8_lossy(&printed).trim().to_string();
+        assert!(!pid.is_empty(), "on_timeout gets the output so far");
+        std::thread::sleep(Duration::from_millis(200));
+        let alive = Command::new("kill").args(["-0", &pid]).stderr(Stdio::null()).status().unwrap().success();
+        assert!(!alive, "the child's own child (pid {pid}) was stopped too");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn libreoffice_gets_absolute_paths_and_its_own_profile() {
+        // A stand-in soffice that records its arguments, prints a lot, and writes the PDF where
+        // LibreOffice would.
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("soffice");
+        let log = dir.path().join("args.txt");
+        let script = r#"#!/bin/sh
+printf '%s\n' "$@" > "$OW_TEST_LOG"
+head -c 200000 /dev/zero
+for a; do last=$a; done
+while [ $# -gt 0 ]; do [ "$1" = --outdir ] && od=$2; shift; done
+b=$(basename "$last")
+echo pdf > "$od/${b%.*}.pdf"
+"#;
+        std::fs::write(&fake, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let doc = dir.path().join("Pastor\u{2019}s 'talk'.odp");
+        std::fs::write(&doc, b"x").unwrap();
+        let out = dir.path().join("o").join("document.pdf");
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        // SAFETY: only this test reads these variables.
+        unsafe {
+            std::env::set_var("OPENWORSHIP_SOFFICE", &fake);
+            std::env::set_var("OW_TEST_LOG", &log);
+        }
+        let r = convert_libreoffice(&doc, &out);
+        unsafe { std::env::remove_var("OPENWORSHIP_SOFFICE") };
+        r.unwrap();
+        assert!(out.is_file());
+        let args = std::fs::read_to_string(&log).unwrap();
+        let profile = args.lines().find_map(|l| l.strip_prefix("-env:UserInstallation=")).unwrap().to_string();
+        assert!(profile.contains("openworship-soffice-"), "{profile}");
+        let last = args.lines().last().unwrap();
+        assert!(last.ends_with("Pastor\u{2019}s 'talk'.odp") && Path::new(last).is_absolute(), "{last}");
+        let leftover = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| profile.ends_with(&*e.file_name().to_string_lossy()));
+        assert!(!leftover, "the profile folder is removed afterwards");
+    }
 }
+

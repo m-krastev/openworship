@@ -36,16 +36,9 @@ pub struct ImportedService {
     pub added_songs: Vec<String>,
 }
 
-/// Write the service as an OpenLP 3 `.osz`. Returns the zip bytes and the titles of items that
-/// OpenLP can't receive from OpenWorship (media items).
-#[cfg(test)]
-pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>) -> Result<(Vec<u8>, Vec<String>)> {
-    let (buf, skipped) = export_to(db, items, service_theme, std::io::Cursor::new(Vec::new()))?;
-    Ok((buf.into_inner(), skipped))
-}
-
-/// [`export`] into any file-like writer: the HTTP route writes to a temporary file, so song
-/// audio and pictures are never all held in memory at once. Returns the writer.
+/// Write the service as an OpenLP 3 `.osz` into `out` (the HTTP route uses a temporary file,
+/// so song audio and pictures are never all held in memory at once). Returns the writer and the
+/// titles of items that OpenLP can't receive from OpenWorship (media items).
 pub fn export_to<W: Write + std::io::Seek>(
     db: &Database,
     items: &[ServiceItem],
