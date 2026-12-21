@@ -99,15 +99,40 @@ fn push_text(parent: &mut Element, text: &str, drop_blanks: bool) {
     }
 }
 
-/// Parse a whole XML document and return its root element.
+/// Deepest element nesting accepted. Code walking the tree (text_content, the Word/ODT readers,
+/// and dropping the tree) recurses once per level, so a crafted file nested a million levels
+/// deep would overflow the stack. Real song documents stay far below this.
+pub const MAX_DEPTH: usize = 256;
+/// Most elements accepted in one document, so a small file can't build a tree too big for the
+/// memory of a 4 GB machine (a long Word songbook has a few hundred thousand).
+pub const MAX_ELEMENTS: usize = 2_000_000;
+
+/// Parse a whole XML document and return its root element. Documents nested deeper than
+/// [`MAX_DEPTH`] or with more than [`MAX_ELEMENTS`] elements are refused with
+/// `err:too_large`.
 pub fn parse(xml: &str, drop_blanks: bool) -> Result<Element, String> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut stack: Vec<Element> = vec![Element { name: "#document".into(), ..Default::default() }];
+    let mut elements = 0usize;
+    let count = |elements: &mut usize| -> Result<(), String> {
+        *elements += 1;
+        if *elements > MAX_ELEMENTS {
+            return Err(super::err("too_large", format!("> {MAX_ELEMENTS} XML elements")));
+        }
+        Ok(())
+    };
     loop {
         match reader.read_event() {
-            Ok(Event::Start(e)) => stack.push(start_element(&e)),
+            Ok(Event::Start(e)) => {
+                count(&mut elements)?;
+                if stack.len() > MAX_DEPTH {
+                    return Err(super::err("too_large", format!("XML nested > {MAX_DEPTH} levels")));
+                }
+                stack.push(start_element(&e))
+            }
             Ok(Event::Empty(e)) => {
+                count(&mut elements)?;
                 let el = start_element(&e);
                 stack.last_mut().unwrap().children.push(Node::Element(el));
             }
@@ -175,5 +200,18 @@ mod tests {
     #[test]
     fn rejects_broken_xml() {
         assert!(parse("<song><lyrics></song>", true).is_err());
+    }
+
+    #[test]
+    fn refuses_documents_too_deep_or_too_big() {
+        // A million nested elements: parsing (and dropping the tree) must not overflow the
+        // stack; the file is refused with a clear error instead.
+        let deep = format!("{}{}", "<a>".repeat(1_000_000), "</a>".repeat(1_000_000));
+        let e = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || parse(&deep, true)).unwrap().join().unwrap();
+        assert!(e.unwrap_err().starts_with("err:too_large"));
+        let ok = format!("{}{}", "<a>".repeat(MAX_DEPTH), "</a>".repeat(MAX_DEPTH));
+        assert!(parse(&ok, true).is_ok());
+        let wide = format!("<r>{}</r>", "<b/>".repeat(MAX_ELEMENTS + 1));
+        assert!(parse(&wide, true).unwrap_err().starts_with("err:too_large"));
     }
 }

@@ -479,11 +479,12 @@ async fn service_import_osz(
     Query(p): Query<ImportOszParams>,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let layout = state.get_settings().bible_layout_style;
+    let settings = state.get_settings();
+    let (layout, add_songs) = (settings.bible_layout_style, settings.add_song_from_service);
     let metrics = state.bible_box_metrics();
     // Off the async workers: presentations in the file are drawn (or converted) while importing.
     let st = Arc::clone(&state);
-    let imported = tokio::task::spawn_blocking(move || crate::osz::import(&st.db, &body, layout, &metrics))
+    let imported = tokio::task::spawn_blocking(move || crate::osz::import(&st.db, &body, layout, &metrics, add_songs))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;

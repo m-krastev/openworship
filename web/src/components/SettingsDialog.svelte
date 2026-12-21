@@ -232,6 +232,10 @@
               <input type="checkbox" bind:checked={draft.stage_show_chords} />
               <span>{t('settings_stage_chords')} (<code>[G]</code>, <code>[Em]</code>) {t('settings_on_stage_monitor')} (<code>/stage</code>)</span>
             </label>
+            <label class="field-check">
+              <input type="checkbox" bind:checked={draft.add_song_from_service} />
+              <span>{t('settings_add_song_from_service')}</span>
+            </label>
 
           {:else if activeTab === 'bibles'}
             <h4>{t('settings_default_bible')}</h4>

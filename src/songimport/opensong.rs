@@ -26,7 +26,7 @@ fn type_index(tag: char) -> usize {
 }
 
 pub fn parse(text: &str) -> Result<Vec<ImportedSong>, String> {
-    let root = xmltree::parse(text, true).map_err(|e| err("xml_syntax", e))?;
+    let root = xmltree::parse(text, true).map_err(super::xml_error("xml_syntax"))?;
     if root.name != "song" {
         return Err(err("opensong_invalid", ""));
     }

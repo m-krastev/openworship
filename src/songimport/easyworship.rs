@@ -3,7 +3,6 @@
 //! (`.ewsx`, a zip holding `main.db`). The old EasyWorship 2007/2009 Paradox databases are not
 //! supported.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, types::Value};
@@ -76,7 +75,11 @@ fn add_words(b: &mut SongBuilder, authors: &str, words: Option<&str>, codepage: 
                     }
                 }
                 if !number_found {
-                    verse_type.push('1');
+                    // OpenLP appends "1" here, so every unnumbered "Verse"/"Chorus" becomes v1/c1
+                    // and the song shows them in the wrong places (all v1 verses together
+                    // wherever the order says v1). Number them instead: the next free number.
+                    let tag_char = verse_type.chars().next().unwrap_or('v');
+                    verse_type.push_str(&b.next_verse_number(tag_char).to_string());
                 }
                 break;
             }
@@ -189,31 +192,9 @@ pub fn read_folder(path: &Path, codepage: &str) -> Result<(Vec<ImportedSong>, Ve
     Ok((songs, errors))
 }
 
-/// Read a zip member even when its CRC is wrong (EasyWorship writes `.ewsx` files with a bad
-/// CRC for main.db; OpenLP skips the check too).
-fn read_member_ignoring_crc(bytes: &[u8], name: &str) -> Result<Vec<u8>, String> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| err("ew_invalid_service", e))?;
-    let mut f = zip.by_name(name).map_err(|e| err("ew_invalid_service", e))?;
-    let size = f.size() as usize;
-    let mut out = Vec::with_capacity(size);
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        match f.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => out.extend_from_slice(&buf[..n]),
-            Err(e) if out.len() >= size => {
-                tracing::debug!("ewsx: ignoring zip error after full read: {e}");
-                break;
-            }
-            Err(e) => return Err(err("ew_invalid_service", e)),
-        }
-    }
-    Ok(out)
-}
-
 /// An EasyWorship 6/7 service file: its songs (presentation_type 6).
 pub fn read_ewsx(bytes: &[u8], codepage: &str) -> Result<Vec<ImportedSong>, String> {
-    let db = read_member_ignoring_crc(bytes, "main.db")?;
+    let db = super::read_zip_part(bytes, "main.db", super::MAX_UNPACKED_DB, "ew_invalid_service", true)?;
     let tmp = std::env::temp_dir().join(format!("openworship-ewsx-{}-{}.db", std::process::id(), uuid::Uuid::new_v4()));
     std::fs::write(&tmp, &db).map_err(|e| err("ew_invalid_service", e))?;
     let result = (|| -> Result<Vec<ImportedSong>, String> {
@@ -310,6 +291,30 @@ mod tests {
     }
 
     #[test]
+    fn numbers_unnumbered_sections() {
+        // EasyWorship's plain "Verse" / "Chorus" lines. OpenLP makes every one v1/c1; here they
+        // get the next free number, a repeated identical chorus stays c1, and a slide without
+        // a tag line continues the section before it.
+        let mut b = SongBuilder::new();
+        b.title = "Песен".into();
+        let w = rtf(&[
+            "Verse", "Първи куплет", "", "Chorus", "Алилуя", "", "Verse", "Втори куплет", "", "Продължение", "", "Chorus",
+            "Алилуя", "", "Verse 5", "Пети", "", "Verse", "Шести",
+        ]);
+        add_words(&mut b, "", Some(&w), "cp1252");
+        let s = b.finish().unwrap();
+        let defs: Vec<String> = s.verses.iter().map(|v| format!("{}{}", v.verse_type, v.label)).collect();
+        assert_eq!(defs, ["v1", "c1", "v2", "v2", "v5", "v6"]);
+        assert_eq!(s.verse_order.as_deref(), Some("v1 c1 v2 c1 v5 v6"));
+        let xml = crate::xml::serialize_openlp_xml(&s.parsed_verses());
+        let shown: Vec<String> = crate::xml::build_song_slides(1, &xml, s.verse_order.as_deref().unwrap(), None)
+            .into_iter()
+            .map(|sl| sl.text)
+            .collect();
+        assert_eq!(shown, ["Първи куплет", "Алилуя", "Втори куплет", "Продължение", "Алилуя", "Пети", "Шести"]);
+    }
+
+    #[test]
     fn reads_ewsx_service() {
         let dir = tempfile::tempdir().unwrap();
         let dbp = dir.path().join("main.db");
@@ -340,5 +345,21 @@ mod tests {
         assert_eq!(songs[0].title, "Песен");
         assert_eq!(songs[0].verses[0].text, "Първи слайд\nред");
         assert_eq!(songs[0].verses[1].text, "Втори слайд");
+    }
+
+    #[test]
+    fn refuses_an_ewsx_whose_database_unpacks_too_big() {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            z.start_file("main.db", zip::write::SimpleFileOptions::default()).unwrap();
+            let chunk = vec![0u8; 1 << 20];
+            for _ in 0..(crate::songimport::MAX_UNPACKED_DB >> 20) + 1 {
+                std::io::Write::write_all(&mut z, &chunk).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let e = read_ewsx(&buf.into_inner(), "cp1252").unwrap_err();
+        assert!(e.starts_with("err:too_large"), "{e}");
     }
 }

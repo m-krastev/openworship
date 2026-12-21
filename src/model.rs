@@ -543,6 +543,10 @@ pub struct AppSettings {
     pub background_audio_paused: bool,
     #[serde(default = "default_true")]
     pub song_usage_tracking: bool,
+    /// OpenLP's "Add missing songs when opening service" (songs/add song from service, on by
+    /// default): a song in an opened .osz that isn't in the library is saved to it.
+    #[serde(default = "default_true")]
+    pub add_song_from_service: bool,
     #[serde(default)]
     pub stage_show_chords: bool,
     #[serde(default)]
@@ -640,6 +644,7 @@ impl Default for AppSettings {
             open_on_start: true,
             background_audio_paused: false,
             song_usage_tracking: true,
+            add_song_from_service: true,
             stage_show_chords: false,
             custom_format_tags: Vec::new(),
             show_library: true,
@@ -778,6 +783,7 @@ mod tests {
         // A settings file from before shortcuts were configurable has no "shortcuts" key.
         let old: AppSettings = serde_json::from_str(r#"{"language":"bg"}"#).unwrap();
         assert!(old.shortcuts.is_empty());
+        assert!(old.add_song_from_service, "OpenLP's default: add missing songs when opening a service");
         let mut s = AppSettings::default();
         s.shortcuts.insert("blank".into(), vec!["B".into(), String::new()]);
         s.shortcuts.insert("next_slide".into(), vec!["Ctrl+Shift+ArrowDown".into(), "PageDown".into()]);

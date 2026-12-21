@@ -9,7 +9,7 @@ use crate::model::SongbookEntry;
 /// Parse an OpenLyrics file the way OpenLP's OpenLyrics importer does (it trims the whitespace
 /// that pretty-printed files have around `<lines>` and `<br/>`).
 pub fn parse_file(xml: &str) -> Result<ImportedSong, String> {
-    let mut root = xmltree::parse(xml, true).map_err(|e| err("xml_syntax", e))?;
+    let mut root = xmltree::parse(xml, true).map_err(super::xml_error("xml_syntax"))?;
     for_each_lines(&mut root);
     xml_to_song(&root)?.ok_or_else(|| super::NO_SONGS.to_string())
 }
@@ -20,7 +20,7 @@ pub fn parse_service_xml(xml: &str) -> Result<Option<ImportedSong>, String> {
     if xml.trim().is_empty() {
         return Ok(None);
     }
-    let root = xmltree::parse(xml, true).map_err(|e| err("xml_syntax", e))?;
+    let root = xmltree::parse(xml, true).map_err(super::xml_error("xml_syntax"))?;
     xml_to_song(&root)
 }
 

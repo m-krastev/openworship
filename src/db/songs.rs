@@ -1,5 +1,4 @@
 use anyhow::Result;
-use chrono::Local;
 use rusqlite::{Connection, OpenFlags, params};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -14,7 +13,7 @@ use std::collections::HashMap;
 mod compare;
 pub mod maintenance;
 mod import_write;
-pub use import_write::song_lyrics_and_search;
+pub use import_write::{song_lyrics_and_search, song_search_title};
 
 pub struct SongStore {
     db_path: PathBuf,
@@ -491,7 +490,7 @@ impl SongStore {
             let new_xml = update_verse_in_xml(&current_xml, openlp_key, new_raw_text);
             let verses = parse_openlp_xml(&new_xml);
             let search_lyrics = openlp_search_lyrics(&verses);
-            let now = Local::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+            let now = openlp_now();
 
             disk.execute(
                 "UPDATE songs SET lyrics = ?1, search_lyrics = ?2, last_modified = ?3 WHERE id = ?4",
@@ -659,7 +658,7 @@ impl SongStore {
         let xml = serialize_openlp_xml(&parsed_verses);
         let search_title = openlp_search_title(&song.title, song.alternate_title.as_deref().unwrap_or(""));
         let search_lyrics = openlp_search_lyrics(&parsed_verses);
-        let now = Local::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+        let now = openlp_now();
 
         let mut previous_roles: HashMap<i64, Vec<String>> = HashMap::new();
         let song_id = {
@@ -742,7 +741,9 @@ impl SongStore {
                 ) {
                     Ok(aid) => aid,
                     Err(_) => {
-                        let (first, last) = name.rsplit_once(' ').unwrap_or(("", name));
+                        // Author(last_name=last word, first_name=the rest), except clean_song's
+                        // "Author Unknown", which OpenLP creates with empty names.
+                        let (first, last) = if name == AUTHOR_UNKNOWN { ("", "") } else { name.rsplit_once(' ').unwrap_or(("", name)) };
                         tx.execute(
                             "INSERT INTO authors (first_name, last_name, display_name) VALUES (?1, ?2, ?3)",
                             params![first, last, name],
@@ -896,7 +897,12 @@ impl SongStore {
         }))
     }
 
-    /// OpenLP's service-load match: same search_title and exactly the same set of author names.
+    /// OpenLP's service-load match (SongMediaItem.service_load / _authors_match): same
+    /// search_title and the same authors. `authors` is the service file's ", "-joined list.
+    /// The names are compared as sets of ", "-separated parts, so these still match (OpenLP
+    /// itself adds the song again every time for them): an author with two roles (OpenLP lists
+    /// the name twice, the song stores it once as words+music), a name that contains ", "
+    /// ("Wesley, Charles"), and a song without authors, which clean_song links to "Author Unknown".
     pub fn find_for_service(&self, search_title: &str, authors: &str) -> Result<Option<i64>> {
         if !self.db_path.exists() {
             return Ok(None);
@@ -904,28 +910,34 @@ impl SongStore {
         let disk = self.open_disk(true)?;
         let mut st = disk.prepare("SELECT id FROM songs WHERE search_title = ?1 ORDER BY id")?;
         let ids: Vec<i64> = st.query_map(params![search_title], |r| r.get(0))?.filter_map(|r| r.ok()).collect();
-        let wanted: Vec<&str> = if authors.is_empty() { vec![] } else { authors.split(", ").collect() };
+        let wanted = service_author_set([authors]);
+        let mut a = disk.prepare(
+            "SELECT a.display_name FROM authors_songs s JOIN authors a ON a.id = s.author_id WHERE s.song_id = ?1",
+        )?;
         for id in ids {
-            let mut a = disk.prepare(
-                "SELECT a.display_name FROM authors_songs s JOIN authors a ON a.id = s.author_id WHERE s.song_id = ?1",
-            )?;
-            let mut have: Vec<String> = a.query_map(params![id], |r| r.get(0))?.filter_map(|r| r.ok()).collect();
-            have.dedup();
-            let mut left: Vec<&str> = wanted.clone();
-            let mut ok = true;
-            for h in &have {
-                if let Some(pos) = left.iter().position(|w| *w == h) {
-                    left.remove(pos);
-                } else {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok && left.is_empty() {
+            let have: Vec<String> = a.query_map(params![id], |r| r.get(0))?.filter_map(|r| r.ok()).collect();
+            if service_author_set(have.iter().map(String::as_str)) == wanted {
                 return Ok(Some(id));
             }
         }
         Ok(None)
+    }
+
+    /// A library song with this search_title and exactly these search_lyrics: the song a service
+    /// file carries is already here (e.g. added from that service before), whatever its authors.
+    pub fn find_identical(&self, search_title: &str, search_lyrics: &str) -> Result<Option<i64>> {
+        if !self.db_path.exists() {
+            return Ok(None);
+        }
+        let disk = self.open_disk(true)?;
+        let id = disk
+            .query_row(
+                "SELECT id FROM songs WHERE search_title = ?1 AND search_lyrics = ?2 ORDER BY id LIMIT 1",
+                params![search_title, search_lyrics],
+                |r| r.get(0),
+            )
+            .ok();
+        Ok(id)
     }
 
     /// Library songs for Planning Center songs, given as (CCLI number, title): a song with the
@@ -997,10 +1009,13 @@ impl SongStore {
             let mut disk = self.open_disk(false)?;
             let tx = disk.transaction()?;
             tx.execute("DELETE FROM authors_songs WHERE song_id=?1", params![song_id])?;
-            tx.execute("DELETE FROM songs_songbooks WHERE song_id=?1", params![song_id])?;
-            tx.execute("DELETE FROM songs_topics WHERE song_id=?1", params![song_id])?;
-            if table_exists(&tx, "media_files") {
-                tx.execute("DELETE FROM media_files WHERE song_id=?1", params![song_id])?;
+            // Only the tables this database has: songs_songbooks exists from OpenLP's schema
+            // version 6 (OpenLP 2.4; older ones keep the songbook in songs.song_book_id), and
+            // before version 1 media files were linked through media_files_songs.
+            for table in ["songs_songbooks", "songs_topics", "media_files", "media_files_songs"] {
+                if table_has_column(&tx, table, "song_id") {
+                    tx.execute(&format!("DELETE FROM {table} WHERE song_id=?1"), params![song_id])?;
+                }
             }
             tx.execute("DELETE FROM songs WHERE id=?1", params![song_id])?;
             tx.commit()?;
@@ -1084,6 +1099,36 @@ fn normalize_author_type(t: &str) -> String {
     .to_string()
 }
 
+/// What OpenLP's Song model writes to create_date / last_modified: SQLAlchemy's `func.now()`,
+/// i.e. SQLite's CURRENT_TIMESTAMP, in UTC with whole seconds.
+fn openlp_now() -> String {
+    chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+/// OpenLP's `SongStrings().AuthorUnknown` (an English OpenLP writes this name).
+const AUTHOR_UNKNOWN: &str = "Author Unknown";
+
+/// Author names as one set of their ", "-separated parts, without "Author Unknown".
+fn service_author_set<'a>(names: impl IntoIterator<Item = &'a str>) -> std::collections::BTreeSet<String> {
+    names
+        .into_iter()
+        .flat_map(|n| n.split(", "))
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && *n != AUTHOR_UNKNOWN)
+        .map(String::from)
+        .collect()
+}
+
+fn table_has_column(conn: &Connection, table: &str, column: &str) -> bool {
+    conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+        params![table, column],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+    .unwrap_or(false)
+}
+
 fn table_exists(conn: &Connection, name: &str) -> bool {
     conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
@@ -1139,5 +1184,144 @@ mod audio_path_tests {
         assert_eq!(resolve_openlp_path("songs/audio/1/b.mp3", Some(d)), Some(PathBuf::from("/data/songs/audio/1/b.mp3")));
         let win = r#"{"parts": ["C:\\", "Users", "x.mp3"], "json_meta": {"class": "Path", "version": 1}}"#;
         assert!(resolve_openlp_path(win, Some(d)).unwrap().to_string_lossy().starts_with("C:"));
+    }
+}
+
+#[cfg(test)]
+mod store_tests {
+    use super::*;
+    use crate::songimport::{ImportedAuthor, ImportedSong, ImportedVerse};
+
+    /// OpenLP 3 (schema version 8) songs.sqlite.
+    const SCHEMA_V8: &str = "CREATE TABLE authors (id INTEGER NOT NULL, first_name VARCHAR(128), last_name VARCHAR(128), display_name VARCHAR(255) NOT NULL, PRIMARY KEY (id));
+CREATE TABLE song_books (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, publisher VARCHAR(128), PRIMARY KEY (id));
+CREATE TABLE songs (id INTEGER NOT NULL, title VARCHAR(255) NOT NULL, alternate_title VARCHAR(255), lyrics TEXT NOT NULL, verse_order VARCHAR(128), copyright VARCHAR(255), comments TEXT, ccli_number VARCHAR(64), theme_name VARCHAR(128), search_title VARCHAR(255) NOT NULL, search_lyrics TEXT NOT NULL, create_date DATETIME, last_modified DATETIME, \"temporary\" BOOLEAN, PRIMARY KEY (id));
+CREATE TABLE topics (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, PRIMARY KEY (id));
+CREATE TABLE media_files (id INTEGER NOT NULL, song_id INTEGER, file_path VARCHAR NOT NULL, type VARCHAR(64) NOT NULL, weight INTEGER, file_hash VARCHAR(128), PRIMARY KEY (id));
+CREATE TABLE authors_songs (author_id INTEGER NOT NULL, song_id INTEGER NOT NULL, author_type VARCHAR(255) DEFAULT \"\" NOT NULL, PRIMARY KEY (author_id, song_id, author_type));
+CREATE TABLE songs_songbooks (songbook_id INTEGER NOT NULL, song_id INTEGER NOT NULL, entry VARCHAR(255) NOT NULL, PRIMARY KEY (songbook_id, song_id, entry));
+CREATE TABLE songs_topics (song_id INTEGER NOT NULL, topic_id INTEGER NOT NULL, PRIMARY KEY (song_id, topic_id));
+CREATE TABLE metadata (key VARCHAR(64) NOT NULL, value TEXT, PRIMARY KEY (key));
+INSERT INTO metadata VALUES ('version', '8');";
+
+    /// An OpenLP 2.2-era songs.sqlite (schema version 3, before upgrade_6): no songs_songbooks,
+    /// songbook in songs.song_book_id/song_number, authors_songs without author_type, and
+    /// media_files with file_name.
+    const SCHEMA_V3: &str = "CREATE TABLE authors (id INTEGER NOT NULL, first_name VARCHAR(128), last_name VARCHAR(128), display_name VARCHAR(255) NOT NULL, PRIMARY KEY (id));
+CREATE TABLE song_books (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, publisher VARCHAR(128), PRIMARY KEY (id));
+CREATE TABLE songs (id INTEGER NOT NULL, song_book_id INTEGER, title VARCHAR(255) NOT NULL, alternate_title VARCHAR(255), lyrics TEXT NOT NULL, verse_order VARCHAR(128), copyright VARCHAR(255), comments TEXT, ccli_number VARCHAR(64), song_number VARCHAR(64), theme_name VARCHAR(128), search_title VARCHAR(255) NOT NULL, search_lyrics TEXT NOT NULL, create_date DATETIME, last_modified DATETIME, \"temporary\" BOOLEAN DEFAULT 0, PRIMARY KEY (id), FOREIGN KEY(song_book_id) REFERENCES song_books (id));
+CREATE TABLE topics (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, PRIMARY KEY (id));
+CREATE TABLE media_files (id INTEGER NOT NULL, file_name VARCHAR(255) NOT NULL, type VARCHAR(64) NOT NULL, song_id INTEGER, weight INTEGER DEFAULT 0, PRIMARY KEY (id));
+CREATE TABLE authors_songs (author_id INTEGER NOT NULL, song_id INTEGER NOT NULL, PRIMARY KEY (author_id, song_id));
+CREATE TABLE songs_topics (song_id INTEGER NOT NULL, topic_id INTEGER NOT NULL, PRIMARY KEY (song_id, topic_id));
+CREATE TABLE metadata (key VARCHAR(64) NOT NULL, value TEXT, PRIMARY KEY (key));
+INSERT INTO metadata VALUES ('version', '3');
+INSERT INTO authors VALUES (1, 'Гина', 'Чипилска', 'Гина Чипилска');
+INSERT INTO song_books VALUES (1, 'Песнарка', '');
+INSERT INTO topics VALUES (1, 'Хваление');
+INSERT INTO songs VALUES (1, 1, 'Стара песен', '', '<?xml version=''1.0'' encoding=''UTF-8''?>\n<song version=\"1.0\"><lyrics><verse type=\"v\" label=\"1\"><![CDATA[Ред]]></verse></lyrics></song>', '', '', '', '', '12', NULL, 'стара песен@', 'ред', '2015-03-01 10:00:00', '2015-03-01 10:00:00', 0);
+INSERT INTO songs VALUES (2, NULL, 'Друга песен', '', '<?xml version=''1.0'' encoding=''UTF-8''?>\n<song version=\"1.0\"><lyrics><verse type=\"v\" label=\"1\"><![CDATA[Друг ред]]></verse></lyrics></song>', '', '', '', '', NULL, NULL, 'друга песен@', 'друг ред', '2015-03-01 10:00:00', '2015-03-01 10:00:00', 0);
+INSERT INTO authors_songs VALUES (1, 1);
+INSERT INTO authors_songs VALUES (1, 2);
+INSERT INTO songs_topics VALUES (1, 1);
+INSERT INTO media_files VALUES (1, 'songs/audio/1/a.mp3', 'audio', 1, 0);";
+
+    fn store(schema: &str) -> (tempfile::TempDir, SongStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("songs").join("songs.sqlite");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        Connection::open(&p).unwrap().execute_batch(schema).unwrap();
+        let s = SongStore::open(&p).unwrap();
+        (dir, s)
+    }
+
+    fn song(title: &str, authors: &[(&str, &str)]) -> ImportedSong {
+        ImportedSong {
+            title: title.into(),
+            authors: authors.iter().map(|(n, t)| ImportedAuthor { name: (*n).into(), author_type: (*t).into() }).collect(),
+            verses: vec![ImportedVerse { verse_type: "v".into(), label: "1".into(), text: format!("{title} ред"), lang: None }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn service_songs_match_their_library_copy() {
+        let (_d, s) = store(SCHEMA_V8);
+        let ids: Vec<i64> = s
+            .import_songs(&[
+                song("Запетая", &[("Wesley, Charles", "")]),
+                // OpenLP's xml_to_song stores words + music of one author as one words+music link;
+                // OpenLP's own service file lists the name once per link.
+                song("Две роли", &[("Георги Димов", "words+music")]),
+                song("Два реда", &[("Иван Петров", "words"), ("Иван Петров", "music"), ("Анна Колева", "")]),
+                song("Без автор", &[]),
+            ])
+            .unwrap()
+            .into_iter()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(s.find_for_service("запетая@", "Wesley, Charles").unwrap(), Some(ids[0]));
+        assert_eq!(s.find_for_service("две роли@", "Георги Димов, Георги Димов").unwrap(), Some(ids[1]));
+        assert_eq!(s.find_for_service("две роли@", "Георги Димов").unwrap(), Some(ids[1]));
+        assert_eq!(s.find_for_service("два реда@", "Иван Петров, Иван Петров, Анна Колева").unwrap(), Some(ids[2]));
+        assert_eq!(s.find_for_service("два реда@", "Анна Колева, Иван Петров").unwrap(), Some(ids[2]));
+        // A song without authors is linked to "Author Unknown"; services list "" or that name.
+        assert_eq!(s.find_for_service("без автор@", "").unwrap(), Some(ids[3]));
+        assert_eq!(s.find_for_service("без автор@", "Author Unknown").unwrap(), Some(ids[3]));
+        // Different authors are a different song, as in OpenLP.
+        assert_eq!(s.find_for_service("два реда@", "Иван Петров").unwrap(), None);
+        assert_eq!(s.find_for_service("запетая@", "Charles Wesley").unwrap(), None);
+        // Same title and lyrics: the copy added from a service earlier.
+        let (_, sl) = song_lyrics_and_search(&song("Две роли", &[]));
+        assert_eq!(s.find_identical("две роли@", &sl).unwrap(), Some(ids[1]));
+        assert_eq!(s.find_identical("две роли@", "друго").unwrap(), None);
+    }
+
+    #[test]
+    fn saved_songs_get_openlp_timestamps_and_author_unknown() {
+        let (_d, s) = store(SCHEMA_V8);
+        let ed = EditableSong {
+            id: None,
+            title: "Песен от Planning Center".into(),
+            alternate_title: None,
+            authors: vec!["Author Unknown".into()],
+            verse_order: String::new(),
+            copyright: None,
+            ccli_number: None,
+            theme_name: None,
+            comments: None,
+            verses: vec![EditableVerse { verse_type: "v".into(), label: "1".into(), raw_text: "Ред".into(), lang: None }],
+            arrangements: vec![],
+            author_types: vec![],
+            songbooks: None,
+            topics: None,
+        };
+        let id = s.save_song(&ed).unwrap();
+        let c = Connection::open(&s.db_path).unwrap();
+        let (created, modified): (String, String) =
+            c.query_row("SELECT create_date, last_modified FROM songs WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let utc = chrono::NaiveDateTime::parse_from_str(&created, "%Y-%m-%d %H:%M:%S").expect("whole seconds");
+        assert!((chrono::Utc::now().naive_utc() - utc).num_seconds().abs() < 5, "UTC: {created}");
+        assert_eq!(created, modified);
+        let (first, last): (String, String) =
+            c.query_row("SELECT first_name, last_name FROM authors WHERE display_name='Author Unknown'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((first.as_str(), last.as_str()), ("", ""), "as clean_song creates it");
+        // An existing "Author Unknown" row is reused.
+        s.save_song(&EditableSong { title: "Втора".into(), ..ed }).unwrap();
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM authors WHERE display_name='Author Unknown'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn deletes_songs_from_an_openlp_2_2_database() {
+        let (_d, s) = store(SCHEMA_V3);
+        s.delete_song(1).unwrap();
+        let c = Connection::open(&s.db_path).unwrap();
+        let count = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM songs"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM authors_songs"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM songs_topics"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM media_files"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM songs WHERE id=2"), 1);
     }
 }

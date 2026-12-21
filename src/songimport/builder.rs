@@ -257,6 +257,18 @@ impl SongBuilder {
         }
     }
 
+    /// The next free number for verses of this type ('v', 'c', ...): one more than the highest
+    /// number used so far.
+    pub fn next_verse_number(&self, tag: char) -> u32 {
+        self.verses
+            .iter()
+            .filter(|(def, _, _)| def.starts_with(tag))
+            .filter_map(|(def, _, _)| def[tag.len_utf8()..].parse::<u32>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+
     /// OpenLP's `repeat_verse`.
     pub fn repeat_verse(&mut self, verse_def: Option<&str>) {
         if self.verse_order_list_generated.is_empty() {
