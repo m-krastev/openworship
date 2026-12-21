@@ -170,6 +170,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     println!("  Phone   : http://{}:{}/remote", ip, args.port);
     println!("  Display : http://{}:{}/display", ip, args.port);
     println!("  Stage   : http://{}:{}/stage", ip, args.port);
+    println!("  Chords  : http://{}:{}/chords", ip, args.port);
     println!("  OBS     : http://{}:{}/obs", ip, args.port);
     println!("  ----------------------------------------");
     println!();

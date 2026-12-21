@@ -1394,6 +1394,7 @@
             <button onclick={() => { openMenu = null; openScreenPicker(); }}>{t('show_display_on')}…</button>
             <a href="/display" target="_blank" onclick={() => (openMenu = null)}>{t('open_display')}</a>
             <a href="/stage" target="_blank" onclick={() => (openMenu = null)}>{t('open_stage')}</a>
+            <a href="/chords" target="_blank" onclick={() => (openMenu = null)}>{t('open_chords')}</a>
             <a href="/obs" target="_blank" onclick={() => (openMenu = null)}>{t('open_obs')}</a>
           </div>
         {/if}

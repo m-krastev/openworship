@@ -13,6 +13,7 @@
     const clean = (p || '/').replace(/\/+$/, '') || '/';
     if (clean === '/display') return 'display';
     if (clean === '/stage') return 'stage';
+    if (clean === '/chords') return 'chords';
     if (clean === '/obs') return 'obs';
     if (clean === '/remote') return 'remote';
     return 'control';
@@ -32,6 +33,8 @@
   <Display />
 {:else if route === 'stage'}
   <Stage />
+{:else if route === 'chords'}
+  <Stage chordsPage />
 {:else if route === 'obs'}
   <Obs />
 {:else if route === 'remote'}
