@@ -126,6 +126,15 @@ impl PcoLinkStore {
         self.ready(false).unwrap_or_else(|_| self.links.lock().unwrap())
     }
 
+    /// Read the file again (after a restore from a backup put another one in place).
+    pub fn reload(&self) {
+        let mut links = self.links.lock().unwrap();
+        *links = match load(&self.path) {
+            Loaded::Links(map) => Links { map, load_failed: None },
+            Loaded::Failed(_) => Links { map: BTreeMap::new(), load_failed: Some(Instant::now()) },
+        };
+    }
+
     pub fn get(&self, pco_song_id: &str) -> Option<StoredLink> {
         self.read().map.get(pco_song_id).cloned()
     }

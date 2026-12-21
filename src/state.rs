@@ -66,6 +66,8 @@ pub struct AppState {
     background_audio_for: Mutex<Option<String>>,
     /// Text files for OBS text sources, kept up to date from every state change.
     pub obs_text: crate::obs_text::ObsTextOutput,
+    /// Daily backups (src/backup). Its schedule is started by main, not here.
+    pub backup: Arc<crate::backup::BackupService>,
 }
 
 impl AppState {
@@ -129,6 +131,7 @@ impl AppState {
         };
 
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
+        let backup = crate::backup::BackupService::new(db.data_dir.clone(), inner.settings.backup.clone());
         let obs_text = crate::obs_text::ObsTextOutput::new();
         // The restored live slide, if the OBS text files are on.
         obs_text.update(&inner.layers, &inner.settings);
@@ -136,6 +139,7 @@ impl AppState {
             me: me.clone(),
             background_audio_for: Mutex::new(None),
             obs_text,
+            backup,
             db,
             mpv,
             pco,
@@ -780,6 +784,8 @@ impl AppState {
         // The OBS text folder is changed only by set_obs_text_folder (local console only).
         let mut settings = settings;
         settings.obs_text_folder = st.settings.obs_text_folder.clone();
+        // So are the backup settings (set_backup_settings, local console only).
+        settings.backup = st.settings.backup.clone();
         st.settings = settings;
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
@@ -790,6 +796,14 @@ impl AppState {
     pub fn set_obs_text_folder(&self, folder: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.obs_text_folder = folder.filter(|f| !f.trim().is_empty());
+        self.commit(&mut st)
+    }
+
+    /// The backup settings (folder, how many to keep, on/off). Only for the console on this
+    /// computer: the API route checks that.
+    pub fn set_backup_settings(&self, backup: crate::backup::BackupSettings) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.settings.backup = backup;
         self.commit(&mut st)
     }
 

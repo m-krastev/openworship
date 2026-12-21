@@ -131,6 +131,7 @@ impl ThemeStore {
     /// written, so transitions, border colour, footer/main background colours and anything a
     /// newer OpenLP adds are kept. The file is replaced atomically.
     pub fn save_theme(&self, theme: &OpenLpTheme) -> Result<OpenLpTheme> {
+        crate::backup::before_write();
         let safe_name = sanitize_theme_name(&theme.name)?;
         let dir = self.themes_dir.join(&safe_name);
         std::fs::create_dir_all(&dir)?;
@@ -214,6 +215,7 @@ impl ThemeStore {
     /// Rename a theme the way OpenLP does: move its folder, JSON and thumbnail and update the
     /// name inside the JSON. Callers update references (songs, settings) themselves.
     pub fn rename_theme(&self, old_name: &str, new_name: &str) -> Result<()> {
+        crate::backup::before_write();
         let old_safe = sanitize_theme_name(old_name)?;
         let new_safe = sanitize_theme_name(new_name)?;
         if old_safe == new_safe {

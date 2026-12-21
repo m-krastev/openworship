@@ -370,3 +370,58 @@ async fn phone_flows_with_real_data() {
     let snap: Value = serde_json::from_slice(&snap).unwrap();
     assert_eq!(snap["service"].as_array().unwrap().len(), before + 2);
 }
+
+/// Backups: only the computer running OpenWorship chooses the folder, changes how many are
+/// kept, backs up, lists or restores (a phone pointing backups elsewhere, or making old ones be
+/// pruned, or restoring over the library, must not be possible). Every console sees the status.
+#[tokio::test]
+async fn only_this_computer_manages_backups() {
+    let e = env();
+    let base = e.secret.parent().unwrap();
+    let (chosen, elsewhere) = (base.join("Backups"), base.join("elsewhere"));
+    for (method, uri, body) in [
+        ("POST", "/api/backup/folder", Some(json!({ "action": "set", "folder": elsewhere }))),
+        ("POST", "/api/backup/folder", Some(json!({ "action": "pick" }))),
+        ("POST", "/api/backup/folder", Some(json!({ "action": "default" }))),
+        ("POST", "/api/backup/settings", Some(json!({ "keep": 1 }))),
+        ("POST", "/api/backup/settings", Some(json!({ "auto": false }))),
+        ("POST", "/api/backup/open-folder", None),
+        ("POST", "/api/backup/now", None),
+        ("GET", "/api/backups", None),
+        ("POST", "/api/backups/restore", Some(json!({ "name": "OpenWorship backup 2026-12-21 0930.zip", "groups": ["songs"] }))),
+    ] {
+        let (status, _) = call(&e, LAN, method, uri, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    assert!(!elsewhere.exists());
+    let (status, _) = call(&e, LAN, "GET", "/api/backup/status", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&e, LAN, "GET", "/api/backup/notice", None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The console on this computer chooses the folder and the number kept.
+    let (status, body) = call(&e, LOCAL, "POST", "/api/backup/folder", Some(json!({ "action": "set", "folder": chosen }))).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["folder"], json!(chosen.display().to_string()));
+    assert_eq!(v["is_default"], json!(false));
+    assert!(std::fs::read_dir(&chosen).unwrap().next().is_none(), "the write test leaves nothing behind");
+    let (status, _) = call(&e, LOCAL, "POST", "/api/backup/folder", Some(json!({ "action": "set", "folder": "relative/dir" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&e, LOCAL, "POST", "/api/backup/settings", Some(json!({ "keep": 0 }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&e, LOCAL, "POST", "/api/backup/settings", Some(json!({ "keep": 12 }))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Saving all settings from a phone (with other backup settings in them) changes none.
+    let mut settings: Value = serde_json::from_slice(&call(&e, LAN, "GET", "/api/settings", None).await.1).unwrap();
+    settings["backup"] = json!({ "auto": false, "folder": elsewhere, "keep": 1, "keep_monthly": false, "theme_files": false });
+    assert_eq!(call(&e, LAN, "PUT", "/api/settings", Some(settings)).await.0, StatusCode::OK);
+    let b = e.state.get_settings().backup;
+    assert_eq!((b.auto, b.keep, b.folder.as_deref()), (true, 12, Some(chosen.to_str().unwrap())));
+    assert_eq!(e.state.backup.settings(), b);
+
+    // Restoring only takes backup names from the chosen folder.
+    let (status, _) = call(&e, LOCAL, "POST", "/api/backups/restore", Some(json!({ "name": "../Data/x.zip", "groups": ["songs"] }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

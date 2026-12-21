@@ -6,6 +6,8 @@
 mod api;
 mod api_maintenance;
 mod api_pictures;
+mod backup;
+mod backup_api;
 mod bgcache;
 mod db;
 mod display_launch;
@@ -157,6 +159,9 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let open_on_start = app_state.get_settings().open_on_start;
     let quit_state = Arc::clone(&app_state);
     let obs_state = Arc::clone(&app_state);
+    // Daily backups: before the first song/custom-slide write of each day, and on a schedule.
+    backup::install_hook(Arc::clone(&app_state.backup));
+    backup::start(Arc::clone(&app_state.backup));
     let app = api::router(app_state);
 
     let ip = local_ip_address::local_ip()
