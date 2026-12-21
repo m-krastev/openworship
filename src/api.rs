@@ -163,6 +163,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
         // (src/overlays_api.rs)
         .merge(crate::overlays_api::routes())
+        // Named outputs at /display/<id> (src/outputs_api.rs)
+        .merge(crate::outputs_api::routes())
         // Song favourites and team notes on slides (src/api_extras.rs)
         .merge(crate::api_extras::routes())
         // Embedded Svelte SPA
@@ -196,6 +198,8 @@ pub fn catch_panics() -> tower_http::catch_panic::CatchPanicLayer<fn(Box<dyn std
 struct WsQuery {
     /// Which page is connecting (`display`, `control`, `stage`, ...).
     role: Option<String>,
+    /// For `display`: which named output (src/outputs.rs); none = the projector.
+    output: Option<String>,
 }
 
 async fn ws_handler(
@@ -204,11 +208,14 @@ async fn ws_handler(
     Query(q): Query<WsQuery>,
     access: Option<axum::Extension<crate::auth::Access>>,
 ) -> impl IntoResponse {
-    let is_display = q.role.as_deref() == Some("display");
+    let output = crate::outputs::for_role(q.role.as_deref(), q.output.as_deref());
+    // Only the projector counts as "the projector window is open"; another output (a lobby
+    // TV) doesn't.
+    let is_display = output.as_deref() == Some(crate::outputs::MAIN);
     // Set by the guard (src/auth_api.rs), which already refused devices without access.
     let access = access.map(|a| a.0).unwrap_or(crate::auth::Access::Local);
     let notes = NotesFor::of(&access, q.role.as_deref());
-    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access, notes))
+    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access, notes, output))
 }
 
 /// Which team notes a WebSocket gets. They are for the band and the operators, not for the
@@ -257,9 +264,9 @@ impl NotesFor {
     }
 }
 
-fn snapshot_json(mut snap: AppSnapshot, notes: NotesFor) -> serde_json::Result<String> {
+fn snapshot_json(state: &AppState, mut snap: AppSnapshot, notes: NotesFor, output: Option<&str>) -> serde_json::Result<String> {
     notes.apply(&mut snap);
-    serde_json::to_string(&snap)
+    crate::outputs::frame(state, snap, output)
 }
 
 /// Counts a connected projector window for as long as its socket lives.
@@ -273,7 +280,7 @@ impl Drop for DisplayGuard {
 /// The WebSocket only sends state snapshots out: it never takes commands (everything that changes
 /// something is a REST route behind the guard), so a read-only screen's socket can't control
 /// anything. It closes when its device loses access (removed, password set, viewing switched off).
-async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access, notes: NotesFor) {
+async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access, notes: NotesFor, output: Option<String>) {
     let _display_guard = is_display.then(|| {
         state.display_clients.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         DisplayGuard(Arc::clone(&state))
@@ -282,17 +289,18 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
     let mut rx = state.subscribe();
 
     // Immediately send current full snapshot on connect/reconnect (<100ms resync)
-    if let Ok(json) = snapshot_json(state.snapshot(), notes) {
+    if let Ok(json) = snapshot_json(&state, state.snapshot(), notes, output.as_deref()) {
         if sender.send(Message::Text(json.into())).await.is_err() {
             return;
         }
     }
 
+    let st = Arc::clone(&state);
     let send_task = tokio::spawn(async move {
         loop {
             match rx.recv().await {
                 Ok(snap) => {
-                    if let Ok(json) = snapshot_json(snap, notes) {
+                    if let Ok(json) = snapshot_json(&st, snap, notes, output.as_deref()) {
                         if sender.send(Message::Text(json.into())).await.is_err() {
                             break;
                         }

@@ -81,6 +81,10 @@ fn is_viewer(method: &Method, path: &str, query: Option<&str>) -> bool {
     if VIEW_PAGES.contains(&p) || p == "/api/pictures/file" || p == "/api/settings/logo" {
         return true;
     }
+    // A named output (src/outputs.rs): /display/<id>.
+    if p.strip_prefix("/display/").is_some_and(crate::outputs::valid_id) {
+        return true;
+    }
     if let Some(theme) = p.strip_prefix("/api/themes/") {
         return theme.ends_with("/bg") || theme.ends_with("/thumb");
     }

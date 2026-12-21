@@ -34,6 +34,8 @@ mod obs_api;
 mod obs_text;
 mod openlp_settings;
 mod osz;
+mod outputs;
+mod outputs_api;
 mod osz_pictures;
 mod otz;
 mod otz_api;

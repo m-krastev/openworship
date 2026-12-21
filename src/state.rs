@@ -75,6 +75,8 @@ pub struct AppState {
     pub overlays: crate::overlays::Overlays,
     /// Companion / OpenLP API / OBS scenes / MIDI / OSC (src/integrations), all off by default.
     pub integrations: crate::integrations::Integrations,
+    /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
+    pub outputs: crate::outputs::Outputs,
 }
 
 impl AppState {
@@ -165,6 +167,7 @@ impl AppState {
         let backup = crate::backup::BackupService::new(db.data_dir.clone(), inner.settings.backup.clone());
         let obs_text = crate::obs_text::ObsTextOutput::new();
         let overlays = crate::overlays::Overlays::open(&db.data_dir);
+        let outputs = crate::outputs::Outputs::open(&db.data_dir);
         // Team notes kept by service item: only those of items still in the service, Preview or
         // Live are kept (a saved .osz carries its own copy).
         {
@@ -187,6 +190,7 @@ impl AppState {
             backup,
             overlays,
             integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
+            outputs,
             db,
             mpv,
             pco,

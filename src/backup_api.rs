@@ -293,6 +293,7 @@ async fn restore(
     // Slide items go with the songs, the overlay library with the settings.
     if result.changed.iter().any(|p| matches!(p, Part::Songs | Part::Settings)) {
         state.overlays.reload();
+        state.outputs.reload();
     }
     if result.changed.iter().any(|p| matches!(p, Part::Themes | Part::ThemeFiles)) {
         let _ = state.db.themes.reload();

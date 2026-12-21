@@ -36,7 +36,8 @@ pub enum Part {
     ThemeFiles,
     /// bibles/*.sqlite
     Bibles,
-    /// openworship_settings.json, openworship_state.json, openworship_overlays.json, OpenLP's *.conf
+    /// openworship_settings.json, openworship_state.json, openworship_overlays.json,
+    /// openworship_outputs.json, OpenLP's *.conf
     Settings,
     /// alerts, images, media, presentations, projector, songusage databases
     Other,
@@ -62,7 +63,8 @@ pub const SONG_FILES: [&str; 5] = [
 ];
 /// OpenWorship's settings files. `openworship_pco.json` (Planning Center credentials) is left
 /// out on purpose: a backup in a cloud folder should not carry passwords.
-pub const SETTINGS_FILES: [&str; 3] = ["openworship_settings.json", "openworship_state.json", crate::overlays::OVERLAYS_FILE];
+pub const SETTINGS_FILES: [&str; 4] =
+    ["openworship_settings.json", "openworship_state.json", crate::overlays::OVERLAYS_FILE, crate::outputs::OUTPUTS_FILE];
 /// Folders in themes/ that are not themes (OpenLP's thumbnails and temporary files).
 pub const THEME_SKIP_DIRS: [&str; 2] = ["thumbnails", "temp"];
 /// Changes in these files alone don't make a new backup (they change at every service).
