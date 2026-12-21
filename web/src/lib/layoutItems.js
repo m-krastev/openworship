@@ -213,15 +213,19 @@ export function formatDuration(secs, format = 'mm:ss') {
 }
 
 /** The moment (ms) a time of day means for a countdown started at `sinceMs`: that time on the
-    same day, or the next day when it was over 12 hours earlier (23:00 -> 00:30). */
+    same day, or the next day when it was over 12 hours earlier (23:00 -> 00:30). The next day
+    is the next calendar day at that local time, not 24 hours on: a day with a clock change
+    has 23 or 25 hours. */
 export function timeOfDayTarget(time, sinceMs) {
   const t = parseTimeOfDay(time);
   if (!t) return null;
   const d = new Date(sinceMs);
   d.setHours(t[0], t[1], t[2], 0);
-  let target = d.getTime();
-  if (target < sinceMs - TOMORROW_AFTER_MS) target += 24 * 3600 * 1000;
-  return target;
+  if (d.getTime() < sinceMs - TOMORROW_AFTER_MS) {
+    d.setDate(d.getDate() + 1);
+    d.setHours(t[0], t[1], t[2], 0);
+  }
+  return d.getTime();
 }
 
 /** When a countdown reaches zero: a duration counts from `sinceMs` (when it was shown). */
@@ -286,11 +290,56 @@ export function needsTick(items) {
   return (items || []).some((it) => it?.type === 'countdown' || it?.type === 'clock');
 }
 
+/**
+ * When the next item's text changes (ms, on the same clock as `nowMs`), or null when nothing
+ * will change any more: every countdown has reached zero and there is no clock. A countdown
+ * changes when its whole seconds left go down (they round up, so the last change is at its
+ * target); a clock every second, or every minute without seconds. `running` is false where
+ * durations don't run down (Preview, the editor: `sinceMs` is "now" there).
+ */
+export function nextChangeMs(items, sinceMs, nowMs, running = true) {
+  let next = null;
+  const take = (t) => {
+    if (t > nowMs && (next == null || t < next)) next = t;
+  };
+  for (const it of items || []) {
+    if (it?.type === 'clock') {
+      const step = it.clock?.seconds ? 1000 : 60000;
+      take(nowMs - (((nowMs % step) + step) % step) + step);
+    } else if (it?.type === 'countdown') {
+      const cd = it.countdown;
+      if (!cd || (cd.mode !== 'time' && !running)) continue;
+      const target = countdownTarget(cd, sinceMs);
+      if (target == null) continue;
+      const left = secondsLeft(target, nowMs);
+      if (left > 0) take(target - (left - 1) * 1000);
+    }
+  }
+  return next;
+}
+
 /** Seconds a ticker takes to cross its box once: from just off its right edge until the text
     has left on the left. `speed` is in percent of the canvas width per second. */
 export function tickerSeconds(boxPx, textPx, speed, canvasPx = 1920) {
   const perSec = (Math.max(1, Number(speed) || 8) / 100) * canvasPx;
   return Math.max(1, round2((Math.max(0, boxPx) + Math.max(0, textPx)) / perSec));
+}
+
+/**
+ * A ticker's run on its box (all in px of the 1920x1080 stage): the text starts just past the
+ * box's right edge and, looping, goes until it has left past the left edge; the box clips at
+ * its padding edge, so both ends reach through the padding. Run once (no loop), it stops where
+ * it can be read: at the start of the box, or for text longer than the box with its end at the
+ * right. `boxPx` is the width inside the padding; the text sits at its left before it moves.
+ */
+export function tickerRun(boxPx, padPx, textPx, speed, loop = true, canvasPx = 1920) {
+  const box = Math.max(0, boxPx);
+  const pad = Math.max(0, padPx);
+  const text = Math.max(0, textPx);
+  const from = round2(box + pad);
+  const to = round2(loop ? -(text + pad) : Math.min(0, box - text));
+  const perSec = (Math.max(1, Number(speed) || 8) / 100) * canvasPx;
+  return { from, to, secs: Math.max(1, round2((from - to) / perSec)) };
 }
 
 // --- Drawing ---

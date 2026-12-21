@@ -84,13 +84,70 @@
     });
   }
 
+  // The ⋯ menu is drawn fixed on the page, next to its button, so the list's scrolling and the
+  // panel's clipping can't cut it off (the bottom overlay, the compact panel in Show). It opens
+  // below the button, or above it near the bottom of the window, and closes on a click
+  // elsewhere, Escape, scrolling or resizing.
+  let menuAnchor = null; // the ⋯ button's rectangle when it was clicked
+  let menuBtn = null;
+  let menuEl = null;
+  function openMenu(e, o) {
+    e.stopPropagation();
+    if (menuFor === o.id) {
+      menuFor = null;
+      return;
+    }
+    menuBtn = e.currentTarget;
+    menuAnchor = menuBtn.getBoundingClientRect();
+    menuFor = o.id;
+  }
+  function placeMenu(node) {
+    menuEl = node;
+    const a = menuAnchor;
+    if (!a) return;
+    const gap = 4;
+    const edge = 8;
+    const w = node.offsetWidth;
+    const h = node.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.max(edge, Math.min(a.right - w, vw - w - edge));
+    let top = a.bottom + gap;
+    if (top + h > vh - edge) top = Math.max(edge, a.top - gap - h);
+    node.style.left = `${Math.round(left)}px`;
+    node.style.top = `${Math.round(top)}px`;
+  }
+  $effect(() => {
+    if (menuFor == null) return;
+    const close = () => (menuFor = null);
+    // Its own button toggles it on click; anything else outside closes it.
+    const onDown = (e) => {
+      if (!menuEl?.contains(e.target) && !menuBtn?.contains(e.target)) close();
+    };
+    // Capture, ahead of the console's own keys: Escape here only closes the menu.
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  });
+
   function summary(o) {
     const n = o.items?.length ?? 0;
     return n === 1 ? t('ov_items_one') : t('ov_items_many').replace('{n}', String(n));
   }
 </script>
-
-<svelte:window onclick={() => (menuFor = null)} />
 
 <div class="ov-panel" class:compact>
   <div class="ov-head">
@@ -140,14 +197,15 @@
         <div class="ov-more">
           <button
             type="button"
-            class="ov-icon"
+            class="ov-icon ov-more-btn"
             title={t('ov_more')}
             aria-label={t('ov_more')}
+            aria-haspopup="menu"
             aria-expanded={menuFor === o.id}
-            onclick={(e) => { e.stopPropagation(); menuFor = menuFor === o.id ? null : o.id; }}
+            onclick={(e) => openMenu(e, o)}
           ><Icon path={mdiDotsVertical} size={15} /></button>
           {#if menuFor === o.id}
-            <div class="ov-menu" role="menu">
+            <div class="ov-menu" role="menu" data-menu-for={o.id} {@attach placeMenu}>
               <button type="button" role="menuitem" onclick={(e) => { e.stopPropagation(); menuFor = null; onEdit(o); }}>
                 <Icon path={mdiPencilOutline} size={14} />{t('ov_edit')}
               </button>
@@ -347,14 +405,11 @@
   .ov-btn:hover:not(:disabled) {
     background: #232d42;
   }
-  .ov-more {
-    position: relative;
-  }
   .ov-menu {
-    position: absolute;
-    right: 0;
-    top: 28px;
-    z-index: 20;
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 1000;
     min-width: 150px;
     background: #1a2130;
     border: 1px solid #334155;

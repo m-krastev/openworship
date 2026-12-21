@@ -255,6 +255,26 @@
   }
 
   // --- Keys ---
+  // The editor window keeps the keyboard: after a toolbar button (so Space or Enter doesn't
+  // press it again and add a second item), after a click on the dark backdrop, and when the
+  // focused control goes away (a button that becomes disabled, the picture picker closing).
+  function refocus() {
+    rootEl?.focus({ preventScroll: true });
+  }
+  const tool = (fn) => () => {
+    fn();
+    refocus();
+  };
+  function onBackdropDown(e) {
+    if (e.target !== e.currentTarget) return;
+    e.preventDefault();
+    refocus();
+  }
+  function onWindowKey(e) {
+    // Keys that reach the window from inside the editor were handled there already.
+    if (e.target === document.body || e.target === document.documentElement) onKey(e);
+  }
+
   function onKey(e) {
     const tag = e.target?.tagName;
     const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
@@ -361,7 +381,9 @@
   });
 </script>
 
-<div class="le-backdrop" role="presentation">
+<svelte:window onkeydown={onWindowKey} />
+
+<div class="le-backdrop" role="presentation" onpointerdown={onBackdropDown}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="le-window"
@@ -380,15 +402,15 @@
     <div class="le-toolbar" role="toolbar" aria-label={t('le_add')}>
       <span class="le-tool-label">{t('le_add')}</span>
       {#each TYPES as ty (ty.type)}
-        <button type="button" class="le-tool" data-add={ty.type} disabled={!loaded || (mode === 'slide' && !ref)} onclick={() => addItem(ty.type)}>
+        <button type="button" class="le-tool" data-add={ty.type} disabled={!loaded || (mode === 'slide' && !ref)} onclick={tool(() => addItem(ty.type))}>
           <Icon path={ty.icon} size={16} /><span>{t(ty.label)}</span>
         </button>
       {/each}
       <span class="le-sep" aria-hidden="true"></span>
-      <button type="button" class="le-tool icon" title={t('le_undo')} aria-label={t('le_undo')} disabled={!canUndo} onclick={undo}><Icon path={mdiUndo} size={16} /></button>
-      <button type="button" class="le-tool icon" title={t('le_backward')} aria-label={t('le_backward')} disabled={!selected} onclick={() => reorder(-1)}><Icon path={mdiArrangeSendBackward} size={16} /></button>
-      <button type="button" class="le-tool icon" title={t('le_forward')} aria-label={t('le_forward')} disabled={!selected} onclick={() => reorder(1)}><Icon path={mdiArrangeBringForward} size={16} /></button>
-      <button type="button" class="le-tool icon danger" title={t('le_delete_item')} aria-label={t('le_delete_item')} disabled={!selected} onclick={removeSelected}><Icon path={mdiDeleteOutline} size={16} /></button>
+      <button type="button" class="le-tool icon" title={t('le_undo')} aria-label={t('le_undo')} disabled={!canUndo} onclick={tool(undo)}><Icon path={mdiUndo} size={16} /></button>
+      <button type="button" class="le-tool icon" title={t('le_backward')} aria-label={t('le_backward')} disabled={!selected} onclick={tool(() => reorder(-1))}><Icon path={mdiArrangeSendBackward} size={16} /></button>
+      <button type="button" class="le-tool icon" title={t('le_forward')} aria-label={t('le_forward')} disabled={!selected} onclick={tool(() => reorder(1))}><Icon path={mdiArrangeBringForward} size={16} /></button>
+      <button type="button" class="le-tool icon danger" title={t('le_delete_item')} aria-label={t('le_delete_item')} disabled={!selected} onclick={tool(removeSelected)}><Icon path={mdiDeleteOutline} size={16} /></button>
     </div>
 
     <div class="le-body">
