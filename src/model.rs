@@ -504,6 +504,43 @@ pub enum BibleLayoutStyle {
     VersePerSlide,
     VersePerLine,
     Continuous,
+    ContinuousWholeVerses,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BibleVerseDisplayStyle {
+    #[default]
+    NoBrackets,
+    Round,
+    Curly,
+    Square,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideWrapMode {
+    #[default]
+    Remain,
+    Wrap,
+    NextItem,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChordNotation {
+    #[default]
+    English,
+    German,
+    NeoLatin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SongFirstSlide {
+    #[default]
+    None,
+    Title,
 }
 
 /// What to do with OpenLP web Bibles (BibleGateway, BibleServer, Crosswalk), whose databases
@@ -634,6 +671,93 @@ pub struct AppSettings {
     /// unplugged.
     #[serde(default)]
     pub audio_device_description: String,
+
+    // --- OpenLP Parity: Service & Slide Controller ---
+    #[serde(default)]
+    pub unblank_on_live: bool,
+    #[serde(default)]
+    pub unblank_on_slide_change: bool,
+    #[serde(default)]
+    pub slide_wrap_mode: SlideWrapMode,
+    #[serde(default)]
+    pub auto_preview_next: bool,
+    #[serde(default = "default_loop_interval")]
+    pub default_loop_interval_secs: u64,
+    #[serde(default)]
+    pub double_click_to_live: bool,
+    #[serde(default)]
+    pub preview_on_library_click: bool,
+    #[serde(default = "default_true")]
+    pub preview_on_service_click: bool,
+    #[serde(default)]
+    pub expand_new_service_items: bool,
+    #[serde(default)]
+    pub confirm_service_delete: bool,
+    #[serde(default = "default_true")]
+    pub default_service_name_enabled: bool,
+    #[serde(default = "default_service_name_format")]
+    pub default_service_name_format: String,
+    #[serde(default = "default_true")]
+    pub auto_open_last_service: bool,
+    #[serde(default)]
+    pub ccli_number: String,
+    #[serde(default)]
+    pub include_slide_number_in_footer: bool,
+
+    // --- OpenLP Parity: Bibles ---
+    #[serde(default = "default_true")]
+    pub bible_show_verse_numbers: bool,
+    #[serde(default)]
+    pub bible_only_new_chapters: bool,
+    #[serde(default)]
+    pub bible_verse_display_style: BibleVerseDisplayStyle,
+    #[serde(default = "default_true")]
+    pub bible_display_second: bool,
+
+    // --- OpenLP Parity: Songs ---
+    #[serde(default)]
+    pub chord_notation: ChordNotation,
+    #[serde(default = "default_true")]
+    pub update_service_on_song_edit: bool,
+    #[serde(default)]
+    pub song_add_first_slide: SongFirstSlide,
+    #[serde(default)]
+    pub ignore_chords_on_import: bool,
+
+    // --- OpenLP Parity: Screens & Logo ---
+    #[serde(default)]
+    pub display_custom_geometry: bool,
+    #[serde(default)]
+    pub display_left: i32,
+    #[serde(default)]
+    pub display_top: i32,
+    #[serde(default = "default_display_width")]
+    pub display_width: u32,
+    #[serde(default = "default_display_height")]
+    pub display_height: u32,
+    /// Uploaded logo filename inside `data_dir` (managed via `/api/settings/logo`).
+    #[serde(default)]
+    pub logo_image: Option<String>,
+    #[serde(default = "default_image_bg")]
+    pub logo_background_color: String,
+    #[serde(default)]
+    pub show_logo_on_startup: bool,
+}
+
+fn default_loop_interval() -> u64 {
+    5
+}
+
+fn default_service_name_format() -> String {
+    "Service %Y-%m-%d %H-%M".to_string()
+}
+
+fn default_display_width() -> u32 {
+    1920
+}
+
+fn default_display_height() -> u32 {
+    1080
 }
 
 fn default_image_bg() -> String {
@@ -713,6 +837,37 @@ impl Default for AppSettings {
             backup: Default::default(),
             audio_device: default_audio_device(),
             audio_device_description: String::new(),
+            unblank_on_live: false,
+            unblank_on_slide_change: false,
+            slide_wrap_mode: SlideWrapMode::Remain,
+            auto_preview_next: false,
+            default_loop_interval_secs: default_loop_interval(),
+            double_click_to_live: false,
+            preview_on_library_click: false,
+            preview_on_service_click: true,
+            expand_new_service_items: false,
+            confirm_service_delete: false,
+            default_service_name_enabled: true,
+            default_service_name_format: default_service_name_format(),
+            auto_open_last_service: true,
+            ccli_number: String::new(),
+            include_slide_number_in_footer: false,
+            bible_show_verse_numbers: true,
+            bible_only_new_chapters: false,
+            bible_verse_display_style: BibleVerseDisplayStyle::NoBrackets,
+            bible_display_second: true,
+            chord_notation: ChordNotation::English,
+            update_service_on_song_edit: true,
+            song_add_first_slide: SongFirstSlide::None,
+            ignore_chords_on_import: false,
+            display_custom_geometry: false,
+            display_left: 0,
+            display_top: 0,
+            display_width: default_display_width(),
+            display_height: default_display_height(),
+            logo_image: None,
+            logo_background_color: default_image_bg(),
+            show_logo_on_startup: false,
         }
     }
 }
@@ -889,5 +1044,31 @@ mod tests {
         .unwrap();
         assert_eq!(st.audio_device, "auto");
         assert_eq!(st.audio_device_missing, None);
+    }
+
+    #[test]
+    fn openlp_parity_settings_default_and_round_trip() {
+        let old: AppSettings = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
+        assert!(!old.unblank_on_live);
+        assert_eq!(old.slide_wrap_mode, SlideWrapMode::Remain);
+        assert_eq!(old.default_loop_interval_secs, 5);
+        assert!(old.preview_on_service_click);
+        assert!(old.auto_open_last_service);
+        assert!(old.bible_show_verse_numbers);
+        assert!(old.bible_display_second);
+        assert_eq!(old.chord_notation, ChordNotation::English);
+        assert!(old.update_service_on_song_edit);
+        assert_eq!(old.song_add_first_slide, SongFirstSlide::None);
+
+        let mut s = AppSettings::default();
+        s.unblank_on_live = true;
+        s.slide_wrap_mode = SlideWrapMode::NextItem;
+        s.bible_layout_style = BibleLayoutStyle::ContinuousWholeVerses;
+        s.bible_verse_display_style = BibleVerseDisplayStyle::Round;
+        s.chord_notation = ChordNotation::NeoLatin;
+        s.song_add_first_slide = SongFirstSlide::Title;
+        s.ccli_number = "987654".into();
+        let back: AppSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
     }
 }

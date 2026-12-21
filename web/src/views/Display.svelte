@@ -6,6 +6,11 @@
   let item = $derived(layers?.slide?.item);
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
   let slide = $derived(item?.slides?.[slideIdx] ?? null);
+  let slideNumber = $derived(
+    settings?.include_slide_number_in_footer && item?.slides?.length
+      ? `${slideIdx + 1}/${item.slides.length}`
+      : null
+  );
   let liveTheme = $derived($snapshot?.live_theme ?? null);
   let settings = $derived($snapshot?.settings);
   let allCaps = $derived(settings?.all_caps ?? false);
@@ -45,6 +50,9 @@
     overlays={ov?.active}
     {clockOffset}
     balanceLines={settings?.balance_lines ?? false}
+    {slideNumber}
+    logoImage={settings?.logo_image ?? null}
+    logoBackground={settings?.logo_background_color || '#000000'}
   />
 
   {#if nextPreload}

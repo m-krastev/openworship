@@ -206,7 +206,15 @@ struct CommitReq {
     songs: Vec<ImportedSong>,
 }
 
-async fn commit(State(state): State<Arc<AppState>>, Json(req): Json<CommitReq>) -> Result<Json<Value>, ApiError> {
+async fn commit(State(state): State<Arc<AppState>>, Json(mut req): Json<CommitReq>) -> Result<Json<Value>, ApiError> {
+    if state.get_settings().ignore_chords_on_import {
+        for song in &mut req.songs {
+            song.raw_lyrics = None;
+            for v in &mut song.verses {
+                v.text = crate::xml::strip_chords(&v.text);
+            }
+        }
+    }
     let st = Arc::clone(&state);
     let titles: Vec<String> = req.songs.iter().map(|s| s.title.clone()).collect();
     let results = tokio::task::spawn_blocking(move || st.db.songs.import_songs(&req.songs))

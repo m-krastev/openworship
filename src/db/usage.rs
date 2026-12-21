@@ -130,9 +130,15 @@ impl UsageStore {
         Ok(list)
     }
 
-    pub fn export_csv(&self, from: Option<&str>, to: Option<&str>) -> Result<String> {
+    pub fn export_csv(&self, from: Option<&str>, to: Option<&str>, church_ccli: &str) -> Result<String> {
+        let licence = church_ccli.trim();
+        let header = if licence.is_empty() {
+            "Date,Time,Title,Authors,Copyright,CCLI,Plugin,Source\n"
+        } else {
+            "Date,Time,Title,Authors,Copyright,CCLI,CCLI Licence,Plugin,Source\n"
+        };
         if !self.db_path.exists() {
-            return Ok("Date,Time,Title,Authors,Copyright,CCLI,Plugin,Source\n".to_string());
+            return Ok(header.to_string());
         }
         let conn = self.open_conn(true)?;
         let mut stmt = conn.prepare(
@@ -144,12 +150,15 @@ impl UsageStore {
                AND (?2 IS NULL OR usagedate <= ?2)
              ORDER BY usagedate DESC, usagetime DESC",
         )?;
-        let mut out = String::from("Date,Time,Title,Authors,Copyright,CCLI,Plugin,Source\n");
+        let mut out = String::from(header);
         let mut rows = stmt.query(params![from, to])?;
         while let Some(r) = rows.next()? {
-            let fields: Vec<String> = (0..8)
+            let mut fields: Vec<String> = (0..8)
                 .map(|i| csv_escape(&r.get::<_, String>(i).unwrap_or_default()))
                 .collect();
+            if !licence.is_empty() {
+                fields.insert(6, csv_escape(licence));
+            }
             out.push_str(&fields.join(","));
             out.push('\n');
         }

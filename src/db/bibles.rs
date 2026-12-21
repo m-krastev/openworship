@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::model::{
-    BibleInfo, BibleLayoutStyle, BibleVerseRef, BookInfo, OpenLpTheme, SectionType, ServiceItem,
-    ServiceItemKind, Slide, WebBibleMode,
+    AppSettings, BibleInfo, BibleLayoutStyle, BibleVerseDisplayStyle, BibleVerseRef, BookInfo,
+    OpenLpTheme, SectionType, ServiceItem, ServiceItemKind, Slide, WebBibleMode,
 };
 
 /// Exact 1920×1080 virtual-stage metrics derived from the active OpenLP theme & display settings.
@@ -21,11 +21,22 @@ pub struct SlideBoxMetrics {
     pub bold: bool,
     pub all_caps: bool,
     pub header_height_px: f64,
+    pub show_verse_numbers: bool,
+    pub only_new_chapters: bool,
+    pub verse_display_style: BibleVerseDisplayStyle,
 }
 
 impl SlideBoxMetrics {
     pub fn default_metrics() -> Self {
         Self::from_theme(None, false)
+    }
+
+    pub fn from_theme_and_settings(theme: Option<&OpenLpTheme>, settings: &AppSettings) -> Self {
+        let mut m = Self::from_theme(theme, settings.all_caps);
+        m.show_verse_numbers = settings.bible_show_verse_numbers;
+        m.only_new_chapters = settings.bible_only_new_chapters;
+        m.verse_display_style = settings.bible_verse_display_style;
+        m
     }
 
     pub fn from_theme(theme: Option<&OpenLpTheme>, all_caps: bool) -> Self {
@@ -63,6 +74,9 @@ impl SlideBoxMetrics {
             bold,
             all_caps,
             header_height_px,
+            show_verse_numbers: true,
+            only_new_chapters: false,
+            verse_display_style: BibleVerseDisplayStyle::NoBrackets,
         }
     }
 
@@ -880,7 +894,12 @@ fn slide_verses(m: &BibleVerseRef, text: &str) -> Vec<i64> {
     let mut marked: Vec<i64> = text
         .split("{su}")
         .skip(1)
-        .filter_map(|p| p.split("{/su}").next()?.trim().parse::<i64>().ok())
+        .filter_map(|p| {
+            let raw = p.split("{/su}").next()?.trim();
+            let stripped = raw.trim_matches(|c| matches!(c, '(' | ')' | '[' | ']' | '{' | '}'));
+            let num_part = stripped.rsplit(':').next().unwrap_or(stripped);
+            num_part.trim().parse::<i64>().ok()
+        })
         .filter(|v| (first..=m.verse).contains(v))
         .collect();
     if marked.is_empty() {
@@ -890,6 +909,24 @@ fn slide_verses(m: &BibleVerseRef, text: &str) -> Vec<i64> {
     marked.sort_unstable();
     marked.dedup();
     marked
+}
+
+fn format_verse_prefix(chapter: i64, verse: i64, is_new_chapter: bool, metrics: &SlideBoxMetrics) -> String {
+    if !metrics.show_verse_numbers {
+        return String::new();
+    }
+    let num = if metrics.only_new_chapters && is_new_chapter {
+        format!("{}:{}", chapter, verse)
+    } else {
+        verse.to_string()
+    };
+    let wrapped = match metrics.verse_display_style {
+        BibleVerseDisplayStyle::NoBrackets => num,
+        BibleVerseDisplayStyle::Round => format!("({})", num),
+        BibleVerseDisplayStyle::Curly => format!("{{{}}}", num),
+        BibleVerseDisplayStyle::Square => format!("[{}]", num),
+    };
+    format!("{{su}}{}{{/su}}", wrapped)
 }
 
 /// Title for an existing item, rebuilt from its slides' verse metadata.
@@ -955,7 +992,10 @@ fn build_bible_slides(
         // A run is one chapter's consecutive verses. Continuous flows the whole chapter part of
         // the passage as one stream, also across verses the reference leaves out (2-3, 6, 8-9),
         // so slides break only where the theme's box is full.
-        let continuous = layout == BibleLayoutStyle::Continuous;
+        let continuous = matches!(
+            layout,
+            BibleLayoutStyle::Continuous | BibleLayoutStyle::ContinuousWholeVerses
+        );
         let mut j = i + 1;
         while j < rows.len()
             && rows[j].book_id == rows[i].book_id
@@ -991,8 +1031,18 @@ fn build_run_slides(
     let mut slides = Vec::new();
     match layout {
         BibleLayoutStyle::VersePerSlide => {
-            for (v, raw_text) in rows {
-                let chunks = split_text_to_fit(raw_text.trim(), metrics);
+            for (idx, (v, raw_text)) in rows.iter().enumerate() {
+                let prefix = if metrics.only_new_chapters || metrics.verse_display_style != BibleVerseDisplayStyle::NoBrackets {
+                    format_verse_prefix(chapter, *v, idx == 0, metrics)
+                } else {
+                    String::new()
+                };
+                let full_text = if prefix.is_empty() {
+                    raw_text.trim().to_string()
+                } else {
+                    format!("{}\u{00A0}{}", prefix, raw_text.trim())
+                };
+                let chunks = split_text_to_fit(&full_text, metrics);
                 let total = chunks.len();
                 for (ci, chunk) in chunks.into_iter().enumerate() {
                     let mut sl = make_verse_slide(bible, book_id, &book_name, chapter, *v, chunk);
@@ -1055,8 +1105,13 @@ fn build_run_slides(
                 *idx += 1;
             };
 
-            for (v, raw_text) in rows {
-                let formatted_verse = format!("{{su}}{}{{/su}} {}", v, raw_text.trim());
+            for (idx, (v, raw_text)) in rows.iter().enumerate() {
+                let prefix = format_verse_prefix(chapter, *v, idx == 0, metrics);
+                let formatted_verse = if prefix.is_empty() {
+                    raw_text.trim().to_string()
+                } else {
+                    format!("{} {}", prefix, raw_text.trim())
+                };
                 let candidate = if buf.is_empty() {
                     formatted_verse.clone()
                 } else {
@@ -1102,10 +1157,16 @@ fn build_run_slides(
             // (attaching each superscript verse number to its first word so it is never orphaned)
             // and dynamically break right where text fills the active theme's box.
             let mut tokens: Vec<(i64, String)> = Vec::new();
-            for (v, raw_text) in rows {
+            for (idx, (v, raw_text)) in rows.iter().enumerate() {
+                let prefix = format_verse_prefix(chapter, *v, idx == 0, metrics);
                 let mut words = raw_text.split_whitespace();
                 if let Some(first_word) = words.next() {
-                    tokens.push((*v, format!("{{su}}{}{{/su}}\u{00A0}{}", v, first_word)));
+                    let first_tok = if prefix.is_empty() {
+                        first_word.to_string()
+                    } else {
+                        format!("{}\u{00A0}{}", prefix, first_word)
+                    };
+                    tokens.push((*v, first_tok));
                     for w in words {
                         tokens.push((*v, w.to_string()));
                     }
@@ -1142,6 +1203,94 @@ fn build_run_slides(
                     image: None,
                 });
             }
+        }
+        BibleLayoutStyle::ContinuousWholeVerses => {
+            // OpenLP's "Continuous (whole verses)": pack whole verses onto one slide separated
+            // by spaces, moving to a new slide whenever the next verse wouldn't fit whole.
+            let mut buf = String::new();
+            let mut verses_in_buf: Vec<i64> = Vec::new();
+            let mut slide_idx = 0usize;
+
+            let flush = |slides: &mut Vec<Slide>,
+                         buf: &mut String,
+                         verses: &mut Vec<i64>,
+                         idx: &mut usize| {
+                if buf.trim().is_empty() || verses.is_empty() {
+                    return;
+                }
+                verses.dedup();
+                let s_v = verses[0];
+                let e_v = *verses.last().unwrap();
+                let list = verse_list(verses);
+                let reference = format!("{} {}:{}", book_name, chapter, list);
+                let tag = format!("{}:{}", chapter, list);
+                let text = buf.trim().to_string();
+                slides.push(Slide {
+                    id: format!("bible-{}-{}-{}-{}-{}", bible.id, book_id, chapter, s_v, *idx),
+                    tag,
+                    openlp_key: None,
+                    section_type: SectionType::Bible,
+                    text: text.clone(),
+                    raw_text: text,
+                    footer: Some(format!("{} ({})", reference, bible.name)),
+                    verse_ref: Some(reference),
+                    bible_meta: Some(BibleVerseRef {
+                        bible_id: bible.id.clone(),
+                        bible_name: bible.name.clone(),
+                        book_id,
+                        book_name: book_name.to_string(),
+                        chapter,
+                        verse: e_v,
+                        start_verse: Some(s_v),
+                        second_bible_id: None,
+                    }),
+                    second_text: None,
+                    image: None,
+                });
+                buf.clear();
+                verses.clear();
+                *idx += 1;
+            };
+
+            for (idx, (v, raw_text)) in rows.iter().enumerate() {
+                let prefix = format_verse_prefix(chapter, *v, idx == 0, metrics);
+                let formatted_verse = if prefix.is_empty() {
+                    raw_text.trim().to_string()
+                } else {
+                    format!("{}\u{00A0}{}", prefix, raw_text.trim())
+                };
+                let candidate = if buf.is_empty() {
+                    formatted_verse.clone()
+                } else {
+                    format!("{} {}", buf, formatted_verse)
+                };
+                if metrics.text_fits(&candidate) {
+                    buf = candidate;
+                    verses_in_buf.push(*v);
+                    continue;
+                }
+                if !buf.is_empty() {
+                    flush(&mut slides, &mut buf, &mut verses_in_buf, &mut slide_idx);
+                }
+                if metrics.text_fits(&formatted_verse) {
+                    buf = formatted_verse;
+                    verses_in_buf.push(*v);
+                } else {
+                    let chunks = split_text_to_fit(&formatted_verse, metrics);
+                    let total = chunks.len();
+                    for (ci, chunk) in chunks.into_iter().enumerate() {
+                        if ci + 1 < total {
+                            buf = chunk;
+                            verses_in_buf.push(*v);
+                            flush(&mut slides, &mut buf, &mut verses_in_buf, &mut slide_idx);
+                        } else {
+                            buf = chunk;
+                            verses_in_buf.push(*v);
+                        }
+                    }
+                }
+            }
+            flush(&mut slides, &mut buf, &mut verses_in_buf, &mut slide_idx);
         }
     }
     slides
@@ -1783,5 +1932,59 @@ mod tests {
         };
         assert_eq!(item_verse_keys(&item), vec![[43, 3, 16], [43, 3, 17], [43, 3, 18], [43, 3, 20]]);
         assert_eq!(item_passage_title(&item).unwrap(), "Йоан 3:16-18, 20");
+    }
+
+    #[test]
+    fn verse_number_styles_and_continuous_whole_verses() {
+        let mut m = SlideBoxMetrics::default_metrics();
+        assert_eq!(format_verse_prefix(3, 16, true, &m), "{su}16{/su}");
+        m.only_new_chapters = true;
+        assert_eq!(format_verse_prefix(3, 16, true, &m), "{su}3:16{/su}");
+        assert_eq!(format_verse_prefix(3, 17, false, &m), "{su}17{/su}");
+        m.verse_display_style = BibleVerseDisplayStyle::Round;
+        assert_eq!(format_verse_prefix(3, 16, true, &m), "{su}(3:16){/su}");
+        m.verse_display_style = BibleVerseDisplayStyle::Square;
+        assert_eq!(format_verse_prefix(3, 17, false, &m), "{su}[17]{/su}");
+        m.show_verse_numbers = false;
+        assert_eq!(format_verse_prefix(3, 16, true, &m), "");
+
+        // slide_verses extracts verse numbers from bracketed & chapter-prefixed styles
+        let meta = BibleVerseRef {
+            bible_id: "b".into(),
+            bible_name: "B".into(),
+            book_id: 43,
+            book_name: "Йоан".into(),
+            chapter: 3,
+            verse: 18,
+            start_verse: Some(16),
+            second_bible_id: None,
+        };
+        assert_eq!(slide_verses(&meta, "{su}(3:16){/su} a {su}(18){/su} b"), vec![16, 18]);
+
+        // ContinuousWholeVerses keeps whole verses intact when they fit on a fresh slide
+        let bible = BibleInfo {
+            id: "b".into(),
+            name: "B".into(),
+            file_name: "b.sqlite".into(),
+            book_count: 1,
+            verse_count: 3,
+            download_source: None,
+        };
+        let mut tight = SlideBoxMetrics::default_metrics();
+        tight.height_px = tight.line_height_px * 2.2; // fits ~2 lines
+        let v1 = "word ".repeat(12);
+        let v2 = "next ".repeat(12);
+        let slides = build_run_slides(
+            &bible,
+            43,
+            "Йоан",
+            3,
+            &[(1, v1.trim().into()), (2, v2.trim().into())],
+            BibleLayoutStyle::ContinuousWholeVerses,
+            &tight,
+        );
+        assert_eq!(slides.len(), 2);
+        assert!(slides[0].text.contains("word") && !slides[0].text.contains("next"));
+        assert!(slides[1].text.contains("next"));
     }
 }

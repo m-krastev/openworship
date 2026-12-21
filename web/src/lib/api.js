@@ -253,7 +253,18 @@ export const api = {
   presStatus: () => req('/api/presentations/status'),
   /** OpenLP "Auto play slides" for a service item: mode 'off' | 'loop' | 'once'. */
   serviceAutoPlay: (index, mode, interval_secs = 0) =>
-    req(`/api/service/${index}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) })
+    req(`/api/service/${index}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) }),
+  /** Upload or clear the startup/blank logo image. */
+  uploadLogo: async (file) => {
+    const res = await fetch(`/api/settings/logo?name=${encodeURIComponent(file.name || 'logo.png')}`, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file
+    });
+    if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+    return res.json();
+  },
+  deleteLogo: () => req('/api/settings/logo', { method: 'DELETE' })
 };
 
 /** URL of a slide picture drawn `width` device pixels wide (the server scales and caches it). */

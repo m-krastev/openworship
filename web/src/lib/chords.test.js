@@ -179,4 +179,21 @@ describe('audit cases (round 4)', () => {
   it('the key skips non-chord tags', () => {
     assert.deepEqual(songKey(['[Chorus]', '[Hold] [Am]x']), { pitch: 9, minor: true });
   });
+  it('supports explicit German and Neo-Latin chord notation', () => {
+    // Explicit German in F major (no H present in text, so auto-detect couldn't know)
+    const fKey = songKey(['[F]a [B]b [C]c'], 'german');
+    assert.deepEqual(fKey, { pitch: 5, minor: false });
+    assert.equal(transposeText('[F]a [B]b [C]c', 2, fKey, 'german'), '[G]a [C]b [D]c');
+    // Neo-Latin displays Do-Re-Mi even at 0 steps, and parseChordLine recognizes it
+    const cKey = songKey(['[C]Grace [G]and [Em]peace'], 'neo_latin');
+    const converted = transposeText('[C]Grace [G]and [Em]peace', 0, cKey, 'neo_latin');
+    assert.equal(converted, '[Do]Grace [Sol]and [Mim]peace');
+    assert.equal(keyName(cKey, 2, 'neo_latin'), 'Re');
+    const segs = parseChordLine(converted);
+    assert.deepEqual(segs, [
+      { chord: 'Do', text: 'Grace ' },
+      { chord: 'Sol', text: 'and ' },
+      { chord: 'Mim', text: 'peace' }
+    ]);
+  });
 });

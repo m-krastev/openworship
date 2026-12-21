@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::model::{
-    EditableSong, EditableVerse, ServiceItem, ServiceItemKind, SongArrangement, SongLibraryMeta, SongSummary,
-    SongbookEntry,
+    EditableSong, EditableVerse, SectionType, ServiceItem, ServiceItemKind, Slide,
+    SongArrangement, SongFirstSlide, SongLibraryMeta, SongSummary, SongbookEntry,
 };
 use crate::xml::{ParsedVerse, build_song_slides, openlp_clean_string, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
 use std::collections::HashMap;
@@ -397,6 +397,19 @@ impl SongStore {
             })
             .map(|p| p.to_string_lossy().into_owned())
             .collect()
+    }
+
+    pub fn get_service_item_with_opts(
+        &self,
+        song_id: i64,
+        first_slide: SongFirstSlide,
+        church_ccli: &str,
+    ) -> Result<Option<ServiceItem>> {
+        let Some(mut item) = self.get_service_item(song_id)? else {
+            return Ok(None);
+        };
+        apply_song_opts(&mut item, first_slide, church_ccli);
+        Ok(Some(item))
     }
 
     pub fn get_service_item(&self, song_id: i64) -> Result<Option<ServiceItem>> {
@@ -1096,6 +1109,20 @@ impl SongStore {
         Ok(())
     }
 
+    pub fn get_service_item_with_order_opts(
+        &self,
+        song_id: i64,
+        verse_order_override: Option<&str>,
+        first_slide: SongFirstSlide,
+        church_ccli: &str,
+    ) -> Result<Option<ServiceItem>> {
+        let Some(mut item) = self.get_service_item_with_order(song_id, verse_order_override)? else {
+            return Ok(None);
+        };
+        apply_song_opts(&mut item, first_slide, church_ccli);
+        Ok(Some(item))
+    }
+
     pub fn get_service_item_with_order(
         &self,
         song_id: i64,
@@ -1138,6 +1165,51 @@ fn map_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<SongSummary> {
         snippet: row.get(6)?,
         songbooks: row.get(7)?,
     })
+}
+
+/// Apply OpenLP Song settings (title first slide and church CCLI licence number in footer).
+fn apply_song_opts(item: &mut ServiceItem, first_slide: SongFirstSlide, church_ccli: &str) {
+    let licence = church_ccli.trim();
+    if !licence.is_empty() {
+        let tag = format!("CCLI Licence #{}", licence);
+        for slide in &mut item.slides {
+            match &mut slide.footer {
+                Some(f) if !f.contains(&tag) => {
+                    f.push_str(" · ");
+                    f.push_str(&tag);
+                }
+                None => slide.footer = Some(tag.clone()),
+                _ => {}
+            }
+        }
+    }
+    if first_slide == SongFirstSlide::Title {
+        let mut text = item.title.clone();
+        if let Some(ref authors) = item.authors {
+            if !authors.trim().is_empty() {
+                text.push('\n');
+                text.push_str(authors.trim());
+            }
+        }
+        let footer = item.slides.first().and_then(|s| s.footer.clone());
+        let id = format!("song-{}-title", item.source_id.unwrap_or(0));
+        item.slides.insert(
+            0,
+            Slide {
+                id,
+                tag: "T".to_string(),
+                openlp_key: None,
+                section_type: SectionType::Intro,
+                text: text.clone(),
+                raw_text: text,
+                footer,
+                verse_ref: None,
+                bible_meta: None,
+                second_text: None,
+                image: None,
+            },
+        );
+    }
 }
 
 /// Song details needed to write an OpenLP service file entry.

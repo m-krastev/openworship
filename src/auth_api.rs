@@ -72,7 +72,7 @@ fn is_viewer(method: &Method, path: &str, query: Option<&str>) -> bool {
         return false;
     }
     let p = trimmed(path);
-    if VIEW_PAGES.contains(&p) || p == "/api/pictures/file" {
+    if VIEW_PAGES.contains(&p) || p == "/api/pictures/file" || p == "/api/settings/logo" {
         return true;
     }
     if let Some(theme) = p.strip_prefix("/api/themes/") {

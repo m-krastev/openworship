@@ -32,7 +32,12 @@
     /** Server clock minus this page's clock (ms). */
     clockOffset = 0,
     /** Settings > "Even out wrapped lines": text-wrap: balance per written line (lib/balancedLines.js). */
-    balanceLines = false
+    balanceLines = false,
+    /** Optional slide position string like "2/5" when "Include slide number in footer" is on. */
+    slideNumber = null,
+    /** Uploaded logo filename (served from /api/settings/logo) and its background color. */
+    logoImage = null,
+    logoBackground = '#000000'
   } = $props();
 
   let alertCss = $derived.by(() => {
@@ -251,10 +256,16 @@
       .join('; ');
   });
 
+  let footerText = $derived.by(() => {
+    const base = slide?.footer || '';
+    if (!slideNumber) return base;
+    return base ? `${base} (${slideNumber})` : slideNumber;
+  });
+
   // Exact OpenLP footer visibility & box geometry:
   // If theme hides footer via font_footer_size === 0, height === 0, width === 0, or y >= 1080 -> DO NOT SHOW!
   let showFooter = $derived.by(() => {
-    if (!slide?.footer) return false;
+    if (!footerText) return false;
     if (!theme) return true;
     if (theme.font_footer_size <= 0) return false;
     if (theme.font_footer_override && (theme.font_footer_height <= 0 || theme.font_footer_width <= 0)) {
@@ -360,7 +371,7 @@
       {/key}
 
       {#if showFooter}
-        <div class="footer-box" style={footerBoxStyle}>{slide.footer}</div>
+        <div class="footer-box" style={footerBoxStyle}>{footerText}</div>
       {/if}
       <!-- Items placed on this slide (they belong to its text: hidden with it) -->
       {#if slideItems?.items?.length}
@@ -371,7 +382,13 @@
     <!-- Layer 3: Props -->
     {#if showProps && mask !== 'black'}
       {#if propsLayer?.logo_visible}
-        <div class="prop-logo">{propsLayer.logo_text || 'OpenWorship'}</div>
+        {#if logoImage}
+          <div class="prop-logo-screen" style="background: {logoBackground || '#000000'};">
+            <img src={`/api/settings/logo?v=${encodeURIComponent(logoImage)}`} alt="" />
+          </div>
+        {:else}
+          <div class="prop-logo">{propsLayer.logo_text || 'OpenWorship'}</div>
+        {/if}
       {/if}
       {#if countdownText}
         <div class="prop-countdown">
@@ -513,6 +530,21 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
+  }
+
+  .prop-logo-screen {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 48px;
+  }
+  .prop-logo-screen img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
   }
 
   .prop-logo {

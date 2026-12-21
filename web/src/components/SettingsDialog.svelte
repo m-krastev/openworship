@@ -30,7 +30,8 @@
     lang = 'en',
     onClose = () => {},
     onPcoUpdated = () => {},
-    onOpenBackups = () => {}
+    onOpenBackups = () => {},
+    onLaunchDisplay = null
   } = $props();
 
   const t = (k) => tr(lang, k);
@@ -78,6 +79,121 @@
   // PCO form
   let pcoAppId = $state('');
   let pcoSecret = $state('');
+
+  // Screen detection & logo upload
+  let detectedScreens = $state([]);
+  let chosenScreenIdx = $state(0);
+  let screenMsg = $state('');
+  let logoUploading = $state(false);
+  let logoInputEl = $state(null);
+
+  async function detectScreens() {
+    screenMsg = '';
+    let list = [];
+    try {
+      if ('getScreenDetails' in window) {
+        const details = await window.getScreenDetails();
+        list = details.screens.map((sc, i) => ({
+          index: i,
+          label: sc.label || `${t('screen')} ${i + 1}`,
+          left: sc.left,
+          top: sc.top,
+          width: sc.width,
+          height: sc.height,
+          primary: sc.isPrimary
+        }));
+      }
+    } catch {
+      screenMsg = t('screen_permission');
+    }
+    if (list.length === 0) {
+      const w = window.screen.width;
+      const h = window.screen.height;
+      list = [
+        { index: 0, label: `${t('screen')} 1 (${t('screen_this')})`, left: 0, top: 0, width: w, height: h, primary: true },
+        { index: 1, label: `${t('screen')} 2 (${t('screen_right')})`, left: w, top: 0, width: w, height: h, primary: false }
+      ];
+      if (!screenMsg) screenMsg = t('screen_guess');
+    }
+    detectedScreens = list;
+    const savedIdx = draft?.display_screen?.index;
+    const found = savedIdx != null ? list.findIndex((s) => s.index === savedIdx) : list.findIndex((s) => !s.primary);
+    chosenScreenIdx = found >= 0 ? found : 0;
+  }
+
+  function identifyScreens() {
+    const list = detectedScreens.length ? detectedScreens : [
+      { index: 0, label: `${t('screen')} 1`, left: 0, top: 0, width: window.screen.width, height: window.screen.height }
+    ];
+    for (const sc of list) {
+      const w = 280;
+      const h = 150;
+      const left = Math.round(sc.left + (sc.width - w) / 2);
+      const top = Math.round(sc.top + (sc.height - h) / 2);
+      const win = window.open('', `ow-id-${sc.index}`, `left=${left},top=${top},width=${w},height=${h},menubar=no,toolbar=no,location=no,status=no`);
+      if (win) {
+        win.document.write(
+          `<!doctype html><title>${sc.index + 1}</title><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#18181b;color:#f4f4f5;font-family:system-ui,sans-serif;border:4px solid #3b82f6;box-sizing:border-box;"><div style="font-size:64px;font-weight:800;line-height:1;">${sc.index + 1}</div><div style="font-size:13px;color:#b9b9c3;margin-top:6px;">${sc.label} (${sc.width}×${sc.height})</div></body>`
+        );
+        win.document.close();
+        setTimeout(() => { try { win.close(); } catch {} }, 3000);
+      }
+    }
+  }
+
+  async function launchFromSettings() {
+    if (!onLaunchDisplay || !draft) return;
+    if (draft.display_custom_geometry) {
+      await onLaunchDisplay(
+        {
+          left: Number(draft.display_left) || 0,
+          top: Number(draft.display_top) || 0,
+          width: Math.max(320, Number(draft.display_width) || 1920),
+          height: Math.max(240, Number(draft.display_height) || 1080)
+        },
+        true
+      );
+      return;
+    }
+    const sc = detectedScreens[chosenScreenIdx] || draft.display_screen;
+    if (sc) await onLaunchDisplay(sc, false);
+  }
+
+  async function onLogoFileChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    logoUploading = true;
+    msg = '';
+    try {
+      const snap = await api.uploadLogo(file);
+      if (draft && snap?.settings) {
+        draft.logo_image = snap.settings.logo_image;
+        if (base) base.logo_image = snap.settings.logo_image;
+      }
+      msg = t('settings_saved');
+    } catch (err) {
+      msg = t('error_msg').replace('{msg}', err.message);
+    } finally {
+      logoUploading = false;
+      if (logoInputEl) logoInputEl.value = '';
+    }
+  }
+
+  async function clearLogo() {
+    logoUploading = true;
+    msg = '';
+    try {
+      const snap = await api.deleteLogo();
+      if (draft && snap?.settings) {
+        draft.logo_image = null;
+        if (base) base.logo_image = null;
+      }
+    } catch (err) {
+      msg = t('error_msg').replace('{msg}', err.message);
+    } finally {
+      logoUploading = false;
+    }
+  }
 
   // The draft is taken once, when the dialog opens (or when the settings first arrive). Every
   // state update from the server (a slide change, the OBS folder, Apply) brings a new settings
@@ -250,6 +366,107 @@
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.balance_lines} />
               </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_slide_num_footer')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.include_slide_number_in_footer} />
+              </label>
+            </div>
+
+            <h4 class="ow-sec">{t('settings_service_controller')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_unblank_on_live')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.unblank_on_live} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_unblank_on_slide')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.unblank_on_slide_change} />
+              </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_slide_wrap')}</span>
+                </div>
+                <select class="ow-input ow-select" bind:value={draft.slide_wrap_mode}>
+                  <option value="remain">{t('settings_wrap_remain')}</option>
+                  <option value="wrap">{t('settings_wrap_around')}</option>
+                  <option value="next_item">{t('settings_wrap_next_item')}</option>
+                </select>
+              </div>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_auto_preview_next')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.auto_preview_next} />
+              </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_timed_interval')}</span>
+                </div>
+                <input class="ow-input ow-num" type="number" min="1" max="180" bind:value={draft.default_loop_interval_secs} />
+              </div>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_double_click_live')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.double_click_to_live} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_preview_on_lib_click')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.preview_on_library_click} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_preview_on_svc_click')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.preview_on_service_click} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_expand_new_svc')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.expand_new_service_items} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_confirm_svc_delete')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.confirm_service_delete} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_auto_open_last_svc')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.auto_open_last_service} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_default_svc_name')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.default_service_name_enabled} />
+              </label>
+              {#if draft.default_service_name_enabled}
+                <div class="ow-row">
+                  <div class="ow-row-text">
+                    <span class="ow-row-title">{t('settings_default_svc_format')}</span>
+                  </div>
+                  <input class="ow-input ow-select" type="text" bind:value={draft.default_service_name_format} />
+                </div>
+              {/if}
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_ccli_number')}</span>
+                  <span class="ow-row-hint">{t('settings_ccli_hint')}</span>
+                </div>
+                <input class="ow-input ow-select-sm" type="text" placeholder="123456" bind:value={draft.ccli_number} />
+              </div>
             </div>
 
             <h4 class="ow-sec">{t('settings_projector')}</h4>
@@ -265,6 +482,47 @@
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.open_on_start} />
               </label>
+              <div class="ow-row ow-stack">
+                <div class="screen-actions">
+                  <button class="ow-btn" type="button" onclick={detectScreens}>{t('settings_screens_detect')}</button>
+                  <button class="ow-btn" type="button" onclick={identifyScreens}>{t('settings_screens_identify')}</button>
+                  {#if onLaunchDisplay}
+                    <button
+                      class="ow-btn primary"
+                      type="button"
+                      disabled={!draft.display_custom_geometry && detectedScreens.length === 0 && !draft.display_screen}
+                      onclick={launchFromSettings}
+                    >{t('settings_screens_open')}</button>
+                  {/if}
+                </div>
+                {#if detectedScreens.length > 0}
+                  <select class="ow-input" bind:value={chosenScreenIdx}>
+                    {#each detectedScreens as sc, i}
+                      <option value={i}>{sc.index + 1}: {sc.label} ({sc.width}×{sc.height}){sc.primary ? ` — ${t('screen_main')}` : ''}</option>
+                    {/each}
+                  </select>
+                {/if}
+                {#if screenMsg}
+                  <span class="ow-row-hint">{screenMsg}</span>
+                {/if}
+              </div>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_custom_geometry')}</span>
+                  <span class="ow-row-hint">{t('settings_custom_geometry_hint')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.display_custom_geometry} />
+              </label>
+              {#if draft.display_custom_geometry}
+                <div class="ow-row">
+                  <div class="geo-grid">
+                    <label><span>{t('settings_geo_left')}</span><input class="ow-input" type="number" bind:value={draft.display_left} /></label>
+                    <label><span>{t('settings_geo_top')}</span><input class="ow-input" type="number" bind:value={draft.display_top} /></label>
+                    <label><span>{t('settings_geo_width')}</span><input class="ow-input" type="number" min="320" bind:value={draft.display_width} /></label>
+                    <label><span>{t('settings_geo_height')}</span><input class="ow-input" type="number" min="240" bind:value={draft.display_height} /></label>
+                  </div>
+                </div>
+              {/if}
               <label class="ow-row ow-row-click">
                 <span class="ow-row-text">
                   <span class="ow-row-title">{t('settings_bg_audio_paused')}</span>
@@ -282,6 +540,49 @@
                     <option value={n}>{t('screen_n').replace('{n}', String(n))}{n === 1 ? ` (${t('screen_main')})` : ''}</option>
                   {/each}
                 </select>
+              </div>
+            </div>
+
+            <h4 class="ow-sec">{t('settings_logo_section')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_logo_startup')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.show_logo_on_startup} />
+              </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_logo_image')}</span>
+                  <span class="ow-row-hint">{draft.logo_image || t('settings_logo_none')}</span>
+                </div>
+                <div class="row-right">
+                  {#if draft.logo_image}
+                    <img class="logo-thumb" src={`/api/settings/logo?v=${encodeURIComponent(draft.logo_image)}`} alt="" />
+                  {/if}
+                  <input
+                    bind:this={logoInputEl}
+                    type="file"
+                    accept="image/*"
+                    style="display:none"
+                    onchange={onLogoFileChange}
+                  />
+                  <button class="ow-btn" type="button" disabled={logoUploading} onclick={() => logoInputEl?.click()}>{t('settings_logo_choose')}</button>
+                  {#if draft.logo_image}
+                    <button class="ow-btn" type="button" disabled={logoUploading} onclick={clearLogo}>{t('settings_logo_clear')}</button>
+                  {/if}
+                </div>
+              </div>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_logo_bg')}</span>
+                </div>
+                <input
+                  class="ow-color"
+                  type="color"
+                  value={draft.logo_background_color || '#000000'}
+                  oninput={(e) => (draft.logo_background_color = e.target.value)}
+                />
               </div>
             </div>
 
@@ -328,11 +629,42 @@
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.stage_show_chords} />
               </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_chord_notation')}</span>
+                </div>
+                <select class="ow-input ow-select" bind:value={draft.chord_notation}>
+                  <option value="english">{t('settings_chord_english')}</option>
+                  <option value="german">{t('settings_chord_german')}</option>
+                  <option value="neo_latin">{t('settings_chord_neo_latin')}</option>
+                </select>
+              </div>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_update_svc_on_edit')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.update_service_on_song_edit} />
+              </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_song_first_slide')}</span>
+                </div>
+                <select class="ow-input ow-select-sm" bind:value={draft.song_add_first_slide}>
+                  <option value="none">{t('settings_song_first_none')}</option>
+                  <option value="title">{t('settings_song_first_title')}</option>
+                </select>
+              </div>
               <label class="ow-row ow-row-click">
                 <span class="ow-row-text">
                   <span class="ow-row-title">{t('settings_add_song_from_service')}</span>
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.add_song_from_service} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_ignore_chords_import')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.ignore_chords_on_import} />
               </label>
             </div>
 
@@ -368,6 +700,35 @@
                   {/each}
                 </select>
               </div>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_bible_show_nums')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.bible_show_verse_numbers} />
+              </label>
+              <label class="ow-row ow-row-click" class:ow-disabled={!draft.bible_show_verse_numbers}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_bible_only_new_ch')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" disabled={!draft.bible_show_verse_numbers} bind:checked={draft.bible_only_new_chapters} />
+              </label>
+              <div class="ow-row" class:ow-disabled={!draft.bible_show_verse_numbers}>
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_bible_display_style')}</span>
+                </div>
+                <select class="ow-input ow-select" disabled={!draft.bible_show_verse_numbers} bind:value={draft.bible_verse_display_style}>
+                  <option value="no_brackets">{t('settings_bible_style_none')}</option>
+                  <option value="round">{t('settings_bible_style_round')}</option>
+                  <option value="curly">{t('settings_bible_style_curly')}</option>
+                  <option value="square">{t('settings_bible_style_square')}</option>
+                </select>
+              </div>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_bible_display_second')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.bible_display_second} />
+              </label>
               <label class="ow-row ow-row-click">
                 <span class="ow-row-text">
                   <span class="ow-row-title">{t('seamless_stepping')}</span>
@@ -409,6 +770,13 @@
                   <span class="ow-row-hint">{t('layout_continuous_hint')}</span>
                 </span>
                 <input class="ow-radio" type="radio" name="bible_layout" value="continuous" bind:group={draft.bible_layout_style} />
+              </label>
+              <label class="ow-row ow-row-click" class:ow-selected={draft.bible_layout_style === 'continuous_whole_verses'}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('layout_continuous_whole')}</span>
+                  <span class="ow-row-hint">{t('layout_continuous_whole_hint')}</span>
+                </span>
+                <input class="ow-radio" type="radio" name="bible_layout" value="continuous_whole_verses" bind:group={draft.bible_layout_style} />
               </label>
             </div>
             <p class="ow-note">{t('layout_overflow_hint')}</p>
@@ -1219,5 +1587,40 @@
   .dlg-btns {
     display: flex;
     gap: 8px;
+  }
+
+  .ow-num {
+    width: 86px;
+    text-align: right;
+  }
+  .ow-disabled {
+    opacity: 0.45;
+  }
+  .screen-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .geo-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .geo-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .logo-thumb {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    background: #09090b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 2px;
   }
 </style>

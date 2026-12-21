@@ -141,8 +141,9 @@
 
   let showChords = $derived(mode ? mode === 'chords' : !!stage?.show_chords);
   let rawTexts = $derived((item?.slides || []).map((s) => s.raw_text || ''));
-  let german = $derived(usesGermanNotation(rawTexts));
-  let key = $derived(songKey(rawTexts, german));
+  let chordSetting = $derived($snapshot?.settings?.chord_notation || 'english');
+  let notation = $derived(chordSetting === 'english' && usesGermanNotation(rawTexts) ? 'german' : chordSetting);
+  let key = $derived(songKey(rawTexts, notation));
   let songId = $derived(
     !item
       ? null
@@ -159,7 +160,7 @@
 
   /** Slide text as lines of { chord, text } segments, transposed; `chorded` if any chord. */
   function chordLines(raw) {
-    return transposeText(raw || '', steps, key, german)
+    return transposeText(raw || '', steps, key, notation)
       .split('\n')
       .map((line) => {
         const segs = parseChordLine(line).map((seg) => ({
@@ -349,13 +350,13 @@
           <div class="transpose" role="group" aria-label={t('chords_transpose')}>
             <button class="tool" onclick={() => shift(-1)} title={t('chords_down')} aria-label={t('chords_down')}>−</button>
             <span class="key" title={t('chords_key_hint')}>
-              <span class="key-name">{keyName(key, steps, german) || '—'}</span>
+              <span class="key-name">{keyName(key, steps, notation) || '—'}</span>
               {#if steps}<span class="key-steps">{stepsLabel}</span>{/if}
             </span>
             <button class="tool" onclick={() => shift(1)} title={t('chords_up')} aria-label={t('chords_up')}>+</button>
             {#if steps}
               <button class="tool reset" onclick={resetKey} title={t('chords_original')}>
-                {t('chords_original_short')} {keyName(key, 0, german)}
+                {t('chords_original_short')} {keyName(key, 0, notation)}
               </button>
             {/if}
           </div>

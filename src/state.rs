@@ -96,13 +96,23 @@ impl AppState {
             }
             let mut stage = p.stage;
             stage.show_chords = settings.stage_show_chords;
+            let mut layers = p.layers;
+            if settings.show_logo_on_startup {
+                layers.props.logo_visible = true;
+            }
+            let (service, active_service_index, service_modified) = if settings.auto_open_last_service {
+                (p.service, p.active_service_index, p.service_modified)
+            } else {
+                (Vec::new(), None, false)
+            };
+            let loop_secs = settings.default_loop_interval_secs.clamp(1, 180);
             InnerState {
-                service_modified: p.service_modified,
+                service_modified,
                 version: 1,
-                layers: p.layers,
+                layers,
                 preview: SlideLayer::default(),
-                service: p.service,
-                active_service_index: p.active_service_index,
+                service,
+                active_service_index,
                 stage,
                 macros: if p.macros.is_empty() {
                     default_macros()
@@ -111,17 +121,26 @@ impl AppState {
                 },
                 recent_passages: p.recent_passages,
                 settings,
-                auto_loop: LoopState::default(),
+                auto_loop: LoopState {
+                    enabled: false,
+                    interval_secs: loop_secs,
+                    once: false,
+                },
                 undo_stack: Vec::new(),
             }
         } else {
             let settings = restored_settings.unwrap_or_default();
             let mut stage = StageState::default();
             stage.show_chords = settings.stage_show_chords;
+            let mut layers = LayersState::default();
+            if settings.show_logo_on_startup {
+                layers.props.logo_visible = true;
+            }
+            let loop_secs = settings.default_loop_interval_secs.clamp(1, 180);
             InnerState {
                 service_modified: false,
                 version: 1,
-                layers: LayersState::default(),
+                layers,
                 preview: SlideLayer::default(),
                 service: Vec::new(),
                 active_service_index: None,
@@ -129,7 +148,11 @@ impl AppState {
                 macros: default_macros(),
                 recent_passages: Vec::new(),
                 settings,
-                auto_loop: LoopState::default(),
+                auto_loop: LoopState {
+                    enabled: false,
+                    interval_secs: loop_secs,
+                    once: false,
+                },
                 undo_stack: Vec::new(),
             }
         };
@@ -220,9 +243,9 @@ impl AppState {
                     .as_deref()
                     .and_then(|name| self.db.themes.get(name))
             });
-        crate::db::bibles::SlideBoxMetrics::from_theme(
+        crate::db::bibles::SlideBoxMetrics::from_theme_and_settings(
             theme.as_ref(),
-            settings.all_caps,
+            &settings,
         )
     }
 
@@ -388,11 +411,19 @@ impl AppState {
             item: Some(item),
             slide_index: idx,
         };
-        if st.layers.mask == MaskMode::ClearText {
+        if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {
             st.layers.mask = MaskMode::Normal;
         }
         if let Some(si) = service_index {
             st.active_service_index = Some(si);
+            if st.settings.auto_preview_next {
+                if let Some(next_item) = st.service.get(si + 1).cloned() {
+                    st.preview = SlideLayer {
+                        item: Some(next_item),
+                        slide_index: 0,
+                    };
+                }
+            }
         }
         self.commit(&mut st)
     }
@@ -406,12 +437,24 @@ impl AppState {
             self.start_media_if_needed(&item, st.settings.effective_video_screen());
             self.background_audio_on_live(&item, &st.settings);
             self.auto_play_on_live(&mut st, &item);
+            let matched_si = st.service.iter().position(|s| s.id == item.id);
             st.layers.slide = SlideLayer {
                 item: Some(item),
                 slide_index: idx,
             };
-            if st.layers.mask == MaskMode::ClearText {
+            if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {
                 st.layers.mask = MaskMode::Normal;
+            }
+            if let Some(si) = matched_si {
+                st.active_service_index = Some(si);
+                if st.settings.auto_preview_next {
+                    if let Some(next_item) = st.service.get(si + 1).cloned() {
+                        st.preview = SlideLayer {
+                            item: Some(next_item),
+                            slide_index: 0,
+                        };
+                    }
+                }
             }
         }
         self.commit(&mut st)
@@ -423,7 +466,7 @@ impl AppState {
             if slide_index < item.slides.len() {
                 Self::push_undo(&mut st);
                 st.layers.slide.slide_index = slide_index;
-                if st.layers.mask == MaskMode::ClearText {
+                if st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                     st.layers.mask = MaskMode::Normal;
                 }
             }
@@ -449,7 +492,7 @@ impl AppState {
             if let Some(idx) = found {
                 Self::push_undo(&mut st);
                 st.layers.slide.slide_index = idx;
-                if st.layers.mask == MaskMode::ClearText {
+                if st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                     st.layers.mask = MaskMode::Normal;
                 }
             }
@@ -457,13 +500,15 @@ impl AppState {
         self.commit(&mut st)
     }
 
-    /// Next slide in Live — with seamless Bible verse stepping when past the last selected verse!
+    /// Next slide in Live — with seamless Bible verse stepping and OpenLP slide wrap modes.
     pub fn live_next(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         let cur_idx = st.layers.slide.slide_index;
         let seamless = st.settings.seamless_verse_stepping;
+        let wrap_mode = st.settings.slide_wrap_mode;
         let prev_snap = st.layers.slide.clone();
         let mut stepped = false;
+        let mut switched_item: Option<(usize, ServiceItem)> = None;
 
         if let Some(ref mut item) = st.layers.slide.item {
             if cur_idx + 1 < item.slides.len() {
@@ -481,7 +526,41 @@ impl AppState {
                         stepped = true;
                     }
                 }
+            } else if wrap_mode == SlideWrapMode::Wrap && !item.slides.is_empty() {
+                st.layers.slide.slide_index = 0;
+                stepped = true;
+            } else if wrap_mode == SlideWrapMode::NextItem {
+                if let Some(si) = st.active_service_index {
+                    if si + 1 < st.service.len() {
+                        switched_item = Some((si + 1, st.service[si + 1].clone()));
+                    }
+                }
             }
+        }
+        if let Some((next_si, next_item)) = switched_item {
+            self.maybe_log_song_usage(&st, &next_item);
+            self.start_media_if_needed(&next_item, st.settings.effective_video_screen());
+            self.background_audio_on_live(&next_item, &st.settings);
+            self.auto_play_on_live(&mut st, &next_item);
+            st.layers.slide = SlideLayer {
+                item: Some(next_item),
+                slide_index: 0,
+            };
+            st.active_service_index = Some(next_si);
+            if st.settings.auto_preview_next {
+                if let Some(preview_item) = st.service.get(next_si + 1).cloned() {
+                    st.preview = SlideLayer {
+                        item: Some(preview_item),
+                        slide_index: 0,
+                    };
+                }
+            }
+            if st.settings.unblank_on_live || st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
+                st.layers.mask = MaskMode::Normal;
+            }
+            stepped = true;
+        } else if stepped && (st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText) {
+            st.layers.mask = MaskMode::Normal;
         }
         if stepped {
             st.undo_stack.push(prev_snap);
@@ -492,13 +571,15 @@ impl AppState {
         self.commit(&mut st)
     }
 
-    /// Previous slide in Live — with seamless backward Bible verse stepping!
+    /// Previous slide in Live — with seamless backward Bible verse stepping and OpenLP slide wrap modes.
     pub fn live_prev(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         let cur_idx = st.layers.slide.slide_index;
         let seamless = st.settings.seamless_verse_stepping;
+        let wrap_mode = st.settings.slide_wrap_mode;
         let prev_snap = st.layers.slide.clone();
         let mut stepped = false;
+        let mut switched_item: Option<(usize, ServiceItem)> = None;
 
         if let Some(ref mut item) = st.layers.slide.item {
             if cur_idx > 0 {
@@ -516,7 +597,42 @@ impl AppState {
                         stepped = true;
                     }
                 }
+            } else if wrap_mode == SlideWrapMode::Wrap && !item.slides.is_empty() {
+                st.layers.slide.slide_index = item.slides.len() - 1;
+                stepped = true;
+            } else if wrap_mode == SlideWrapMode::NextItem {
+                if let Some(si) = st.active_service_index {
+                    if si > 0 {
+                        switched_item = Some((si - 1, st.service[si - 1].clone()));
+                    }
+                }
             }
+        }
+        if let Some((prev_si, prev_item)) = switched_item {
+            let last_slide = prev_item.slides.len().saturating_sub(1);
+            self.maybe_log_song_usage(&st, &prev_item);
+            self.start_media_if_needed(&prev_item, st.settings.effective_video_screen());
+            self.background_audio_on_live(&prev_item, &st.settings);
+            self.auto_play_on_live(&mut st, &prev_item);
+            st.layers.slide = SlideLayer {
+                item: Some(prev_item),
+                slide_index: last_slide,
+            };
+            st.active_service_index = Some(prev_si);
+            if st.settings.auto_preview_next {
+                if let Some(preview_item) = st.service.get(prev_si + 1).cloned() {
+                    st.preview = SlideLayer {
+                        item: Some(preview_item),
+                        slide_index: 0,
+                    };
+                }
+            }
+            if st.settings.unblank_on_live || st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
+                st.layers.mask = MaskMode::Normal;
+            }
+            stepped = true;
+        } else if stepped && (st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText) {
+            st.layers.mask = MaskMode::Normal;
         }
         if stepped {
             st.undo_stack.push(prev_snap);
@@ -622,14 +738,17 @@ impl AppState {
         if keys.is_empty() {
             return;
         }
-        let second_id = item
-            .slides
-            .iter()
-            .find_map(|s| s.bible_meta.as_ref().and_then(|m| m.second_bible_id.clone()));
+        let second_id = if settings.bible_display_second {
+            item.slides
+                .iter()
+                .find_map(|s| s.bible_meta.as_ref().and_then(|m| m.second_bible_id.clone()))
+        } else {
+            None
+        };
         let theme = self.resolve_theme(Some(item), settings);
-        let metrics = crate::db::bibles::SlideBoxMetrics::from_theme(
+        let metrics = crate::db::bibles::SlideBoxMetrics::from_theme_and_settings(
             theme.as_ref(),
-            settings.all_caps,
+            settings,
         );
         if let Ok(Some(fresh)) = self.db.bibles.passage_from_keys_dual(
             &bible_id,
@@ -820,8 +939,19 @@ impl AppState {
         // And the audio output (set_audio_device, local console only).
         settings.audio_device = st.settings.audio_device.clone();
         settings.audio_device_description = st.settings.audio_device_description.clone();
+        // Logo image filename is managed via /api/settings/logo.
+        settings.logo_image = st.settings.logo_image.clone();
+        if !st.auto_loop.enabled {
+            st.auto_loop.interval_secs = settings.default_loop_interval_secs.clamp(1, 180);
+        }
         st.settings = settings;
         self.repaginate_active_bibles(&mut st);
+        self.commit(&mut st)
+    }
+
+    pub fn set_logo_image(&self, filename: Option<String>) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.settings.logo_image = filename;
         self.commit(&mut st)
     }
 
@@ -856,8 +986,12 @@ impl AppState {
     }
 
     pub fn refresh_song_everywhere(&self, song_id: i64) -> AppSnapshot {
-        let fresh = self.db.songs.get_service_item(song_id).ok().flatten();
+        let settings = self.get_settings();
+        let fresh = self.db.songs.get_service_item_with_opts(song_id, settings.song_add_first_slide, &settings.ccli_number).ok().flatten();
         let mut st = self.inner.lock().unwrap();
+        if !st.settings.update_service_on_song_edit {
+            return self.build_snapshot(&st);
+        }
         if let Some(ref f) = fresh {
             if let Some(ref mut live_item) = st.layers.slide.item {
                 if live_item.kind == ServiceItemKind::Song && live_item.source_id == Some(song_id) {

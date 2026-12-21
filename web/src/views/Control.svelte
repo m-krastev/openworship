@@ -162,6 +162,37 @@
   let themeTransfer = $state(null); // .otz import / export (ThemeTransfer)
   let themeAsking = $state(false); // ThemeTransfer's "theme already exists" question is up
   let expandedService = $state({}); // item id -> true when its slides are shown (OpenLP expand/collapse)
+  let seenServiceIds = new Set();
+  let serviceIdsInitialized = false;
+  $effect(() => {
+    const items = service || [];
+    if (!serviceIdsInitialized) {
+      seenServiceIds = new Set(items.map((i) => i.id));
+      serviceIdsInitialized = true;
+      return;
+    }
+    if (settings?.expand_new_service_items) {
+      let added = null;
+      for (const it of items) {
+        if (!seenServiceIds.has(it.id)) {
+          added = added || { ...expandedService };
+          added[it.id] = true;
+        }
+      }
+      if (added) expandedService = added;
+    }
+    seenServiceIds = new Set(items.map((i) => i.id));
+  });
+
+  function removeServiceItem(idx) {
+    if (idx == null || idx < 0 || idx >= service.length) return;
+    if (settings?.confirm_service_delete) {
+      const title = service[idx]?.title || '';
+      if (!confirm(t('confirm_remove_service_item').replace('{title}', title))) return;
+    }
+    api.serviceRemove(idx);
+    if (selectedServiceIdx === idx) selectedServiceIdx = null;
+  }
   let itemThemeModal = $state(null); // { idx, title, theme }
   let screenPicker = $state(null); // { screens: [...], chosen, note }
 
@@ -199,7 +230,7 @@
     screenPicker = { screens, chosen, note, error: '' };
   }
 
-  async function launchDisplayOn(sc, auto = false) {
+  async function launchDisplayOn(sc, auto = false, customGeometry = false) {
     try {
       const res = await fetch('/api/display/launch', {
         method: 'POST',
@@ -211,7 +242,8 @@
           height: sc.height,
           index: sc.index ?? null,
           label: sc.label ?? null,
-          auto
+          auto,
+          custom_geometry: customGeometry
         })
       });
       if (!res.ok) throw new Error(await res.text());
@@ -623,7 +655,7 @@
     undo_live: () => api.liveUndo(),
     delete_item: () => {
       if (selectedServiceIdx == null || !document.activeElement?.closest?.('.service-panel')) return false;
-      api.serviceRemove(selectedServiceIdx);
+      removeServiceItem(selectedServiceIdx);
       selectedServiceIdx = null;
     },
     tag_c: () => api.liveJumpTag('C'),
@@ -2185,8 +2217,8 @@
               draggable="true"
               ondragstart={(e) => startDrag(e, { type: 'song', id: s.id })}
               ondragend={endDrag}
-              onclick={() => (selectedSongId = s.id)}
-              ondblclick={() => openSong(s.id, false)}
+              onclick={() => { selectedSongId = s.id; if (settings?.preview_on_library_click) openSong(s.id, false); }}
+              ondblclick={() => openSong(s.id, !!settings?.double_click_to_live)}
               oncontextmenu={(e) => { selectedSongId = s.id; openContextMenu(e, 'song', s); }}
               title={s.authors ? `${s.title} (${s.authors})` : s.title}
             >
@@ -2213,15 +2245,17 @@
               {/each}
             </select>
           </label>
-          <label class="field-row">
-            <span>{t('bible_second')}</span>
-            <select class="input" bind:value={secondBible}>
-              <option value="">— {t('none')} —</option>
-              {#each bibles.filter((b) => b.id !== selectedBible) as b}
-                <option value={b.id}>{b.name}{b.download_source ? ` (${t('bible_web_tag')})` : ''}</option>
-              {/each}
-            </select>
-          </label>
+          {#if settings?.bible_display_second !== false}
+            <label class="field-row">
+              <span>{t('bible_second')}</span>
+              <select class="input" bind:value={secondBible}>
+                <option value="">— {t('none')} —</option>
+                {#each bibles.filter((b) => b.id !== selectedBible) as b}
+                  <option value={b.id}>{b.name}{b.download_source ? ` (${t('bible_web_tag')})` : ''}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
           <input
             class="input"
             type="search"
@@ -2277,7 +2311,7 @@
                   ondragstart={(e) => startDrag(e, { type: 'bible_recent', rec: rp })}
                   ondragend={endDrag}
                   onclick={() => openRecentPassage(rp, false)}
-                  ondblclick={() => openRecentPassage(rp, false)}
+                  ondblclick={() => openRecentPassage(rp, !!settings?.double_click_to_live)}
                 >
                   {rp.reference}
                 </button>
@@ -2296,7 +2330,7 @@
                 ondragstart={(e) => startDrag(e, { type: 'bible_hit', meta: hit.bible_meta, idx })}
                 ondragend={endDrag}
                 onclick={(e) => selectBibleRow(idx, e)}
-                ondblclick={() => sendSelectedVerses('preview', idx)}
+                ondblclick={() => sendSelectedVerses(settings?.double_click_to_live ? 'live' : 'preview', idx)}
                 oncontextmenu={(e) => {
                   if (!selectedBibleIndices.includes(idx)) {
                     selectedBibleIndices = [idx];
@@ -2353,7 +2387,7 @@
               <button
                 class="row-main"
                 onclick={() => openCustom(c.id, false)}
-                ondblclick={() => openCustom(c.id, false)}
+                ondblclick={() => openCustom(c.id, !!settings?.double_click_to_live)}
               >
                 <div class="row-title">{c.title}</div>
                 <div class="row-sub">{c.slide_count} {t(c.slide_count === 1 ? 'slide_one' : 'slide_many')}</div>
@@ -2569,6 +2603,7 @@
             imageBackground={settings?.image_background_color}
             slideItems={previewSlideItems}
             balanceLines={settings?.balance_lines ?? false}
+            slideNumber={settings?.include_slide_number_in_footer && preview?.item?.slides?.length ? `${(preview.slide_index ?? 0) + 1}/${preview.item.slides.length}` : null}
           />
         </div>
       </div>
@@ -2676,7 +2711,7 @@
               ondragend={endDrag}
               ondragover={(e) => { e.stopPropagation(); allowDrop(e, `service-row-${idx}`); }}
               ondrop={(e) => handleDropService(e, idx)}
-              onclick={() => { selectedServiceIdx = idx; if (layout === 'show') scrollShowTo(idx); else api.serviceSelect(idx, false); }}
+              onclick={() => { selectedServiceIdx = idx; if (layout === 'show') scrollShowTo(idx); else if (settings?.preview_on_service_click !== false) api.serviceSelect(idx, false); }}
               ondblclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, true); }}
               oncontextmenu={(e) => { selectedServiceIdx = idx; openContextMenu(e, 'service', { item, idx }); }}
               title={item.theme_name ? `${t('theme')}: ${item.theme_name}` : ''}
@@ -2743,7 +2778,7 @@
               class="icon-btn"
               title={`${t('remove_from_service')} (Delete)`}
               disabled={selectedServiceIdx == null}
-              onclick={() => { api.serviceRemove(selectedServiceIdx); selectedServiceIdx = null; }}
+              onclick={() => removeServiceItem(selectedServiceIdx)}
             ><Icon path={icons.mdiDeleteOutline} size={15} /></button>
             <button
               class="icon-btn"
@@ -2850,6 +2885,9 @@
             overlays={ovSnap?.active}
             {clockOffset}
             balanceLines={settings?.balance_lines ?? false}
+            slideNumber={settings?.include_slide_number_in_footer && live?.item?.slides?.length ? `${(live.slide_index ?? 0) + 1}/${live.item.slides.length}` : null}
+            logoImage={settings?.logo_image ?? null}
+            logoBackground={settings?.logo_background_color || '#000000'}
           />
         </div>
       </div>
@@ -3440,6 +3478,7 @@
   onClose={() => (settingsOpen = false)}
   onPcoUpdated={(st) => (pcoStatus = st)}
   onOpenBackups={() => { settingsOpen = false; backupsOpen = true; }}
+  onLaunchDisplay={(sc, custom) => launchDisplayOn(sc, false, custom)}
 />
 
 <!-- Settings → Configure Shortcuts… (OpenLP's shortcut dialog) -->
@@ -3537,7 +3576,7 @@
       <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>{t('move_up')}</button>
       <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</button>
       <div class="sep"></div>
-      <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceRemove(idx); selectedServiceIdx = null; }}>{t('remove_from_service')}</button>
+      <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; removeServiceItem(idx); }}>{t('remove_from_service')}</button>
     {:else if ctxMenu.kind === 'bible_verse'}
       <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('preview', idx); }}>{t('preview')}</button>
       <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('live', idx); }}>{t('send_live')}</button>

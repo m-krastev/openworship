@@ -137,6 +137,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/display/launch", get(display_launch_info).post(display_launch))
         .route("/api/quit", post(quit_app))
         .route("/api/settings", get(get_settings).put(put_settings))
+        .route(
+            "/api/settings/logo",
+            get(get_logo)
+                .post(upload_logo)
+                .delete(delete_logo)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         // OpenLP theme files (.otz): import / export
         .merge(crate::otz_api::routes())
         // OBS text files: status and folder (src/obs_api.rs)
@@ -387,6 +394,9 @@ struct LaunchReq {
     /// projector window is already there.
     #[serde(default)]
     auto: bool,
+    /// Open at custom geometry (windowed/LED-wall rectangle without `--kiosk`).
+    #[serde(default)]
+    custom_geometry: bool,
 }
 
 /// A projector window opened this recently is assumed to be still starting up.
@@ -421,7 +431,14 @@ async fn display_launch(
     {
         return Ok(Json(json!({ "launched": false })));
     }
-    crate::display_launch::launch(state.port, req.left, req.top, req.width, req.height)
+    let settings = state.get_settings();
+    let use_custom = req.custom_geometry || (req.auto && settings.display_custom_geometry);
+    let (left, top, width, height) = if req.auto && settings.display_custom_geometry {
+        (settings.display_left, settings.display_top, settings.display_width, settings.display_height)
+    } else {
+        (req.left, req.top, req.width, req.height)
+    };
+    crate::display_launch::launch(state.port, left, top, width, height, !use_custom)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     *state.display_launched_at.lock().unwrap() = Some(std::time::Instant::now());
     if let (false, Some(index)) = (req.auto, req.index) {
@@ -440,6 +457,82 @@ async fn display_launch(
         }
     }
     Ok(Json(json!({ "launched": true })))
+}
+
+#[derive(Deserialize)]
+struct LogoUploadQuery {
+    #[serde(default)]
+    name: String,
+}
+
+async fn get_logo(State(state): State<Arc<AppState>>) -> axum::response::Response {
+    let Some(filename) = state.get_settings().logo_image else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if filename.contains('/') || filename.contains('\\') || filename.contains("..") {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let path = state.db.data_dir.join(&filename);
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let ext = filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn upload_logo(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<LogoUploadQuery>,
+    body: axum::body::Bytes,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    if body.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Empty logo file".into()));
+    }
+    let ext = q
+        .name
+        .rsplit('.')
+        .next()
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    let ext = match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => ext,
+        _ => "png".to_string(),
+    };
+    let filename = format!("openworship_logo.{ext}");
+    if let Some(old) = state.get_settings().logo_image {
+        if old != filename && !old.contains('/') && !old.contains('\\') {
+            let _ = std::fs::remove_file(state.db.data_dir.join(old));
+        }
+    }
+    let path = state.db.data_dir.join(&filename);
+    crate::atomic::write(&path, &body)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(state.set_logo_image(Some(filename))))
+}
+
+async fn delete_logo(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    if let Some(old) = state.get_settings().logo_image {
+        if !old.contains('/') && !old.contains('\\') {
+            let _ = std::fs::remove_file(state.db.data_dir.join(old));
+        }
+    }
+    Json(state.set_logo_image(None))
 }
 
 /// "Quit OpenWorship" in the console: stop the server (and mpv) cleanly. Only from this computer.
@@ -565,7 +658,24 @@ async fn service_export_osz(State(state): State<Arc<AppState>>) -> axum::respons
     match zipped {
         Ok((file, skipped)) => {
             state.mark_service_saved();
-            let name = format!("service-{}.osz", chrono::Local::now().format("%Y-%m-%d"));
+            let settings = state.get_settings();
+            let base = if settings.default_service_name_enabled && !settings.default_service_name_format.trim().is_empty() {
+                chrono::Local::now().format(settings.default_service_name_format.trim()).to_string()
+            } else {
+                format!("service-{}", chrono::Local::now().format("%Y-%m-%d"))
+            };
+            let clean: String = base
+                .chars()
+                .map(|c| if c.is_control() || matches!(c, '/' | '\\' | '"' | ':' | '*' | '?' | '<' | '>' | '|') { '-' } else { c })
+                .collect();
+            let trimmed = clean.trim();
+            let name = if trimmed.is_empty() {
+                format!("service-{}.osz", chrono::Local::now().format("%Y-%m-%d"))
+            } else if trimmed.to_ascii_lowercase().ends_with(".osz") {
+                trimmed.to_string()
+            } else {
+                format!("{trimmed}.osz")
+            };
             crate::streaming::file_response(
                 file,
                 vec![
@@ -651,10 +761,16 @@ async fn get_song(
     Path(id): Path<i64>,
     Query(q): Query<SongGetQuery>,
 ) -> Result<Json<ServiceItem>, StatusCode> {
+    let settings = state.get_settings();
     state
         .db
         .songs
-        .get_service_item_with_order(id, q.verse_order.as_deref())
+        .get_service_item_with_order_opts(
+            id,
+            q.verse_order.as_deref(),
+            settings.song_add_first_slide,
+            &settings.ccli_number,
+        )
         .ok()
         .flatten()
         .map(Json)
@@ -685,10 +801,11 @@ async fn create_song(
         .songs
         .save_song(&song)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let settings = state.get_settings();
     let item = state
         .db
         .songs
-        .get_service_item(id)
+        .get_service_item_with_opts(id, settings.song_add_first_slide, &settings.ccli_number)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "id": id, "item": item })))
 }
@@ -705,10 +822,11 @@ async fn update_song(
         .save_song(&song)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let snapshot = state.refresh_song_everywhere(id);
+    let settings = state.get_settings();
     let item = state
         .db
         .songs
-        .get_service_item(id)
+        .get_service_item_with_opts(id, settings.song_add_first_slide, &settings.ccli_number)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "id": id, "item": item, "snapshot": snapshot })))
 }
@@ -808,11 +926,13 @@ async fn lookup_bible(
         return Err(StatusCode::BAD_REQUEST);
     };
     let item = res.ok().flatten().ok_or(StatusCode::NOT_FOUND)?;
-    if let Some(second) = p.second.as_deref().filter(|s| !s.is_empty() && *s != id) {
-        let keys = crate::db::bibles::item_verse_keys(&item);
-        crate::webbible::ensure(&state, state.db.bibles.web_chapters_parallel(&id, second, &keys, mode)).await;
-        if let Ok(Some(dual)) = state.db.bibles.passage_from_keys_dual(&id, Some(second), &keys, layout, &metrics) {
-            return Ok(Json(dual));
+    if settings.bible_display_second {
+        if let Some(second) = p.second.as_deref().filter(|s| !s.is_empty() && *s != id) {
+            let keys = crate::db::bibles::item_verse_keys(&item);
+            crate::webbible::ensure(&state, state.db.bibles.web_chapters_parallel(&id, second, &keys, mode)).await;
+            if let Ok(Some(dual)) = state.db.bibles.passage_from_keys_dual(&id, Some(second), &keys, layout, &metrics) {
+                return Ok(Json(dual));
+            }
         }
     }
     Ok(Json(item))
@@ -834,18 +954,23 @@ async fn bible_passage(
     Path(id): Path<String>,
     Json(body): Json<BiblePassageBody>,
 ) -> Result<Json<ServiceItem>, StatusCode> {
-    if let Some(second) = body.second.as_deref().filter(|s| !s.is_empty()) {
+    let settings = state.get_settings();
+    let effective_second = if settings.bible_display_second {
+        body.second.as_deref().filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+    if let Some(second) = effective_second {
         let mode = crate::webbible::mode(&state);
         crate::webbible::ensure(&state, state.db.bibles.web_chapters_parallel(&id, second, &body.verses, mode)).await;
     }
-    let settings = state.get_settings();
     let metrics = state.bible_box_metrics();
     state
         .db
         .bibles
         .passage_from_keys_dual(
             &id,
-            body.second.as_deref().filter(|s| !s.is_empty()),
+            effective_second,
             &body.verses,
             settings.bible_layout_style,
             &metrics,
@@ -1392,10 +1517,11 @@ async fn export_usage_csv(
     State(state): State<Arc<AppState>>,
     Query(p): Query<CsvParams>,
 ) -> impl IntoResponse {
+    let church_ccli = state.get_settings().ccli_number;
     let csv = state
         .db
         .usage
-        .export_csv(p.from.as_deref(), p.to.as_deref())
+        .export_csv(p.from.as_deref(), p.to.as_deref(), &church_ccli)
         .unwrap_or_default();
     (
         StatusCode::OK,

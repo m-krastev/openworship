@@ -50,18 +50,21 @@ pub fn browser_available() -> bool {
     candidates().iter().any(|p| p.exists())
 }
 
-/// Launch `/display` fullscreen at the given monitor rectangle (CSS pixels from the browser's
-/// Window Management API, which match the OS desktop coordinates Chromium uses).
-pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32) -> Result<()> {
+/// Launch `/display` fullscreen (or at a custom rectangle when `kiosk == false`) at the given
+/// monitor coordinates (CSS pixels from the browser's Window Management API).
+pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
     let Some(exe) = candidates().into_iter().find(|p| p.exists()) else {
         bail!("No Chrome, Edge or Chromium found to open the display window");
     };
     // A separate profile makes the browser honour the window flags even if it's already open.
     let profile = std::env::temp_dir().join("openworship-display-profile");
     let url = format!("http://127.0.0.1:{}/display", port);
-    let child = Command::new(exe)
-        .arg(format!("--app={}", url))
-        .arg("--kiosk")
+    let mut cmd = Command::new(exe);
+    cmd.arg(format!("--app={}", url));
+    if kiosk {
+        cmd.arg("--kiosk");
+    }
+    let child = cmd
         .arg(format!("--window-position={},{}", left, top))
         .arg(format!("--window-size={},{}", width.max(320), height.max(240)))
         .arg(format!("--user-data-dir={}", profile.display()))
