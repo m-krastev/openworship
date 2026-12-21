@@ -207,3 +207,26 @@ async fn media_lengths_only_for_media_in_the_service() {
     assert!(v.as_object().unwrap().values().all(Value::is_null), "{v}");
     assert!(crate::print::probed_paths().is_empty(), "nothing was probed");
 }
+
+#[tokio::test]
+async fn service_file_zip_bombs_are_refused() {
+    let e = env();
+    let mut z = crate::zip_limits::tests::zeros_zip("big.mp3", 1024 * 1024);
+    crate::zip_limits::tests::fake_size(&mut z, 0xC000_0000); // says 3 GB
+    let mut zip = zip::ZipWriter::new_append(std::io::Cursor::new(z)).unwrap();
+    zip.start_file("service_data.osj", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut zip, b"[]").unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((LAN, 1))));
+    let resp = app.oneshot(Request::post("/api/service/import-osz").body(Body::from(bytes)).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    assert!(contains(&body, b"too big when unpacked"), "{}", String::from_utf8_lossy(&body));
+
+    // The index itself is read into memory: it may claim at most 64 MB.
+    let mut z = crate::zip_limits::tests::zeros_zip("service_data.osj", 1024 * 1024);
+    crate::zip_limits::tests::fake_size(&mut z, 100 * 1024 * 1024);
+    let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((LAN, 1))));
+    let resp = app.oneshot(Request::post("/api/service/import-osz").body(Body::from(z)).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}

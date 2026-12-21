@@ -308,8 +308,9 @@ fn import_presentation_item<R: Read + Seek>(
 fn extract_member_to<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, dir: &Path) -> Option<PathBuf> {
     let name = name.trim();
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    // Only plain file names: never let a zip entry write outside our folder.
-    if base.is_empty() || base.contains("..") {
+    // Only plain file names: never let a zip entry write outside our folder ("C:x" would be
+    // a path on drive C: on Windows).
+    if base.is_empty() || base.contains("..") || base.contains(':') || base.contains('\0') {
         return None;
     }
     let member = if zip.index_for_name(name).is_some() { name } else { base };
@@ -319,7 +320,9 @@ fn extract_member_to<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, d
         std::fs::create_dir_all(dir).ok()?;
         let tmp = dir.join(format!("{base}.{}.part", std::process::id()));
         let mut out = std::fs::File::create(&tmp).ok()?;
-        if std::io::copy(&mut f, &mut out).is_err() {
+        // At most the size the zip declares (checked against the limits when it was opened).
+        let declared = f.size();
+        if crate::zip_limits::copy_entry(&mut f, declared, &mut out).is_err() {
             let _ = std::fs::remove_file(&tmp);
             return None;
         }
@@ -455,6 +458,27 @@ mod tests {
         let lite = json!([{ "title": "logo.png", "file_hash": "x", "path": b.to_string_lossy(), "image": null }]);
         let back = import_image_item_to::<std::io::Cursor<Vec<u8>>>(&v["header"], lite.as_array().unwrap(), None, &out).unwrap();
         assert_eq!(back.slides[0].image.as_deref(), Some(b.to_string_lossy().as_ref()));
+    }
+
+    #[test]
+    fn service_file_members_unpack_only_to_their_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("extracted");
+        // A picture entry that claims 1 KB and unpacks to 1 MB.
+        let mut z = crate::zip_limits::tests::zeros_zip("abc.png", 1024 * 1024);
+        crate::zip_limits::tests::fake_size(&mut z, 1024);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();
+        assert_eq!(extract_member_to(&mut archive, "abc.png", &out), None);
+        assert!(!out.join("abc.png").exists());
+        assert_eq!(std::fs::read_dir(&out).map(|d| d.count()).unwrap_or(0), 0, "no partial file left");
+        // Names that would leave the folder.
+        let z = crate::zip_limits::tests::zeros_zip("C:x.png", 10);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();
+        assert_eq!(extract_member_to(&mut archive, "C:x.png", &out), None);
+        // An honest entry still comes out.
+        let z = crate::zip_limits::tests::zeros_zip("ok.png", 10);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();
+        assert_eq!(extract_member_to(&mut archive, "ok.png", &out), Some(out.join("ok.png")));
     }
 
     #[test]

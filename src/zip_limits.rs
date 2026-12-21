@@ -17,6 +17,12 @@ pub struct Limits {
 
 pub const MB: u64 = 1024 * 1024;
 
+/// OpenLP service files (.osz): the service JSON plus pictures, presentations, audio and their
+/// thumbnails. Uploads are capped at 512 MB.
+pub const SERVICE_FILE: Limits = Limits { max_entries: 20_000, max_entry: 1024 * MB, max_total: 2048 * MB };
+/// `service_data.osj`, read into memory.
+pub const SERVICE_INDEX_MAX: u64 = 64 * MB;
+
 /// Show a size the way an operator reads it.
 pub fn size_text(bytes: u64) -> String {
     if bytes >= 1024 * MB { format!("{:.1} GB", bytes as f64 / (1024 * MB) as f64) } else { format!("{} MB", bytes.div_ceil(MB)) }
