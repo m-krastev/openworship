@@ -1,6 +1,6 @@
 //! Requests from another device on the church network (the server listens on all addresses so
 //! phones can use /remote, and has no login): they must not read or write files on this computer
-//! by path, start downloads, change credentials or make the server start programs.
+//! by path, change credentials or this computer's audio output, or make the server start programs.
 
 use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
@@ -89,12 +89,12 @@ async fn adding_library_files_by_path_is_local_only() {
 }
 
 #[tokio::test]
-async fn downloads_and_credentials_are_local_only() {
+async fn credentials_and_the_audio_output_are_local_only() {
     let e = env();
-    // Answered before anything is downloaded or saved.
+    // Answered before anything is started or saved.
     for (method, uri, body) in [
-        ("POST", "/api/mpv/download", None),
-        ("POST", "/api/presentations/pdfium/download", None),
+        ("GET", "/api/mpv/audio-devices", None),
+        ("POST", "/api/mpv/audio-device", Some(json!({ "name": "wasapi/{0.0.0.00000000}.{usb}" }))),
         ("POST", "/api/pco/config", Some(json!({ "app_id": "a", "secret": "b", "base_url": "http://127.0.0.1:9" }))),
         ("DELETE", "/api/pco/config", None),
     ] {
@@ -102,6 +102,40 @@ async fn downloads_and_credentials_are_local_only() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
     }
     assert!(!e.data.join("openworship_pco.json").exists());
+    assert_eq!(e.state.get_settings().audio_device, "auto");
+}
+
+/// The audio output is chosen on the computer running OpenWorship (its own sound cards); a
+/// settings object saved from anywhere (a phone, or the Settings dialog's OK) leaves it alone.
+#[tokio::test]
+async fn only_this_computer_chooses_its_audio_output() {
+    let e = env();
+    let usb = "wasapi/{0.0.0.00000000}.{usb}";
+    let (status, body) =
+        call(&e, LOCAL, "POST", "/api/mpv/audio-device", Some(json!({ "name": usb, "description": "Speakers (USB Audio CODEC)" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["selected"], json!(usb));
+    assert_eq!(v["selected_description"], json!("Speakers (USB Audio CODEC)"));
+    assert_eq!(e.state.mpv.status().audio_device, usb);
+    let bad = json!({ "name": "wasapi/\nx" });
+    assert_eq!(call(&e, LOCAL, "POST", "/api/mpv/audio-device", Some(bad)).await.0, StatusCode::BAD_REQUEST);
+
+    let mut settings: Value = serde_json::from_slice(&call(&e, LAN, "GET", "/api/settings", None).await.1).unwrap();
+    settings["audio_device"] = json!("wasapi/elsewhere");
+    settings["audio_device_description"] = json!("Elsewhere");
+    for peer in [LAN, LOCAL] {
+        assert_eq!(call(&e, peer, "PUT", "/api/settings", Some(settings.clone())).await.0, StatusCode::OK);
+        let saved = e.state.get_settings();
+        assert_eq!(saved.audio_device, usb);
+        assert_eq!(saved.audio_device_description, "Speakers (USB Audio CODEC)");
+    }
+
+    // Back to the system default (empty means the same).
+    let (status, _) = call(&e, LOCAL, "POST", "/api/mpv/audio-device", Some(json!({ "name": "" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(e.state.get_settings().audio_device, "auto");
+    assert_eq!(e.state.get_settings().audio_device_description, "");
 }
 
 /// Linking a Planning Center song to a library song is like editing the song library, which
