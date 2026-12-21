@@ -369,6 +369,7 @@ pub fn import<R: Read + std::io::Seek>(
     layout: crate::model::BibleLayoutStyle,
     metrics: &crate::db::bibles::SlideBoxMetrics,
     add_missing_songs: bool,
+    allow_local_paths: bool,
 ) -> Result<ImportedService> {
     let mut magic = [0u8; 2];
     let is_zip = reader.read_exact(&mut magic).is_ok() && &magic == b"PK";
@@ -418,7 +419,12 @@ pub fn import<R: Read + std::io::Seek>(
         let h = &si["header"];
         let service_audio: Vec<String> = h["background_audio"]
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str()).filter_map(|n| service_audio_file(archive.as_mut(), n)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .filter_map(|n| service_audio_file(archive.as_mut(), n, allow_local_paths))
+                    .collect()
+            })
             .unwrap_or_default();
         let name = h["name"].as_str().unwrap_or("").to_ascii_lowercase();
         let title = h["title"].as_str().unwrap_or("").to_string();
@@ -507,7 +513,7 @@ pub fn import<R: Read + std::io::Seek>(
                 }
             }
             "images" | "presentations" => {
-                match crate::osz_pictures::import_item(&name, h, &data, archive.as_mut()) {
+                match crate::osz_pictures::import_item(&name, h, &data, archive.as_mut(), allow_local_paths) {
                     Ok(it) => it,
                     Err(why) => {
                         out.skipped.push(format!("{title} ({why})"));
@@ -593,7 +599,11 @@ pub(crate) fn service_audio_dir() -> std::path::PathBuf {
 /// One `background_audio` entry as a file on this computer. OpenLP 3 packs the file in the zip as
 /// "<sha256><.ext>"; a "lite" service (.oszl) lists the original full path instead; OpenLP 2
 /// stored a path whose file name is the zip member.
-fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<R>>, entry: &str) -> Option<String> {
+fn service_audio_file<R: Read + std::io::Seek>(
+    zip: Option<&mut zip::ZipArchive<R>>,
+    entry: &str,
+    allow_local_paths: bool,
+) -> Option<String> {
     let entry = entry.trim();
     if entry.is_empty() {
         return None;
@@ -602,8 +612,9 @@ fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<
     if let Some(zip) = zip {
         let base = entry.rsplit(['/', '\\']).next().unwrap_or(entry);
         if let Ok(mut f) = zip.by_name(base) {
-            // Only plain file names: never let a zip entry write outside our folder.
-            if base.is_empty() || base.contains("..") {
+            // Only plain file names: never let a zip entry write outside our folder ("C:x" would
+            // be a drive-relative path on Windows).
+            if base.is_empty() || base.contains("..") || base.contains(':') || base.contains('\0') {
                 return None;
             }
             let dir = service_audio_dir();
@@ -621,6 +632,9 @@ fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<
             }
             return Some(dest.to_string_lossy().into_owned());
         }
+    }
+    if !allow_local_paths {
+        return None;
     }
     // Lite service: the original file, if it's on this computer.
     as_path.is_absolute().then(|| as_path).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())

@@ -772,6 +772,9 @@ fn parse_xml_tree(xml: &str) -> Result<XNode> {
     use quick_xml::Reader;
     use quick_xml::events::{BytesStart, Event};
 
+    const MAX_XML_DEPTH: usize = 64;
+    const MAX_XML_ELEMENTS: usize = 10_000;
+
     fn start(e: &BytesStart) -> Result<XNode> {
         let tag = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
         let mut attrs = Vec::new();
@@ -787,11 +790,28 @@ fn parse_xml_tree(xml: &str) -> Result<XNode> {
     let mut reader = Reader::from_str(xml);
     let mut stack: Vec<XNode> = Vec::new();
     let mut root: Option<XNode> = None;
+    let mut elements: usize = 0;
     loop {
         let ev = reader.read_event().map_err(|e| anyhow!("Invalid theme XML: {e}"))?;
         match ev {
-            Event::Start(e) => stack.push(start(&e)?),
+            Event::Start(e) => {
+                elements += 1;
+                if elements > MAX_XML_ELEMENTS {
+                    bail!("Invalid theme XML: too many elements");
+                }
+                if stack.len() >= MAX_XML_DEPTH {
+                    bail!("Invalid theme XML: nesting too deep");
+                }
+                stack.push(start(&e)?);
+            }
             Event::Empty(e) => {
+                elements += 1;
+                if elements > MAX_XML_ELEMENTS {
+                    bail!("Invalid theme XML: too many elements");
+                }
+                if stack.len() >= MAX_XML_DEPTH {
+                    bail!("Invalid theme XML: nesting too deep");
+                }
                 let node = start(&e)?;
                 match stack.last_mut() {
                     Some(p) => p.children.push(node),
@@ -1424,5 +1444,13 @@ mod tests {
         assert!(img.get_pixel(0, 25)[0] < 10 && img.get_pixel(99, 25)[0] > 245);
         assert_eq!(parse_color("#FF8000"), image::Rgb([255, 128, 0]));
         assert_eq!(parse_color("#fff"), image::Rgb([255, 255, 255]));
+    }
+
+    #[test]
+    fn xml_deep_nesting_rejected() {
+        let depth = 200;
+        let xml = format!("{}<name>Deep</name>{}", "<a>".repeat(depth), "</a>".repeat(depth));
+        let err = parse_xml_tree(&xml).unwrap_err();
+        assert!(err.to_string().contains("nesting too deep"), "{err}");
     }
 }

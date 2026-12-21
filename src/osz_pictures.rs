@@ -54,10 +54,12 @@ pub fn import_item<R: Read + Seek>(
     header: &Value,
     data: &[Value],
     zip: Option<&mut zip::ZipArchive<R>>,
+    allow_local_paths: bool,
 ) -> Result<ServiceItem, String> {
     match plugin {
-        "images" => import_image_item(header, data, zip).ok_or_else(|| "image files missing".to_string()),
-        _ => import_presentation_item(header, data, zip, &crate::pictures::service_files_dir()),
+        "images" => import_image_item(header, data, zip, allow_local_paths)
+            .ok_or_else(|| "image files missing".to_string()),
+        _ => import_presentation_item(header, data, zip, &crate::pictures::service_files_dir(), allow_local_paths),
     }
 }
 
@@ -268,6 +270,7 @@ fn import_presentation_item<R: Read + Seek>(
     data: &[Value],
     zip: Option<&mut zip::ZipArchive<R>>,
     dir: &Path,
+    allow_local_paths: bool,
 ) -> Result<ServiceItem, String> {
     let title = header["title"].as_str().or_else(|| data.first().and_then(|d| d["title"].as_str())).unwrap_or("").to_string();
     let ext = suffix(Path::new(&title));
@@ -280,7 +283,7 @@ fn import_presentation_item<R: Read + Seek>(
     if let (Some(z), Some(name)) = (zip, stored.as_deref()) {
         doc = extract_member_to(z, name, dir);
     }
-    if doc.is_none() {
+    if doc.is_none() && allow_local_paths {
         // Lite service, or an OpenLP 2 file: `path` is the folder the document was in.
         doc = data
             .first()
@@ -337,8 +340,9 @@ pub fn import_image_item<R: Read + Seek>(
     header: &Value,
     data: &[Value],
     zip: Option<&mut zip::ZipArchive<R>>,
+    allow_local_paths: bool,
 ) -> Option<ServiceItem> {
-    import_image_item_to(header, data, zip, &crate::pictures::service_files_dir())
+    import_image_item_to(header, data, zip, &crate::pictures::service_files_dir(), allow_local_paths)
 }
 
 fn import_image_item_to<R: Read + Seek>(
@@ -346,6 +350,7 @@ fn import_image_item_to<R: Read + Seek>(
     data: &[Value],
     mut zip: Option<&mut zip::ZipArchive<R>>,
     dir: &Path,
+    allow_local_paths: bool,
 ) -> Option<ServiceItem> {
     let mut pictures = Vec::new();
     for d in data {
@@ -367,7 +372,7 @@ fn import_image_item_to<R: Read + Seek>(
             };
             found = extract_member_to(z, &member, dir);
         }
-        if found.is_none() {
+        if found.is_none() && allow_local_paths {
             // Lite service: the original file, if it is on this computer.
             found = path
                 .map(PathBuf::from)
@@ -444,7 +449,7 @@ mod tests {
         }
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(buf.into_inner())).unwrap();
         let out = dir.path().join("extracted");
-        let back = import_image_item_to(&v["header"], v["data"].as_array().unwrap(), Some(&mut archive), &out).unwrap();
+        let back = import_image_item_to(&v["header"], v["data"].as_array().unwrap(), Some(&mut archive), &out, true).unwrap();
         assert_eq!(back.kind, ServiceItemKind::Image);
         assert_eq!(back.title, "Announcements");
         assert_eq!(back.slides.len(), 2);
@@ -454,10 +459,13 @@ mod tests {
         assert_eq!(p0, out.join(format!("{ha}.JPG")));
         assert_eq!(std::fs::read(&p0).unwrap(), std::fs::read(&a).unwrap());
 
-        // A lite service (.oszl) has no zip: the original paths are used if they exist.
+        // A lite service (.oszl) has no zip: the original paths are used if they exist locally.
         let lite = json!([{ "title": "logo.png", "file_hash": "x", "path": b.to_string_lossy(), "image": null }]);
-        let back = import_image_item_to::<std::io::Cursor<Vec<u8>>>(&v["header"], lite.as_array().unwrap(), None, &out).unwrap();
+        let back = import_image_item_to::<std::io::Cursor<Vec<u8>>>(&v["header"], lite.as_array().unwrap(), None, &out, true).unwrap();
         assert_eq!(back.slides[0].image.as_deref(), Some(b.to_string_lossy().as_ref()));
+        // A remote client cannot resolve lite-service local paths on disk.
+        let remote = import_image_item_to::<std::io::Cursor<Vec<u8>>>(&v["header"], lite.as_array().unwrap(), None, &out, false);
+        assert!(remote.is_none());
     }
 
     #[test]

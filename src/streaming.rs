@@ -192,7 +192,7 @@ fn parse_range(v: &str, size: u64) -> RangeAsk {
                 size
             } else {
                 match parse(b) {
-                    Some(e) if e >= start => (e + 1).min(size),
+                    Some(e) if e >= start => e.saturating_add(1).min(size),
                     _ => return RangeAsk::Ignore,
                 }
             };
@@ -218,6 +218,8 @@ mod tests {
         assert_eq!(parse_range("bytes=0-1,5-9", 1000), RangeAsk::Ignore);
         assert_eq!(parse_range("bytes=9-1", 1000), RangeAsk::Ignore);
         assert_eq!(parse_range("items=0-1", 1000), RangeAsk::Ignore);
+        assert_eq!(parse_range("bytes=0-18446744073709551615", 1000), RangeAsk::Bytes(0, 1000));
+        assert_eq!(parse_range("bytes=1-18446744073709551615", 1000), RangeAsk::Bytes(1, 1000));
         assert_eq!(parse_range("bytes=x-1", 1000), RangeAsk::Ignore);
     }
 
