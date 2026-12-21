@@ -101,182 +101,150 @@
 </script>
 
 {#if status}
-  <h4>{t('settings_tab_backups')}</h4>
-  <label class="field-check">
-    <input type="checkbox" checked={status.auto} disabled={!isLocal || busy} onchange={(e) => setOption({ auto: e.currentTarget.checked })} />
-    <span>{t('bk_auto')}</span>
-  </label>
-  <p class="hint">{t('bk_auto_hint')}</p>
-
-  <h4>{t('bk_status_title')}</h4>
-  <div class="bk-rows bk-status" data-testid="backup-status">
-    <span>{t('bk_last')}</span>
-    <span class="bk-val">
-      {#if status.newest}
-        {nameDate(status.newest.name)} · {formatSize(status.newest.size)} · {status.count === 1 ? t('bk_in_folder_one') : t('bk_in_folder').replace('{n}', status.count).replace('{size}', formatSize(status.total_size))}
-      {:else}
-        {t('bk_none_yet')}
-      {/if}
-    </span>
-    <span></span>
-    {#if status.last_result}
-      <span>{t('bk_result')}</span>
-      <span class="bk-val" class:bk-error={status.last_result.outcome === 'failed'}>{resultText(status.last_result)}</span>
-      <span></span>
-    {/if}
-    <span>{t('bk_next')}</span>
-    <span class="bk-val">{status.running ? t('bk_running') : nextText(status)}</span>
-    <span></span>
-  </div>
-  {#if status.error}<p class="hint bk-error">{status.error}</p>{/if}
-  {#if err}<p class="hint bk-error">{t('error_msg').replace('{msg}', err)}</p>{/if}
-  {#if done}<p class="hint bk-ok">{done}</p>{/if}
-  <div class="bk-actions">
-    {#if isLocal}
-      <button class="btn-sm primary" disabled={busy || !!status.running} onclick={backUpNow}>{busy ? t('bk_running') : t('bk_now')}</button>
-    {/if}
-    <button class="btn-sm" onclick={onManage}>{t('bk_manage')}</button>
-  </div>
-  <h4>{t('bk_folder_title')}</h4>
-  <div class="bk-rows">
-    <span>{t('bk_folder')}</span>
-    <code class="bk-path" data-testid="backup-folder">{status.folder} {status.is_default ? t('bk_folder_default') : ''}</code>
-    <button class="btn-sm" onclick={() => copy(status.folder)}>{copied ? t('bk_copied') : t('bk_copy')}</button>
-  </div>
-  {#if !status.folder_exists && !status.is_default}
-    <p class="hint bk-error">{t('bk_folder_missing')}</p>
-  {/if}
-  {#if isLocal}
-    <div class="bk-actions">
-      <button class="btn-sm" disabled={busy} onclick={() => folder('pick')}>{t('bk_folder_choose')}</button>
-      {#if !status.is_default}
-        <button class="btn-sm" disabled={busy} onclick={() => folder('default')}>{t('bk_folder_reset')}</button>
-      {/if}
-      <button class="btn-sm" disabled={busy || (!status.folder_exists && !status.is_default)} onclick={() => act(() => backupApi.openFolder())}>{t('bk_open_folder')}</button>
+  <h4 class="ow-sec">{t('settings_tab_backups')}</h4>
+  <div class="ow-card">
+    <label class="ow-row ow-row-click">
+      <span class="ow-row-text">
+        <span class="ow-row-title">{t('bk_auto')}</span>
+        <span class="ow-row-hint">{t('bk_auto_hint')}</span>
+      </span>
+      <input
+        class="ow-switch"
+        type="checkbox"
+        checked={status.auto}
+        disabled={!isLocal || busy}
+        onchange={(e) => setOption({ auto: e.currentTarget.checked })}
+      />
+    </label>
+    <div class="ow-row ow-stack" data-testid="backup-status">
+      <div class="ow-kv bk-kv">
+        <span class="ow-kv-label">{t('bk_last')}</span>
+        <span class="ow-kv-val">
+          {#if status.newest}
+            {nameDate(status.newest.name)} · {formatSize(status.newest.size)} · {status.count === 1 ? t('bk_in_folder_one') : t('bk_in_folder').replace('{n}', status.count).replace('{size}', formatSize(status.total_size))}
+          {:else}
+            {t('bk_none_yet')}
+          {/if}
+        </span>
+        <span></span>
+        {#if status.last_result}
+          <span class="ow-kv-label">{t('bk_result')}</span>
+          <span class="ow-kv-val" class:bk-err-text={status.last_result.outcome === 'failed'}>{resultText(status.last_result)}</span>
+          <span></span>
+        {/if}
+        <span class="ow-kv-label">{t('bk_next')}</span>
+        <span class="ow-kv-val">{status.running ? t('bk_running') : nextText(status)}</span>
+        <span></span>
+      </div>
+      <div class="ow-actions">
+        {#if isLocal}
+          <button class="ow-btn primary" type="button" disabled={busy || !!status.running} onclick={backUpNow}>{busy ? t('bk_running') : t('bk_now')}</button>
+        {/if}
+        <button class="ow-btn" type="button" onclick={onManage}>{t('bk_manage')}</button>
+      </div>
     </div>
-  {:else}
-    <p class="hint">{t('bk_folder_local_only')}</p>
-  {/if}
-  <p class="hint">{t('bk_folder_hint')}</p>
-
-  <h4>{t('bk_keep_title')}</h4>
-  <div class="bk-keep">
-    <span>{t('bk_keep')}</span>
-    <input class="bk-num" type="number" min="1" max="999" bind:value={keep} disabled={!isLocal || busy} onchange={saveKeep} />
-    <span>{t('bk_keep_unit')}</span>
   </div>
-  <label class="field-check">
-    <input type="checkbox" checked={status.keep_monthly} disabled={!isLocal || busy} onchange={(e) => setOption({ keep_monthly: e.currentTarget.checked })} />
-    <span>{t('bk_keep_monthly')}</span>
-  </label>
-  <p class="hint">{t('bk_keep_hint')}</p>
+  {#if status.error}<p class="ow-banner err">{status.error}</p>{/if}
+  {#if err}<p class="ow-banner err">{t('error_msg').replace('{msg}', err)}</p>{/if}
+  {#if done}<p class="ow-banner ok">{done}</p>{/if}
 
-  <h4>{t('bk_what_title')}</h4>
-  <p class="hint">{t('bk_what_hint')}</p>
-  <label class="field-check">
-    <input type="checkbox" checked={status.theme_files} disabled={!isLocal || busy} onchange={(e) => setOption({ theme_files: e.currentTarget.checked })} />
-    <span>{t('bk_theme_files').replace('{size}', formatSize(status.data_sizes?.theme_files))}</span>
-  </label>
-  <p class="hint">
+  <h4 class="ow-sec">{t('bk_folder_title')}</h4>
+  <div class="ow-card ow-card-pad bk-stack">
+    <div class="ow-kv">
+      <span class="ow-kv-label">{t('bk_folder')}</span>
+      <code class="ow-kv-code wrap" data-testid="backup-folder">{status.folder} {status.is_default ? t('bk_folder_default') : ''}</code>
+      <button class="ow-btn" type="button" onclick={() => copy(status.folder)}>{copied ? t('bk_copied') : t('bk_copy')}</button>
+    </div>
+    {#if !status.folder_exists && !status.is_default}
+      <p class="ow-banner err">{t('bk_folder_missing')}</p>
+    {/if}
+    {#if isLocal}
+      <div class="ow-actions">
+        <button class="ow-btn" type="button" disabled={busy} onclick={() => folder('pick')}>{t('bk_folder_choose')}</button>
+        {#if !status.is_default}
+          <button class="ow-btn" type="button" disabled={busy} onclick={() => folder('default')}>{t('bk_folder_reset')}</button>
+        {/if}
+        <button class="ow-btn" type="button" disabled={busy || (!status.folder_exists && !status.is_default)} onclick={() => act(() => backupApi.openFolder())}>{t('bk_open_folder')}</button>
+      </div>
+    {:else}
+      <p class="ow-note">{t('bk_folder_local_only')}</p>
+    {/if}
+    <p class="ow-note">{t('bk_folder_hint')}</p>
+  </div>
+
+  <h4 class="ow-sec">{t('bk_keep_title')}</h4>
+  <div class="ow-card">
+    <div class="ow-row">
+      <div class="ow-row-text">
+        <span class="ow-row-title">{t('bk_keep')}</span>
+        <span class="ow-row-hint">{t('bk_keep_hint')}</span>
+      </div>
+      <div class="bk-keep">
+        <input class="ow-input bk-num" type="number" min="1" max="999" bind:value={keep} disabled={!isLocal || busy} onchange={saveKeep} />
+        <span class="bk-unit">{t('bk_keep_unit')}</span>
+      </div>
+    </div>
+    <label class="ow-row ow-row-click">
+      <span class="ow-row-text">
+        <span class="ow-row-title">{t('bk_keep_monthly')}</span>
+      </span>
+      <input
+        class="ow-switch"
+        type="checkbox"
+        checked={status.keep_monthly}
+        disabled={!isLocal || busy}
+        onchange={(e) => setOption({ keep_monthly: e.currentTarget.checked })}
+      />
+    </label>
+  </div>
+
+  <h4 class="ow-sec">{t('bk_what_title')}</h4>
+  <div class="ow-card">
+    <label class="ow-row ow-row-click">
+      <span class="ow-row-text">
+        <span class="ow-row-title">{t('bk_theme_files').replace('{size}', formatSize(status.data_sizes?.theme_files))}</span>
+        <span class="ow-row-hint">{t('bk_what_hint')}</span>
+      </span>
+      <input
+        class="ow-switch"
+        type="checkbox"
+        checked={status.theme_files}
+        disabled={!isLocal || busy}
+        onchange={(e) => setOption({ theme_files: e.currentTarget.checked })}
+      />
+    </label>
+  </div>
+  <p class="ow-note">
     {t('bk_heavy_hint').replace('{bibles}', formatSize(status.data_sizes?.bibles)).replace('{audio}', formatSize(status.data_sizes?.song_audio))}
   </p>
-
-  <p class="hint">{t('bk_saved_now')}</p>
 {:else if err}
-  <p class="hint bk-error">{t('error_msg').replace('{msg}', err)}</p>
+  <p class="ow-banner err">{t('error_msg').replace('{msg}', err)}</p>
 {/if}
 
 <style>
-  /* The settings dialog's look (its styles are scoped to its own markup). */
-  h4 {
-    margin: 8px 0 2px;
-    font-size: 0.86rem;
-    color: #cbd5e1;
-    border-bottom: 1px solid #232c40;
-    padding-bottom: 4px;
+  .bk-kv {
+    width: 100%;
   }
-  h4:first-child {
-    margin-top: 0;
-  }
-  .hint {
-    font-size: 0.82rem;
-    color: #94a3b8;
-    margin: 0;
-  }
-  .field-check {
+  .bk-stack {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.85rem;
-    color: #e2e8f0;
-  }
-  .btn-sm {
-    background: #232c40;
-    border: 1px solid #334155;
-    border-radius: 5px;
-    padding: 5px 12px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: #e2e8f0;
-    white-space: nowrap;
-  }
-  .btn-sm:hover:not(:disabled) {
-    background: #2d3852;
-  }
-  .btn-sm:disabled {
-    opacity: 0.55;
-  }
-  .btn-sm.primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
-  }
-  .bk-rows {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 6px 10px;
-    align-items: center;
-    font-size: 0.82rem;
-    margin: 6px 0;
-  }
-  .bk-rows > span:first-child,
-  .bk-status > span:nth-child(3n + 1) {
-    color: #94a3b8;
-  }
-  .bk-path {
-    white-space: normal;
-    word-break: break-all;
-    user-select: all;
-  }
-  .bk-val {
-    color: #e2e8f0;
-  }
-  .bk-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 4px 0 8px;
+    flex-direction: column;
+    gap: 10px;
   }
   .bk-keep {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.85rem;
-    color: #e2e8f0;
+    flex-shrink: 0;
   }
   .bk-num {
-    width: 80px;
-    background: #0b0e14;
-    border: 1px solid #2b364d;
-    border-radius: 5px;
-    padding: 5px 8px;
-    font-size: 0.84rem;
-    color: #fff;
+    width: 76px;
   }
-  .bk-error {
+  .bk-unit {
+    font-size: 0.82rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .bk-err-text {
     color: #fca5a5;
-  }
-  .bk-ok {
-    color: #86efac;
   }
 </style>

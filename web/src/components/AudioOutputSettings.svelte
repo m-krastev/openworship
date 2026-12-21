@@ -65,88 +65,51 @@
   }
 </script>
 
-<h4>{t('settings_audio_output')}</h4>
-{#if isLocal}
-  {#if info && !info.available}
-    <p class="hint">{t('audio_device_no_mpv')}</p>
-  {:else}
-    {#if listing}
-      <div class="ao-row">
-        <select class="ao-select" disabled={loading || saving} onchange={choose}>
-          {#each options as o (o.value)}
-            <option value={o.value} selected={o.value === selected}>{o.label}</option>
-          {/each}
-        </select>
-        <button class="btn-sm" disabled={loading || saving} onclick={load}>{t('audio_device_refresh')}</button>
-      </div>
-    {:else}
-      <div class="ao-row">
-        <span class="ao-current">{chosenLabel}</span>
-        <button class="btn-sm" onclick={startChanging}>{t('audio_device_change')}</button>
-      </div>
+<h4 class="ow-sec">{t('settings_audio_output')}</h4>
+<div class="ow-card">
+  <div class="ow-row">
+    <div class="ow-row-text">
+      <span class="ow-row-title">{chosenLabel}</span>
+      <span class="ow-row-hint">
+        {#if !isLocal}
+          {t('audio_device_local_only')}
+        {:else if info && !info.available}
+          {t('audio_device_no_mpv')}
+        {:else if loading}
+          {t('audio_device_loading')}
+        {:else}
+          {t('audio_device_hint')}
+        {/if}
+      </span>
+    </div>
+    {#if isLocal && !(info && !info.available)}
+      {#if listing}
+        <div class="ao-controls">
+          <select class="ow-input ao-select" disabled={loading || saving} onchange={choose}>
+            {#each options as o (o.value)}
+              <option value={o.value} selected={o.value === selected}>{o.label}</option>
+            {/each}
+          </select>
+          <button class="ow-btn" type="button" disabled={loading || saving} onclick={load}>{t('audio_device_refresh')}</button>
+        </div>
+      {:else}
+        <button class="ow-btn" type="button" onclick={startChanging}>{t('audio_device_change')}</button>
+      {/if}
     {/if}
-    {#if loading}<p class="hint">{t('audio_device_loading')}</p>{/if}
-  {/if}
-{:else}
-  <p class="hint">{t('audio_device_current').replace('{name}', chosenLabel)}</p>
-  <p class="hint">{t('audio_device_local_only')}</p>
-{/if}
-{#if missingName}<p class="hint ao-error" data-audio-missing>{missingDeviceText(t, missingName)}</p>{/if}
-{#if info?.error}<p class="hint ao-error">{info.error}</p>{/if}
-{#if err}<p class="hint ao-error">{t('error_msg').replace('{msg}', err)}</p>{/if}
-<p class="hint">{t('audio_device_hint')}</p>
+  </div>
+</div>
+{#if missingName}<p class="ow-banner err" data-audio-missing>{missingDeviceText(t, missingName)}</p>{/if}
+{#if info?.error}<p class="ow-banner err">{info.error}</p>{/if}
+{#if err}<p class="ow-banner err">{t('error_msg').replace('{msg}', err)}</p>{/if}
 
 <style>
-  /* The settings dialog's look (its styles are scoped to its own markup). */
-  h4 {
-    margin: 8px 0 2px;
-    font-size: 0.86rem;
-    color: #cbd5e1;
-    border-bottom: 1px solid #232c40;
-    padding-bottom: 4px;
-  }
-  .hint {
-    font-size: 0.82rem;
-    color: #94a3b8;
-    margin: 4px 0 0;
-  }
-  .ao-row {
+  .ao-controls {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     align-items: center;
+    flex-shrink: 0;
   }
   .ao-select {
-    flex: 1;
-    max-width: 360px;
-    min-width: 0;
-    background: #0b0e14;
-    border: 1px solid #2b364d;
-    border-radius: 5px;
-    padding: 6px 8px;
-    font-size: 0.84rem;
-    color: #fff;
-  }
-  .btn-sm {
-    background: #232c40;
-    border: 1px solid #334155;
-    border-radius: 5px;
-    padding: 5px 12px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: #e2e8f0;
-    white-space: nowrap;
-  }
-  .btn-sm:hover:not(:disabled) {
-    background: #2d3852;
-  }
-  .btn-sm:disabled {
-    opacity: 0.55;
-  }
-  .ao-current {
-    font-size: 0.86rem;
-    color: #e2e8f0;
-  }
-  .ao-error {
-    color: #fca5a5;
+    width: 220px;
   }
 </style>

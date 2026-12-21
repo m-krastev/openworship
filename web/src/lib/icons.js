@@ -49,5 +49,8 @@ export {
   mdiImageOffOutline,
   mdiImagePlusOutline,
   mdiRepeatOnce,
-  mdiViewDashboardEditOutline
+  mdiViewDashboardEditOutline,
+  mdiShieldLockOutline,
+  mdiBroadcast,
+  mdiBackupRestore
 } from '@mdi/js';

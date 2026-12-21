@@ -4,6 +4,15 @@
   import { copySettings, settingsToSave } from '../lib/settingsDraft.js';
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
+  import {
+    mdiMonitor,
+    mdiBookOpenPageVariantOutline,
+    mdiPaletteOutline,
+    mdiShieldLockOutline,
+    mdiBroadcast,
+    mdiBackupRestore,
+    mdiClose
+  } from '../lib/icons.js';
   import ObsSettings from './ObsSettings.svelte';
   import NetworkAccessSettings from './NetworkAccessSettings.svelte';
   import BackupSettings from './BackupSettings.svelte';
@@ -26,8 +35,37 @@
 
   const t = (k) => tr(lang, k);
 
+  const TAB_ALIAS = {
+    general: 'general',
+    songs: 'content',
+    bibles: 'content',
+    content: 'content',
+    themes: 'appearance',
+    images: 'appearance',
+    tags: 'appearance',
+    appearance: 'appearance',
+    remote: 'network',
+    network: 'network',
+    obs: 'integrations',
+    pco: 'integrations',
+    integrations: 'integrations',
+    backups: 'backups'
+  };
+
+  const INSTANT_TABS = new Set(['network', 'backups']);
+
+  const TABS = [
+    { id: 'general', labelKey: 'settings_tab_general', icon: mdiMonitor },
+    { id: 'content', labelKey: 'settings_tab_content', icon: mdiBookOpenPageVariantOutline },
+    { id: 'appearance', labelKey: 'settings_tab_appearance', icon: mdiPaletteOutline },
+    { id: 'network', labelKey: 'settings_tab_network', icon: mdiShieldLockOutline },
+    { id: 'integrations', labelKey: 'settings_tab_integrations', icon: mdiBroadcast },
+    { id: 'backups', labelKey: 'settings_tab_backups', icon: mdiBackupRestore }
+  ];
+
   let activeTab = $state('general');
   let draft = $state(null);
+  let base = $state(null);
   let saving = $state(false);
   let msg = $state('');
 
@@ -41,10 +79,6 @@
   let pcoAppId = $state('');
   let pcoSecret = $state('');
 
-  // The settings the draft was copied from (to tell the operator's edits from changes made
-  // elsewhere meanwhile).
-  let base = null;
-
   // The draft is taken once, when the dialog opens (or when the settings first arrive). Every
   // state update from the server (a slide change, the OBS folder, Apply) brings a new settings
   // object: that must not reset the tab or throw away unsaved edits.
@@ -56,17 +90,23 @@
     }
     if (draft || !currentSettings) return;
     untrack(() => {
-      activeTab = initialTab || 'general';
+      activeTab = TAB_ALIAS[initialTab] || 'general';
       base = copySettings(currentSettings);
       draft = copySettings(currentSettings);
       msg = '';
     });
   });
 
+  let hasDraftChanges = $derived(
+    Boolean(draft && base && JSON.stringify($state.snapshot(draft)) !== JSON.stringify($state.snapshot(base)))
+  );
+
+  let showDraftFooter = $derived(!INSTANT_TABS.has(activeTab) || hasDraftChanges);
+
   async function save() {
-    const res = await api.saveSettings(settingsToSave(base, $state.snapshot(draft), currentSettings));
-    // Continue from what was saved (the tab and the dialog stay as they are).
-    if (res?.settings) {
+    const res = await api.saveSettings(settingsToSave($state.snapshot(base), $state.snapshot(draft), currentSettings));
+    // Continue from what was saved (guard against dialog closing while Apply was in flight).
+    if (open && res?.settings) {
       base = copySettings(res.settings);
       draft = copySettings(res.settings);
     }
@@ -144,302 +184,393 @@
 </script>
 
 {#if open && draft}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <!-- Clicking outside doesn't close: unsaved settings would be lost. Use Cancel / ×. -->
   <div class="dlg-backdrop">
-    <div class="dlg-window" role="dialog" aria-modal="true">
+    <div class="dlg-window" role="dialog" aria-modal="true" aria-label={t('configure_title')}>
       <header class="dlg-header">
-        <strong>{t('configure_title')}</strong>
-        <button class="dlg-close" onclick={onClose}>×</button>
+        <strong class="dlg-title">{t('configure_title')}</strong>
+        <button class="dlg-close" type="button" onclick={onClose} aria-label={t('settings_close')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={mdiClose} /></svg>
+        </button>
       </header>
 
       <div class="dlg-body">
-        <nav class="dlg-nav">
-          <button class:active={activeTab === 'general'} onclick={() => (activeTab = 'general')}>{t('settings_tab_general')}</button>
-          <button class:active={activeTab === 'themes'} onclick={() => (activeTab = 'themes')}>{t('themes')}</button>
-          <button class:active={activeTab === 'songs'} onclick={() => (activeTab = 'songs')}>{t('songs')}</button>
-          <button class:active={activeTab === 'bibles'} onclick={() => (activeTab = 'bibles')}>{t('bibles')}</button>
-          <button class:active={activeTab === 'images'} onclick={() => (activeTab = 'images')}>{t('settings_tab_images')}</button>
-          <button class:active={activeTab === 'tags'} onclick={() => (activeTab = 'tags')}>{t('settings_tab_tags')}</button>
-          <button class:active={activeTab === 'pco'} onclick={() => (activeTab = 'pco')}>Planning Center</button>
-          <button class:active={activeTab === 'remote'} onclick={() => (activeTab = 'remote')}>{t('settings_tab_remote')}</button>
-          <button class:active={activeTab === 'obs'} onclick={() => (activeTab = 'obs')}>{t('settings_tab_obs')}</button>
-          <!-- Network access (components/NetworkAccessSettings.svelte) -->
-          <button class:active={activeTab === 'network'} onclick={() => (activeTab = 'network')}>{t('settings_tab_network')}</button>
-          <button class:active={activeTab === 'backups'} onclick={() => (activeTab = 'backups')}>{t('settings_tab_backups')}</button>
+        <nav class="dlg-nav" aria-label={t('configure_title')}>
+          {#each TABS as tab (tab.id)}
+            <button
+              type="button"
+              class:active={activeTab === tab.id}
+              data-tab={tab.id}
+              onclick={() => (activeTab = tab.id)}
+            >
+              <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d={tab.icon} /></svg>
+              <span>{t(tab.labelKey)}</span>
+            </button>
+          {/each}
         </nav>
 
         <div class="dlg-pane">
           {#if activeTab === 'general'}
-            <h4>{t('language')}</h4>
-            <select class="dlg-input" style="max-width: 240px;" bind:value={draft.language}>
-              <option value="en">English</option>
-              <option value="bg">Български (Bulgarian)</option>
-            </select>
+            <h4 class="ow-sec">{t('language')}</h4>
+            <div class="ow-card">
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('language')}</span>
+                </div>
+                <select class="ow-input ow-select" bind:value={draft.language}>
+                  <option value="en">English</option>
+                  <option value="bg">Български (Bulgarian)</option>
+                </select>
+              </div>
+            </div>
 
-            <h4>{t('settings_display_text')}</h4>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.all_caps} />
-              <span>{t('settings_all_caps')}</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.slide_transitions} />
-              <span>{t('settings_fade')}</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.balance_lines} />
-              <span>{t('settings_balance_lines')}</span>
-            </label>
-            <p class="dlg-hint" style="margin-top: 4px;">{t('settings_balance_lines_hint')}</p>
+            <h4 class="ow-sec">{t('settings_display_text')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_all_caps')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.all_caps} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_fade')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.slide_transitions} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_balance_lines')}</span>
+                  <span class="ow-row-hint">{t('settings_balance_lines_hint')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.balance_lines} />
+              </label>
+            </div>
 
-            <h4>{t('settings_projector')}</h4>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.open_on_start} />
-              <span>{t('settings_open_on_start')}</span>
-            </label>
-            <p class="dlg-hint" style="margin-top: 4px;">
-              {draft.display_screen
-                ? t('settings_projector_saved').replace('{screen}', draft.display_screen.label || `${t('screen')} ${draft.display_screen.index + 1}`)
-                : t('settings_projector_none')}
-            </p>
-
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.background_audio_paused} />
-              <span>{t('settings_bg_audio_paused')}</span>
-            </label>
-
-            <h4>{t('settings_video_screen')}</h4>
-            <select class="dlg-input" style="max-width: 240px;" bind:value={draft.video_screen}>
-              <option value={0}>{t('screen_same_as_projector')}</option>
-              {#each [1, 2, 3, 4] as n}
-                <option value={n}>{t('screen_n').replace('{n}', String(n))}{n === 1 ? ` (${t('screen_main')})` : ''}</option>
-              {/each}
-            </select>
-            <p class="dlg-hint" style="margin-top: 4px;">{t('settings_video_screen_hint')}</p>
+            <h4 class="ow-sec">{t('settings_projector')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_open_on_start')}</span>
+                  <span class="ow-row-hint">
+                    {draft.display_screen
+                      ? t('settings_projector_saved').replace('{screen}', draft.display_screen.label || `${t('screen')} ${draft.display_screen.index + 1}`)
+                      : t('settings_projector_none')}
+                  </span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.open_on_start} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_bg_audio_paused')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.background_audio_paused} />
+              </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_video_screen')}</span>
+                  <span class="ow-row-hint">{t('settings_video_screen_hint')}</span>
+                </div>
+                <select class="ow-input ow-select" bind:value={draft.video_screen}>
+                  <option value={0}>{t('screen_same_as_projector')}</option>
+                  {#each [1, 2, 3, 4] as n}
+                    <option value={n}>{t('screen_n').replace('{n}', String(n))}{n === 1 ? ` (${t('screen_main')})` : ''}</option>
+                  {/each}
+                </select>
+              </div>
+            </div>
 
             <AudioOutputSettings {lang} settings={currentSettings} missing={$snapshot ? ($snapshot.mpv?.audio_device_missing ?? null) : undefined} />
 
-            <h4>{t('settings_visible_panels')}</h4>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.show_library} />
-              <span>{t('settings_panel_library')}</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.show_preview} />
-              <span>{t('settings_panel_preview')}</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.show_live} />
-              <span>{t('settings_panel_live')}</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.show_service} />
-              <span>{t('view_service')}</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.show_themes} />
-              <span>{t('view_themes')}</span>
-            </label>
-
-          {:else if activeTab === 'themes'}
-            <h4>{t('settings_theme_level')}</h4>
-            <label class="field-radio">
-              <input type="radio" name="theme_level" value="global" bind:group={draft.theme_level} />
-              <span><strong>{t('theme_level_global')}</strong> — {t('theme_level_global_hint')}</span>
-            </label>
-            <label class="field-radio">
-              <input type="radio" name="theme_level" value="song" bind:group={draft.theme_level} />
-              <span><strong>{t('theme_level_song')}</strong> — {t('theme_level_song_hint')}</span>
-            </label>
-
-            <h4>{t('default_theme')}</h4>
-            <select
-              class="dlg-input"
-              value={draft.default_theme || ''}
-              onchange={(e) => (draft.default_theme = e.target.value || null)}
-            >
-              <option value="">{t('theme_none_builtin')}</option>
-              {#each themes as t}
-                <option value={t.name}>{t.name}</option>
-              {/each}
-            </select>
-
-          {:else if activeTab === 'songs'}
-            <h4>{t('settings_songs_usage')}</h4>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.song_usage_tracking} />
-              <span>{t('settings_usage_record')} <code>songusage.sqlite</code></span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.stage_show_chords} />
-              <span>{t('settings_stage_chords')} (<code>[G]</code>, <code>[Em]</code>) {t('settings_on_stage_monitor')} (<code>/stage</code>)</span>
-            </label>
-            <label class="field-check">
-              <input type="checkbox" bind:checked={draft.add_song_from_service} />
-              <span>{t('settings_add_song_from_service')}</span>
-            </label>
-
-          {:else if activeTab === 'bibles'}
-            <h4>{t('settings_default_bible')}</h4>
-            <select
-              class="dlg-input"
-              value={draft.default_bible_id || ''}
-              onchange={(e) => (draft.default_bible_id = e.target.value || null)}
-            >
-              <option value="">{t('bible_auto_default')}</option>
-              {#each bibles as b}
-                <option value={b.id}>{b.name} ({b.verse_count} {t('verse_many')})</option>
-              {/each}
-            </select>
-
-            <h4>{t('settings_bible_theme')}</h4>
-            <select
-              class="dlg-input"
-              value={draft.bible_theme || ''}
-              onchange={(e) => (draft.bible_theme = e.target.value || null)}
-            >
-              <option value="">{t('use_default_theme')}</option>
-              {#each themes as t}
-                <option value={t.name}>{t.name}</option>
-              {/each}
-            </select>
-
-            <h4>{t('settings_layout_style')}</h4>
-            <label class="field-radio">
-              <input type="radio" name="bible_layout" value="verse_per_slide" bind:group={draft.bible_layout_style} />
-              <span><strong>{t('layout_verse_per_slide')}</strong> ({t('layout_verse_per_slide_hint')})</span>
-            </label>
-            <label class="field-radio">
-              <input type="radio" name="bible_layout" value="verse_per_line" bind:group={draft.bible_layout_style} />
-              <span><strong>{t('layout_verse_per_line')}</strong> ({t('layout_verse_per_line_hint')})</span>
-            </label>
-            <label class="field-radio">
-              <input type="radio" name="bible_layout" value="continuous" bind:group={draft.bible_layout_style} />
-              <span><strong>{t('layout_continuous')}</strong> ({t('layout_continuous_hint')})</span>
-            </label>
-            <p class="dlg-hint" style="margin-top: 4px;">
-              {t('layout_overflow_hint')}
-            </p>
-
-            <label class="field-check" style="margin-top: 12px;">
-              <input type="checkbox" bind:checked={draft.seamless_verse_stepping} />
-              <span>{t('seamless_stepping')}</span>
-            </label>
-
-            <h4>{t('web_bible_title')}</h4>
-            <select class="dlg-input" bind:value={draft.web_bible_mode}>
-              <option value="keep">{t('web_bible_keep')}</option>
-              <option value="refresh">{t('web_bible_refresh')}</option>
-              <option value="off">{t('web_bible_off')}</option>
-            </select>
-            <p class="dlg-hint" style="margin-top: 4px;">{t('web_bible_hint')}</p>
-
-          {:else if activeTab === 'images'}
-            <!-- OpenLP Settings > Images > Image Background -->
-            <h4>{t('image_bg_title')}</h4>
-            <p class="hint">{t('image_bg_hint')}</p>
-            <label class="field-radio">
-              <input
-                type="radio"
-                name="image_bg_mode"
-                checked={!draft.image_theme}
-                onchange={() => (draft.image_theme = null)}
-              />
-              <span>{t('image_bg_color')}</span>
-              <input
-                type="color"
-                value={draft.image_background_color || '#000000'}
-                disabled={!!draft.image_theme}
-                oninput={(e) => (draft.image_background_color = e.target.value)}
-              />
-            </label>
-            <label class="field-radio">
-              <input
-                type="radio"
-                name="image_bg_mode"
-                checked={!!draft.image_theme}
-                disabled={themes.length === 0}
-                onchange={() => (draft.image_theme = draft.image_theme || themes[0]?.name || null)}
-              />
-              <span>{t('image_bg_theme')}</span>
-            </label>
-            <select
-              class="dlg-input"
-              style="max-width: 280px; margin-left: 26px;"
-              disabled={!draft.image_theme}
-              value={draft.image_theme || ''}
-              onchange={(e) => (draft.image_theme = e.target.value || null)}
-            >
-              {#each themes as th}
-                <option value={th.name}>{th.name}</option>
-              {/each}
-            </select>
-
-          {:else if activeTab === 'tags'}
-            <h4>{t('tags_builtin')}</h4>
-            <div class="tags-table">
-              {#each BUILTIN_OPENLP_TAGS as t}
-                <div class="tag-row">
-                  <code>{t.start_tag}…{t.end_tag}</code>
-                  <span>{t.desc}</span>
-                </div>
-              {/each}
+            <h4 class="ow-sec">{t('settings_visible_panels')}</h4>
+            <div class="ow-card">
+              <div class="panel-grid">
+                <label class="panel-toggle">
+                  <input class="ow-switch" type="checkbox" bind:checked={draft.show_library} />
+                  <span>{t('settings_panel_library')}</span>
+                </label>
+                <label class="panel-toggle">
+                  <input class="ow-switch" type="checkbox" bind:checked={draft.show_preview} />
+                  <span>{t('settings_panel_preview')}</span>
+                </label>
+                <label class="panel-toggle">
+                  <input class="ow-switch" type="checkbox" bind:checked={draft.show_live} />
+                  <span>{t('settings_panel_live')}</span>
+                </label>
+                <label class="panel-toggle">
+                  <input class="ow-switch" type="checkbox" bind:checked={draft.show_service} />
+                  <span>{t('view_service')}</span>
+                </label>
+                <label class="panel-toggle">
+                  <input class="ow-switch" type="checkbox" bind:checked={draft.show_themes} />
+                  <span>{t('view_themes')}</span>
+                </label>
+              </div>
             </div>
 
-            <h4>{t('tags_custom')}</h4>
-            {#if (draft.custom_format_tags || []).length > 0}
+          {:else if activeTab === 'content'}
+            <h4 class="ow-sec">{t('settings_songs_usage')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_usage_record')} <code>songusage.sqlite</code></span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.song_usage_tracking} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_stage_chords')} (<code>[G]</code>, <code>[Em]</code>) {t('settings_on_stage_monitor')} (<code>/stage</code>)</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.stage_show_chords} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_add_song_from_service')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.add_song_from_service} />
+              </label>
+            </div>
+
+            <h4 class="ow-sec">{t('bibles')}</h4>
+            <div class="ow-card">
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_default_bible')}</span>
+                </div>
+                <select
+                  class="ow-input ow-select"
+                  value={draft.default_bible_id || ''}
+                  onchange={(e) => (draft.default_bible_id = e.target.value || null)}
+                >
+                  <option value="">{t('bible_auto_default')}</option>
+                  {#each bibles as b}
+                    <option value={b.id}>{b.name} ({b.verse_count} {t('verse_many')})</option>
+                  {/each}
+                </select>
+              </div>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_bible_theme')}</span>
+                </div>
+                <select
+                  class="ow-input ow-select"
+                  value={draft.bible_theme || ''}
+                  onchange={(e) => (draft.bible_theme = e.target.value || null)}
+                >
+                  <option value="">{t('use_default_theme')}</option>
+                  {#each themes as th}
+                    <option value={th.name}>{th.name}</option>
+                  {/each}
+                </select>
+              </div>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('seamless_stepping')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.seamless_verse_stepping} />
+              </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('web_bible_title')}</span>
+                  <span class="ow-row-hint">{t('web_bible_hint')}</span>
+                </div>
+                <select class="ow-input ow-select" bind:value={draft.web_bible_mode}>
+                  <option value="keep">{t('web_bible_keep')}</option>
+                  <option value="refresh">{t('web_bible_refresh')}</option>
+                  <option value="off">{t('web_bible_off')}</option>
+                </select>
+              </div>
+            </div>
+
+            <h4 class="ow-sec">{t('settings_layout_style')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click" class:ow-selected={draft.bible_layout_style === 'verse_per_slide'}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('layout_verse_per_slide')}</span>
+                  <span class="ow-row-hint">{t('layout_verse_per_slide_hint')}</span>
+                </span>
+                <input class="ow-radio" type="radio" name="bible_layout" value="verse_per_slide" bind:group={draft.bible_layout_style} />
+              </label>
+              <label class="ow-row ow-row-click" class:ow-selected={draft.bible_layout_style === 'verse_per_line'}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('layout_verse_per_line')}</span>
+                  <span class="ow-row-hint">{t('layout_verse_per_line_hint')}</span>
+                </span>
+                <input class="ow-radio" type="radio" name="bible_layout" value="verse_per_line" bind:group={draft.bible_layout_style} />
+              </label>
+              <label class="ow-row ow-row-click" class:ow-selected={draft.bible_layout_style === 'continuous'}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('layout_continuous')}</span>
+                  <span class="ow-row-hint">{t('layout_continuous_hint')}</span>
+                </span>
+                <input class="ow-radio" type="radio" name="bible_layout" value="continuous" bind:group={draft.bible_layout_style} />
+              </label>
+            </div>
+            <p class="ow-note">{t('layout_overflow_hint')}</p>
+
+          {:else if activeTab === 'appearance'}
+            <h4 class="ow-sec">{t('settings_theme_level')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click" class:ow-selected={draft.theme_level === 'global'}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('theme_level_global')}</span>
+                  <span class="ow-row-hint">{t('theme_level_global_hint')}</span>
+                </span>
+                <input class="ow-radio" type="radio" name="theme_level" value="global" bind:group={draft.theme_level} />
+              </label>
+              <label class="ow-row ow-row-click" class:ow-selected={draft.theme_level === 'song'}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('theme_level_song')}</span>
+                  <span class="ow-row-hint">{t('theme_level_song_hint')}</span>
+                </span>
+                <input class="ow-radio" type="radio" name="theme_level" value="song" bind:group={draft.theme_level} />
+              </label>
+              <div class="ow-row">
+                <div class="ow-row-text">
+                  <span class="ow-row-title">{t('default_theme')}</span>
+                </div>
+                <select
+                  class="ow-input ow-select"
+                  value={draft.default_theme || ''}
+                  onchange={(e) => (draft.default_theme = e.target.value || null)}
+                >
+                  <option value="">{t('theme_none_builtin')}</option>
+                  {#each themes as th}
+                    <option value={th.name}>{th.name}</option>
+                  {/each}
+                </select>
+              </div>
+            </div>
+
+            <h4 class="ow-sec">{t('image_bg_title')}</h4>
+            <div class="ow-card">
+              <label class="ow-row ow-row-click" class:ow-selected={!draft.image_theme}>
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('image_bg_color')}</span>
+                  <span class="ow-row-hint">{t('image_bg_hint')}</span>
+                </span>
+                <span class="row-right">
+                  <input
+                    class="ow-color"
+                    type="color"
+                    value={draft.image_background_color || '#000000'}
+                    disabled={!!draft.image_theme}
+                    oninput={(e) => (draft.image_background_color = e.target.value)}
+                  />
+                  <input
+                    class="ow-radio"
+                    type="radio"
+                    name="image_bg_mode"
+                    checked={!draft.image_theme}
+                    onchange={() => (draft.image_theme = null)}
+                  />
+                </span>
+              </label>
+              <div class="ow-row" class:ow-selected={!!draft.image_theme}>
+                <label class="ow-row-text" style="cursor: pointer;">
+                  <span class="ow-row-title">{t('image_bg_theme')}</span>
+                </label>
+                <span class="row-right">
+                  <select
+                    class="ow-input ow-select-sm"
+                    disabled={!draft.image_theme}
+                    value={draft.image_theme || ''}
+                    onchange={(e) => (draft.image_theme = e.target.value || null)}
+                  >
+                    {#each themes as th}
+                      <option value={th.name}>{th.name}</option>
+                    {/each}
+                  </select>
+                  <input
+                    class="ow-radio"
+                    type="radio"
+                    name="image_bg_mode"
+                    checked={!!draft.image_theme}
+                    disabled={themes.length === 0}
+                    onchange={() => (draft.image_theme = draft.image_theme || themes[0]?.name || null)}
+                  />
+                </span>
+              </div>
+            </div>
+
+            <h4 class="ow-sec">{t('settings_tab_tags')}</h4>
+            <div class="ow-card ow-card-pad">
+              <div class="sub-label">{t('tags_builtin')}</div>
               <div class="tags-table">
-                {#each draft.custom_format_tags as t, idx}
-                  <div class="tag-row custom">
-                    <code>{t.start_tag}…{t.end_tag}</code>
-                    <span>{t.desc}</span>
-                    <code class="small">{t.start_html}</code>
-                    <button class="btn-sm" onclick={() => removeCustomTag(idx)}>×</button>
+                {#each BUILTIN_OPENLP_TAGS as bt}
+                  <div class="tag-row">
+                    <code>{bt.start_tag}…{bt.end_tag}</code>
+                    <span>{bt.desc}</span>
                   </div>
                 {/each}
               </div>
-            {/if}
 
-            <div class="tag-form">
-              <input class="dlg-input" placeholder={t('tag_desc_ph')} bind:value={newTagDesc} />
-              <input class="dlg-input" placeholder={t('tag_key_ph')} bind:value={newTagKey} />
-              <input class="dlg-input" placeholder={t('tag_start_html')} bind:value={newTagStartHtml} />
-              <input class="dlg-input" placeholder={t('tag_end_html')} bind:value={newTagEndHtml} />
-              <button class="btn-sm primary" onclick={addCustomTag}>{t('add_tag')}</button>
+              <div class="sub-label" style="margin-top: 14px;">{t('tags_custom')}</div>
+              {#if (draft.custom_format_tags || []).length > 0}
+                <div class="tags-table" style="margin-bottom: 10px;">
+                  {#each draft.custom_format_tags as ct, idx}
+                    <div class="tag-row custom">
+                      <code>{ct.start_tag}…{ct.end_tag}</code>
+                      <span>{ct.desc}</span>
+                      <code class="small">{ct.start_html}</code>
+                      <button class="ow-btn" type="button" onclick={() => removeCustomTag(idx)}>×</button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+
+              <div class="tag-form">
+                <input class="ow-input" placeholder={t('tag_desc_ph')} bind:value={newTagDesc} />
+                <input class="ow-input" placeholder={t('tag_key_ph')} bind:value={newTagKey} />
+                <input class="ow-input" placeholder={t('tag_start_html')} bind:value={newTagStartHtml} />
+                <input class="ow-input" placeholder={t('tag_end_html')} bind:value={newTagEndHtml} />
+                <button class="ow-btn primary" type="button" onclick={addCustomTag}>{t('add_tag')}</button>
+              </div>
             </div>
 
-          {:else if activeTab === 'pco'}
-            <h4>{t('pco_credentials')}</h4>
-            {#if pcoStatus?.configured}
-              <p class="hint">{t('pco_connected')} (App ID: <code>{pcoStatus.app_id_hint}</code>)</p>
-              <button class="btn-sm" onclick={disconnectPco}>{t('pco_disconnect')}</button>
-            {:else}
-              <p class="hint">
-                {t('pco_token_hint')}
-                <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank">api.planningcenteronline.com/oauth/applications</a>.
-              </p>
-              <div class="col-fields">
-                <input class="dlg-input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
-                <input class="dlg-input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
-                <button class="btn-sm primary" disabled={saving} onclick={savePcoCreds}>{t('connect')}</button>
-              </div>
-            {/if}
-
-          {:else if activeTab === 'remote'}
-            <h4>{t('remote_urls')}</h4>
-            {#if info?.urls}
-              <div class="url-list">
-                <div><span>{t('url_control')}:</span> <code>{info.urls.control}</code></div>
-                <div><span>{t('url_display')}:</span> <code>{info.urls.display}</code></div>
-                <div><span>{t('url_stage')}:</span> <code>{info.urls.stage}</code></div>
-                <div><span>{t('url_obs')}:</span> <code>{info.urls.obs}</code></div>
-              </div>
-            {/if}
-            <img src="/api/qr.svg" alt={t('qr_code')} class="qr-small" />
-          {:else if activeTab === 'obs'}
-            <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
           {:else if activeTab === 'network'}
+            <h4 class="ow-sec">{t('remote_urls')}</h4>
+            <div class="ow-card ow-card-pad">
+              <div class="remote-split">
+                {#if info?.urls}
+                  <div class="url-list">
+                    <div class="url-item"><span>{t('url_control')}</span><code>{info.urls.control}</code></div>
+                    <div class="url-item"><span>{t('url_display')}</span><code>{info.urls.display}</code></div>
+                    <div class="url-item"><span>{t('url_stage')}</span><code>{info.urls.stage}</code></div>
+                    <div class="url-item"><span>{t('url_obs')}</span><code>{info.urls.obs}</code></div>
+                  </div>
+                {/if}
+                <img src="/api/qr.svg" alt={t('qr_code')} class="qr-small" />
+              </div>
+            </div>
+
             <NetworkAccessSettings {lang} />
+
+          {:else if activeTab === 'integrations'}
+            <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
+
+            <h4 class="ow-sec">Planning Center</h4>
+            <div class="ow-card ow-card-pad">
+              {#if pcoStatus?.configured}
+                <div class="pco-connected">
+                  <span class="ow-banner ok" style="flex: 1;">{t('pco_connected')} (App ID: <code>{pcoStatus.app_id_hint}</code>)</span>
+                  <button class="ow-btn danger" type="button" onclick={disconnectPco}>{t('pco_disconnect')}</button>
+                </div>
+              {:else}
+                <p class="ow-note" style="margin-bottom: 10px;">
+                  {t('pco_token_hint')}
+                  <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank">api.planningcenteronline.com/oauth/applications</a>.
+                </p>
+                <div class="col-fields">
+                  <input class="ow-input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
+                  <input class="ow-input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
+                  <div>
+                    <button class="ow-btn primary" type="button" disabled={saving} onclick={savePcoCreds}>{t('connect')}</button>
+                  </div>
+                </div>
+              {/if}
+            </div>
+
           {:else if activeTab === 'backups'}
             <BackupSettings {lang} onManage={onOpenBackups} />
           {/if}
@@ -447,11 +578,23 @@
       </div>
 
       <footer class="dlg-footer">
-        <span class="dlg-msg">{msg}</span>
+        <div class="dlg-status">
+          {#if msg}
+            <span class="dlg-msg">{msg}</span>
+          {:else if !showDraftFooter}
+            <span class="dlg-auto">{t('settings_auto_save_note')}</span>
+          {:else if hasDraftChanges}
+            <span class="dlg-dirty"><span class="dirty-dot"></span>{t('settings_unsaved')}</span>
+          {/if}
+        </div>
         <div class="dlg-btns">
-          <button class="btn-sm" onclick={onClose}>{t('cancel')}</button>
-          <button class="btn-sm" disabled={saving} onclick={applyOnly}>{t('apply')}</button>
-          <button class="btn-sm primary" disabled={saving} onclick={saveAndClose}>{t('ok')}</button>
+          {#if showDraftFooter}
+            <button class="ow-btn" type="button" onclick={onClose}>{t('cancel')}</button>
+            <button class="ow-btn" type="button" disabled={saving} onclick={applyOnly}>{t('apply')}</button>
+            <button class="ow-btn primary" type="button" disabled={saving} onclick={saveAndClose}>{t('ok')}</button>
+          {:else}
+            <button class="ow-btn primary" type="button" onclick={onClose}>{t('settings_close')}</button>
+          {/if}
         </div>
       </footer>
     </div>
@@ -462,7 +605,7 @@
   .dlg-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.68);
+    background: rgba(0, 0, 0, 0.72);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -471,135 +614,501 @@
   }
 
   .dlg-window {
-    width: min(780px, 100%);
-    height: min(560px, 90vh);
-    background: #141923;
-    border: 1px solid #2b364d;
-    border-radius: 8px;
+    width: min(860px, 94vw);
+    height: min(620px, 88vh);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    color: var(--text);
   }
 
   .dlg-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 10px 14px;
-    background: #1b2230;
-    border-bottom: 1px solid #2b364d;
-    font-size: 0.92rem;
+    padding: 12px 16px 12px 18px;
+    background: #18181b;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+  }
+
+  .dlg-title {
+    font-size: 0.94rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text);
   }
 
   .dlg-close {
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: transparent;
     border: none;
-    color: #94a3b8;
-    font-size: 1.2rem;
-    padding: 0 6px;
+    border-radius: 6px;
+    color: var(--muted);
+    padding: 0;
+  }
+  .dlg-close svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
   }
   .dlg-close:hover {
-    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
   }
 
   .dlg-body {
     flex: 1;
     display: grid;
-    grid-template-columns: 185px 1fr;
+    grid-template-columns: 212px 1fr;
     min-height: 0;
   }
 
   .dlg-nav {
-    background: #10141d;
-    border-right: 1px solid #263044;
-    padding: 8px 6px;
+    background: #151518;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 10px 8px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
+    overflow-y: auto;
   }
 
   .dlg-nav button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     text-align: left;
     background: transparent;
-    border: none;
-    border-radius: 5px;
-    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 9px 11px;
     font-size: 0.84rem;
-    color: #94a3b8;
+    font-weight: 500;
+    color: var(--muted);
+    transition: background 100ms ease, color 100ms ease;
   }
   .dlg-nav button:hover {
-    background: #1a2130;
-    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
   }
   .dlg-nav button.active {
-    background: #2563eb;
-    color: #fff;
+    background: rgba(59, 130, 246, 0.16);
+    border-color: rgba(59, 130, 246, 0.32);
+    color: var(--text);
     font-weight: 600;
+  }
+  .nav-ico {
+    width: 17px;
+    height: 17px;
+    fill: currentColor;
+    flex-shrink: 0;
+    opacity: 0.82;
+  }
+  .dlg-nav button.active .nav-ico {
+    color: var(--accent-2);
+    opacity: 1;
   }
 
   .dlg-pane {
-    padding: 16px 20px;
+    padding: 18px 22px 24px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
+    background: var(--panel);
+  }
+  .dlg-pane > :global(*) {
+    flex-shrink: 0;
   }
 
-  .dlg-pane h4 {
-    margin: 8px 0 2px;
-    font-size: 0.86rem;
-    color: #cbd5e1;
-    border-bottom: 1px solid #232c40;
-    padding-bottom: 4px;
+  /* Shared Settings Design System (inherited by sub-components inside .dlg-pane) */
+  .dlg-pane :global(.ow-sec) {
+    margin: 14px 0 2px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #9e9ea9;
   }
-  .dlg-pane h4:first-child {
+  .dlg-pane :global(.ow-sec:first-child) {
     margin-top: 0;
   }
 
-  .field-check,
-  .field-radio {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.85rem;
-    color: #e2e8f0;
+  .dlg-pane :global(.ow-card) {
+    background: #151518;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .dlg-pane :global(.ow-card-pad) {
+    padding: 12px 14px;
   }
 
-  .dlg-input {
+  .dlg-pane :global(.ow-row) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .dlg-pane :global(.ow-row.ow-stack) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .dlg-pane :global(.ow-row:last-child) {
+    border-bottom: none;
+  }
+  .dlg-pane :global(.ow-row-click) {
+    cursor: pointer;
+  }
+  .dlg-pane :global(.ow-row-click:hover) {
+    background: rgba(255, 255, 255, 0.025);
+  }
+  .dlg-pane :global(.ow-selected) {
+    background: rgba(59, 130, 246, 0.08);
+  }
+
+  .dlg-pane :global(.ow-row-text) {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+  .dlg-pane :global(.ow-row-title) {
+    font-size: 0.85rem;
+    color: var(--text);
+    line-height: 1.35;
+  }
+  .dlg-pane :global(.ow-row-title code) {
+    font-size: 0.79rem;
+    color: var(--accent-2);
+    background: rgba(255, 255, 255, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .dlg-pane :global(.ow-row-hint) {
+    font-size: 0.77rem;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  .dlg-pane :global(.ow-note) {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin: 2px 2px 0;
+    line-height: 1.45;
+  }
+  .dlg-pane :global(.ow-note a) {
+    color: var(--accent-2);
+    text-underline-offset: 2px;
+  }
+  .dlg-pane :global(.ow-note code) {
+    color: var(--accent-2);
+    word-break: break-all;
+  }
+
+  /* Accessible pill switch on native checkbox */
+  .dlg-pane :global(.ow-switch) {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: #33333b;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    position: relative;
+    flex-shrink: 0;
+    cursor: pointer;
+    margin: 0;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .dlg-pane :global(.ow-switch::after) {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #e4e4e7;
+    transition: transform 120ms ease, background 120ms ease;
+  }
+  .dlg-pane :global(.ow-switch:checked) {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .dlg-pane :global(.ow-switch:checked::after) {
+    transform: translateX(16px);
+    background: #fff;
+  }
+  .dlg-pane :global(.ow-switch:focus-visible) {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+  }
+  .dlg-pane :global(.ow-switch:disabled) {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Styled radio */
+  .dlg-pane :global(.ow-radio) {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    border: 1.5px solid #5a5a66;
+    background: transparent;
+    flex-shrink: 0;
+    cursor: pointer;
+    margin: 0;
+    position: relative;
+  }
+  .dlg-pane :global(.ow-radio:checked) {
+    border-color: var(--accent);
+  }
+  .dlg-pane :global(.ow-radio:checked::after) {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .dlg-pane :global(.ow-radio:focus-visible) {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+  }
+
+  .dlg-pane :global(.ow-input) {
     width: 100%;
-    background: #0b0e14;
-    border: 1px solid #2b364d;
-    border-radius: 5px;
-    padding: 6px 8px;
-    font-size: 0.84rem;
+    background: #101013;
+    border: 1px solid #35353f;
+    border-radius: 6px;
+    padding: 6px 9px;
+    font-size: 0.83rem;
+    color: var(--text);
+  }
+  .dlg-pane :global(.ow-input:focus) {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .dlg-pane :global(.ow-input:disabled) {
+    opacity: 0.5;
+  }
+  .dlg-pane :global(.ow-select) {
+    width: auto;
+    min-width: 210px;
+    max-width: 260px;
+    flex-shrink: 0;
+  }
+  .dlg-pane :global(.ow-select-sm) {
+    width: auto;
+    min-width: 170px;
+    max-width: 220px;
+  }
+
+  .dlg-pane :global(.ow-btn),
+  .ow-btn {
+    background: var(--panel-2);
+    border: 1px solid #3f3f4a;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.81rem;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    transition: background 100ms ease, border-color 100ms ease;
+  }
+  .dlg-pane :global(.ow-btn:hover:not(:disabled)),
+  .ow-btn:hover:not(:disabled) {
+    background: #34343c;
+    border-color: #52525f;
+  }
+  .dlg-pane :global(.ow-btn:disabled),
+  .ow-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .dlg-pane :global(.ow-btn.primary),
+  .ow-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
     color: #fff;
+  }
+  .dlg-pane :global(.ow-btn.primary:hover:not(:disabled)),
+  .ow-btn.primary:hover:not(:disabled) {
+    background: #2563eb;
+    border-color: #2563eb;
+  }
+  .dlg-pane :global(.ow-btn.danger) {
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.08);
+  }
+  .dlg-pane :global(.ow-btn.danger:hover:not(:disabled)) {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.55);
+  }
+
+  .dlg-pane :global(.ow-banner) {
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    line-height: 1.4;
+  }
+  .dlg-pane :global(.ow-banner.warn) {
+    background: rgba(245, 158, 11, 0.11);
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    color: #fcd34d;
+  }
+  .dlg-pane :global(.ow-banner.ok) {
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    color: #6ee7b7;
+  }
+  .dlg-pane :global(.ow-banner.err) {
+    background: rgba(239, 68, 68, 0.11);
+    border: 1px solid rgba(239, 68, 68, 0.38);
+    color: #fca5a5;
+  }
+
+  .dlg-pane :global(.ow-kv) {
+    display: grid;
+    grid-template-columns: 118px minmax(0, 1fr) auto;
+    gap: 8px 10px;
+    align-items: center;
+    font-size: 0.82rem;
+  }
+  .dlg-pane :global(.ow-kv-label) {
+    color: var(--muted);
+  }
+  .dlg-pane :global(.ow-kv-val) {
+    color: var(--text);
+    min-width: 0;
+  }
+  .dlg-pane :global(.ow-kv-code) {
+    color: var(--accent-2);
+    font-size: 0.79rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: all;
+  }
+  .dlg-pane :global(.ow-kv-code.wrap) {
+    white-space: normal;
+    word-break: break-all;
+  }
+
+  .dlg-pane :global(.ow-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .dlg-pane :global(.ow-details) {
+    font-size: 0.77rem;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .dlg-pane :global(.ow-details summary) {
+    cursor: pointer;
+    user-select: none;
+    color: #9e9ea9;
+  }
+  .dlg-pane :global(.ow-details code) {
+    display: block;
+    margin-top: 4px;
+    padding: 6px 8px;
+    background: #121215;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    color: var(--accent-2);
+    word-break: break-all;
+    user-select: all;
+  }
+
+  /* Local helpers inside SettingsDialog */
+  .panel-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    padding: 12px 14px;
+  }
+  .panel-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.83rem;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .row-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .ow-color {
+    width: 32px;
+    height: 24px;
+    padding: 1px;
+    background: #101013;
+    border: 1px solid #35353f;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .ow-color:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .sub-label {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 6px;
   }
 
   .tags-table {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 4px 12px;
-    font-size: 0.8rem;
+    gap: 5px 10px;
+    font-size: 0.79rem;
   }
-
   .tag-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 3px 6px;
-    background: #0e121a;
-    border-radius: 4px;
+    padding: 4px 8px;
+    background: #1c1c21;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 5px;
   }
   .tag-row.custom {
     grid-column: 1 / -1;
   }
   .tag-row code {
-    color: #93c5fd;
+    color: var(--accent-2);
   }
   .tag-row code.small {
     font-size: 0.72rem;
-    color: #94a3b8;
+    color: var(--muted);
     margin-left: auto;
   }
 
@@ -610,6 +1119,51 @@
     margin-top: 6px;
   }
 
+  .remote-split {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .url-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 0.82rem;
+    min-width: 0;
+    flex: 1;
+  }
+  .url-item {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+  }
+  .url-item span {
+    color: var(--muted);
+  }
+  .url-item code {
+    color: var(--accent-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: all;
+  }
+  .qr-small {
+    width: 116px;
+    height: 116px;
+    background: #fff;
+    padding: 5px;
+    border-radius: 8px;
+    flex-shrink: 0;
+  }
+
+  .pco-connected {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
   .col-fields {
     display: flex;
     flex-direction: column;
@@ -617,73 +1171,45 @@
     max-width: 380px;
   }
 
-  .url-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 0.83rem;
-  }
-  .url-list span {
-    color: #94a3b8;
-    display: inline-block;
-    width: 120px;
-  }
-  .url-list code {
-    color: #93c5fd;
-  }
-
-  .qr-small {
-    width: 150px;
-    height: 150px;
-    background: #fff;
-    padding: 5px;
-    border-radius: 6px;
-    margin-top: 8px;
-  }
-
-  .hint {
-    font-size: 0.82rem;
-    color: #94a3b8;
-    margin: 0;
-  }
-  .hint a {
-    color: #60a5fa;
-  }
-
   .dlg-footer {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 10px 14px;
-    background: #1b2230;
-    border-top: 1px solid #2b364d;
+    padding: 10px 16px;
+    background: #18181b;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
   }
 
+  .dlg-status {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
   .dlg-msg {
     font-size: 0.8rem;
-    color: #93c5fd;
+    color: var(--accent-2);
+  }
+  .dlg-auto {
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .dlg-dirty {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: #fcd34d;
+  }
+  .dirty-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--preview);
   }
 
   .dlg-btns {
     display: flex;
-    gap: 6px;
-  }
-
-  .btn-sm {
-    background: #232c40;
-    border: 1px solid #334155;
-    border-radius: 5px;
-    padding: 5px 12px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: #e2e8f0;
-  }
-  .btn-sm:hover {
-    background: #2d3852;
-  }
-  .btn-sm.primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
+    gap: 8px;
   }
 </style>

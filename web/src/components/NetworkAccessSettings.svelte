@@ -147,254 +147,180 @@
   }
 </script>
 
-<h4>{t('settings_tab_network')}</h4>
+<h4 class="ow-sec">{t('settings_tab_network')}</h4>
 {#if localOnly}
-  <p class="hint">{t('net_local_only')}</p>
+  <div class="ow-card ow-card-pad">
+    <p class="ow-note" style="margin: 0;">{t('net_local_only')}</p>
+  </div>
 {:else if info}
-  <p class="hint">{t('net_intro')}</p>
   {#if info.unreadable}
-    <p class="banner warn">{t('net_unreadable')}</p>
+    <p class="ow-banner warn">{t('net_unreadable')}</p>
   {:else if info.password_set}
-    <p class="banner ok">{t('net_protected')}</p>
+    <p class="ow-banner ok">{t('net_protected')}</p>
   {:else}
-    <p class="banner warn">{t('net_open_warning')}</p>
+    <p class="ow-banner warn">{t('net_open_warning')}</p>
   {/if}
 
-  <h4>{t('net_password')}</h4>
-  <form class="pw-form" onsubmit={(e) => { e.preventDefault(); savePassword(); }}>
-    <input class="dlg-input" type="password" autocomplete="new-password" placeholder={t('net_new_password')} bind:value={pw1} />
-    <input class="dlg-input" type="password" autocomplete="new-password" placeholder={t('net_confirm_password')} bind:value={pw2} />
-    <p class="hint">{t('net_password_hint').replace('{n}', String(minLen))}</p>
-    {#if info.password_set}
-      <label class="field-check">
-        <input type="checkbox" bind:checked={logoutAll} />
-        <span>{t('net_logout_all')}</span>
-      </label>
-      <p class="hint indent">{t('net_logout_all_hint')}</p>
-    {/if}
-    <div class="row">
-      <button class="btn-sm primary" type="submit" disabled={busy || !pw1}>
-        {info.password_set ? t('net_change_password') : t('net_set_password')}
-      </button>
-      {#if info.password_set}
-        <button class="btn-sm" type="button" disabled={busy} onclick={removePassword}>{t('net_remove_password')}</button>
-      {/if}
+  <div class="ow-card">
+    <div class="ow-row ow-stack">
+      <div class="ow-row-text">
+        <span class="ow-row-title">{t('net_password')}</span>
+        <span class="ow-row-hint">{t('net_password_hint').replace('{n}', String(minLen))}</span>
+      </div>
+      <form class="pw-form" onsubmit={(e) => { e.preventDefault(); savePassword(); }}>
+        <div class="pw-inputs">
+          <input class="ow-input" type="password" autocomplete="new-password" placeholder={t('net_new_password')} bind:value={pw1} />
+          <input class="ow-input" type="password" autocomplete="new-password" placeholder={t('net_confirm_password')} bind:value={pw2} />
+        </div>
+        {#if info.password_set}
+          <label class="pw-logout-check">
+            <input class="ow-switch" type="checkbox" bind:checked={logoutAll} />
+            <span>{t('net_logout_all')}</span>
+          </label>
+        {/if}
+        <div class="ow-actions">
+          <button class="ow-btn primary" type="submit" disabled={busy || !pw1}>
+            {info.password_set ? t('net_change_password') : t('net_set_password')}
+          </button>
+          {#if info.password_set}
+            <button class="ow-btn" type="button" disabled={busy} onclick={removePassword}>{t('net_remove_password')}</button>
+          {/if}
+        </div>
+      </form>
     </div>
-  </form>
 
-  <label class="field-check">
-    <input
-      type="checkbox"
-      checked={info.allow_viewers}
-      disabled={busy}
-      onchange={(e) => run(() => authApi.setViewers(e.currentTarget.checked))}
-    />
-    <span>{t('net_viewers')}</span>
-  </label>
-  <p class="hint indent">{t('net_viewers_hint')}</p>
+    <label class="ow-row ow-row-click">
+      <span class="ow-row-text">
+        <span class="ow-row-title">{t('net_viewers')}</span>
+        <span class="ow-row-hint">{t('net_viewers_hint')}</span>
+      </span>
+      <input
+        class="ow-switch"
+        type="checkbox"
+        checked={info.allow_viewers}
+        disabled={busy}
+        onchange={(e) => run(() => authApi.setViewers(e.currentTarget.checked))}
+      />
+    </label>
 
-  {#if port}
-    <h4>{t('net_port')}</h4>
-    <p class="hint">{t('net_port_intro').replace('{url}', baseUrl(ip, port.running) + '/remote')}</p>
-    {#if port.fixed}
-      <p class="banner warn">{t('net_port_fixed').replace('{n}', String(port.fixed))}</p>
-    {:else if port.problem}
-      <p class="banner warn">
-        {t('net_port_problem').replace('{saved}', String(port.saved)).replace('{msg}', port.problem).replace('{n}', String(port.running))}
-      </p>
-    {:else if (port.saved ?? port.default) !== port.running && !portMsg}
-      <p class="banner ok">{t('net_port_pending').replace('{n}', String(port.saved ?? port.default))}</p>
+    {#if port}
+      <div class="ow-row net-port-block">
+        <div class="ow-row-text">
+          <span class="ow-row-title">{t('net_port')}</span>
+          <span class="ow-row-hint">{t('net_port_intro').replace('{url}', baseUrl(ip, port.running) + '/remote')}</span>
+        </div>
+        <form class="port-form" onsubmit={(e) => { e.preventDefault(); savePort(portText); }}>
+          <input class="ow-input port-num" type="number" min="1" max="65535" inputmode="numeric" aria-label={t('net_port')} bind:value={portText} />
+          <button class="ow-btn primary" type="submit" disabled={busy || String(portText) === String(port.saved ?? port.default)}>{t('net_port_save')}</button>
+          {#if port.saved != null}
+            <button class="ow-btn" type="button" disabled={busy} onclick={() => savePort(null)}>{t('net_port_default').replace('{n}', String(port.default))}</button>
+          {/if}
+        </form>
+      </div>
     {/if}
-    <form class="port-form" onsubmit={(e) => { e.preventDefault(); savePort(portText); }}>
-      <input class="dlg-input port" type="number" min="1" max="65535" inputmode="numeric" aria-label={t('net_port')} bind:value={portText} />
-      <button class="btn-sm primary" type="submit" disabled={busy || String(portText) === String(port.saved ?? port.default)}>{t('net_port_save')}</button>
-      {#if port.saved != null}
-        <button class="btn-sm" type="button" disabled={busy} onclick={() => savePort(null)}>{t('net_port_default').replace('{n}', String(port.default))}</button>
-      {/if}
-    </form>
-    {#if portMsg}
-      <p class="banner" class:warn={portBad} class:ok={!portBad} role="status">{portMsg}</p>
-    {/if}
-    <p class="hint">{t('net_port_hint').replace('{ip}', ip)}</p>
+  </div>
+
+  {#if port?.fixed}
+    <p class="ow-banner warn">{t('net_port_fixed').replace('{n}', String(port.fixed))}</p>
+  {:else if port?.problem}
+    <p class="ow-banner warn">
+      {t('net_port_problem').replace('{saved}', String(port.saved)).replace('{msg}', port.problem).replace('{n}', String(port.running))}
+    </p>
+  {:else if port && (port.saved ?? port.default) !== port.running && !portMsg}
+    <p class="ow-banner ok">{t('net_port_pending').replace('{n}', String(port.saved ?? port.default))}</p>
+  {/if}
+  {#if portMsg}
+    <p class="ow-banner" class:warn={portBad} class:ok={!portBad} role="status">{portMsg}</p>
   {/if}
 
-  <h4>{t('net_devices')}</h4>
-  {#if info.devices.length === 0}
-    <p class="hint">{t('net_devices_none')}</p>
-  {:else}
-    <div class="devices">
+  <h4 class="ow-sec">{t('net_devices')}</h4>
+  <div class="ow-card">
+    {#if info.devices.length === 0}
+      <div class="ow-row">
+        <span class="ow-row-hint">{t('net_devices_none')}</span>
+      </div>
+    {:else}
       {#each info.devices as d (d.id)}
-        <div class="device">
+        <div class="ow-row">
           {#if editing === d.id}
             <form class="rename" onsubmit={(e) => { e.preventDefault(); saveRename(); }}>
               <!-- svelte-ignore a11y_autofocus -->
-              <input class="dlg-input" maxlength="60" bind:value={editLabel} autofocus />
-              <button class="btn-sm primary" type="submit" disabled={busy}>{t('net_save_name')}</button>
-              <button class="btn-sm" type="button" onclick={() => (editing = null)}>{t('cancel')}</button>
+              <input class="ow-input" maxlength="60" bind:value={editLabel} autofocus />
+              <button class="ow-btn primary" type="submit" disabled={busy}>{t('net_save_name')}</button>
+              <button class="ow-btn" type="button" onclick={() => (editing = null)}>{t('cancel')}</button>
             </form>
           {:else}
-            <div class="dev-main">
-              <strong>{d.label}</strong>
-              <span class="dev-meta">
+            <div class="ow-row-text">
+              <span class="ow-row-title" style="font-weight: 600;">{d.label}</span>
+              <span class="ow-row-hint">
                 {t('net_device_created')}: {when(d.created)} · {t('net_device_seen')}: {when(d.last_seen)}{d.last_ip ? ` · ${d.last_ip}` : ''}
               </span>
             </div>
             <div class="dev-btns">
-              <button class="btn-sm" disabled={busy} onclick={() => startRename(d)}>{t('net_rename')}</button>
-              <button class="btn-sm danger" disabled={busy} onclick={() => run(() => authApi.removeDevice(d.id))}>{t('net_remove')}</button>
+              <button class="ow-btn" type="button" disabled={busy} onclick={() => startRename(d)}>{t('net_rename')}</button>
+              <button class="ow-btn danger" type="button" disabled={busy} onclick={() => run(() => authApi.removeDevice(d.id))}>{t('net_remove')}</button>
             </div>
           {/if}
         </div>
       {/each}
-    </div>
-    <div class="row">
-      <button class="btn-sm danger" disabled={busy} onclick={removeAll}>{t('net_remove_all')}</button>
-    </div>
-  {/if}
+      <div class="ow-row">
+        <span class="ow-row-hint"></span>
+        <button class="ow-btn danger" type="button" disabled={busy} onclick={removeAll}>{t('net_remove_all')}</button>
+      </div>
+    {/if}
+  </div>
 
   {#if msg}
-    <p class="banner" class:warn={msgBad} class:ok={!msgBad} role="status">{msg}</p>
+    <p class="ow-banner" class:warn={msgBad} class:ok={!msgBad} role="status">{msg}</p>
   {/if}
-  <p class="hint small">
-    {t('net_saves_at_once')}
-    {#if info.store_path}{t('net_saved_at')} <code>{info.store_path}</code>{/if}
-  </p>
+
+  {#if info.store_path}
+    <details class="ow-details">
+      <summary>{t('settings_storage_details')}</summary>
+      <code>{info.store_path}</code>
+    </details>
+  {/if}
 {/if}
 
 <style>
-  h4 {
-    margin: 8px 0 2px;
-    font-size: 0.86rem;
-    color: #cbd5e1;
-    border-bottom: 1px solid #232c40;
-    padding-bottom: 4px;
-  }
-  h4:first-child {
-    margin-top: 0;
-  }
-  .hint {
-    font-size: 0.82rem;
-    color: #94a3b8;
-    margin: 0;
-  }
-  .hint.indent {
-    margin-left: 26px;
-  }
-  .hint.small {
-    font-size: 0.76rem;
-  }
-  .hint code {
-    word-break: break-all;
-    color: #93c5fd;
-  }
-  .banner {
-    margin: 0;
-    padding: 8px 10px;
-    border-radius: 6px;
-    font-size: 0.84rem;
-  }
-  .banner.warn {
-    background: rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.45);
-    color: #fcd34d;
-  }
-  .banner.ok {
-    background: rgba(16, 185, 129, 0.1);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    color: #6ee7b7;
-  }
   .pw-form {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-width: 380px;
   }
-  .dlg-input {
-    width: 100%;
-    background: #0b0e14;
-    border: 1px solid #2b364d;
-    border-radius: 5px;
-    padding: 6px 8px;
-    font-size: 0.84rem;
-    color: #fff;
-  }
-  .field-check {
-    display: flex;
-    align-items: center;
+  .pw-inputs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 8px;
-    font-size: 0.85rem;
-    color: #e2e8f0;
   }
-  .row {
-    display: flex;
-    gap: 6px;
+  .pw-logout-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.82rem;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .net-port-block {
+    flex-wrap: wrap;
   }
   .port-form {
     display: flex;
     gap: 6px;
     align-items: center;
+    flex-shrink: 0;
   }
-  .dlg-input.port {
-    width: 110px;
-  }
-  .devices {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .device {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 8px;
-    background: #0e121a;
-    border: 1px solid #1f2738;
-    border-radius: 5px;
-  }
-  .dev-main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 0.84rem;
-  }
-  .dev-meta {
-    font-size: 0.74rem;
-    color: #94a3b8;
+  .port-num {
+    width: 96px;
   }
   .dev-btns {
     display: flex;
-    gap: 4px;
+    gap: 6px;
     flex-shrink: 0;
   }
   .rename {
     flex: 1;
     display: flex;
     gap: 6px;
-  }
-  .btn-sm {
-    background: #232c40;
-    border: 1px solid #334155;
-    border-radius: 5px;
-    padding: 5px 12px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: #e2e8f0;
-    white-space: nowrap;
-  }
-  .btn-sm:hover {
-    background: #2d3852;
-  }
-  .btn-sm:disabled {
-    opacity: 0.55;
-  }
-  .btn-sm.primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
-  }
-  .btn-sm.danger {
-    color: #fca5a5;
   }
 </style>
