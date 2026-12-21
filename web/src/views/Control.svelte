@@ -3112,7 +3112,9 @@
 
 <!-- A bar between two panes of a Show column: drag it, or focus it and use the arrow keys. -->
 {#snippet splitBar(pane, label)}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+  <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte counts it as static. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="split-bar"
     role="separator"
