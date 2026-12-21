@@ -732,6 +732,7 @@ async fn other_websites_and_foreign_host_names_are_refused() {
     let h = [("host", "127.0.0.1:4317"), ("origin", "http://127.0.0.1:4317")];
     let r = send(&e, LOCAL, "POST", "/api/songs/import/upload?name=x.txt", &h, None).await;
     assert_ne!(r.status, StatusCode::FORBIDDEN);
+}
 
 /// Backups: only the computer running OpenWorship chooses the folder, changes how many are
 /// kept, backs up, lists or restores (a phone pointing backups elsewhere, or making old ones be
