@@ -387,6 +387,7 @@ impl Renderer {
                     shadows,
                     pad_bottom: 0.0,
                     weight: None,
+                    balance: scene.balance,
                 }
             }
             None => {
@@ -409,6 +410,7 @@ impl Renderer {
                     ],
                     pad_bottom: 0.0,
                     weight: None,
+                    balance: scene.balance,
                 }
             }
         };
@@ -447,6 +449,7 @@ impl Renderer {
                         shadows: Vec::new(),
                         pad_bottom: 0.0,
                         weight: None,
+                    balance: false,
                     },
                 )
             }
@@ -495,6 +498,7 @@ impl Renderer {
                         shadows,
                         pad_bottom: if valign == VAlign::Bottom { t.font_main_size / 8.0 * s } else { 0.0 },
                         weight: None,
+                    balance: false,
                     },
                 )
             }
@@ -523,6 +527,7 @@ impl Renderer {
             },
             pad_bottom: 0.0,
             weight,
+            balance: false,
         }
     }
 

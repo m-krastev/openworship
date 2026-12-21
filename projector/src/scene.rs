@@ -149,6 +149,7 @@ pub struct Settings {
     pub alert_font_size: f32,
     pub image_background_color: String,
     pub include_slide_number_in_footer: bool,
+    pub balance_lines: bool,
     pub logo_image: Option<String>,
     pub logo_background_color: String,
 }
@@ -165,6 +166,7 @@ impl Default for Settings {
             alert_font_size: 40.0,
             image_background_color: "#000000".into(),
             include_slide_number_in_footer: false,
+            balance_lines: false,
             logo_image: None,
             logo_background_color: "#000000".into(),
         }
@@ -219,6 +221,8 @@ pub struct Scene {
     pub logo_image: Option<String>,
     pub logo_background: String,
     pub animate: bool,
+    /// "Even out wrapped lines".
+    pub balance: bool,
 }
 
 impl Default for Scene {
@@ -286,6 +290,7 @@ impl Scene {
                 s.logo_background_color.clone()
             },
             animate: s.slide_transitions,
+            balance: s.balance_lines,
         }
     }
 

@@ -35,6 +35,8 @@ struct Args {
     /// 1-based monitor number, when no rectangle is given.
     monitor: Option<usize>,
     windowed: bool,
+    /// Print how long each frame took to draw.
+    verbose: bool,
     font_dirs: Vec<std::path::PathBuf>,
     /// Draw one frame of the current state into a PNG and quit (for checks and screenshots).
     render_png: Option<std::path::PathBuf>,
@@ -48,6 +50,7 @@ const USAGE: &str = "openworship-projector: OpenWorship's projector window witho
                         the screen to fill (the console's screen coordinates)
   --monitor N           fill monitor N (1 = first) instead
   --windowed            a borderless window at that rectangle, not fullscreen
+  --verbose             print how long each frame takes to draw
   --fonts DIR           also use the fonts in DIR (a 'fonts' folder next to the
                         program is always used)
   --render-png FILE     draw the current state into FILE and quit
@@ -71,6 +74,7 @@ fn parse_args() -> Result<Args, String> {
             "--height" => h = Some(value("--height")?.parse::<u32>().map_err(|_| "bad --height")?),
             "--monitor" => a.monitor = Some(value("--monitor")?.parse().map_err(|_| "bad --monitor")?),
             "--windowed" => a.windowed = true,
+            "--verbose" => a.verbose = true,
             "--fonts" => a.font_dirs.push(value("--fonts")?.into()),
             "--render-png" => a.render_png = Some(value("--render-png")?.into()),
             "--size" => {
@@ -108,7 +112,7 @@ enum RenderMsg {
 
 /// The drawing thread: the newest scene at the window's size, again each second while a
 /// countdown runs. Nothing else wakes it.
-fn render_thread(port: u16, font_dirs: Vec<std::path::PathBuf>, rx: mpsc::Receiver<RenderMsg>, proxy: EventLoopProxy<UserEvent>) {
+fn render_thread(port: u16, font_dirs: Vec<std::path::PathBuf>, verbose: bool, rx: mpsc::Receiver<RenderMsg>, proxy: EventLoopProxy<UserEvent>) {
     let mut renderer = render::Renderer::new(port, &font_dirs);
     let mut scene: Option<Scene> = None;
     let mut shown: Option<Scene> = None;
@@ -148,7 +152,11 @@ fn render_thread(port: u16, font_dirs: Vec<std::path::PathBuf>, rx: mpsc::Receiv
             (Some(old), true) => sc.fade_ms_from(old),
             _ => 0,
         };
+        let started = Instant::now();
         let frame = renderer.render(sc, w, h, now);
+        if verbose {
+            eprintln!("openworship-projector: {w}x{h} frame in {} ms, fade {fade} ms", started.elapsed().as_millis());
+        }
         shown = Some(sc.clone());
         drawn_size = Some((w, h));
         countdown_shown = countdown;
@@ -425,10 +433,10 @@ fn main() {
     let proxy = event_loop.create_proxy();
     let (to_render, render_rx) = mpsc::channel::<RenderMsg>();
     {
-        let (port, dirs) = (args.port, args.font_dirs.clone());
+        let (port, dirs, verbose) = (args.port, args.font_dirs.clone(), args.verbose);
         std::thread::Builder::new()
             .name("render".into())
-            .spawn(move || render_thread(port, dirs, render_rx, proxy))
+            .spawn(move || render_thread(port, dirs, verbose, render_rx, proxy))
             .expect("render thread");
     }
     {

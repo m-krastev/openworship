@@ -306,7 +306,12 @@ pub fn parse_tagged(text: &str, custom: &[FormatTag], caps: bool) -> Vec<Span> {
                 }
             } else {
                 if pending_space {
-                    t.push(' ');
+                    // The space belongs to the text before it (no underline under it when
+                    // an underlined word follows), as in HTML.
+                    match out.last_mut() {
+                        Some(prev) if t.is_empty() => prev.text.push(' '),
+                        _ => t.push(' '),
+                    }
                     pending_space = false;
                 }
                 t.push(c);
@@ -334,6 +339,22 @@ pub fn parse_tagged(text: &str, custom: &[FormatTag], caps: bool) -> Vec<Span> {
         }
     }
     out
+}
+
+/// The spans cut at their line breaks: one list of spans per written line.
+fn split_lines(spans: &[Span]) -> Vec<Vec<Span>> {
+    let mut lines = vec![Vec::new()];
+    for span in spans {
+        for (i, part) in span.text.split('\n').enumerate() {
+            if i > 0 {
+                lines.push(Vec::new());
+            }
+            if !part.is_empty() {
+                lines.last_mut().unwrap().push(Span { text: part.to_string(), style: span.style.clone() });
+            }
+        }
+    }
+    lines
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -380,6 +401,8 @@ pub struct TextStyle {
     pub pad_bottom: f32,
     /// Weight for text without bold (e.g. 800 for the countdown).
     pub weight: Option<u16>,
+    /// "Even out wrapped lines": each written line wrapped evenly (CSS text-wrap: balance).
+    pub balance: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -505,6 +528,28 @@ impl TextPainter {
         buf
     }
 
+    /// CSS `text-wrap: balance` (Chromium): a line that wraps into two to six lines gets the
+    /// narrowest width that keeps that many lines, so the lines come out about even. Returns
+    /// the width the buffer is laid out at.
+    fn balance_width(&mut self, buf: &mut Buffer, width: f32) -> f32 {
+        let lines = buf.layout_runs().count();
+        if !(2..=6).contains(&lines) {
+            return width;
+        }
+        let (mut lo, mut hi) = (width / lines as f32 * 0.8, width);
+        for _ in 0..12 {
+            let mid = (lo + hi) / 2.0;
+            buf.set_size(&mut self.fonts, Some(mid), None);
+            if buf.layout_runs().count() <= lines {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        buf.set_size(&mut self.fonts, Some(hi), None);
+        hi
+    }
+
     fn content_height(buf: &Buffer) -> f32 {
         buf.layout_runs().map(|r| r.line_top + r.line_height).fold(0.0, f32::max)
     }
@@ -522,8 +567,37 @@ impl TextPainter {
         }
         let n = columns.len().max(1) as f32;
         let col_w = ((rect.w - gap * (n - 1.0)) / n).max(1.0);
-        let bufs: Vec<Buffer> = columns.iter().map(|c| self.layout(c, style, col_w)).collect();
-        let content_h = bufs.iter().map(Self::content_height).fold(0.0, f32::max);
+        // Laid-out pieces with their place in the box: one per column, or with "even out
+        // wrapped lines" one per written line, each wrapped as evenly as it can.
+        let mut pieces: Vec<(Buffer, f32, f32)> = Vec::new();
+        let mut content_h: f32 = 0.0;
+        for (ci, spans) in columns.iter().enumerate() {
+            let col_x = ci as f32 * (col_w + gap);
+            if !style.balance {
+                let buf = self.layout(spans, style, col_w);
+                content_h = content_h.max(Self::content_height(&buf));
+                pieces.push((buf, col_x, 0.0));
+                continue;
+            }
+            let mut y = 0.0;
+            for line in split_lines(spans) {
+                if line.iter().all(|s| s.text.is_empty()) {
+                    y += style.line_height;
+                    continue;
+                }
+                let mut buf = self.layout(&line, style, col_w);
+                let bw = self.balance_width(&mut buf, col_w);
+                let x = match style.align {
+                    HAlign::Left | HAlign::Justify => 0.0,
+                    HAlign::Right => col_w - bw,
+                    HAlign::Center => (col_w - bw) / 2.0,
+                };
+                let h = Self::content_height(&buf);
+                pieces.push((buf, col_x + x, y));
+                y += h;
+            }
+            content_h = content_h.max(y);
+        }
         let top = rect.y
             + match style.valign {
                 VAlign::Top => 0.0,
@@ -548,8 +622,9 @@ impl TextPainter {
         let mut fill = vec![[0u8; 4]; w * h];
 
         let size = style.size;
-        for (ci, buf) in bufs.iter().enumerate() {
-            let col_x = rect.x + ci as f32 * (col_w + gap) - x0 as f32;
+        for (buf, px, py) in pieces.iter() {
+            let col_x = rect.x + px - x0 as f32;
+            let top = top + py;
             for run in buf.layout_runs() {
                 for g in run.glyphs.iter() {
                     let shift = match g.metadata & 3 {
@@ -826,7 +901,7 @@ mod tests {
     #[test]
     fn tags_become_spans() {
         let s = parse_tagged("Свят {r}Господ{/r}\n{su}16{/su}Защото", &[], false);
-        assert_eq!(texts(&s), vec!["Свят", " Господ", "\n", "16", "Защото"]);
+        assert_eq!(texts(&s), vec!["Свят ", "Господ", "\n", "16", "Защото"]);
         assert_eq!(s[1].style.color, Some(Rgba::rgb(255, 0, 0)));
         assert!(s[3].style.sup);
         // {bl} is blue, not {b} followed by "l}".
@@ -839,7 +914,7 @@ mod tests {
         let s = parse_tagged("  a   b  \n  в{br}\n", &[], true);
         assert_eq!(texts(&s), vec!["A B\nВ"]);
         let s = parse_tagged("{uc}ъ{/uc} ь", &[], false);
-        assert_eq!(texts(&s), vec!["Ъ", " ь"]);
+        assert_eq!(texts(&s), vec!["Ъ ", "ь"]);
     }
 
     #[test]
