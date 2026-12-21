@@ -1,0 +1,285 @@
+//! Requests from another device on the church network (the server listens on all addresses so
+//! phones can use /remote, and has no login): they must not read or write files on this computer
+//! by path, start downloads, change credentials or make the server start programs.
+
+use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::{Request, StatusCode};
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use tower::ServiceExt;
+
+const LAN: [u8; 4] = [192, 168, 88, 50];
+const LOCAL: [u8; 4] = [127, 0, 0, 1];
+
+struct Env {
+    _dir: tempfile::TempDir,
+    data: std::path::PathBuf,
+    secret: std::path::PathBuf,
+    state: Arc<crate::state::AppState>,
+}
+
+fn env() -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("Data");
+    for sub in ["songs", "bibles", "custom", "songusage", "themes", "alerts", "media", "images", "presentations"] {
+        std::fs::create_dir_all(data.join(sub)).unwrap();
+    }
+    let secret = dir.path().join("secret.txt");
+    std::fs::write(&secret, "TOP-SECRET").unwrap();
+    let db = Arc::new(crate::db::Database::open(data.clone()).unwrap());
+    let state = crate::state::AppState::new(db, crate::mpv::MpvController::new(), 0);
+    Env { _dir: dir, data, secret, state }
+}
+
+async fn call(env: &Env, peer: [u8; 4], method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Vec<u8>) {
+    let app = crate::api::router(Arc::clone(&env.state)).layer(MockConnectInfo(SocketAddr::from((peer, 50000))));
+    let mut req = Request::builder().method(method).uri(uri);
+    let body = match body {
+        Some(v) => {
+            req = req.header("content-type", "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let resp = app.oneshot(req.body(body).unwrap()).await.unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    (status, bytes.to_vec())
+}
+
+fn picture_item(path: &Path) -> Value {
+    json!({
+        "id": "x", "kind": "image", "title": "x", "subtitle": null,
+        "slides": [{ "id": "s", "tag": "1", "openlp_key": null, "section_type": "other", "text": "", "raw_text": "",
+                     "footer": null, "verse_ref": null, "bible_meta": null, "image": path }],
+        "notes": "", "theme_name": null, "source_id": null, "authors": null, "copyright": null,
+        "ccli_number": null, "media_path": null, "macro_id": null
+    })
+}
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+#[tokio::test]
+async fn song_import_preview_is_local_only() {
+    let e = env();
+    let body = json!({ "format": "generic", "paths": [e.secret] });
+    let (status, _) = call(&e, LAN, "POST", "/api/songs/import/preview", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&e, LOCAL, "POST", "/api/songs/import/preview", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "the console on this computer still previews by path");
+}
+
+#[tokio::test]
+async fn adding_library_files_by_path_is_local_only() {
+    let e = env();
+    let pic = e.data.join("x.png");
+    image::RgbImage::new(2, 2).save(&pic).unwrap();
+    for uri in ["/api/images/add", "/api/presentations/add", "/api/media/add"] {
+        let (status, _) = call(&e, LAN, "POST", uri, Some(json!({ "paths": [pic] }))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let (status, body) = call(&e, LOCAL, "POST", "/api/images/add", Some(json!({ "paths": [pic] }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(contains(&body, b"\"added\":1"));
+}
+
+#[tokio::test]
+async fn downloads_and_credentials_are_local_only() {
+    let e = env();
+    // Answered before anything is downloaded or saved.
+    for (method, uri, body) in [
+        ("POST", "/api/mpv/download", None),
+        ("POST", "/api/presentations/pdfium/download", None),
+        ("POST", "/api/pco/config", Some(json!({ "app_id": "a", "secret": "b", "base_url": "http://127.0.0.1:9" }))),
+        ("DELETE", "/api/pco/config", None),
+    ] {
+        let (status, _) = call(&e, LAN, method, uri, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    assert!(!e.data.join("openworship_pco.json").exists());
+}
+
+#[tokio::test]
+async fn pco_ids_must_be_ids() {
+    let e = env();
+    let (status, _) = call(&e, LAN, "GET", "/api/pco/browse/service-types/../plans", None).await;
+    assert_ne!(status, StatusCode::OK);
+    // Refused before Planning Center is asked (here it isn't even connected).
+    let (_, body) = call(&e, LAN, "GET", "/api/pco/browse/service-types/%2E%2E/plans", None).await;
+    assert!(contains(&body, b"Invalid Planning Center id"));
+    let (_, body) = call(&e, LAN, "GET", "/api/pco/service-types/%2E%2E/plans", None).await;
+    assert!(contains(&body, b"Invalid Planning Center id"));
+    let (_, body) = call(&e, LAN, "GET", "/api/pco/browse/service-types/123/plans", None).await;
+    assert!(!contains(&body, b"Invalid Planning Center id"));
+}
+
+#[tokio::test]
+async fn items_from_other_devices_cannot_name_any_file() {
+    let e = env();
+    let pic = e.secret.with_extension("png");
+    std::fs::copy(&e.secret, &pic).unwrap();
+    // The exploit: put the file on a slide, then download it in the saved service or as a picture.
+    for uri in ["/api/service/add", "/api/preview", "/api/live"] {
+        let body = if uri == "/api/service/add" { picture_item(&e.secret) } else { json!({ "item": picture_item(&pic) }) };
+        let (status, _) = call(&e, LAN, "POST", uri, Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let (_, osz) = call(&e, LAN, "GET", "/api/service/export.osz", None).await;
+    assert!(!contains(&osz, b"TOP-SECRET"));
+    let uri = format!("/api/pictures/file?path={}", urlencoding::encode(&pic.to_string_lossy()));
+    let (status, _) = call(&e, LAN, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&e, LAN, "POST", "/api/mpv/play", Some(json!({ "path": e.secret }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // A library picture is fine from the phone, and so is the same item once it's in the service.
+    let lib = e.data.join("images").join("slide.png");
+    image::RgbImage::new(2, 2).save(&lib).unwrap();
+    let (status, _) = call(&e, LOCAL, "POST", "/api/images/add", Some(json!({ "paths": [lib] }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&e, LAN, "POST", "/api/service/add", Some(picture_item(&lib))).await;
+    assert_eq!(status, StatusCode::OK);
+    // The computer running OpenWorship may name any file (a typed path).
+    let (status, _) = call(&e, LOCAL, "POST", "/api/preview", Some(json!({ "item": picture_item(&pic) }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&e, LAN, "POST", "/api/live", Some(json!({ "item": picture_item(&pic) }))).await;
+    assert_eq!(status, StatusCode::OK, "already in Preview");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn picture_links_do_not_lead_out() {
+    let e = env();
+    let thumbs = e.data.join("images").join("thumbnails");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    let link = thumbs.join("evil.png");
+    std::os::unix::fs::symlink(&e.secret, &link).unwrap();
+    let uri = format!("/api/pictures/file?path={}", urlencoding::encode(&link.to_string_lossy()));
+    let (status, body) = call(&e, LAN, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!contains(&body, b"TOP-SECRET"));
+    // A real thumbnail there is still served.
+    image::RgbImage::new(2, 2).save(thumbs.join("ok.png")).unwrap();
+    let uri = format!("/api/pictures/file?path={}", urlencoding::encode(&thumbs.join("ok.png").to_string_lossy()));
+    assert_eq!(call(&e, LAN, "GET", &uri, None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn osz_from_another_device_cannot_point_at_local_files() {
+    let e = env();
+    // A "lite" service: the picture is not in the zip, only its original folder and name.
+    let pic = e.secret.with_extension("png");
+    image::RgbImage::new(2, 2).save(&pic).unwrap();
+    let osj = json!([
+        { "openlp_core": { "openlp-servicefile-version": 3 } },
+        { "serviceitem": { "header": { "name": "images", "plugin": "images", "title": "Lite" },
+          "data": [{ "title": pic.file_name().unwrap().to_string_lossy(), "path": pic.parent().unwrap() }] } }
+    ]);
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    z.start_file("service_data.osj", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut z, osj.to_string().as_bytes()).unwrap();
+    let bytes = z.finish().unwrap().into_inner();
+    let app = |peer: [u8; 4]| crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((peer, 1))));
+    let req = || Request::post("/api/service/import-osz").body(Body::from(bytes.clone())).unwrap();
+    let resp = app(LAN).oneshot(req()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let v: Value = serde_json::from_slice(&axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(v["imported"], 0, "{v}");
+    assert!(e.state.snapshot().service.is_empty());
+    // From this computer, a lite service still finds its files.
+    let resp = app(LOCAL).oneshot(req()).await.unwrap();
+    let v: Value = serde_json::from_slice(&axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(v["imported"], 1, "{v}");
+}
+
+#[tokio::test]
+async fn media_lengths_only_for_media_in_the_service() {
+    let e = env();
+    let (status, body) =
+        call(&e, LAN, "POST", "/api/print/media-lengths", Some(json!({ "paths": [e.secret, "/etc/hosts"] }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert!(v.as_object().unwrap().values().all(Value::is_null), "{v}");
+    assert!(crate::print::probed_paths().is_empty(), "nothing was probed");
+}
+
+#[tokio::test]
+async fn service_file_zip_bombs_are_refused() {
+    let e = env();
+    let mut z = crate::zip_limits::tests::zeros_zip("big.mp3", 1024 * 1024);
+    crate::zip_limits::tests::fake_size(&mut z, 0xC000_0000); // says 3 GB
+    let mut zip = zip::ZipWriter::new_append(std::io::Cursor::new(z)).unwrap();
+    zip.start_file("service_data.osj", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut zip, b"[]").unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((LAN, 1))));
+    let resp = app.oneshot(Request::post("/api/service/import-osz").body(Body::from(bytes)).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    assert!(contains(&body, b"too big when unpacked"), "{}", String::from_utf8_lossy(&body));
+
+    // The index itself is read into memory: it may claim at most 64 MB.
+    let mut z = crate::zip_limits::tests::zeros_zip("service_data.osj", 1024 * 1024);
+    crate::zip_limits::tests::fake_size(&mut z, 100 * 1024 * 1024);
+    let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((LAN, 1))));
+    let resp = app.oneshot(Request::post("/api/service/import-osz").body(Body::from(z)).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+/// What the phone view (/remote) sends, against a copy of real OpenLP data, from another
+/// device: songs (with linked audio), media library entries, Bible passages and library
+/// pictures still go into the service and Preview.
+/// OW_TEST_DATA=/copy/of/openlp/Data cargo test lan_guard_tests::phone_flows -- --ignored
+#[tokio::test]
+#[ignore]
+async fn phone_flows_with_real_data() {
+    let data = std::path::PathBuf::from(std::env::var("OW_TEST_DATA").expect("OW_TEST_DATA"));
+    let db = Arc::new(crate::db::Database::open(data.clone()).unwrap());
+    let state = crate::state::AppState::new(db, crate::mpv::MpvController::new(), 0);
+    let e = Env { _dir: tempfile::tempdir().unwrap(), data, secret: Default::default(), state };
+    let before = e.state.snapshot().service.len();
+
+    // A song with audio linked in OpenLP (songs/audio/<id>/...).
+    let id: i64 = rusqlite::Connection::open(e.data.join("songs/songs.sqlite"))
+        .unwrap()
+        .query_row("SELECT song_id FROM media_files WHERE type = 'audio' AND song_id IS NOT NULL LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    let (status, body) = call(&e, LAN, "GET", &format!("/api/songs/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let song: Value = serde_json::from_slice(&body).unwrap();
+    assert!(!song["background_audio"].as_array().unwrap().is_empty(), "song {id} has audio");
+    assert_eq!(call(&e, LAN, "POST", "/api/service/add", Some(song.clone())).await.0, StatusCode::OK);
+    assert_eq!(call(&e, LAN, "POST", "/api/preview", Some(json!({ "item": song }))).await.0, StatusCode::OK);
+    // The same song with someone else's file as its audio is refused.
+    let mut forged = song.clone();
+    forged["background_audio"] = json!([e.data.join("openworship_settings.json")]);
+    assert_eq!(call(&e, LAN, "POST", "/api/service/add", Some(forged)).await.0, StatusCode::FORBIDDEN);
+
+    // A media library entry, as Remote.svelte's mediaItem() builds it.
+    let (_, body) = call(&e, LAN, "GET", "/api/media/library", None).await;
+    let lib: Value = serde_json::from_slice(&body).unwrap();
+    let path = lib[0]["path"].as_str().unwrap().to_string();
+    let mut media = picture_item(Path::new(""));
+    media["kind"] = json!("media");
+    media["slides"][0]["image"] = Value::Null;
+    media["media_path"] = json!(path);
+    assert_eq!(call(&e, LAN, "POST", "/api/service/add", Some(media)).await.0, StatusCode::OK);
+
+    // A Bible passage.
+    let (_, body) = call(&e, LAN, "GET", "/api/bibles", None).await;
+    let bibles: Value = serde_json::from_slice(&body).unwrap();
+    let bible = bibles[0]["id"].as_str().unwrap().to_string();
+    let (status, body) = call(&e, LAN, "GET", &format!("/api/bibles/{}/lookup?ref=John%203%3A16", urlencoding::encode(&bible)), None).await;
+    if status == StatusCode::OK {
+        let item: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(call(&e, LAN, "POST", "/api/preview", Some(json!({ "item": item }))).await.0, StatusCode::OK);
+    }
+    let (_, snap) = call(&e, LAN, "GET", "/api/state", None).await;
+    let snap: Value = serde_json::from_slice(&snap).unwrap();
+    assert_eq!(snap["service"].as_array().unwrap().len(), before + 2);
+}

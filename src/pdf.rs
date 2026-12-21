@@ -188,77 +188,147 @@ fn fit(pw: f32, ph: f32, max_w: u32, max_h: u32) -> (c_int, c_int) {
     (((pw * s).round() as c_int).max(1), ((ph * s).round() as c_int).max(1))
 }
 
+/// A PDF with more pages than this is refused: a tiny file can list millions of pages, and each
+/// page drawn is a picture on disk.
+const MAX_PAGES: c_int = 2000;
+
+/// The PDFium handles below are closed by `Drop`, exactly once, on every path out of
+/// `render_pages` (an error, an early return or a panic), and always before the `Api` they
+/// borrow: a bitmap and its page before the next page, every page before the document.
+struct DocHandle<'a> {
+    api: &'a Api,
+    h: Doc,
+}
+
+impl Drop for DocHandle<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `h` is a non-null document from FPDF_LoadDocument, closed only here.
+        unsafe { (self.api.close_document)(self.h) }
+    }
+}
+
+struct PageHandle<'a> {
+    api: &'a Api,
+    h: Page,
+}
+
+impl Drop for PageHandle<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `h` is a non-null page from FPDF_LoadPage, closed only here, while its
+        // document is still open (the document handle outlives every page handle).
+        unsafe { (self.api.close_page)(self.h) }
+    }
+}
+
+struct BitmapHandle<'a> {
+    api: &'a Api,
+    h: Bitmap,
+}
+
+impl Drop for BitmapHandle<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `h` is a non-null bitmap from FPDFBitmap_Create, destroyed only here.
+        unsafe { (self.api.bitmap_destroy)(self.h) }
+    }
+}
+
 /// Draw every page of `pdf` into `out_dir` as `page-001.jpg`, `page-002.jpg`, ... fitted inside
 /// `max_w` x `max_h` pixels on white. Returns the files in page order. One page is in memory at
 /// a time (about 14 MB at 1920x1080).
 pub fn render_pages(pdf: &Path, out_dir: &Path, max_w: u32, max_h: u32) -> Result<Vec<PathBuf>> {
     let api = api()?;
+    let api: &Api = &api;
     let _one_at_a_time = RENDER.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(out_dir)?;
     // FPDF_LoadDocument takes a UTF-8 path on every platform.
     let c_path = CString::new(pdf.to_string_lossy().as_bytes()).context("path contains a NUL byte")?;
-    // SAFETY: all handles come from PDFium and are closed exactly once below; the bitmap
-    // buffer is read only within its stride * height bytes while the bitmap is alive.
-    unsafe {
-        let doc = (api.load_document)(c_path.as_ptr(), std::ptr::null());
-        if doc.is_null() {
-            let code = (api.get_last_error)();
-            return Err(anyhow!(match code {
-                2 => "the PDF file could not be opened".to_string(),
-                3 => "the file is not a valid PDF".to_string(),
-                4 => "the PDF is password protected".to_string(),
-                c => format!("PDFium could not open the PDF (error {c})"),
-            }));
-        }
-        let count = (api.get_page_count)(doc).max(0);
-        let mut files = Vec::new();
-        let mut result = Ok(());
-        for i in 0..count {
-            let page = (api.load_page)(doc, i);
-            if page.is_null() {
-                result = Err(anyhow!("page {} could not be read", i + 1));
-                break;
-            }
-            let (w, h) = fit((api.page_width)(page), (api.page_height)(page), max_w, max_h);
-            let bmp = (api.bitmap_create)(w, h, 0);
-            if bmp.is_null() {
-                (api.close_page)(page);
-                result = Err(anyhow!("out of memory drawing page {}", i + 1));
-                break;
-            }
-            (api.bitmap_fill_rect)(bmp, 0, 0, w, h, 0xFFFF_FFFF);
-            // FPDF_ANNOT: draw annotations (form fields, stamps) as a PDF viewer does.
-            (api.render_page)(bmp, page, 0, 0, w, h, 0, 0x01);
-            let stride = (api.bitmap_stride)(bmp) as usize;
-            let buf = std::slice::from_raw_parts((api.bitmap_buffer)(bmp) as *const u8, stride * h as usize);
-            // PDFium bitmaps are BGRx.
-            let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
-            for row in buf.chunks_exact(stride) {
-                for px in row[..w as usize * 4].chunks_exact(4) {
-                    rgb.extend_from_slice(&[px[2], px[1], px[0]]);
-                }
-            }
-            (api.bitmap_destroy)(bmp);
-            (api.close_page)(page);
-            let out = out_dir.join(format!("page-{:03}.jpg", i + 1));
-            let img = image::RgbImage::from_raw(w as u32, h as u32, rgb).context("bitmap size")?;
-            let tmp = out.with_extension("jpg.tmp");
-            let saved = (|| -> Result<()> {
-                let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 92).encode_image(&img)?;
-                drop(f);
-                std::fs::rename(&tmp, &out)?;
-                Ok(())
-            })();
-            if let Err(e) = saved {
-                result = Err(e);
-                break;
-            }
-            files.push(out);
-        }
-        (api.close_document)(doc);
-        result.map(|_| files)
+    // SAFETY: `c_path` is a valid NUL-terminated string for the duration of the call; no password.
+    let doc = unsafe { (api.load_document)(c_path.as_ptr(), std::ptr::null()) };
+    if doc.is_null() {
+        // SAFETY: plain query of PDFium's last error.
+        let code = unsafe { (api.get_last_error)() };
+        return Err(anyhow!(match code {
+            2 => "the PDF file could not be opened".to_string(),
+            3 => "the file is not a valid PDF".to_string(),
+            4 => "the PDF is password protected".to_string(),
+            5 => "the PDF's security settings are not supported".to_string(),
+            c => format!("PDFium could not open the PDF (error {c})"),
+        }));
     }
+    let doc = DocHandle { api, h: doc };
+    // SAFETY: `doc.h` is an open document.
+    let count = unsafe { (api.get_page_count)(doc.h) }.max(0);
+    if count > MAX_PAGES {
+        return Err(anyhow!("the PDF has {count} pages; at most {MAX_PAGES} can be shown"));
+    }
+    let mut files = Vec::new();
+    for i in 0..count {
+        // SAFETY: `doc.h` is open and 0 <= i < page count.
+        let page = unsafe { (api.load_page)(doc.h, i) };
+        if page.is_null() {
+            return Err(anyhow!("page {} could not be read", i + 1));
+        }
+        let page = PageHandle { api, h: page };
+        // SAFETY: `page.h` is an open page.
+        let (pw, ph) = unsafe { ((api.page_width)(page.h), (api.page_height)(page.h)) };
+        let (w, h) = fit(pw, ph, max_w, max_h);
+        // SAFETY: plain allocation; null on failure (checked).
+        let bmp = unsafe { (api.bitmap_create)(w, h, 0) };
+        if bmp.is_null() {
+            return Err(anyhow!("out of memory drawing page {}", i + 1));
+        }
+        let bmp = BitmapHandle { api, h: bmp };
+        // SAFETY: `bmp.h` is a w x h bitmap and `page.h` an open page; the rectangle is the
+        // whole bitmap.
+        unsafe {
+            (api.bitmap_fill_rect)(bmp.h, 0, 0, w, h, 0xFFFF_FFFF);
+            // FPDF_ANNOT: draw annotations (form fields, stamps) as a PDF viewer does.
+            (api.render_page)(bmp.h, page.h, 0, 0, w, h, 0, 0x01);
+        }
+        let rgb = bitmap_rgb(api, &bmp, w, h).with_context(|| format!("page {}", i + 1))?;
+        drop(bmp);
+        drop(page);
+        let out = out_dir.join(format!("page-{:03}.jpg", i + 1));
+        let img = image::RgbImage::from_raw(w as u32, h as u32, rgb).context("bitmap size")?;
+        let tmp = out.with_extension("jpg.tmp");
+        let saved = (|| -> Result<()> {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 92).encode_image(&img)?;
+            drop(f);
+            std::fs::rename(&tmp, &out)?;
+            Ok(())
+        })();
+        if let Err(e) = saved {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        files.push(out);
+    }
+    Ok(files)
+}
+
+/// The bitmap's pixels as RGB. PDFium bitmaps are BGRx, `stride` bytes per row; the buffer and
+/// stride are checked before the memory is read.
+fn bitmap_rgb(api: &Api, bmp: &BitmapHandle, w: c_int, h: c_int) -> Result<Vec<u8>> {
+    let (w, h) = (usize::try_from(w)?, usize::try_from(h)?);
+    // SAFETY: `bmp.h` is a live bitmap.
+    let (ptr, stride) = unsafe { ((api.bitmap_buffer)(bmp.h) as *const u8, (api.bitmap_stride)(bmp.h)) };
+    let row = w.checked_mul(4).ok_or_else(|| anyhow!("bitmap too wide"))?;
+    let stride = usize::try_from(stride).ok().filter(|s| *s >= row).ok_or_else(|| anyhow!("PDFium returned a bitmap with stride {stride}"))?;
+    if ptr.is_null() {
+        return Err(anyhow!("PDFium returned a bitmap without pixels"));
+    }
+    let len = stride.checked_mul(h).ok_or_else(|| anyhow!("bitmap too big"))?;
+    // SAFETY: PDFium owns `len` = stride * height readable bytes at `ptr` while the bitmap is
+    // alive (it is borrowed for this whole function), and the slice is only read.
+    let buf = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for line in buf.chunks_exact(stride) {
+        for px in line[..row].chunks_exact(4) {
+            rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+        }
+    }
+    Ok(rgb)
 }
 
 /// Download PDFium into OpenWorship's app-data folder (pinned release, checked by SHA-256).
@@ -377,6 +447,31 @@ mod tests {
         let tgz = gz.finish().unwrap();
         assert_eq!(extract_from_tgz(&tgz, "libpdfium.dylib").unwrap().as_deref(), Some(&b"hello"[..]));
         assert_eq!(extract_from_tgz(&tgz, "pdfium.dll").unwrap(), None);
+    }
+
+    /// Bad and odd PDFs give errors (or small pictures), never a crash, with real PDFium:
+    /// OPENWORSHIP_PDFIUM=/path/libpdfium.dylib OW_TEST_PDF_DIR=/dir/with/pdfs cargo test pdf::tests::odd_pdfs -- --ignored
+    /// The folder holds ok.pdf, corrupt.pdf, encrypted.pdf (user password), zero-pages.pdf,
+    /// huge-page.pdf (an enormous MediaBox), nan-page.pdf (an empty MediaBox) and
+    /// many-pages.pdf (5000 pages).
+    #[test]
+    #[ignore]
+    fn odd_pdfs() {
+        let dir = PathBuf::from(std::env::var("OW_TEST_PDF_DIR").expect("OW_TEST_PDF_DIR"));
+        let out = tempfile::tempdir().unwrap();
+        let run = |name: &str| render_pages(&dir.join(name), &out.path().join(name), 1920, 1080);
+        assert_eq!(run("ok.pdf").unwrap().len(), 1);
+        assert!(run("corrupt.pdf").unwrap_err().to_string().contains("not a valid PDF"));
+        assert!(run("encrypted.pdf").unwrap_err().to_string().contains("password"));
+        assert!(run("zero-pages.pdf").unwrap().is_empty());
+        for name in ["huge-page.pdf", "nan-page.pdf"] {
+            let pages = run(name).unwrap();
+            let (w, h) = image::image_dimensions(&pages[0]).unwrap();
+            assert!((1..=1920).contains(&w) && (1..=1080).contains(&h), "{name}: {w}x{h}");
+        }
+        assert!(run("many-pages.pdf").unwrap_err().to_string().contains("5000 pages"));
+        // Still works after all that (no handle left open, the lock not poisoned).
+        assert_eq!(run("ok.pdf").unwrap().len(), 1);
     }
 
     /// Renders a real PDF when PDFium and a test file are available:

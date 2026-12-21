@@ -195,6 +195,12 @@ impl ThemeStore {
                 if existed && !doc.contains_key(&k) && is_default {
                     continue;
                 }
+                // OpenLP's float (972.0) stays as it was when the editor didn't change it.
+                let same_float = matches!((doc.get(&k), v.as_i64()), (Some(Value::Number(old)), Some(new))
+                    if old.as_i64().is_none() && old.as_f64().is_some_and(|f| f.round() as i64 == new));
+                if same_float {
+                    continue;
+                }
                 doc.insert(k, v);
             }
         }
@@ -298,18 +304,38 @@ impl ThemeStore {
     }
 }
 
-/// A theme name that is safe as a folder name inside `Data/themes`.
+/// A theme name that is safe as a folder name inside `Data/themes` on every system: no path
+/// separators or characters Windows forbids, no leading/trailing dots or spaces (Windows drops
+/// trailing ones, and "." / ".." are the folder itself and its parent), not OpenLP's own
+/// `thumbnails` folder and not a Windows device name (CON, NUL, COM1, ...).
 pub(crate) fn sanitize_theme_name(name: &str) -> Result<String> {
     let safe: String = name
-        .trim()
         .chars()
         .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c })
         .collect();
-    let safe = safe.trim_matches('.').trim().to_string();
+    // Repeat: ". .. ." must not end up as "..".
+    let safe = safe.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_string();
     if safe.is_empty() {
         anyhow::bail!("Theme name cannot be empty");
     }
+    if safe.eq_ignore_ascii_case("thumbnails") || is_windows_device_name(&safe) {
+        anyhow::bail!("\"{safe}\" can't be used as a theme name");
+    }
     Ok(safe)
+}
+
+/// Windows refuses these as file or folder names, with or without an extension.
+fn is_windows_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end().to_ascii_uppercase();
+    match stem.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        s if s.len() == 4 && (s.starts_with("COM") || s.starts_with("LPT")) => s.as_bytes()[3].is_ascii_digit(),
+        s => {
+            // COM¹, LPT² ...: Windows treats the superscript digits as device numbers too.
+            let (head, tail) = s.split_at(s.char_indices().nth(3).map(|(i, _)| i).unwrap_or(s.len()));
+            (head == "COM" || head == "LPT") && matches!(tail, "\u{b9}" | "\u{b2}" | "\u{b3}")
+        }
+    }
 }
 
 /// Write via a temporary file and rename, so a crash never leaves a half-written theme.
@@ -440,46 +466,50 @@ fn load_theme_dir(themes_dir: &Path, dir: &Path) -> Option<LoadedTheme> {
     })
 }
 
+/// The theme's background file. Only a file inside the theme's own folder is used, the way
+/// OpenLP itself draws a theme: it copies the picture or video into `themes/<name>/` and
+/// `background_filename` points there (`["<name>", "<file>"]`, relative to the themes folder);
+/// `background_source` is only where the operator once picked it from (often a path on another
+/// computer) and is never drawn. A path that leads anywhere else (absolute, `..`, a link out of
+/// the folder) would let a theme file make the server send any file, so it is ignored; only its
+/// file name is looked for in the theme folder.
 fn extract_bg_path(themes_dir: &Path, dir: &Path, v: &Value) -> Option<PathBuf> {
+    let real_dir = std::fs::canonicalize(dir).ok()?;
+    let inside = |p: PathBuf| -> Option<PathBuf> {
+        let real = std::fs::canonicalize(&p).ok()?;
+        (real.is_file() && real.parent() == Some(real_dir.as_path())).then_some(p)
+    };
     for key in ["background_filename", "background_source"] {
         let Some(field) = v.get(key) else {
             continue;
         };
-        if let Some(parts) = field.get("parts").and_then(|p| p.as_array()) {
-            let mut rel = PathBuf::new();
-            for part in parts {
-                if let Some(s) = part.as_str() {
-                    if !s.is_empty() && s != "/" && s != "\\" {
-                        rel.push(s);
-                    }
-                }
-            }
-            let cand1 = themes_dir.join(&rel);
-            if cand1.is_file() {
-                return Some(cand1);
-            }
-            if let Some(fname) = rel.file_name() {
-                let cand2 = dir.join(fname);
-                if cand2.is_file() {
-                    return Some(cand2);
-                }
-            }
-        } else if let Some(s) = field.as_str() {
-            if !s.trim().is_empty() {
-                let p = PathBuf::from(s);
-                if p.is_file() {
+        let parts: Vec<&str> = match field.get("parts").and_then(|p| p.as_array()) {
+            Some(parts) => parts.iter().filter_map(|p| p.as_str()).collect(),
+            None => field.as_str().into_iter().collect(),
+        };
+        // The usual case: ["<theme folder>", "<file>"] relative to the themes folder.
+        if let [folder, file] = parts.as_slice() {
+            if plain_name(folder) && plain_name(file) {
+                if let Some(p) = inside(themes_dir.join(folder).join(file)) {
                     return Some(p);
                 }
-                if let Some(fname) = p.file_name() {
-                    let cand = dir.join(fname);
-                    if cand.is_file() {
-                        return Some(cand);
-                    }
-                }
+            }
+        }
+        // Anything else (another computer's path, a renamed theme): the file name only.
+        let last = parts.last().map(|s| s.trim()).unwrap_or("");
+        let fname = last.rsplit(['/', '\\']).next().unwrap_or("");
+        if plain_name(fname) {
+            if let Some(p) = inside(dir.join(fname)) {
+                return Some(p);
             }
         }
     }
     None
+}
+
+/// One ordinary file or folder name: not empty, `.`, `..`, and no separators or drive colon.
+fn plain_name(s: &str) -> bool {
+    !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', ':', '\0'])
 }
 
 fn mtime_secs(p: &Path) -> u64 {
@@ -498,8 +528,10 @@ fn str_field(v: &Value, key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// A whole number; OpenLP also writes floats for positions and sizes (972.0, 1037.5).
 fn i64_field(v: &Value, key: &str) -> Option<i64> {
-    v.get(key).and_then(|x| x.as_i64())
+    let x = v.get(key)?;
+    x.as_i64().or_else(|| x.as_f64().filter(|f| f.is_finite() && f.abs() < 1e12).map(|f| f.round() as i64))
 }
 
 fn bool_field(v: &Value, key: &str) -> Option<bool> {
@@ -517,4 +549,101 @@ fn urlencoding_path(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_names_stay_inside_the_themes_folder() {
+        for bad in [". .. .", ". . .", "..", ".", " . ", "", "thumbnails", "Thumbnails", "CON", "con.json", "Nul", "COM1", "lpt9", "COM\u{b9}", "AUX .txt"] {
+            assert!(sanitize_theme_name(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(sanitize_theme_name("  Easter  ").unwrap(), "Easter");
+        assert_eq!(sanitize_theme_name("Easter. . ").unwrap(), "Easter");
+        assert_eq!(sanitize_theme_name("..Easter").unwrap(), "Easter");
+        assert_eq!(sanitize_theme_name("a/b\\c:d").unwrap(), "a_b_c_d");
+        assert_eq!(sanitize_theme_name("Console").unwrap(), "Console");
+        assert_eq!(sanitize_theme_name("COM10").unwrap(), "COM10");
+        assert_eq!(sanitize_theme_name("Пасха 2026").unwrap(), "Пасха 2026");
+    }
+
+    fn write_theme(themes: &Path, name: &str, doc: Value) -> PathBuf {
+        let dir = themes.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{name}.json")), serde_json::to_string(&doc).unwrap()).unwrap();
+        dir
+    }
+
+    fn path_json(parts: &[&str]) -> Value {
+        json!({ "parts": parts, "json_meta": { "class": "Path", "version": 1 } })
+    }
+
+    #[test]
+    fn backgrounds_come_only_from_the_theme_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let themes = tmp.path().join("Data").join("themes");
+        std::fs::create_dir_all(&themes).unwrap();
+        let secret = tmp.path().join("Data").join("openworship_pco.json");
+        std::fs::write(&secret, "secret").unwrap();
+        let secret_s = secret.to_string_lossy().to_string();
+
+        // As OpenLP writes it.
+        let ok = write_theme(&themes, "Ok", json!({ "theme_name": "Ok", "background_type": "image",
+            "background_filename": path_json(&["Ok", "sky.jpg"]),
+            "background_source": path_json(&["C:\\", "Users", "EPC", "Downloads", "sky.jpg"]) }));
+        std::fs::write(ok.join("sky.jpg"), "jpg").unwrap();
+        // Copied from another theme and renamed: the file name is found in its own folder.
+        let copy = write_theme(&themes, "Copy", json!({ "theme_name": "Copy", "background_type": "image",
+            "background_filename": path_json(&["Ok", "sky.jpg"]) }));
+        std::fs::write(copy.join("sky.jpg"), "jpg2").unwrap();
+        // Attempts to leave the folder.
+        write_theme(&themes, "Dots", json!({ "theme_name": "Dots", "background_type": "image",
+            "background_filename": path_json(&["..", "openworship_pco.json"]) }));
+        write_theme(&themes, "Abs", json!({ "theme_name": "Abs", "background_type": "image",
+            "background_filename": secret_s }));
+        write_theme(&themes, "AbsParts", json!({ "theme_name": "AbsParts", "background_type": "image",
+            "background_source": path_json(&secret_s.split('/').collect::<Vec<_>>()) }));
+        write_theme(&themes, "Other", json!({ "theme_name": "Other", "background_type": "image",
+            "background_filename": path_json(&["Ok", "sky.jpg"]) }));
+        #[cfg(unix)]
+        {
+            let link = write_theme(&themes, "Link", json!({ "theme_name": "Link", "background_type": "image",
+                "background_filename": path_json(&["Link", "bg.png"]) }));
+            std::os::unix::fs::symlink(&secret, link.join("bg.png")).unwrap();
+        }
+
+        let store = ThemeStore::open(&themes).unwrap();
+        assert_eq!(store.bg_path("Ok"), Some(themes.join("Ok").join("sky.jpg")));
+        assert_eq!(store.bg_path("Copy"), Some(themes.join("Copy").join("sky.jpg")));
+        for name in ["Dots", "Abs", "AbsParts", "Other", "Link"] {
+            assert_eq!(store.bg_path(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn float_positions_are_read_and_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let themes = tmp.path().join("themes");
+        let raw = r#"{"theme_name": "Default", "background_type": "solid", "font_main_height": 972.0, "font_footer_y": 1037.6, "font_main_x": 10, "font_footer_size": 12}"#;
+        std::fs::create_dir_all(themes.join("Default")).unwrap();
+        std::fs::write(themes.join("Default").join("Default.json"), raw).unwrap();
+        let store = ThemeStore::open(&themes).unwrap();
+        let mut t = store.get("Default").unwrap();
+        assert_eq!((t.font_main_height, t.font_footer_y), (972, 1038));
+
+        // Saved from the editor with only the left edge changed: the floats stay floats.
+        t.font_main_x = 20;
+        store.save_theme(&t).unwrap();
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(themes.join("Default").join("Default.json")).unwrap()).unwrap();
+        assert_eq!(saved["font_main_height"], json!(972.0));
+        assert_eq!(saved["font_footer_y"], json!(1037.6));
+        assert_eq!(saved["font_main_x"], json!(20));
+        // A changed float is written as the editor's whole number.
+        t.font_main_height = 900;
+        store.save_theme(&t).unwrap();
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(themes.join("Default").join("Default.json")).unwrap()).unwrap();
+        assert_eq!(saved["font_main_height"], json!(900));
+    }
 }

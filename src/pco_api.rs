@@ -62,6 +62,16 @@ impl IntoResponse for PcoHttpError {
 
 type ApiResult<T> = Result<Json<T>, PcoHttpError>;
 
+/// Planning Center ids are numbers. Anything else (e.g. "..", which the URL parser would
+/// resolve to another API path, sent with the church's credentials) is refused.
+pub fn check_ids(ids: &[&str]) -> Result<(), PcoHttpError> {
+    if ids.iter().all(|id| !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        Ok(())
+    } else {
+        Err(PcoHttpError(PcoError { kind: PcoErrorKind::NotFound, message: "Invalid Planning Center id".into(), retry_after: None }))
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct FreshQuery {
     #[serde(default)]
@@ -83,6 +93,7 @@ async fn plans(
     Path(st): Path<String>,
     Query(q): Query<FreshQuery>,
 ) -> ApiResult<Vec<crate::pco::PcoPlan>> {
+    check_ids(&[&st])?;
     Ok(Json(state.pco.list_plans_opt(&st, q.fresh()).await?))
 }
 
@@ -91,6 +102,7 @@ async fn plan_items(
     Path((st, plan)): Path<(String, String)>,
     Query(q): Query<FreshQuery>,
 ) -> ApiResult<Vec<crate::pco::PcoPlanItem>> {
+    check_ids(&[&st, &plan])?;
     Ok(Json(state.pco.plan_items(&state.db, &st, &plan, q.fresh()).await?))
 }
 
@@ -108,6 +120,7 @@ fn yes() -> bool {
 }
 
 async fn plan_item(State(state): State<Arc<AppState>>, Json(req): Json<PlanItemReq>) -> ApiResult<crate::model::ServiceItem> {
+    check_ids(&[&req.service_type_id, &req.plan_id])?;
     Ok(Json(
         state
             .pco
@@ -138,6 +151,7 @@ async fn arrangements(
     Path(id): Path<String>,
     Query(q): Query<FreshQuery>,
 ) -> ApiResult<Vec<crate::pco::PcoArrangement>> {
+    check_ids(&[&id])?;
     Ok(Json(state.pco.song_arrangements(&id, q.fresh()).await?))
 }
 
@@ -154,6 +168,7 @@ async fn song_item(
     Path(id): Path<String>,
     Json(req): Json<SongItemReq>,
 ) -> ApiResult<crate::model::ServiceItem> {
+    check_ids(&[&id])?;
     Ok(Json(
         state
             .pco
@@ -167,6 +182,7 @@ async fn import_song(
     Path(id): Path<String>,
     Json(req): Json<SongItemReq>,
 ) -> ApiResult<serde_json::Value> {
+    check_ids(&[&id])?;
     let (song_id, title) = state.pco.import_song(&state.db, &id, req.arrangement_id.as_deref()).await?;
     Ok(Json(json!({ "song_id": song_id, "title": title })))
 }

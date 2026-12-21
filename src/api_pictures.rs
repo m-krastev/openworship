@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::model::{AppSnapshot, AutoPlay, ServiceItemKind};
+use crate::model::{AppSnapshot, AutoPlay, ServiceItem, ServiceItemKind};
 use crate::state::AppState;
 
 type ApiError = (StatusCode, String);
@@ -120,7 +120,14 @@ struct AddReq {
     folder_id: Option<i64>,
 }
 
-async fn lib_add<const K: u8>(State(state): State<Arc<AppState>>, Json(req): Json<AddReq>) -> Result<Json<Value>, ApiError> {
+/// Add files by path. Only from this computer: a path from another device would put any file
+/// on this computer into the library, and from there on a slide or in a saved service file.
+async fn lib_add<const K: u8>(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    Json(req): Json<AddReq>,
+) -> Result<Json<Value>, ApiError> {
+    crate::api::local_only(&addr)?;
     add_files::<K>(&state, req.paths, req.folder_id).await
 }
 
@@ -294,21 +301,103 @@ fn may_serve(state: &AppState, path: &str) -> bool {
     if !crate::pictures::is_picture(p) || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return false;
     }
+    // The file itself, with links followed, must be a picture too: a "x.png" link to another
+    // file would otherwise be sent as it is (it can't be decoded, so it isn't resized).
+    let Ok(real) = std::fs::canonicalize(p) else { return false };
+    if !real.is_file() || !crate::pictures::is_picture(&real) {
+        return false;
+    }
+    in_our_folders(state, &real) || state.uses_picture(path) || state.db.images.contains_path(p)
+}
+
+/// Folders OpenWorship makes or copies files into itself (service files, scaled pictures,
+/// presentation pages, OpenLP's thumbnails). `real` must already be canonical; the folders are
+/// compared canonical too, so a link inside them can't lead out.
+fn in_our_folders(state: &AppState, real: &std::path::Path) -> bool {
     let ours = [
         crate::pictures::service_files_dir(),
+        crate::osz::service_audio_dir(),
         crate::pictures::cache_dir(),
+        crate::presentations::cache_root(),
         state.db.data_dir.join("presentations").join("thumbnails"),
         state.db.data_dir.join("images").join("thumbnails"),
     ];
-    ours.iter().any(|d| p.starts_with(d))
-        || extra_roots().iter().any(|d| p.starts_with(d))
-        || state.uses_picture(path)
-        || state.db.images.contains_path(p)
+    ours.iter().filter_map(|d| std::fs::canonicalize(d).ok()).any(|d| real.starts_with(d))
 }
 
-/// Folders other modules make pictures in (presentation pages).
-fn extra_roots() -> Vec<PathBuf> {
-    vec![crate::presentations::cache_root()]
+/// The files a service item names: slide pictures, the media file or presentation document,
+/// and the song's audio.
+fn item_files(item: &ServiceItem) -> impl Iterator<Item = &str> {
+    item.slides
+        .iter()
+        .filter_map(|s| s.image.as_deref())
+        .chain(item.media_path.as_deref())
+        .chain(item.background_audio.iter().map(String::as_str))
+        .filter(|p| !p.trim().is_empty())
+}
+
+pub(crate) fn names_files(item: &ServiceItem) -> bool {
+    item_files(item).next().is_some()
+}
+
+/// Every file named anywhere in the service, Preview and Live.
+fn files_in_use(state: &AppState) -> std::collections::HashSet<String> {
+    let snap = state.snapshot();
+    snap.service
+        .iter()
+        .chain(snap.preview.item.as_ref())
+        .chain(snap.layers.slide.item.as_ref())
+        .flat_map(|i| item_files(i).map(str::to_string))
+        .collect()
+}
+
+/// A file a console on another device may name: one in a library (images, presentations,
+/// media), one OpenWorship made itself (service files, presentation pages), one already in the
+/// service / Preview / Live, or, for a song, its own linked audio. Anything else could be any
+/// file on this computer, which would then be shown, played or packed into a saved service.
+fn known_file(state: &AppState, path: &str, in_use: &mut Option<std::collections::HashSet<String>>, song_audio: &[String]) -> bool {
+    let p = std::path::Path::new(path);
+    if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return false;
+    }
+    if song_audio.iter().any(|a| a == path) {
+        return true;
+    }
+    if in_use.get_or_insert_with(|| files_in_use(state)).contains(path) {
+        return true;
+    }
+    if std::fs::canonicalize(p).is_ok_and(|real| in_our_folders(state, &real)) {
+        return true;
+    }
+    state.db.images.contains_path(p)
+        || state.db.presentations.contains_path(p)
+        || state.db.media.list().is_ok_and(|l| l.iter().any(|m| m.path == path))
+}
+
+/// Refuse a service item from another device that names a file OpenWorship doesn't know
+/// (see `known_file`). Blocking (library lookups).
+pub(crate) fn check_item_files(state: &AppState, item: &ServiceItem) -> Result<(), ApiError> {
+    if !names_files(item) {
+        return Ok(());
+    }
+    let song_audio = match (item.kind == ServiceItemKind::Song && !item.background_audio.is_empty(), item.source_id) {
+        (true, Some(id)) => state.db.songs.get_service_item(id).ok().flatten().map(|s| s.background_audio).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let mut in_use = None;
+    match item_files(item).find(|f| !known_file(state, f, &mut in_use, &song_audio)) {
+        None => Ok(()),
+        Some(f) => Err((StatusCode::FORBIDDEN, format!("{f} is not in OpenWorship's libraries or service"))),
+    }
+}
+
+/// The same for one file (mpv's "play" from the media library).
+pub(crate) fn check_client_file(state: &AppState, path: &str) -> Result<(), ApiError> {
+    if known_file(state, path, &mut None, &[]) {
+        Ok(())
+    } else {
+        Err((StatusCode::FORBIDDEN, format!("{path} is not in OpenWorship's libraries or service")))
+    }
 }
 
 /// PDF support (PDFium) and the office programs that can convert PowerPoint/Impress files.
@@ -317,7 +406,10 @@ async fn presentations_status() -> Json<Value> {
     Json(json!(caps))
 }
 
-async fn pdfium_download() -> Result<Json<Value>, ApiError> {
+async fn pdfium_download(
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+) -> Result<Json<Value>, ApiError> {
+    crate::api::local_only(&addr)?;
     let status = crate::pdf::download().await.map_err(internal)?;
     Ok(Json(json!(status)))
 }

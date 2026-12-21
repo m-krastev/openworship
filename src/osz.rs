@@ -366,7 +366,9 @@ pub fn import(
     add_missing_songs: bool,
 ) -> Result<ImportedService> {
     let mut archive = if bytes.starts_with(b"PK") {
-        Some(zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?)
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?;
+        crate::zip_limits::SERVICE_FILE.check(&mut zip)?;
+        Some(zip)
     } else {
         None
     };
@@ -375,9 +377,9 @@ pub fn import(
         for i in 0..zip.len() {
             let mut f = zip.by_index(i)?;
             if f.name().ends_with("osj") {
-                let mut s = String::new();
-                f.read_to_string(&mut s)?;
-                found = Some(s);
+                let declared = f.size();
+                let raw = crate::zip_limits::read_entry(&mut f, declared, crate::zip_limits::SERVICE_INDEX_MAX)?;
+                found = Some(String::from_utf8(raw).context("service_data.osj is not UTF-8")?);
                 break;
             }
             if f.name().ends_with(".osd") {
@@ -567,7 +569,7 @@ fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Optio
 
 /// Where song audio from service files is kept: OpenWorship's own folder (never OpenLP's Data
 /// folder), named by content hash like OpenLP does, so a saved service still finds it later.
-fn service_audio_dir() -> std::path::PathBuf {
+pub(crate) fn service_audio_dir() -> std::path::PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("OpenWorship")
@@ -596,7 +598,8 @@ fn service_audio_file<R: Read + std::io::Seek>(zip: Option<&mut zip::ZipArchive<
                 std::fs::create_dir_all(&dir).ok()?;
                 let tmp = dir.join(format!("{base}.{}.part", std::process::id()));
                 let mut out = std::fs::File::create(&tmp).ok()?;
-                if std::io::copy(&mut f, &mut out).is_err() {
+                let declared = f.size();
+                if crate::zip_limits::copy_entry(&mut f, declared, &mut out).is_err() {
                     let _ = std::fs::remove_file(&tmp);
                     return None;
                 }

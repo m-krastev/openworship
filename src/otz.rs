@@ -20,6 +20,13 @@ use crate::db::themes::{ThemeStore, sanitize_theme_name};
 /// One import at a time: two files with the same theme must not race for its folder.
 static IMPORT_LOCK: Mutex<()> = Mutex::new(());
 
+/// What a theme file may hold. A theme is one JSON (or XML) plus its background picture or
+/// video; uploads are capped at 1 GB, so nothing real comes near these.
+const OTZ_LIMITS: crate::zip_limits::Limits =
+    crate::zip_limits::Limits { max_entries: 1000, max_entry: 1024 * crate::zip_limits::MB, max_total: 1024 * crate::zip_limits::MB };
+/// The theme's JSON/XML is read into memory.
+const MAX_THEME_FILE: u64 = 4 * crate::zip_limits::MB;
+
 // ---------------------------------------------------------------------------------------------
 // Export
 // ---------------------------------------------------------------------------------------------
@@ -142,9 +149,24 @@ impl Outcome {
 /// problem comes back as an `Error` outcome and leaves the themes folder untouched.
 pub fn import_otz<R: Read + Seek>(store: &ThemeStore, data_dir: &Path, reader: R, on_conflict: &OnConflict) -> Outcome {
     let _guard = IMPORT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    match import_inner(store, data_dir, reader, on_conflict) {
-        Ok(o) => o,
-        Err(e) => Outcome::from_error(format!("{e:#}")),
+    // A bug must not take the import (and the lock) down with it; everything that can fail on
+    // bad input is checked before the themes folder is touched.
+    let run = std::panic::AssertUnwindSafe(|| import_inner(store, data_dir, reader, on_conflict));
+    match std::panic::catch_unwind(run) {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => Outcome::from_error(format!("{e:#}")),
+        Err(_) => Outcome::from_error("The theme file could not be read (internal error)"),
+    }
+}
+
+/// Removes the import's temporary folder however the import ends (error or panic).
+struct Staging(PathBuf);
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if self.0.exists() {
+            let _ = std::fs::remove_dir_all(&self.0); // only our own temporary copy
+        }
     }
 }
 
@@ -163,6 +185,7 @@ struct Parsed {
 
 fn import_inner<R: Read + Seek>(store: &ThemeStore, data_dir: &Path, reader: R, on_conflict: &OnConflict) -> Result<Outcome> {
     let mut zip = zip::ZipArchive::new(reader).map_err(|_| anyhow!("Not a valid theme file (not a zip archive)"))?;
+    OTZ_LIMITS.check(&mut zip)?;
 
     // Refuse the whole file if any entry tries to leave the theme folder.
     let mut names = Vec::with_capacity(zip.len());
@@ -208,13 +231,19 @@ fn import_inner<R: Read + Seek>(store: &ThemeStore, data_dir: &Path, reader: R, 
     }
 
     // Unpack into a folder of our own first, so a broken file never leaves half a theme.
-    let staging = data_dir.join(format!(".openworship-otz-{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&staging).with_context(|| format!("Cannot create {}", staging.display()))?;
+    let staging = Staging(data_dir.join(format!(".openworship-otz-{}", uuid::Uuid::new_v4().simple())));
+    let staging_dir = staging.0.clone();
+    std::fs::create_dir_all(&staging_dir).with_context(|| format!("Cannot create {}", staging_dir.display()))?;
     let result = (|| -> Result<Outcome> {
+        let staging = staging_dir.as_path();
         let converted = matches!(parsed.source, Source::Xml { .. });
-        let json_bytes = unpack(&mut zip, &names, &parsed, &name, &staging)?;
+        let json_bytes = unpack(&mut zip, &names, &parsed, &name, staging)?;
         let json_path = staging.join(format!("{name}.json"));
         std::fs::write(&json_path, &json_bytes)?;
+        // Everything else that reads the file (the JSON, colours, the background picture for
+        // the previews) is done now, before OpenLP's themes folder is changed.
+        let doc = parse_ordered(&json_bytes)?;
+        let previews = render_previews(&doc, bg_file_in(staging, &doc).as_deref());
 
         let theme_dir = themes_dir.join(&name);
         let mut set_aside_to = None;
@@ -223,7 +252,7 @@ fn import_inner<R: Read + Seek>(store: &ThemeStore, data_dir: &Path, reader: R, 
             set_aside_to = Some((old_dir.clone(), set_aside(data_dir, &themes_dir, &old_dir, &name)?));
         }
         std::fs::create_dir_all(&themes_dir)?;
-        if let Err(e) = move_dir(&staging, &theme_dir) {
+        if let Err(e) = move_dir(staging, &theme_dir) {
             // Put the old theme back rather than leave none.
             if let Some((old_dir, Some(moved))) = set_aside_to {
                 let _ = std::fs::rename(moved, old_dir);
@@ -232,9 +261,7 @@ fn import_inner<R: Read + Seek>(store: &ThemeStore, data_dir: &Path, reader: R, 
         }
 
         // OpenLP's save_preview: the preview, then its thumbnail, both newer than the JSON.
-        let doc = parse_ordered(&json_bytes)?;
-        let bg = bg_file_in(&theme_dir, &doc);
-        if let Err(e) = write_previews(&themes_dir, &name, &doc, bg.as_deref()) {
+        if let Err(e) = save_previews(&themes_dir, &name, &previews) {
             tracing::warn!("Theme preview for {name} not written: {e:#}");
         }
         Ok(Outcome {
@@ -245,9 +272,7 @@ fn import_inner<R: Read + Seek>(store: &ThemeStore, data_dir: &Path, reader: R, 
             converted,
         })
     })();
-    if staging.exists() {
-        let _ = std::fs::remove_dir_all(&staging); // only our own temporary copy
-    }
+    drop(staging);
     let outcome = result?;
     store.reload()?;
     Ok(outcome)
@@ -278,16 +303,17 @@ fn read_theme_file<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, names: &[(Strin
     };
     let parts = &names[idx].1;
     let top = if parts.len() > 1 { parts[0].clone() } else { String::new() };
-    let mut raw = Vec::new();
-    zip.by_index(idx)?.read_to_end(&mut raw)?;
+    let mut entry = zip.by_index(idx)?;
+    let declared = entry.size();
+    let raw = crate::zip_limits::read_entry(&mut entry, declared, MAX_THEME_FILE)?;
+    drop(entry);
 
     if is_json {
         let text = std::str::from_utf8(strip_bom(&raw)).context("The theme file is not UTF-8")?;
         let doc = parse_ordered(text.as_bytes()).context("The theme file is not valid JSON")?;
         let in_file = doc.iter().find(|(k, _)| k == "theme_name").and_then(|(_, v)| v.as_str()).unwrap_or("");
         let stem = parts.last().and_then(|f| f.rsplit_once('.')).map(|(s, _)| s).unwrap_or("");
-        let name = sanitize_theme_name(if in_file.trim().is_empty() { stem } else { in_file })
-            .map_err(|_| anyhow!("The theme has no name"))?;
+        let name = sanitize_theme_name(if in_file.trim().is_empty() { stem } else { in_file })?;
         Ok(Parsed { name, top, source: Source::Json { doc, raw } })
     } else {
         let text = String::from_utf8_lossy(strip_bom(&raw)).into_owned();
@@ -328,7 +354,8 @@ fn unpack<R: Read + Seek>(
         }
         let dest = staging.join(file);
         let mut out = std::fs::File::create(&dest).with_context(|| format!("Cannot write {file}"))?;
-        std::io::copy(&mut entry, &mut out).with_context(|| format!("Cannot unpack {file}"))?;
+        let declared = entry.size();
+        crate::zip_limits::copy_entry(&mut entry, declared, &mut out).with_context(|| format!("Cannot unpack {file}"))?;
         out.flush()?;
         extracted.push(file.clone());
     }
@@ -397,6 +424,9 @@ fn bg_file_in(theme_dir: &Path, doc: &[(String, Value)]) -> Option<PathBuf> {
         _ => return None,
     };
     let base = last.rsplit(['/', '\\']).next().unwrap_or(&last).to_string();
+    if base.is_empty() || base == ".." || base.contains(':') {
+        return None;
+    }
     let p = theme_dir.join(base);
     p.is_file().then_some(p)
 }
@@ -919,18 +949,23 @@ const PREVIEW_W: u32 = 384;
 const PREVIEW_H: u32 = 216;
 const THUMB_H: u32 = 88;
 
-/// Write `themes/<name>.png` and `themes/thumbnails/<name>.png` (OpenLP's `save_preview` and
-/// `create_thumb`). The picture is the theme's background; OpenLP adds sample text when it
-/// renders its own previews and does so again whenever the theme is edited there.
-pub fn write_previews(themes_dir: &Path, name: &str, doc: &[(String, Value)], bg: Option<&Path>) -> Result<()> {
+/// The preview and thumbnail for `themes/<name>.png` and `themes/thumbnails/<name>.png`
+/// (OpenLP's `save_preview` and `create_thumb`), drawn in memory. The picture is the theme's
+/// background; OpenLP adds sample text when it renders its own previews and does so again
+/// whenever the theme is edited there.
+pub fn render_previews(doc: &[(String, Value)], bg: Option<&Path>) -> (image::RgbImage, image::RgbImage) {
     let img = render_background(doc, bg, PREVIEW_W, PREVIEW_H);
+    let tw = (PREVIEW_W as f64 * THUMB_H as f64 / PREVIEW_H as f64).round() as u32;
+    let thumb = image::imageops::resize(&img, tw, THUMB_H, image::imageops::FilterType::Triangle);
+    (img, thumb)
+}
+
+fn save_previews(themes_dir: &Path, name: &str, (img, thumb): &(image::RgbImage, image::RgbImage)) -> Result<()> {
     let preview = themes_dir.join(format!("{name}.png"));
     save_png_atomic(&image::DynamicImage::ImageRgb8(img.clone()), &preview)?;
     let thumbs = themes_dir.join("thumbnails");
     std::fs::create_dir_all(&thumbs)?;
-    let tw = (PREVIEW_W as f64 * THUMB_H as f64 / PREVIEW_H as f64).round() as u32;
-    let thumb = image::imageops::resize(&img, tw, THUMB_H, image::imageops::FilterType::Triangle);
-    save_png_atomic(&image::DynamicImage::ImageRgb8(thumb), &thumbs.join(format!("{name}.png")))?;
+    save_png_atomic(&image::DynamicImage::ImageRgb8(thumb.clone()), &thumbs.join(format!("{name}.png")))?;
     Ok(())
 }
 
@@ -986,6 +1021,9 @@ fn gradient_t(dir: &str, x: f64, y: f64, w: f64, h: f64) -> f64 {
 
 fn parse_color(s: &str) -> image::Rgb<u8> {
     let hex = s.trim().trim_start_matches('#');
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return image::Rgb([0, 0, 0]); // also keeps the byte slicing below on char boundaries
+    }
     let full: String = match hex.len() {
         3 => hex.chars().flat_map(|c| [c, c]).collect(),
         6 => hex.to_string(),
@@ -1240,6 +1278,77 @@ mod tests {
         let b = backups[0].as_ref().unwrap().path();
         assert!(b.join("Sky/Sky.json").is_file() && b.join("Sky.png").is_file() && b.join("thumbnails/Sky.png").is_file());
         assert_eq!(std::fs::read_dir(data.path()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".openworship-otz")).count(), 0);
+    }
+
+    #[test]
+    fn bad_colour_or_name_never_half_installs() {
+        let (data, store) = setup();
+        let themes = data.path().join("themes");
+        let ok = br##"{"theme_name": "Bad", "background_type": "solid", "background_color": "#112233"}"##;
+        assert_eq!(import_otz(&store, data.path(), Cursor::new(make_zip(&[("Bad/Bad.json", ok)])), &OnConflict::Ask).status, Status::Imported);
+        // "#a\u{e9}\u{e9}b" is 6 bytes: slicing it as hex used to panic after the folder was replaced.
+        let bad = "{\"theme_name\": \"Bad\", \"background_type\": \"gradient\", \"background_start_color\": \"#a\u{e9}\u{e9}b\", \"background_end_color\": \"#FF\u{e9}\"}";
+        let o = import_otz(&store, data.path(), Cursor::new(make_zip(&[("Bad/Bad.json", bad.as_bytes())])), &OnConflict::Replace);
+        assert_eq!(o.status, Status::Replaced, "{o:?}");
+        assert!(themes.join("Bad.png").is_file() && store.get("Bad").is_some());
+        assert_eq!(parse_color("#a\u{e9}\u{e9}b"), image::Rgb([0, 0, 0]));
+        assert_eq!(parse_color("#FF8000"), image::Rgb([255, 128, 0]));
+
+        // Names that would be the themes folder itself, its parent or OpenLP's thumbnails.
+        std::fs::create_dir_all(themes.join("thumbnails")).unwrap();
+        std::fs::write(themes.join("thumbnails").join("Bad.png"), b"x").unwrap();
+        let fine = make_zip(&[("x/x.json", b"{\"theme_name\": \"Fine\"}")]);
+        assert_eq!(import_otz(&store, data.path(), Cursor::new(fine.clone()), &OnConflict::Ask).status, Status::Imported);
+        for name in [". .. .", ". . .", "thumbnails", "CON"] {
+            let json = format!("{{\"theme_name\": \"{name}\", \"background_type\": \"solid\"}}");
+            for mode in [OnConflict::Ask, OnConflict::Replace] {
+                let o = import_otz(&store, data.path(), Cursor::new(make_zip(&[("x/x.json", json.as_bytes())])), &mode);
+                assert_eq!(o.status, Status::Error, "{name}: {o:?}");
+            }
+            let o = import_otz(&store, data.path(), Cursor::new(fine.clone()), &OnConflict::Rename(name.into()));
+            assert_eq!(o.status, Status::Error, "rename to {name}: {o:?}");
+        }
+        assert!(themes.join("thumbnails").join("Bad.png").is_file());
+        assert!(themes.join("Bad").join("Bad.json").is_file());
+        assert!(!data.path().join("openworship_replaced_themes").join("thumbnails").exists());
+        let leftovers = std::fs::read_dir(data.path()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".openworship-otz")).count();
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn refuses_zip_bombs() {
+        let (data, store) = setup();
+        let themes = data.path().join("themes");
+        let json = br#"{"theme_name": "Bomb", "background_type": "image", "background_filename": {"parts": ["Bomb", "bg.png"]}}"#;
+        // An entry that says it is 2 GB when unpacked.
+        let mut z = crate::zip_limits::tests::zeros_zip("Bomb/bg.png", 1024 * 1024);
+        crate::zip_limits::tests::fake_size(&mut z, 0x8000_0000);
+        let mut zip = zip::ZipWriter::new_append(Cursor::new(z)).unwrap();
+        zip.start_file("Bomb/Bomb.json", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(json).unwrap();
+        let z = zip.finish().unwrap().into_inner();
+        let o = import_otz(&store, data.path(), Cursor::new(z), &OnConflict::Ask);
+        assert_eq!(o.status, Status::Error);
+        assert!(o.error.as_deref().unwrap().contains("too big when unpacked"), "{o:?}");
+
+        // One that says 1 KB but unpacks to 1 MB.
+        let mut z = crate::zip_limits::tests::zeros_zip("Bomb/bg.png", 1024 * 1024);
+        crate::zip_limits::tests::fake_size(&mut z, 1024);
+        let mut zip = zip::ZipWriter::new_append(Cursor::new(z)).unwrap();
+        zip.start_file("Bomb/Bomb.json", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(json).unwrap();
+        let z = zip.finish().unwrap().into_inner();
+        let o = import_otz(&store, data.path(), Cursor::new(z), &OnConflict::Ask);
+        assert_eq!(o.status, Status::Error);
+        assert!(o.error.as_deref().unwrap().contains("more than it says"), "{o:?}");
+
+        // Too many entries.
+        let many: Vec<(String, Vec<u8>)> = (0..1001).map(|i| (format!("Bomb/{i}.txt"), Vec::new())).collect();
+        let mut entries: Vec<(&str, &[u8])> = many.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        entries.push(("Bomb/Bomb.json", json));
+        let o = import_otz(&store, data.path(), Cursor::new(make_zip(&entries)), &OnConflict::Ask);
+        assert!(o.error.as_deref().unwrap_or("").contains("too many files"), "{o:?}");
+        assert!(!themes.join("Bomb").exists());
     }
 
     #[test]

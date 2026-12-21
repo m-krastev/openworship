@@ -134,7 +134,15 @@ fn annotate(state: &AppState, files: Vec<FileResult>) -> Vec<FilePreview> {
         .collect()
 }
 
-async fn preview(State(state): State<Arc<AppState>>, Json(req): Json<PreviewReq>) -> Result<Json<Value>, ApiError> {
+/// Read files and folders by path: only for the computer running OpenWorship (paths come from
+/// its own file dialog; from another device they would read any file here). Other devices
+/// send the file itself to `upload`.
+async fn preview(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
+    Json(req): Json<PreviewReq>,
+) -> Result<Json<Value>, ApiError> {
+    crate::api::local_only(&addr)?;
     let codepage = codepage_or_default(&state, req.codepage);
     let st = Arc::clone(&state);
     let cp = codepage.clone();
