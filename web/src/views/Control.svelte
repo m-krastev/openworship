@@ -24,11 +24,11 @@
     sectionButtons,
     sectionKeyAt,
     showClick,
-    tagJumpLandsOn
+    sectionKeyActions
   } from '../lib/showLayout.js';
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import ShortcutsDialog from '../components/ShortcutsDialog.svelte';
-  import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, parseCombo, worksWhileTyping } from '../lib/shortcuts.js';
+  import { SHORTCUT_ACTIONS, actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, parseCombo, worksWhileTyping } from '../lib/shortcuts.js';
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import SongImportWizard from '../components/SongImportWizard.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
@@ -660,6 +660,9 @@
     },
     tag_c: () => api.liveJumpTag('C'),
     tag_b: () => api.liveJumpTag('B'),
+    tag_p: () => api.liveJumpTag('P'),
+    tag_i: () => api.liveJumpTag('I'),
+    tag_e: () => api.liveJumpTag('E'),
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`tag_v${n}`, () => api.liveJumpTag(`V${n}`)]))
   };
 
@@ -1333,11 +1336,17 @@
   // The section jump bar (both layouts): one button per section of the live song.
   let sections = $derived(sectionButtons(live?.item));
   let liveSectionKey = $derived(sectionKeyAt(live?.item, live?.slide_index ?? 0));
+  /** The server picks the repetition: the closest one at or before the live slide, or the very
+      next slide when that starts it (state.rs section_jump_target), as the keys do. */
   function jumpToSection(b) {
     if (!live?.item) return;
-    if (tagJumpLandsOn(live.item, b)) api.liveJumpTag(b.tag);
-    else api.liveSelectSlide(b.index);
+    api.liveJumpTag(b.tag);
   }
+  /** The key that reaches each section button, shown on it: { sectionKey: "1" | "C" ... }. */
+  let sectionKeys = $derived.by(() => {
+    const ids = sectionKeyActions(sections, SHORTCUT_ACTIONS);
+    return Object.fromEntries(Object.entries(ids).map(([k, id]) => [k, keysOf(id)]).filter(([, v]) => v));
+  });
   /** Keeps the live section's button in sight when the bar scrolls sideways (an attachment:
       it runs again when the live section changes). */
   function keepActiveSection(node) {
@@ -1912,11 +1921,10 @@
         </div>
         <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
       </div>
-      {@render sectionBar()}
 
       {@render bgAudioBar()}
 
-      <!-- Per-slide pills only where the section bar above isn't shown (Bible, custom slides,
+      <!-- Per-slide pills only where the section bar (at the bottom) isn't shown (Bible, custom slides,
            one-section songs): for songs the section bar does the same job in one row. -->
       {#if live?.item?.slides?.length && liveView !== 'grid' && !sections.length}
         <div class="pills-bar">
@@ -1972,6 +1980,9 @@
         {/if}
       </div>
       {/if}
+
+      <!-- Section jump bar at the bottom, next to the slide keys (under the slides). -->
+      {@render sectionBar(true)}
 
       <div class="deck-toolbar" {@attach fitToolbar}>
         <div class="row-gap">
@@ -2895,9 +2906,9 @@
 
 <!-- Section jump bar (ProPresenter's group buttons): one button per section of the live song,
      in order of first appearance; the live section is lit. One row that scrolls sideways. -->
-{#snippet sectionBar()}
+{#snippet sectionBar(atBottom = false)}
   {#if sections.length}
-    <div class="section-bar" role="group" aria-label={t('sections_bar')} {@attach keepActiveSection}>
+    <div class="section-bar" class:at-bottom={atBottom} role="group" aria-label={t('sections_bar')} {@attach keepActiveSection}>
       {#each sections as b (b.key)}
         <button
           type="button"
@@ -2905,7 +2916,8 @@
           class:active={b.key === liveSectionKey}
           aria-pressed={b.key === liveSectionKey}
           style="--pc: {b.color};"
-          title={t('section_jump').replace('{tag}', b.tag)}
+          title={sectionKeys[b.key] ? `${t('section_jump').replace('{tag}', b.tag)} (${sectionKeys[b.key]})` : t('section_jump').replace('{tag}', b.tag)}
+          data-key={sectionKeys[b.key] || null}
           onclick={() => jumpToSection(b)}
         >{b.tag}</button>
       {/each}
@@ -5201,6 +5213,26 @@
     background: color-mix(in srgb, var(--pc) 24%, var(--panel-2));
     border: 1px solid var(--pc);
     touch-action: manipulation;
+  }
+  .section-bar.at-bottom {
+    border-bottom: 0;
+    border-top: 1px solid var(--border);
+  }
+  /* The key that jumps here (1 for V1, C for the chorus): a small keycap after the tag, drawn
+     from data-key so the button's text stays the tag (the title names the key too). */
+  .section-btn[data-key]::after {
+    content: attr(data-key);
+    display: inline-block;
+    margin-left: 7px;
+    padding: 0 4px;
+    border: 1px solid rgb(255 255 255 / 0.4);
+    border-radius: 4px;
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: rgb(255 255 255 / 0.85);
+    vertical-align: 1px;
   }
   .section-btn:hover {
     background: color-mix(in srgb, var(--pc) 40%, var(--panel-2));

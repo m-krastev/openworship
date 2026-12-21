@@ -61,6 +61,9 @@ export const SHORTCUT_ACTIONS = [
   })),
   { id: 'tag_c', cat: 'tags', label: 'sc_tag_chorus', keys: ['C', ''], tag: 'C' },
   { id: 'tag_b', cat: 'tags', label: 'sc_tag_bridge', keys: ['B', ''], tag: 'B' },
+  { id: 'tag_p', cat: 'tags', label: 'sc_tag_pre_chorus', keys: ['P', ''], tag: 'P' },
+  { id: 'tag_i', cat: 'tags', label: 'sc_tag_intro', keys: ['I', ''], tag: 'I' },
+  { id: 'tag_e', cat: 'tags', label: 'sc_tag_ending', keys: ['E', ''], tag: 'E' },
   { id: 'delete_item', cat: 'service', label: 'sc_delete_item', keys: ['Delete', ''] }
 ];
 

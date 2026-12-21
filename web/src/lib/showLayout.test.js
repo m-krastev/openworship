@@ -16,7 +16,7 @@ import {
   sectionKeyAt,
   showBlockHeight,
   showClick,
-  tagJumpLandsOn
+  sectionKeyActions
 } from './showLayout.js';
 import { sectionColor } from './chords.js';
 import { SHOW_STRINGS } from './i18n_show.js';
@@ -82,12 +82,22 @@ test('section keys compare like the server: ASCII upper case only', () => {
   assert.equal(sectionButtons(cy).length, 2);
 });
 
-test("a section button's tag jump lands on its first slide", () => {
-  const it = song('s', ['V1', 'C1', 'V10', 'V1', 'C1']);
-  for (const b of sectionButtons(it)) assert.ok(tagJumpLandsOn(it, b), b.tag);
-  // The server's prefix fallback would land elsewhere if the exact tag were missing.
-  assert.equal(tagJumpLandsOn(song('t', ['V10', 'V1']), { key: 'V1', index: 1 }), true);
-  assert.equal(tagJumpLandsOn(song('t', ['V10', 'C1']), { key: 'V1', index: 5 }), false);
+test('the key shown on each section button', () => {
+  const acts = [
+    { id: 'tag_v1', tag: 'V1' },
+    { id: 'tag_v2', tag: 'V2' },
+    { id: 'tag_c', tag: 'C' },
+    { id: 'tag_b', tag: 'B' },
+    { id: 'go_live' }
+  ];
+  const one = sectionButtons(song('s', ['V1', 'C1', 'V2', 'C1', 'B1']));
+  assert.deepEqual(sectionKeyActions(one, acts), { V1: 'tag_v1', V2: 'tag_v2', C1: 'tag_c', B1: 'tag_b' });
+  // Two choruses: "C" could mean either, so neither shows it. With no V1, "1" reaches V10 (the
+  // server's prefix match); with a V1 too, only V1 gets it.
+  const two = sectionButtons(song('t', ['V10', 'C1', 'C2']));
+  assert.deepEqual(sectionKeyActions(two, acts), { V10: 'tag_v1' });
+  const both = sectionButtons(song('u', ['V10', 'V1']));
+  assert.deepEqual(sectionKeyActions(both, acts), { V1: 'tag_v1' });
 });
 
 test('the live service row', () => {

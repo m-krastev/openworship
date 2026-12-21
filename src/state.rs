@@ -477,18 +477,9 @@ impl AppState {
     /// Jump to a slide by section tag hotkey (e.g. "V1", "C", "B").
     pub fn live_jump_tag(&self, tag_prefix: &str) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        let needle = tag_prefix.to_ascii_uppercase();
         if let Some(ref item) = st.layers.slide.item {
-            // Exact match first, then prefix match (e.g. "C" matches "C1")
-            let found = item
-                .slides
-                .iter()
-                .position(|s| s.tag.to_ascii_uppercase() == needle)
-                .or_else(|| {
-                    item.slides
-                        .iter()
-                        .position(|s| s.tag.to_ascii_uppercase().starts_with(&needle))
-                });
+            let tags: Vec<&str> = item.slides.iter().map(|s| s.tag.as_str()).collect();
+            let found = section_jump_target(&tags, tag_prefix, st.layers.slide.slide_index);
             if let Some(idx) = found {
                 Self::push_undo(&mut st);
                 st.layers.slide.slide_index = idx;
@@ -1408,4 +1399,58 @@ fn default_macros() -> Vec<MacroDef> {
             actions: vec![MacroAction::ClearAll, MacroAction::MpvStop],
         },
     ]
+}
+
+/// Where a section key ("V2", "C", "C1") jumps from slide `current`: the first slide of the
+/// closest repetition of that section at or before `current` (the one you are in, or the last one
+/// sung), unless the very next slide starts a repetition of it: then there. With none before,
+/// the first one after. A tag that some slide has exactly is matched exactly; otherwise it
+/// matches tags starting with it, so "C" reaches C1 and C2. Tags compare in ASCII upper case.
+/// A repetition starts where a matching slide follows a slide with another tag.
+pub fn section_jump_target(tags: &[&str], key: &str, current: usize) -> Option<usize> {
+    let needle = key.trim().to_ascii_uppercase();
+    if needle.is_empty() {
+        return None;
+    }
+    let upper: Vec<String> = tags.iter().map(|t| t.trim().to_ascii_uppercase()).collect();
+    let exact = upper.iter().any(|t| *t == needle);
+    let hit = |t: &String| if exact { *t == needle } else { t.starts_with(&needle) };
+    let starts: Vec<usize> = (0..upper.len())
+        .filter(|&i| hit(&upper[i]) && (i == 0 || upper[i - 1] != upper[i]))
+        .collect();
+    if starts.contains(&(current + 1)) {
+        return Some(current + 1);
+    }
+    starts
+        .iter()
+        .copied()
+        .filter(|&i| i <= current)
+        .last()
+        .or_else(|| starts.first().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::section_jump_target;
+
+    #[test]
+    fn section_keys_jump_to_the_nearest_repetition() {
+        // 0  1  2  3  4  5  6  7  8  9
+        // V1 C1 C1 V2 C1 C1 V3 V3 V3 C1
+        let tags = ["V1", "C1", "C1", "V2", "C1", "C1", "V3", "V3", "V3", "C1"];
+        assert_eq!(section_jump_target(&tags, "C1", 0), Some(1), "next slide is the chorus");
+        assert_eq!(section_jump_target(&tags, "C1", 3), Some(4), "end of V2: next slide is it");
+        assert_eq!(section_jump_target(&tags, "c", 6), Some(4), "in V3: the chorus before");
+        assert_eq!(section_jump_target(&tags, "C1", 7), Some(4), "2 slides before C1: still back");
+        assert_eq!(section_jump_target(&tags, "C1", 8), Some(9), "last slide of V3: on to it");
+        assert_eq!(section_jump_target(&tags, "C1", 5), Some(4), "inside a chorus: its start");
+        assert_eq!(section_jump_target(&tags, "C1", 9), Some(9));
+        assert_eq!(section_jump_target(&tags, "V2", 9), Some(3));
+        assert_eq!(section_jump_target(&tags, "V3", 0), Some(6), "none before: the first after");
+        assert_eq!(section_jump_target(&tags, "V4", 0), None);
+        // Exact before prefix: V1 never lands on V10.
+        assert_eq!(section_jump_target(&["V10", "V1"], "V1", 0), Some(1));
+        // Prefix: C1 and C2 are both choruses; adjacent different tags are separate repetitions.
+        assert_eq!(section_jump_target(&["V1", "C1", "C2", "V2"], "C", 1), Some(2));
+    }
 }

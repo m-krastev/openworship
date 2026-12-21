@@ -93,16 +93,22 @@ export function sectionKeyAt(item, index) {
 }
 
 /**
- * Whether the server's tag jump for `button` lands on `button.index`: it takes the first slide
- * whose tag matches exactly, else the first that starts with it. Always true for buttons made by
- * sectionButtons from the same item; the console checks anyway and selects by index otherwise.
+ * Which keyboard action reaches each section button: { sectionKey: actionId }. `actions` are the
+ * shortcut actions that carry a `tag` (V1…V9, C, B, P, I, E). As the server matches them, an action
+ * reaches the section whose tag is exactly its own, or else the one section whose tag starts with
+ * it ("C" reaches C1 when the song has no other chorus). A key that could mean two sections
+ * (C with C1 and C2) is shown on neither.
  */
-export function tagJumpLandsOn(item, button) {
-  const slides = item?.slides ?? [];
-  const tags = slides.map((s) => asciiUpper(String(s?.tag ?? '')));
-  let at = tags.indexOf(button.key);
-  if (at < 0) at = tags.findIndex((t) => t.startsWith(button.key));
-  return at === button.index;
+export function sectionKeyActions(sections, actions) {
+  const out = {};
+  for (const a of actions ?? []) {
+    if (!a?.tag) continue;
+    const tag = asciiUpper(a.tag);
+    const exact = sections.find((b) => b.key === tag);
+    const hits = exact ? [exact] : sections.filter((b) => b.key.startsWith(tag));
+    if (hits.length === 1 && !(hits[0].key in out)) out[hits[0].key] = a.id;
+  }
+  return out;
 }
 
 // Rust's to_ascii_uppercase: only a-z change (a Cyrillic tag stays as it is).

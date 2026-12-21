@@ -50,7 +50,18 @@ async function waitState(pred, what, timeout = 5000) {
   throw new Error(`timed out waiting for ${what}`);
 }
 const upper = (s) => String(s).replace(/[a-z]+/g, (m) => m.toUpperCase());
-const firstIndexOfTag = (item, tag) => item.slides.findIndex((s) => upper(s.tag) === upper(tag));
+/** Where a section button jumps from slide `cur` (state.rs section_jump_target): the start of
+    the closest repetition at or before `cur`, unless the next slide starts one; with none
+    before, the first one. */
+function jumpTarget(item, tag, cur) {
+  const T = item.slides.map((s) => upper(String(s.tag).trim()));
+  const k = upper(tag);
+  const exact = T.includes(k);
+  const starts = T.map((t, i) => ((exact ? t === k : t.startsWith(k)) && (i === 0 || T[i - 1] !== t) ? i : -1)).filter((i) => i >= 0);
+  if (starts.includes(cur + 1)) return cur + 1;
+  const before = starts.filter((i) => i <= cur);
+  return before.length ? before[before.length - 1] : starts[0];
+}
 
 // ---------------------------------------------------------------- setup
 const built = await buildService(BASE, 25, 250);
@@ -254,9 +265,9 @@ try {
   check('jump bar: the live section is lit', (await page.locator(`${bar} .section-btn.active`).innerText()).trim() === expectTags[0]);
   const target = expectTags[expectTags.length - 1];
   await page.locator(`${bar} .section-btn`, { hasText: target }).first().click();
-  const want = firstIndexOfTag(st.layers.slide.item, target);
+  const want = jumpTarget(st.layers.slide.item, target, st.layers.slide.slide_index);
   st = await waitState((s) => s.layers.slide.slide_index === want, `jump to ${target}`);
-  check(`jump bar: ${target} jumps live to its first slide`, true, `slide ${want}`);
+  check(`jump bar: ${target} jumps live to its closest repetition`, true, `slide ${want}`);
   await page.waitForFunction((t) => document.querySelector('.show-side .section-bar .section-btn.active')?.textContent.trim() === t, target);
   check('jump bar: the new section is lit', (await page.locator(`${bar} .section-btn[aria-pressed="true"]`).count()) === 1);
 
@@ -568,8 +579,10 @@ try {
   const ctags = (await page.locator(`${cbar} .section-btn`).allTextContents()).map((x) => x.trim());
   check('Classic: the jump bar sits in the Live panel', ctags.length >= 3, ctags.join(' '));
   const ctarget = ctags[1];
+  st = await state();
+  const cwant = jumpTarget(st.layers.slide.item, ctarget, st.layers.slide.slide_index);
   await page.locator(`${cbar} .section-btn`).nth(1).click();
-  st = await waitState((s) => s.layers.slide.slide_index === firstIndexOfTag(s.layers.slide.item, ctarget), `Classic jump to ${ctarget}`);
+  st = await waitState((s) => s.layers.slide.slide_index === cwant, `Classic jump to ${ctarget}`);
   await page.waitForFunction((t) => document.querySelector('.live-panel .section-bar .section-btn.active')?.textContent.trim() === t, ctarget);
   check(`Classic: ${ctarget} jumps and lights`, true);
 
