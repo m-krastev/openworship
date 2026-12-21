@@ -14,6 +14,7 @@
     mdiClose
   } from '../lib/icons.js';
   import ObsSettings from './ObsSettings.svelte';
+  import IntegrationsSettings from './IntegrationsSettings.svelte';
   import NetworkAccessSettings from './NetworkAccessSettings.svelte';
   import BackupSettings from './BackupSettings.svelte';
   import AudioOutputSettings from './AudioOutputSettings.svelte';
@@ -384,6 +385,13 @@
                   <span class="ow-row-title">{t('settings_fade')}</span>
                 </span>
                 <input class="ow-switch" type="checkbox" bind:checked={draft.slide_transitions} />
+              </label>
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_low_power')}</span>
+                  <span class="ow-row-hint">{t('settings_low_power_hint')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.low_power} />
               </label>
               <label class="ow-row ow-row-click">
                 <span class="ow-row-text">
@@ -963,6 +971,8 @@
 
           {:else if activeTab === 'integrations'}
             <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
+
+            <IntegrationsSettings {lang} {info} />
 
             <h4 class="ow-sec">Planning Center</h4>
             <div class="ow-card ow-card-pad">

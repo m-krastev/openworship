@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
-  import { connectWs } from './lib/ws.js';
+  import { connectWs, snapshot } from './lib/ws.js';
+  import { applyLowPower } from './lib/integrations.js';
   import Control from './views/Control.svelte';
   import Display from './views/Display.svelte';
   import Stage from './views/Stage.svelte';
@@ -20,6 +21,9 @@
     if (clean === '/login') return 'login';
     return 'control';
   }
+
+  // Low-power mode (Settings > General) on every page: console, projector, stage, OBS, phone.
+  $effect(() => applyLowPower($snapshot?.settings));
 
   onMount(() => {
     // The login page has no access to the live state yet.

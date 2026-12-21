@@ -9,6 +9,7 @@ import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
 import { AUTH_STRINGS } from './i18n_auth.js';
 import { EXTRAS_STRINGS } from './i18n_extras.js';
 import { CONSOLE_TOOLS_STRINGS } from './i18n_console_tools.js';
+import { INTEGRATION_STRINGS } from './i18n_integrations.js';
 
 const STRINGS = {
   en: {
@@ -1772,6 +1773,9 @@ Object.assign(STRINGS.bg, EXTRAS_STRINGS.bg);
 // Built-in macro and background preset names (Tools > Stage · Layers · Macros), Delete Theme.
 Object.assign(STRINGS.en, CONSOLE_TOOLS_STRINGS.en);
 Object.assign(STRINGS.bg, CONSOLE_TOOLS_STRINGS.bg);
+
+Object.assign(STRINGS.en, INTEGRATION_STRINGS.en);
+Object.assign(STRINGS.bg, INTEGRATION_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

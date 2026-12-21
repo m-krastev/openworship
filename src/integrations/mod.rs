@@ -526,6 +526,14 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_page_knows_every_action() {
+        let js = include_str!("../../web/src/lib/integrations.js");
+        for name in ACTION_NAMES {
+            assert!(js.contains(&format!("'{name}'")), "{name} missing from web/src/lib/integrations.js");
+        }
+    }
+
+    #[test]
     fn stepping_items_like_the_console() {
         assert_eq!(step_item(None, 0, 1), None);
         assert_eq!(step_item(None, 3, 1), Some(0));
