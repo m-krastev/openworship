@@ -64,7 +64,8 @@ pub fn read_entry(entry: &mut dyn Read, declared: u64, max: u64) -> Result<Vec<u
     if declared > max {
         bail!("The file's index is too big ({}, at most {})", size_text(declared), size_text(max));
     }
-    let mut buf = Vec::with_capacity(declared as usize);
+    // What the archive says is only a claim: memory grows as the bytes really come.
+    let mut buf = Vec::with_capacity(declared.min(64 * 1024) as usize);
     copy_entry(entry, declared, &mut buf)?;
     Ok(buf)
 }

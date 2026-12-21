@@ -59,9 +59,67 @@ pub struct MpvController {
     next_request: AtomicU64,
 }
 
+/// Windows' "a DLL the program needs is missing" exit code (STATUS_DLL_NOT_FOUND).
+const STATUS_DLL_NOT_FOUND: i32 = 0xC000_0135_u32 as i32;
+
+/// The Microsoft Visual C++ runtime DLLs the official Windows mpv build is linked against.
+/// They come with the "Microsoft Visual C++ Redistributable" (2015–2022, x64), which a fresh
+/// Windows 10 doesn't have. OpenWorship doesn't ship them.
+const VC_RUNTIME_DLLS: [&str; 3] = ["MSVCP140.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll"];
+
+/// The operator's message when mpv can't start because the Visual C++ runtime is missing:
+/// Windows says so with STATUS_DLL_NOT_FOUND, or the DLLs are neither next to mpv.exe nor in
+/// System32. `None` when that is not the problem.
+pub fn vc_runtime_problem(exit_code: Option<i32>, missing: &[&str]) -> Option<String> {
+    if exit_code != Some(STATUS_DLL_NOT_FOUND) && missing.is_empty() {
+        return None;
+    }
+    let which = if missing.is_empty() { String::new() } else { format!(" ({} not found)", missing.join(", ")) };
+    Some(format!(
+        "mpv needs the Microsoft Visual C++ Redistributable (x64){which}. Install vc_redist.x64.exe from Microsoft once \
+         (https://aka.ms/vs/17/release/vc_redist.x64.exe), then start OpenWorship again."
+    ))
+}
+
+/// The Visual C++ runtime DLLs that are neither next to `mpv` nor in Windows' System32
+/// (always none on other systems).
+fn missing_vc_runtime(mpv: &Path) -> Vec<&'static str> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let system = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32"));
+    let dirs: Vec<PathBuf> = mpv.parent().map(Path::to_path_buf).into_iter().chain(system).collect();
+    VC_RUNTIME_DLLS.iter().copied().filter(|dll| !dirs.iter().any(|d| d.join(dll).is_file())).collect()
+}
+
+/// Why mpv stopped right after it was started, in words for the operator.
+fn exit_problem(binary: &Path, code: Option<i32>) -> String {
+    vc_runtime_problem(code, &missing_vc_runtime(binary)).unwrap_or_else(|| match code {
+        Some(c) => format!("mpv stopped as soon as it started (exit code {c:#x})"),
+        None => "mpv stopped as soon as it started".to_string(),
+    })
+}
+
+/// Open mpv's named pipe. mpv has one pipe instance waiting at a time and opens the next only
+/// after a client connected, so right after another connection Windows answers
+/// ERROR_PIPE_BUSY (231) for a moment: try again for up to 2 s.
+#[cfg(windows)]
+async fn open_pipe(path: &str) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && std::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
 impl MpvController {
     pub fn new() -> Arc<Self> {
-        let binary = find_mpv();
+        let (binary, problem) = find_mpv();
         let pid = std::process::id();
         #[cfg(unix)]
         let ipc_path = format!("/tmp/openworship-mpv-{}.sock", pid);
@@ -70,11 +128,15 @@ impl MpvController {
 
         let mut status = MpvStatus::default();
         status.available = binary.is_some();
-        status.path = binary.as_ref().map(|p| p.display().to_string());
+        status.path = binary.as_ref().or(problem.as_ref().map(|(p, _)| p)).map(|p| p.display().to_string());
         status.expected_files = PACKAGE_FILES.to_string();
-        match &binary {
-            Some(p) => tracing::info!("Using mpv at {}", p.display()),
-            None => tracing::warn!(
+        match (&binary, &problem) {
+            (Some(p), _) => tracing::info!("Using mpv at {}", p.display()),
+            (None, Some((p, why))) => {
+                tracing::warn!("mpv at {} does not run: {why}", p.display());
+                status.error = Some(why.clone());
+            }
+            (None, None) => tracing::warn!(
                 "mpv not found: videos and song audio cannot play. The OpenWorship package has it next to the program ({PACKAGE_FILES})"
             ),
         }
@@ -224,20 +286,51 @@ impl MpvController {
                 }
             };
             *self.child.lock().unwrap() = Some(child);
-            self.status.lock().unwrap().error = None;
 
-            // Give mpv a short moment to bind its IPC socket / pipe.
-            for _ in 0..40 {
+            // Give mpv a moment to open its IPC socket / pipe (an old laptop needs a few
+            // seconds the first time). Not ready by then: stopped and reported, so the next
+            // play starts a new one instead of talking to a pipe that isn't there.
+            let mut ready = false;
+            for _ in 0..100 {
                 #[cfg(unix)]
                 if std::path::Path::new(&self.ipc_path).exists() {
+                    ready = true;
                     break;
                 }
                 #[cfg(windows)]
-                if tokio::net::windows::named_pipe::ClientOptions::new().open(&self.ipc_path).is_ok() {
-                    break;
+                match tokio::net::windows::named_pipe::ClientOptions::new().open(&self.ipc_path) {
+                    // Busy (231): the pipe is there, another client is just connecting.
+                    Ok(_) => {
+                        ready = true;
+                        break;
+                    }
+                    Err(e) if e.raw_os_error() == Some(231) => {
+                        ready = true;
+                        break;
+                    }
+                    Err(_) => {}
+                }
+                let exited = self.child.lock().unwrap().as_mut().and_then(|c| c.try_wait().ok().flatten());
+                if let Some(code) = exited {
+                    let why = exit_problem(&binary, code.code());
+                    tracing::warn!("{why}");
+                    self.status.lock().unwrap().error = Some(why.clone());
+                    *self.child.lock().unwrap() = None;
+                    return Err(anyhow!(why));
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
+            if !ready {
+                let child = self.child.lock().unwrap().take();
+                if let Some(mut c) = child {
+                    let _ = c.kill().await;
+                }
+                let why = "mpv did not start in time (no answer on its control pipe)".to_string();
+                tracing::warn!("{why}");
+                self.status.lock().unwrap().error = Some(why.clone());
+                return Err(anyhow!(why));
+            }
+            self.status.lock().unwrap().error = None;
         }
         Ok(())
     }
@@ -255,8 +348,7 @@ impl MpvController {
         }
         #[cfg(windows)]
         {
-            use tokio::net::windows::named_pipe::ClientOptions;
-            let mut client = ClientOptions::new().open(&self.ipc_path)?;
+            let mut client = open_pipe(&self.ipc_path).await?;
             client.write_all(line.as_bytes()).await?;
             client.flush().await?;
         }
@@ -278,7 +370,7 @@ impl MpvController {
         #[cfg(unix)]
         let mut stream = tokio::net::UnixStream::connect(&self.ipc_path).await?;
         #[cfg(windows)]
-        let mut stream = tokio::net::windows::named_pipe::ClientOptions::new().open(&self.ipc_path)?;
+        let mut stream = open_pipe(&self.ipc_path).await?;
         stream.write_all(line.as_bytes()).await?;
         stream.flush().await?;
         read_reply(stream, id).await
@@ -511,19 +603,37 @@ fn candidates() -> Vec<PathBuf> {
     out
 }
 
-fn find_mpv() -> Option<PathBuf> {
-    candidates().into_iter().find(|p| p.is_file() && runs(p))
+/// The first mpv that runs; else the first one found that doesn't, and why (in words for the
+/// operator), when that is something they can fix (the Visual C++ runtime missing on Windows).
+fn find_mpv() -> (Option<PathBuf>, Option<(PathBuf, String)>) {
+    let mut problem = None;
+    for p in candidates().into_iter().filter(|p| p.is_file()) {
+        match runs(&p) {
+            Ok(()) => return (Some(p), None),
+            Err(code) => {
+                if problem.is_none() {
+                    problem = vc_runtime_problem(code, &missing_vc_runtime(&p)).map(|why| (p, why));
+                }
+            }
+        }
+    }
+    (None, problem)
 }
 
-fn runs(binary: &Path) -> bool {
-    std::process::Command::new(binary)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+/// Does `mpv --version` work? Err holds its exit code (None: it could not be started at all).
+fn runs(binary: &Path) -> Result<(), Option<i32>> {
+    let mut c = std::process::Command::new(binary);
+    c.arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    match c.status() {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(s.code()),
+        Err(_) => Err(None),
+    }
 }
 
 /// Read mpv's answers until the one to request `id` (other lines are events) and return its
@@ -610,6 +720,20 @@ mod tests {
         );
         assert!(parse_device_list(&Value::Null).is_empty());
         assert!(parse_device_list(&json!({ "name": "auto" })).is_empty());
+    }
+
+    #[test]
+    fn explains_a_missing_visual_cpp_runtime() {
+        // Windows' own exit code for "a DLL is missing", seen as a signed 32-bit number.
+        let msg = vc_runtime_problem(Some(-1073741515), &[]).unwrap();
+        assert!(msg.contains("Microsoft Visual C++ Redistributable (x64)") && msg.contains("vc_redist.x64.exe"), "{msg}");
+        let msg = vc_runtime_problem(Some(1), &["VCRUNTIME140_1.dll"]).unwrap();
+        assert!(msg.contains("VCRUNTIME140_1.dll not found"), "{msg}");
+        assert_eq!(vc_runtime_problem(Some(1), &[]), None, "some other failure");
+        assert_eq!(vc_runtime_problem(None, &[]), None);
+        if !cfg!(windows) {
+            assert!(missing_vc_runtime(Path::new("/usr/bin/mpv")).is_empty(), "only a Windows question");
+        }
     }
 
     #[test]

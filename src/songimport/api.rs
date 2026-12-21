@@ -42,9 +42,7 @@ async fn pick(
     ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     Json(req): Json<PickReq>,
 ) -> Result<Json<Value>, ApiError> {
-    if !addr.ip().is_loopback() {
-        return Err((StatusCode::FORBIDDEN, "Files can only be picked on the computer running OpenWorship".into()));
-    }
+    crate::api::local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
     let bg = state.get_settings().language == "bg";
     let folder = req.folder || req.format.wants_folder();
     let title = match (bg, folder) {

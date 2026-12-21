@@ -1,7 +1,10 @@
 # Build OpenWorship on Windows and bundle the official mpv build next to it.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
-#   -> dist\openworship-windows-<arch>\openworship.exe + mpv.exe
+#   -> dist\openworship-windows-<arch>\  (openworship.exe, mpv.exe and its DLLs, pdfium.dll,
+#                                         MPV-LICENSE.txt, PDFIUM-LICENSE.txt, README-WINDOWS.txt)
+#
+# The same files as scripts/package-windows.sh: keep the two in step.
 #
 # Needs Windows 10 (1803 or later, for its built-in tar.exe and Windows PowerShell 5.1),
 # Rust (rustup, MSVC toolchain) and Node.js. OpenWorship targets 64-bit Windows 10 only, so
@@ -75,7 +78,9 @@ try {
   if ($got -ne $sha) { throw "mpv download checksum $got, expected $sha" }
   Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'mpv')
   Copy-Item (Join-Path $tmp 'mpv\mpv.exe') $out
-  Copy-Item (Join-Path $tmp 'mpv\vulkan-1.dll') $out
+  if (-not (Test-Path (Join-Path $tmp 'mpv\vulkan-1.dll'))) { throw "$asset has no vulkan-1.dll at its top level" }
+  # vulkan-1.dll, and any other DLL a later mpv release puts next to mpv.exe.
+  Get-ChildItem -Path (Join-Path $tmp 'mpv') -Filter '*.dll' -File | Copy-Item -Destination $out
 } finally {
   Remove-Item -Recurse -Force $tmp
 }
@@ -97,7 +102,16 @@ try {
   if ($got -ne $pdfSha) { throw "PDFium download checksum $got, expected $pdfSha" }
   Invoke-Checked tar @('-xzf', $tgz, '-C', $ptmp)
   Copy-Item (Join-Path $ptmp 'bin\pdfium.dll') $out
-  Copy-Item (Join-Path $ptmp 'LICENSE') (Join-Path $out 'PDFIUM-LICENSE.txt')
+  # PDFium's licence, then those of the libraries built into pdfium.dll (as package-windows.sh).
+  $lic = @(Get-Content -Encoding UTF8 (Join-Path $ptmp 'LICENSE'))
+  $more = Join-Path $ptmp 'licenses'
+  if (Test-Path $more) {
+    foreach ($f in Get-ChildItem -Path $more -File | Sort-Object Name) {
+      $lic += @('', '', "==== $($f.Name) ====", '')
+      $lic += @(Get-Content -Encoding UTF8 $f.FullName)
+    }
+  }
+  $lic | Set-Content -Encoding UTF8 (Join-Path $out 'PDFIUM-LICENSE.txt')
 } finally {
   Remove-Item -Recurse -Force $ptmp
 }
@@ -107,5 +121,9 @@ This package includes mpv $MpvVersion (https://mpv.io), an independent program t
 OpenWorship starts to play video and audio. mpv is free software under the GNU GPL v2 or
 later (parts LGPL). Source code: https://github.com/mpv-player/mpv/releases/tag/$MpvVersion
 "@ | Set-Content -Encoding UTF8 (Join-Path $out 'MPV-LICENSE.txt')
+
+# The read-me, shared with package-windows.sh (UTF-8 with a byte order mark, Windows line
+# endings, for Notepad).
+Get-Content -Encoding UTF8 (Join-Path $PSScriptRoot 'README-WINDOWS.txt') | Set-Content -Encoding UTF8 (Join-Path $out 'README-WINDOWS.txt')
 
 Write-Host "Packaged: $out"

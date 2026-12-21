@@ -3,9 +3,16 @@
 //!
 //! When: once a day, at startup (after a short pause) if today's backup isn't there yet, every
 //! 15 minutes after that (OpenWorship left running past midnight), and before OpenWorship's
-//! first write to the song or custom-slide databases each day ([`before_write`], called from
-//! the stores' write connections). Nothing is written when nothing changed since the newest
-//! backup. "Back up now" always writes one.
+//! first write to the songs, custom slides or themes each day ([`before_write`], called from
+//! the stores). Nothing is written when nothing changed since the newest backup. "Back up now"
+//! always writes one.
+//!
+//! The first write of the day waits only until today's backup has copied the small parts
+//! (songs, custom slides, themes, settings: a second or two even on an old laptop), not for the
+//! whole backup: the big parts (Bibles, song audio, theme pictures), which the console never
+//! writes, are packed afterwards while the save goes on. So the backup always has the library
+//! as it was before the day's first change, and a first-ever backup of a few hundred MB doesn't
+//! hold a song save for its whole length.
 //!
 //! Backups run on a blocking thread (on Windows in background mode: low CPU and disk
 //! priority), never on the async runtime, so the console and slides go on.
@@ -19,8 +26,8 @@ use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use archive::{Manifest, Part};
 use names::BackupName;
@@ -119,6 +126,8 @@ struct Status {
     /// After a failed automatic backup, don't try again before this (a missing MEGA folder
     /// must not slow every song save).
     retry_after: Option<DateTime<Local>>,
+    /// A backup running today has copied the small parts already (see [`before_write`]).
+    captured_day: Option<NaiveDate>,
 }
 
 /// What a backup run did.
@@ -137,6 +146,8 @@ pub struct BackupService {
     /// One backup or restore at a time.
     job: Mutex<()>,
     status: Mutex<Status>,
+    /// Signalled when a backup has copied the small parts and when it ends.
+    progress: Condvar,
 }
 
 /// One backup in the folder.
@@ -150,7 +161,7 @@ const RETRY_MINUTES: i64 = 30;
 
 impl BackupService {
     pub fn new(data_dir: PathBuf, settings: BackupSettings) -> Arc<Self> {
-        Arc::new(Self { data_dir, settings: Mutex::new(settings), job: Mutex::new(()), status: Mutex::default() })
+        Arc::new(Self { data_dir, settings: Mutex::new(settings), job: Mutex::new(()), status: Mutex::default(), progress: Condvar::new() })
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -245,6 +256,11 @@ impl BackupService {
     /// the safety copy before a restore).
     pub fn run(&self, reason: &str, force: bool) -> Result<Outcome> {
         let _job = self.job.lock().unwrap_or_else(|e| e.into_inner());
+        self.run_job(reason, force)
+    }
+
+    /// [`run`](Self::run) for a caller that holds `self.job` already.
+    fn run_job(&self, reason: &str, force: bool) -> Result<Outcome> {
         let today = Local::now().date_naive();
         if !force && self.status.lock().unwrap().done_day == Some(today) {
             return Ok(Outcome::Exists);
@@ -284,6 +300,8 @@ impl BackupService {
                 }
             }
             Err(e) => {
+                // What it copied is not in any backup.
+                st.captured_day = None;
                 last.error = Some(format!("{e:#}"));
                 last.code = error_code(e);
                 tracing::warn!("Backup failed: {e:#}");
@@ -294,7 +312,59 @@ impl BackupService {
             }
         }
         st.last = Some(last);
+        drop(st);
+        self.progress.notify_all();
         result
+    }
+
+    /// The small parts are copied: writes waiting in [`before_write`] may go on.
+    fn mark_captured(&self) {
+        self.status.lock().unwrap().captured_day = Some(Local::now().date_naive());
+        self.progress.notify_all();
+    }
+
+    /// Nothing to wait for before a write: today's backup is done, or has the small parts
+    /// already, or failed a moment ago (the write isn't held up by a missing backup folder).
+    fn write_may_go_on(st: &Status) -> bool {
+        let today = Local::now().date_naive();
+        st.done_day == Some(today) || st.captured_day == Some(today) || st.retry_after.is_some_and(|t| Local::now() < t)
+    }
+
+    /// Wait (at most `limit`) until today's backup has the small parts as they are now,
+    /// starting it on a background thread when none is running. See [`before_write`].
+    pub fn before_write_wait(self: &Arc<Self>, limit: Duration) {
+        if Self::write_may_go_on(&self.status.lock().unwrap()) || !self.settings().auto {
+            return;
+        }
+        let mut st = self.status.lock().unwrap();
+        // Set when the backup started here has ended.
+        let mut ours: Option<Arc<std::sync::atomic::AtomicBool>> = None;
+        let deadline = Instant::now() + limit;
+        while !Self::write_may_go_on(&st) {
+            if ours.as_ref().is_some_and(|d| d.load(std::sync::atomic::Ordering::SeqCst)) {
+                // It ended without a backup (switched off meanwhile): nothing more to wait for.
+                return;
+            }
+            if st.running.is_none() && ours.is_none() {
+                // None running: the startup check hasn't come yet, or a "Back up now" failed.
+                let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                ours = Some(Arc::clone(&done));
+                let svc = Arc::clone(self);
+                std::thread::spawn(move || {
+                    background_mode(true);
+                    svc.ensure_today("before_write");
+                    background_mode(false);
+                    done.store(true, std::sync::atomic::Ordering::SeqCst);
+                    svc.progress.notify_all();
+                });
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                tracing::warn!("Today's backup is taking long: the change is saved without waiting for it");
+                return;
+            }
+            st = self.progress.wait_timeout(st, left.min(Duration::from_secs(1))).unwrap_or_else(|e| e.into_inner()).0;
+        }
     }
 
     fn run_locked(&self, reason: &str, force: bool) -> Result<Outcome> {
@@ -332,27 +402,40 @@ impl BackupService {
             theme_files: settings.theme_files,
             previous,
             exists: &exists,
+            captured: &|| self.mark_captured(),
         })?;
         // Not right after the safety copy of a restore: the backup being restored stays.
-        let pruned = if reason == "before_restore" { Vec::new() } else { prune(&folder, &settings).unwrap_or_default() };
+        let pruned = if reason == "before_restore" {
+            Vec::new()
+        } else {
+            prune(&folder, &settings).unwrap_or_else(|e| {
+                tracing::warn!("{e:#}");
+                Vec::new()
+            })
+        };
         Ok(Outcome::Written { name: written.name, size: written.size, seconds: started.elapsed().as_secs_f64(), pruned })
     }
 
     /// Restore `groups` from backup `name`: check it, make a safety backup of the current data,
     /// then put the parts back. Returns what changed (the caller reloads caches and settings).
+    ///
+    /// One job from start to end: no other restore (they share the scratch folder) and no
+    /// backup runs in between, so the safety backup has exactly what the restore replaces.
     pub fn restore(&self, name: &str, groups: &[restore::Group]) -> Result<RestoreResult> {
+        let _job = self.job.lock().unwrap_or_else(|e| e.into_inner());
         let settings = self.settings();
         let (folder, _) = folder_for(&settings);
         // Checked first: a damaged backup changes nothing, not even a safety copy.
         let staged = restore::prepare(&self.data_dir, &folder, name, groups)?;
-        let safety = match self.run("before_restore", true)? {
+        let safety = match self.run_job("before_restore", true)? {
             Outcome::Written { name, .. } => name,
             _ => return Err(anyhow!("The safety backup was not made")),
         };
-        let _job = self.job.lock().unwrap_or_else(|e| e.into_inner());
         let (changed, errors, added) = restore::apply(&self.data_dir, &staged);
-        let _ = std::fs::remove_dir_all(restore::staging_dir(&self.data_dir));
-        Ok(RestoreResult { safety_backup: safety, changed, errors, added, warnings: staged.warnings.clone(), settings: staged.settings.clone() })
+        let result = RestoreResult { safety_backup: safety, changed, errors, added, warnings: staged.warnings.clone(), settings: staged.settings.clone() };
+        // The scratch folder goes while the job is still held.
+        drop(staged);
+        Ok(result)
     }
 }
 
@@ -412,19 +495,18 @@ fn remove_stale_temps(folder: &Path) {
 }
 
 /// Delete backups beyond the retention rule: only files with our own name pattern, oldest
-/// first, never one that a kept backup points to for its Bibles or theme pictures.
+/// first, never one that a kept backup points to for its Bibles, song audio or theme pictures,
+/// directly or through another backup it points to.
+///
+/// Nothing is deleted when any backup that stays (or that one that stays points to) can't be
+/// read right now: a sync client or virus scanner holding it open must not make its holder
+/// look unneeded. Pruning tries again after the next backup.
 pub fn prune(folder: &Path, settings: &BackupSettings) -> Result<Vec<String>> {
     let backups = BackupService::list(folder)?;
     let names: Vec<BackupName> = backups.iter().map(|b| b.name.clone()).collect();
     let rule = names::Retention { keep: settings.keep.clamp(1, MAX_KEEP) as usize, monthly: settings.keep_monthly };
     let today = Local::now().date_naive();
-    let first = names::to_prune(&names, rule, today, &BTreeSet::new());
-    let mut protected = BTreeSet::new();
-    for b in names.iter().filter(|n| !first.contains(n)) {
-        if let Ok((_, m)) = restore::open(&folder.join(b.file_name())) {
-            protected.extend(m.parts.values().filter_map(|p| p.stored_in.clone()));
-        }
-    }
+    let protected = protected_holders(folder, &names, rule, today, &mut |p| restore::open(p).map(|(_, m)| m))?;
     let mut removed = Vec::new();
     for b in names::to_prune(&names, rule, today, &protected) {
         let n = b.file_name();
@@ -437,6 +519,33 @@ pub fn prune(folder: &Path, settings: &BackupSettings) -> Result<Vec<String>> {
     Ok(removed)
 }
 
+/// The backups that the kept ones need: every backup a kept one points to (`stored_in`), and
+/// every one those point to, until nothing new turns up. Err when one of them can't be read.
+fn protected_holders(
+    folder: &Path,
+    names: &[BackupName],
+    rule: names::Retention,
+    today: NaiveDate,
+    read: &mut dyn FnMut(&Path) -> Result<Manifest>,
+) -> Result<BTreeSet<String>> {
+    let first = names::to_prune(names, rule, today, &BTreeSet::new());
+    let existing: BTreeSet<String> = names.iter().map(BackupName::file_name).collect();
+    let mut todo: Vec<String> = names.iter().filter(|n| !first.contains(n)).map(BackupName::file_name).collect();
+    let mut seen: BTreeSet<String> = todo.iter().cloned().collect();
+    let mut protected = BTreeSet::new();
+    while let Some(n) = todo.pop() {
+        let m = read(&folder.join(&n)).with_context(|| format!("old backups were not deleted: {n} could not be read"))?;
+        for holder in m.parts.values().filter_map(|p| p.stored_in.clone()) {
+            protected.insert(holder.clone());
+            // A holder that is gone protects nothing further (a restore warns about it).
+            if existing.contains(&holder) && seen.insert(holder.clone()) {
+                todo.push(holder);
+            }
+        }
+    }
+    Ok(protected)
+}
+
 static HOOK: OnceLock<Arc<BackupService>> = OnceLock::new();
 
 /// Make [`before_write`] back up through this service (once, at startup; tests never do).
@@ -444,22 +553,17 @@ pub fn install_hook(service: Arc<BackupService>) {
     let _ = HOOK.set(service);
 }
 
-/// Called before OpenWorship writes to the song or custom-slide databases: the first write of
-/// the day waits for today's backup, so the backup has the library as it was before. Returns
-/// at once when today's backup is done (every later write).
+/// Called before OpenWorship writes to the songs, custom slides or themes: the first write of
+/// the day waits until today's backup has copied them as they are (a backup already running,
+/// the startup one, or one started now on a background thread), so the backup has the library
+/// as it was before the change. The big parts of that backup are packed after the write goes
+/// on. Returns at once when today's backup is done or has them (every later write).
 pub fn before_write() {
     let Some(s) = HOOK.get() else { return };
-    let today = Local::now().date_naive();
-    {
-        let st = s.status.lock().unwrap();
-        if st.done_day == Some(today) || st.retry_after.is_some_and(|t| Local::now() < t) {
-            return;
-        }
-    }
-    let run = || s.ensure_today("before_write");
+    let wait = || s.before_write_wait(Duration::from_secs(120));
     match tokio::runtime::Handle::try_current() {
-        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(run),
-        _ => run(),
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(wait),
+        _ => wait(),
     }
 }
 

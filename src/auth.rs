@@ -144,7 +144,8 @@ pub struct Auth {
     unreadable: Mutex<bool>,
     pairing: Mutex<Vec<PairCode>>,
     failures: Mutex<HashMap<IpAddr, Failures>>,
-    /// At most two password checks at a time (each takes ~19 MiB and a CPU core for a moment).
+    /// One password check at a time (each takes ~19 MiB and a CPU core for a moment; an old
+    /// Core 2 Duo has only two cores, and the slides must go on).
     pub hashing: tokio::sync::Semaphore,
     /// Bumped whenever access may have been taken away (device removed, password set, viewing
     /// switched off): open WebSockets check again and close if they lost access.
@@ -416,23 +417,9 @@ impl Writer {
         if seq <= *done {
             return Ok(());
         }
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        {
-            let mut opts = std::fs::OpenOptions::new();
-            opts.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
-            }
-            let mut f = opts.open(&tmp)?;
-            std::io::Write::write_all(&mut f, json.as_bytes())?;
-            f.sync_all()?;
-        }
-        std::fs::rename(&tmp, path)?;
+        // Temporary file (only for this user on Unix), fsync, rename tried again while a virus
+        // scanner has the file open (src/atomic.rs).
+        crate::atomic::write_private(path, json.as_bytes())?;
         *done = seq;
         Ok(())
     }
@@ -468,7 +455,7 @@ impl Auth {
             unreadable: Mutex::new(unreadable),
             pairing: Mutex::new(Vec::new()),
             failures: Mutex::new(HashMap::new()),
-            hashing: tokio::sync::Semaphore::new(2),
+            hashing: tokio::sync::Semaphore::new(1),
             changed,
             writer: std::sync::Arc::new(Writer { path: path_for_writer, done: Mutex::new(0), seq: Default::default() }),
             own_names: own_names(),
@@ -569,21 +556,39 @@ impl Auth {
         serde_json::to_string_pretty(store).ok().map(|json| (seq, json))
     }
 
-    fn save(&self) -> std::io::Result<()> {
-        let Some(path) = self.path.as_ref() else { return Ok(()) };
-        // A file that could not be read is kept aside, not overwritten.
-        if std::mem::take(&mut *self.unreadable.lock().unwrap()) && path.exists() {
-            let aside = path.with_extension(format!("broken-{}.json", chrono::Local::now().format("%Y%m%d-%H%M%S")));
-            let _ = std::fs::rename(path, aside);
+    /// Change the stored settings and save them. The change is kept only when it reached the
+    /// disk: a failed save (full disk, file locked) leaves memory as the file is, so a restart
+    /// never quietly undoes what the operator was told had happened.
+    ///
+    /// While auth.json can't be read only a new password may replace it (`replace_unreadable`):
+    /// anything else would overwrite the operator's password with an empty one and open the
+    /// network. The unreadable file is copied aside first, never deleted.
+    fn commit<R>(&self, replace_unreadable: bool, change: impl FnOnce(&mut Store) -> R) -> Result<R, String> {
+        // Held across the write: no other change (or last-seen copy) can slip in between.
+        let mut store = self.store.lock().unwrap();
+        let unreadable = *self.unreadable.lock().unwrap();
+        if unreadable && !replace_unreadable {
+            return Err("The network access settings file cannot be read: set a new password first".into());
         }
-        let job = {
-            let store = self.store.lock().unwrap();
-            self.snapshot_for_writing(&store)
-        };
-        match job {
-            Some(job) => self.writer.write(job),
-            None => Ok(()),
+        let mut next = store.clone();
+        if unreadable {
+            // Starting again from a file that could not be read: viewing stays on by default.
+            next.allow_viewers = true;
         }
+        let r = change(&mut next);
+        if let Some(path) = self.path.as_ref() {
+            if unreadable && path.exists() {
+                let aside = path.with_extension(format!("broken-{}.json", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+                std::fs::copy(path, &aside).map_err(|e| format!("Cannot keep the unreadable file aside: {e}"))?;
+            }
+            if let Some(job) = self.snapshot_for_writing(&next) {
+                self.writer.write(job).map_err(|e| format!("Cannot save: {e}"))?;
+            }
+        }
+        *store = next;
+        // A new password also ends the "file unreadable" lock-out.
+        *self.unreadable.lock().unwrap() = false;
+        Ok(r)
     }
 
     /// Sets (Some) or removes (None) the password. Devices stay logged in unless `logout_all`.
@@ -602,23 +607,15 @@ impl Auth {
             }
             None => None,
         };
-        {
-            let mut store = self.store.lock().unwrap();
-            if *self.unreadable.lock().unwrap() {
-                // Starting again from a file that could not be read: viewing stays on by default.
-                store.allow_viewers = true;
-            }
+        self.commit(true, |store| {
             store.password = hash;
             if logout_all {
                 store.devices.clear();
             }
-        }
-        // A new password also ends the "file unreadable" lock-out.
-        let res = self.save().map_err(|e| format!("Cannot save: {e}"));
-        *self.unreadable.lock().unwrap() = false;
+        })?;
         self.pairing.lock().unwrap().clear();
         self.bump();
-        res
+        Ok(())
     }
 
     /// Checks the password (slow: Argon2; call from a blocking thread).
@@ -645,8 +642,7 @@ impl Auth {
             last_seen: now,
             last_ip: Some(ip.to_string()),
         };
-        self.store.lock().unwrap().devices.push(device);
-        self.save().map_err(|e| format!("Cannot save: {e}"))?;
+        self.commit(false, |store| store.devices.push(device))?;
         Ok(URL_SAFE_NO_PAD.encode(token))
     }
 
@@ -659,43 +655,34 @@ impl Auth {
         if label.is_empty() {
             return Err("The name is empty".into());
         }
-        let found = {
-            let mut store = self.store.lock().unwrap();
-            match store.devices.iter_mut().find(|d| d.id == id) {
-                Some(d) => {
-                    d.label = label;
-                    true
-                }
-                None => false,
-            }
-        };
-        if found {
-            self.save().map_err(|e| format!("Cannot save: {e}"))?;
+        if !self.store.lock().unwrap().devices.iter().any(|d| d.id == id) {
+            return Ok(false);
         }
-        Ok(found)
+        self.commit(false, |store| {
+            if let Some(d) = store.devices.iter_mut().find(|d| d.id == id) {
+                d.label = label;
+            }
+        })?;
+        Ok(true)
     }
 
     /// Removes one device (Some(id)) or all of them (None). Their cookies stop working at once.
     pub fn remove_devices(&self, id: Option<&str>) -> Result<usize, String> {
-        let removed = {
-            let mut store = self.store.lock().unwrap();
-            let before = store.devices.len();
-            match id {
-                Some(id) => store.devices.retain(|d| d.id != id),
-                None => store.devices.clear(),
-            }
-            before - store.devices.len()
-        };
-        if removed > 0 {
-            self.save().map_err(|e| format!("Cannot save: {e}"))?;
-            self.bump();
+        let gone = |store: &Store| store.devices.iter().filter(|d| id.is_none_or(|id| d.id == id)).count();
+        if gone(&self.store.lock().unwrap()) == 0 {
+            return Ok(0);
         }
+        let removed = self.commit(false, |store| {
+            let n = gone(store);
+            store.devices.retain(|d| id.is_some_and(|id| d.id != id));
+            n
+        })?;
+        self.bump();
         Ok(removed)
     }
 
     pub fn set_allow_viewers(&self, allow: bool) -> Result<(), String> {
-        self.store.lock().unwrap().allow_viewers = allow;
-        self.save().map_err(|e| format!("Cannot save: {e}"))?;
+        self.commit(false, |store| store.allow_viewers = allow)?;
         self.bump();
         Ok(())
     }
@@ -852,6 +839,46 @@ mod tests {
             .collect();
         assert_eq!(aside.len(), 1, "the unreadable file was moved aside, not deleted");
         assert!(a.allow_viewers());
+    }
+
+    #[test]
+    fn a_change_that_could_not_be_saved_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth.json");
+        let a = Auth::open(Some(path.clone()));
+        a.set_password(Some("secret-pass"), false).unwrap();
+        let ip: IpAddr = "192.168.1.20".parse().unwrap();
+        let kept = a.add_device("Phone", ip).unwrap();
+        // The file can't be replaced (here: a folder took its place; on Windows a sync client
+        // holding it): every change fails and memory stays as the file was.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(path.join("blocked")).unwrap();
+        assert!(a.add_device("Tablet", ip).is_err());
+        assert_eq!(a.devices().len(), 1);
+        assert!(a.set_allow_viewers(false).is_err());
+        assert!(a.allow_viewers());
+        let id = a.devices()[0].id.clone();
+        assert!(a.rename_device(&id, "Renamed").is_err());
+        assert_eq!(a.devices()[0].label, "Phone");
+        assert!(a.remove_devices(None).is_err());
+        assert!(matches!(a.access(ip, Some(&kept)), Access::Device(_)), "still logged in");
+        assert!(a.set_password(Some("another-pass"), false).is_err());
+        assert!(a.check_password("secret-pass") && !a.check_password("another-pass"));
+        assert!(a.set_password(None, false).is_err());
+        assert!(a.password_set());
+    }
+
+    #[test]
+    fn only_a_new_password_replaces_an_unreadable_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth.json");
+        std::fs::write(&path, "{ not json").unwrap();
+        let a = Auth::open(Some(path.clone()));
+        // Switching viewing on (or anything else) would save an empty store over the
+        // operator's password and open the network.
+        assert!(a.set_allow_viewers(true).is_err());
+        assert!(a.password_set());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
     }
 
     #[test]

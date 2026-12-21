@@ -613,11 +613,11 @@ async fn qr_pairing_codes_work_once_and_expire() {
     let local: SocketAddr = (LOCAL, 1).into();
     let lan: SocketAddr = (LAN, 1).into();
     // No password: the plain address.
-    assert_eq!(crate::auth_api::remote_url(&e.state, &local, "http://x:1"), "http://x:1/remote");
+    assert_eq!(crate::auth_api::remote_url(&e.state, &local, "http://x:1", true), "http://x:1/remote");
     with_password(&e);
     // Only this computer's console gets a code.
-    assert_eq!(crate::auth_api::remote_url(&e.state, &lan, "http://x:1"), "http://x:1/remote");
-    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1");
+    assert_eq!(crate::auth_api::remote_url(&e.state, &lan, "http://x:1", true), "http://x:1/remote");
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1", true);
     let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
     assert!(url.ends_with("&next=%2Fremote"), "{url}");
     assert!(code.len() >= 20, "a long random code: {code}");
@@ -634,13 +634,13 @@ async fn qr_pairing_codes_work_once_and_expire() {
     assert_eq!(r.json()["error"], "bad_code");
 
     // Expired codes don't work.
-    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1");
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1", true);
     let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
     e.state.auth.expire_pair_codes();
     let r = send(&e, [192, 168, 88, 53], "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     // Setting a new password drops codes not yet used.
-    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1");
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1", true);
     let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
     e.state.auth.set_password(Some("another-one"), false).unwrap();
     let r = send(&e, [192, 168, 88, 54], "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
@@ -787,4 +787,56 @@ async fn only_this_computer_manages_backups() {
     // Restoring only takes backup names from the chosen folder.
     let (status, _) = call(&e, LOCAL, "POST", "/api/backups/restore", Some(json!({ "name": "../Data/x.zip", "groups": ["songs"] }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn many_guesses_at_once_are_limited_too() {
+    let e = env();
+    with_password(&e);
+    // Twelve wrong passwords sent at the same moment: they queue for the one password check,
+    // and those whose turn comes after the 5th failure are refused without being checked.
+    let tries = (0..12).map(|_| send(&e, LAN, "POST", "/api/auth/login", &[], Some(json!({ "password": "guess" }))));
+    let statuses: Vec<StatusCode> = futures_util::future::join_all(tries).await.into_iter().map(|r| r.status).collect();
+    let checked = statuses.iter().filter(|s| **s == StatusCode::UNAUTHORIZED).count();
+    let refused = statuses.iter().filter(|s| **s == StatusCode::TOO_MANY_REQUESTS).count();
+    assert_eq!(checked, 5, "{statuses:?}");
+    assert_eq!(refused, 7, "{statuses:?}");
+}
+
+#[tokio::test]
+async fn other_websites_cannot_use_up_the_pairing_codes() {
+    let e = env();
+    with_password(&e);
+    let local: SocketAddr = (LOCAL, 1).into();
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1", true);
+    let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
+    // Another website's page in this computer's browser loads the QR picture many times
+    // (<img> tags): it gets a picture, but no new codes push the console's one out.
+    for site in ["cross-site", "same-site"] {
+        for _ in 0..10 {
+            let r = send(&e, LOCAL, "GET", "/api/qr.svg", &[("sec-fetch-site", site)], None).await;
+            assert_eq!(r.status, StatusCode::OK);
+        }
+    }
+    let r = send(&e, LAN, "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
+    assert_eq!(r.status, StatusCode::OK, "the console's code still works");
+    // The console's own page still makes a new code each time (here: so many that the
+    // oldest goes).
+    let url = crate::auth_api::remote_url(&e.state, &local, "http://x:1", true);
+    let code = url.split("pair=").nth(1).unwrap().split('&').next().unwrap().to_string();
+    for _ in 0..8 {
+        send(&e, LOCAL, "GET", "/api/qr.svg", &[("sec-fetch-site", "same-origin")], None).await;
+    }
+    let r = send(&e, [192, 168, 88, 61], "POST", "/api/auth/pair", &[], Some(json!({ "code": code }))).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_host_header_that_is_not_text_is_refused() {
+    let e = env();
+    let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((LOCAL, 50000))));
+    let mut req = Request::builder().method("GET").uri("/api/state").body(Body::empty()).unwrap();
+    req.headers_mut().insert("host", axum::http::HeaderValue::from_bytes(b"evil\xff.example.com").unwrap());
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }

@@ -488,3 +488,173 @@ fn openworship_song_sidecars_are_backed_up_with_the_songs() {
         assert!(inside.contains(&f.to_string()), "{f} missing from {inside:?}");
     }
 }
+
+/// A small backup file of our own, made `days` ago, whose parts are held by other backups.
+fn pointing_backup(folder: &Path, days: i64, holders: &[(Part, &str)]) -> String {
+    let at = (Local::now() - chrono::Duration::days(days)).naive_local();
+    let name = BackupName { at: at.with_second(0).unwrap().with_nanosecond(0).unwrap(), seq: 1 }.file_name();
+    let mut m: archive::Manifest = serde_json::from_slice(&manifest_with(&[])).unwrap();
+    for (part, holder) in holders {
+        m.parts.insert(*part, archive::PartInfo { fingerprint: "f".into(), files: 1, bytes: 1, stored_in: Some(holder.to_string()), count: None });
+    }
+    std::fs::write(folder.join(&name), zip_with(&[("manifest.json", &serde_json::to_vec(&m).unwrap())])).unwrap();
+    name
+}
+use chrono::Timelike;
+
+fn keep_three() -> BackupSettings {
+    BackupSettings { keep: 3, keep_monthly: false, ..Default::default() }
+}
+
+#[test]
+fn pruning_keeps_holders_of_holders() {
+    let e = env();
+    // B3 (kept) points to A1 for its Bibles, A1 points to A0 for the theme pictures: both stay.
+    let a0 = pointing_backup(&e.folder, 400, &[]);
+    let a1 = pointing_backup(&e.folder, 300, &[(Part::ThemeFiles, &a0)]);
+    let lone = pointing_backup(&e.folder, 350, &[]);
+    let b1 = pointing_backup(&e.folder, 3, &[]);
+    let b2 = pointing_backup(&e.folder, 2, &[]);
+    let b3 = pointing_backup(&e.folder, 1, &[(Part::Bibles, &a1), (Part::SongAudio, "OpenWorship backup 2001-01-01 0900.zip")]);
+    let removed = prune(&e.folder, &keep_three()).unwrap();
+    assert_eq!(removed, vec![lone.clone()]);
+    let left = files(&e.folder);
+    for n in [&a0, &a1, &b1, &b2, &b3] {
+        assert!(left.contains(n), "{n} must stay: {left:?}");
+    }
+    // A loop of holders (a hand-edited manifest) doesn't hang.
+    let c0 = pointing_backup(&e.folder, 500, &[(Part::Bibles, &b3)]);
+    let _ = pointing_backup(&e.folder, 0, &[(Part::Bibles, &c0)]);
+    assert!(prune(&e.folder, &keep_three()).is_ok());
+    assert!(files(&e.folder).contains(&c0));
+}
+
+#[cfg(unix)]
+#[test]
+fn pruning_stops_when_a_kept_backup_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env();
+    let a0 = pointing_backup(&e.folder, 400, &[]);
+    let a1 = pointing_backup(&e.folder, 300, &[(Part::ThemeFiles, &a0)]);
+    let lone = pointing_backup(&e.folder, 350, &[]);
+    pointing_backup(&e.folder, 3, &[]);
+    let b2 = pointing_backup(&e.folder, 2, &[]);
+    pointing_backup(&e.folder, 1, &[(Part::Bibles, &a1)]);
+    let lock = |n: &str, mode| std::fs::set_permissions(e.folder.join(n), std::fs::Permissions::from_mode(mode)).unwrap();
+    if std::fs::File::open(e.folder.join(&a1)).is_ok() {
+        lock(&a1, 0o000);
+        if std::fs::File::open(e.folder.join(&a1)).is_ok() {
+            lock(&a1, 0o644);
+            eprintln!("running as root: file permissions can't make a backup unreadable here");
+            return;
+        }
+    }
+    // The holder A1 is held open by a sync client: what it points to (A0) can't be known, so
+    // nothing at all is deleted, not even the backup nobody needs.
+    assert!(prune(&e.folder, &keep_three()).is_err());
+    lock(&a1, 0o644);
+    // A kept backup that can't be read: the same.
+    lock(&b2, 0o000);
+    assert!(prune(&e.folder, &keep_three()).is_err());
+    let left = files(&e.folder);
+    assert!(left.contains(&a0) && left.contains(&lone), "{left:?}");
+    lock(&b2, 0o644);
+    assert_eq!(prune(&e.folder, &keep_three()).unwrap(), vec![lone]);
+    assert!(files(&e.folder).contains(&a0));
+}
+
+#[test]
+fn restores_at_the_same_time_wait_for_each_other() {
+    let e = env();
+    let svc = service(&e);
+    let name = backdate(&e.folder, &written(svc.run("manual", true).unwrap()), 1);
+    Connection::open(e.data.join("songs/songs.sqlite")).unwrap().execute("DELETE FROM songs WHERE id > 10", []).unwrap();
+    // Two consoles press Restore at once (and a "Back up now" comes in between): each runs
+    // as one job, so none takes the other's scratch folder away.
+    let threads: Vec<_> = (0..3)
+        .map(|i| {
+            let (svc, name) = (Arc::clone(&svc), name.clone());
+            std::thread::spawn(move || {
+                if i == 1 {
+                    svc.run("manual", true).map(|_| None)
+                } else {
+                    svc.restore(&name, &[Group::Songs, Group::Themes]).map(Some)
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        if let Some(r) = t.join().unwrap().unwrap() {
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            assert!(r.changed.contains(&Part::Songs));
+        }
+    }
+    assert_eq!(song_count(&e.data), 20);
+    assert!(!restore::staging_dir(&e.data).exists());
+}
+
+#[test]
+fn a_write_after_the_small_parts_are_copied_is_not_in_the_backup() {
+    let e = env();
+    let db = e.data.join("songs/songs.sqlite");
+    let n = std::cell::Cell::new(0);
+    let exists = |_: &str| false;
+    // Called before the Bibles and theme pictures are read: a song save goes on from here.
+    let captured = || {
+        n.set(n.get() + 1);
+        Connection::open(&db).unwrap().execute("DELETE FROM songs WHERE id = 1", []).unwrap();
+        std::fs::write(e.data.join("openworship_favourites.json"), "changed after").unwrap();
+    };
+    std::fs::write(e.data.join("openworship_favourites.json"), "before").unwrap();
+    let w = archive::write_backup(&archive::Plan {
+        data_dir: &e.data,
+        folder: &e.folder,
+        final_name: "OpenWorship backup 2026-12-21 0930.zip".into(),
+        reason: "before_write",
+        theme_files: true,
+        previous: None,
+        exists: &exists,
+        captured: &captured,
+    })
+    .unwrap();
+    assert_eq!(n.get(), 1);
+    assert_eq!(w.manifest.parts[&Part::Songs].count, Some(20), "the songs as they were before the save");
+    let (mut z, _) = restore::open(&e.folder.join(&w.name)).unwrap();
+    let mut fav = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("openworship_favourites.json").unwrap(), &mut fav).unwrap();
+    assert_eq!(fav, "before");
+    assert!(entries(&e.folder.join(&w.name)).contains(&"bibles/KJV.sqlite".to_string()));
+}
+
+#[test]
+fn the_first_write_of_the_day_waits_only_for_the_small_parts() {
+    let e = env();
+    let svc = service(&e);
+    let started = std::time::Instant::now();
+    svc.before_write_wait(std::time::Duration::from_secs(30));
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    {
+        let st = svc.status.lock().unwrap();
+        let today = Local::now().date_naive();
+        assert!(st.captured_day == Some(today) || st.done_day == Some(today), "today's backup has the songs as they were");
+    }
+    // The backup it started finishes on its own.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !svc.done_today() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(svc.done_today());
+    assert_eq!(BackupService::list(&e.folder).unwrap().len(), 1);
+    // Later writes don't wait at all.
+    let t = std::time::Instant::now();
+    svc.before_write_wait(std::time::Duration::from_secs(30));
+    assert!(t.elapsed() < std::time::Duration::from_millis(50));
+
+    // A chosen folder that is missing: the write goes on (the backup failed, it's retried later).
+    let e2 = env();
+    let missing = BackupService::new(e2.data.clone(), BackupSettings { folder: Some(e2.folder.join("gone").display().to_string()), ..Default::default() });
+    let t = std::time::Instant::now();
+    missing.before_write_wait(std::time::Duration::from_secs(30));
+    assert!(t.elapsed() < std::time::Duration::from_secs(10));
+    assert!(missing.retry_after().is_some());
+}

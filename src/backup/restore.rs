@@ -329,8 +329,9 @@ pub fn apply(data_dir: &Path, staged: &Staged) -> (Vec<Part>, Vec<String>, Vec<S
                 let mut to = Connection::open_with_flags(&target, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
                 to.busy_timeout(std::time::Duration::from_secs(5))?;
                 archive::copy_pages(&from, &mut to)?;
-            } else if std::fs::rename(&f.staged, &target).is_err() {
-                std::fs::copy(&f.staged, &target)?;
+            } else {
+                // Renamed over the old file (tried again while a virus scanner has it open).
+                crate::atomic::move_into_place(&f.staged, &target)?;
             }
             Ok(())
         })();

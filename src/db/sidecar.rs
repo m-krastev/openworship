@@ -53,41 +53,10 @@ fn load<T: DeserializeOwned + Default>(path: &Path, name: &str) -> Loaded<T> {
     }
 }
 
-/// Write `value` as pretty JSON to `path`: temporary file, fsync, rename.
+/// Write `value` as pretty JSON to `path`: temporary file, fsync, rename (src/atomic.rs).
 pub fn save_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!("{name}.tmp"));
     let json = serde_json::to_string_pretty(value)?;
-    let written = (|| -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&tmp)?;
-        std::io::Write::write_all(&mut f, json.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        // Rename replaces the target on Windows too. A virus scanner that has just opened the
-        // new file can make it fail for a moment: try a few times.
-        let mut tries = 0;
-        loop {
-            match std::fs::rename(&tmp, path) {
-                Ok(()) => break,
-                Err(e) if tries < 5 && e.kind() != std::io::ErrorKind::NotFound => {
-                    tries += 1;
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        #[cfg(unix)]
-        if let Ok(d) = std::fs::File::open(dir) {
-            let _ = d.sync_all();
-        }
-        Ok(())
-    })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e.into());
-    }
+    crate::atomic::write(path, json.as_bytes())?;
     Ok(())
 }
 

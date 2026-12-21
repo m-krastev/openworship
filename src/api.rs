@@ -179,7 +179,59 @@ async fn ws_handler(
     let is_display = q.role.as_deref() == Some("display");
     // Set by the guard (src/auth_api.rs), which already refused devices without access.
     let access = access.map(|a| a.0).unwrap_or(crate::auth::Access::Local);
-    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access))
+    let notes = NotesFor::of(&access, q.role.as_deref());
+    ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access, notes))
+}
+
+/// Which team notes a WebSocket gets. They are for the band and the operators, not for the
+/// congregation: the projector and OBS (drawn for everybody) get none, the stage and chord
+/// screens only the live item's (what they show), consoles and phones all of them.
+///
+/// The role is whatever the page asked for, so the rule also looks at who is asking: a screen
+/// opened without logging in (`Viewer`) never gets more than the live notes, whatever role it
+/// names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotesFor {
+    None,
+    Live,
+    All,
+}
+
+impl NotesFor {
+    pub(crate) fn of(access: &crate::auth::Access, role: Option<&str>) -> Self {
+        use crate::auth::Access;
+        let wanted = match role {
+            Some("display" | "obs") => NotesFor::None,
+            Some("stage" | "chords") => NotesFor::Live,
+            _ => NotesFor::All,
+        };
+        let most = match access {
+            Access::Local | Access::Open | Access::Device(_) => NotesFor::All,
+            Access::Viewer => NotesFor::Live,
+            Access::None => NotesFor::None,
+        };
+        match (wanted, most) {
+            (NotesFor::None, _) | (_, NotesFor::None) => NotesFor::None,
+            (NotesFor::Live, _) | (_, NotesFor::Live) => NotesFor::Live,
+            _ => NotesFor::All,
+        }
+    }
+
+    pub(crate) fn apply(self, snap: &mut AppSnapshot) {
+        match self {
+            NotesFor::All => {}
+            NotesFor::Live => {
+                snap.team_notes.preview.clear();
+                snap.team_notes.service.clear();
+            }
+            NotesFor::None => snap.team_notes = TeamNotes::default(),
+        }
+    }
+}
+
+fn snapshot_json(mut snap: AppSnapshot, notes: NotesFor) -> serde_json::Result<String> {
+    notes.apply(&mut snap);
+    serde_json::to_string(&snap)
 }
 
 /// Counts a connected projector window for as long as its socket lives.
@@ -193,7 +245,7 @@ impl Drop for DisplayGuard {
 /// The WebSocket only sends state snapshots out: it never takes commands (everything that changes
 /// something is a REST route behind the guard), so a read-only screen's socket can't control
 /// anything. It closes when its device loses access (removed, password set, viewing switched off).
-async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access) {
+async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access, notes: NotesFor) {
     let _display_guard = is_display.then(|| {
         state.display_clients.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         DisplayGuard(Arc::clone(&state))
@@ -202,7 +254,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
     let mut rx = state.subscribe();
 
     // Immediately send current full snapshot on connect/reconnect (<100ms resync)
-    if let Ok(json) = serde_json::to_string(&state.snapshot()) {
+    if let Ok(json) = snapshot_json(state.snapshot(), notes) {
         if sender.send(Message::Text(json.into())).await.is_err() {
             return;
         }
@@ -212,7 +264,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
         loop {
             match rx.recv().await {
                 Ok(snap) => {
-                    if let Ok(json) = serde_json::to_string(&snap) {
+                    if let Ok(json) = snapshot_json(snap, notes) {
                         if sender.send(Message::Text(json.into())).await.is_err() {
                             break;
                         }
@@ -274,12 +326,21 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
-async fn get_qr_svg(State(state): State<Arc<AppState>>, axum::extract::ConnectInfo(peer): Peer) -> impl IntoResponse {
+async fn get_qr_svg(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(peer): Peer,
+    headers: axum::http::HeaderMap,
+) -> impl IntoResponse {
     let ip = local_ip_address::local_ip()
         .map(|ip| ip.to_string())
         .unwrap_or_else(|_| "127.0.0.1".to_string());
     // With a password set, the console's QR code logs the phone in (a one-time pairing code).
-    let url = crate::auth_api::remote_url(&state, &peer, &format!("http://{}:{}", ip, state.port));
+    // Browsers say where a request comes from (Sec-Fetch-Site): the console's own page is
+    // "same-origin", an address typed by hand "none". Browsers too old to say are let through.
+    let same_origin = headers
+        .get("sec-fetch-site")
+        .is_none_or(|v| matches!(v.to_str().unwrap_or(""), "same-origin" | "none"));
+    let url = crate::auth_api::remote_url(&state, &peer, &format!("http://{}:{}", ip, state.port), same_origin);
     let svg_str = QrCode::new(url.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()
@@ -351,9 +412,7 @@ async fn display_launch(
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     Json(req): Json<LaunchReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    if !addr.ip().is_loopback() {
-        return Err((StatusCode::FORBIDDEN, "The display can only be opened from the computer running OpenWorship".into()));
-    }
+    local_only(&addr).map_err(|(s, _)| (s, "The display can only be opened from the computer running OpenWorship".into()))?;
     if req.auto
         && (state.display_clients.load(std::sync::atomic::Ordering::SeqCst) > 0
             || display_recently_launched(&state))
@@ -386,7 +445,7 @@ async fn quit_app(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
 ) -> StatusCode {
-    if !addr.ip().is_loopback() {
+    if local_only(&addr).is_err() {
         return StatusCode::FORBIDDEN;
     }
     state.quit.notify_one();
@@ -403,9 +462,7 @@ async fn media_pick(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    if !addr.ip().is_loopback() {
-        return Err((StatusCode::FORBIDDEN, "Files can only be picked on the computer running OpenWorship".into()));
-    }
+    local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
     let title = if state.get_settings().language == "bg" { "Добавяне на медия" } else { "Add media" };
     let paths = crate::file_picker::pick_files(title, crate::file_picker::MEDIA_EXTENSIONS)
         .await
@@ -663,9 +720,17 @@ async fn delete_song(
         .songs
         .delete_song(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // Its entries in OpenWorship's own files go with it (a new song may get the same id).
     let unstarred = state.db.favourites.set(id, false).unwrap_or(false);
     let unnoted = state.db.slide_notes.forget_song(id).unwrap_or(false);
-    if unstarred || unnoted {
+    let unitemed = state.overlays.forget(Some(id), None).unwrap_or_else(|e| {
+        tracing::warn!("Slide items of deleted song {id}: {e:#}");
+        false
+    });
+    if let Err(e) = state.pco.links.remove_song(id) {
+        tracing::warn!("Planning Center links of deleted song {id}: {e:#}");
+    }
+    if unstarred || unnoted || unitemed {
         state.broadcast_now();
     }
     Ok(StatusCode::NO_CONTENT)
@@ -880,7 +945,12 @@ async fn delete_custom(
         .custom
         .delete(id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if state.db.slide_notes.forget_custom(id).unwrap_or(false) {
+    let unnoted = state.db.slide_notes.forget_custom(id).unwrap_or(false);
+    let unitemed = state.overlays.forget(None, Some(id)).unwrap_or_else(|e| {
+        tracing::warn!("Slide items of deleted custom slide {id}: {e:#}");
+        false
+    });
+    if unnoted || unitemed {
         state.broadcast_now();
     }
     Ok(StatusCode::NO_CONTENT)

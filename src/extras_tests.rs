@@ -287,3 +287,135 @@ fn item_notes_travel_in_the_service_file() {
         assert_eq!(got.len(), 2, "{got:?}");
     }
 }
+
+/// A real server for `peer` (as if every connection came from that address), on a free port.
+async fn serve_as(e: &Env, peer: [u8; 4]) -> u16 {
+    let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((peer, 50000))));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app.into_make_service()).await;
+    });
+    port
+}
+
+/// The first snapshot a WebSocket gets, or the HTTP status it was refused with.
+async fn ws_first(port: u16, query: &str, cookie: Option<&str>) -> Result<Value, u16> {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut req = format!("ws://127.0.0.1:{port}/ws?{query}").into_client_request().unwrap();
+    if let Some(c) = cookie {
+        req.headers_mut().insert("cookie", c.parse().unwrap());
+    }
+    let (mut ws, _) = match tokio_tungstenite::connect_async(req).await {
+        Ok(ok) => ok,
+        Err(tokio_tungstenite::tungstenite::Error::Http(r)) => return Err(r.status().as_u16()),
+        Err(e) => panic!("{query}: {e}"),
+    };
+    loop {
+        match ws.next().await.expect("a snapshot").unwrap() {
+            tokio_tungstenite::tungstenite::Message::Text(t) => return Ok(serde_json::from_str(&t).unwrap()),
+            _ => continue,
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_notes_reach_only_the_screens_that_show_them() {
+    let e = env();
+    let song = send(&e, LOCAL, "GET", "/api/songs/336", None, None).await.json();
+    send(&e, LOCAL, "POST", "/api/preview", None, Some(json!({ "item": song, "slide_index": 0 }))).await;
+    send(&e, LOCAL, "POST", "/api/service/add", None, Some(song.clone())).await;
+    send(&e, LOCAL, "POST", "/api/live", None, Some(json!({ "item": song, "slide_index": 0 }))).await;
+    let r = send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(json!({ "where": "live", "slide_index": 1, "note": "Band only" }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let cookie = phone_logged_in(&e).await;
+    let note = json!({ "1": "Band only", "3": "Band only" });
+    let none = json!({ "preview": {}, "live": {}, "service": [] });
+    let live_only = json!({ "preview": {}, "live": note, "service": [] });
+    let all = json!({ "preview": note, "live": note, "service": [note] });
+
+    let local = serve_as(&e, LOCAL).await;
+    let lan = serve_as(&e, LAN).await;
+    let notes = |v: Result<Value, u16>| v.map(|s| s["team_notes"].clone());
+    // This computer: the console sees every note; the projector and OBS (the congregation
+    // sees them) none; the stage and chord screens what is live.
+    assert_eq!(notes(ws_first(local, "role=control", None).await), Ok(all.clone()));
+    assert_eq!(notes(ws_first(local, "role=display", None).await), Ok(none.clone()));
+    assert_eq!(notes(ws_first(local, "role=obs", None).await), Ok(none.clone()));
+    assert_eq!(notes(ws_first(local, "role=stage", None).await), Ok(live_only.clone()));
+    assert_eq!(notes(ws_first(local, "role=chords", None).await), Ok(live_only.clone()));
+    // A logged-in phone: all on the remote, the same rules for the screens.
+    assert_eq!(notes(ws_first(lan, "role=remote", Some(&cookie)).await), Ok(all.clone()));
+    assert_eq!(notes(ws_first(lan, "role=display", Some(&cookie)).await), Ok(none.clone()));
+    // A screen that hasn't logged in (viewing allowed): never more than the live notes,
+    // whatever role it names.
+    assert_eq!(notes(ws_first(lan, "role=stage", None).await), Ok(live_only.clone()));
+    assert_eq!(notes(ws_first(lan, "role=chords", None).await), Ok(live_only.clone()));
+    assert_eq!(notes(ws_first(lan, "role=obs", None).await), Ok(none.clone()));
+    assert_eq!(notes(ws_first(lan, "role=control", None).await), Err(401));
+    match notes(ws_first(lan, "role=stage&role=control", None).await) {
+        Ok(n) => assert_eq!(n, live_only, "a second role doesn't unlock the console's notes"),
+        Err(status) => assert!(status >= 400),
+    }
+    // Later snapshots are cut the same way.
+    use futures_util::StreamExt;
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{lan}/ws?role=stage")).await.unwrap();
+    let _first = ws.next().await;
+    send(&e, LOCAL, "POST", "/api/preview", None, Some(json!({ "item": song, "slide_index": 1 }))).await;
+    let next = loop {
+        if let tokio_tungstenite::tungstenite::Message::Text(t) = ws.next().await.unwrap().unwrap() {
+            break serde_json::from_str::<Value>(&t).unwrap();
+        }
+    };
+    assert_eq!(next["preview"]["slide_index"], 1);
+    assert_eq!(next["team_notes"], live_only);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restoring_songs_shows_the_restored_favourites_everywhere() {
+    let e = env();
+    let folder = e._dir.path().join("Backups");
+    let r = send(&e, LOCAL, "POST", "/api/backup/folder", None, Some(json!({ "action": "set", "folder": folder }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    send(&e, LOCAL, "PUT", "/api/favourites/12", None, Some(json!({ "favourite": true }))).await;
+    let r = send(&e, LOCAL, "POST", "/api/backup/now", None, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let name = send(&e, LOCAL, "GET", "/api/backups", None, None).await.json()["backups"][0]["name"].as_str().unwrap().to_string();
+    send(&e, LOCAL, "PUT", "/api/favourites/336", None, Some(json!({ "favourite": true }))).await;
+    assert_eq!(e.state.snapshot().favourite_songs, vec![12, 336]);
+
+    let mut rx = e.state.subscribe();
+    let r = send(&e, LOCAL, "POST", "/api/backups/restore", None, Some(json!({ "name": name, "groups": ["songs"] }))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let mut last = None;
+    while let Ok(snap) = rx.try_recv() {
+        last = Some(snap);
+    }
+    assert_eq!(last.expect("a snapshot after the restore").favourite_songs, vec![12]);
+}
+
+#[tokio::test]
+async fn deleting_a_song_or_custom_slide_forgets_its_entries_in_our_files() {
+    let e = env();
+    let item = json!([{ "type": "text", "text": "Lights" }]);
+    for body in [
+        json!({ "song_id": 336, "key": "c1", "items": item }),
+        json!({ "song_id": 12, "key": "v1", "items": item }),
+        json!({ "custom_id": 5, "index": 1, "items": item }),
+    ] {
+        let r = send(&e, LOCAL, "PUT", "/api/slide-items", None, Some(body)).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    }
+    let link = |id| crate::pco_links::StoredLink { song_id: id, pco_title: "x".into(), song_title: "x".into(), linked_at: String::new() };
+    e.state.pco.links.set_many(vec![("p336".into(), link(336)), ("p12".into(), link(12))]).unwrap();
+
+    assert_eq!(send(&e, LOCAL, "DELETE", "/api/songs/336", None, None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(send(&e, LOCAL, "DELETE", "/api/custom/5", None, None).await.status, StatusCode::NO_CONTENT);
+    let items: Value = serde_json::from_str(&std::fs::read_to_string(e.data.join(crate::overlays::SLIDE_ITEMS_FILE)).unwrap()).unwrap();
+    assert!(items["songs"].get("336").is_none(), "{items}");
+    assert!(items["songs"].get("12").is_some(), "other songs keep theirs");
+    assert!(items["custom"].get("5").is_none(), "{items}");
+    let links: Vec<String> = e.state.pco.links.all().into_keys().collect();
+    assert_eq!(links, ["p12"]);
+}
