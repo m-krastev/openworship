@@ -480,11 +480,9 @@ echo pdf > "$od/${b%.*}.pdf"
         assert!(profile.contains("openworship-soffice-"), "{profile}");
         let last = args.lines().last().unwrap();
         assert!(last.ends_with("Pastor\u{2019}s 'talk'.odp") && Path::new(last).is_absolute(), "{last}");
-        let leftover = std::fs::read_dir(std::env::temp_dir())
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .any(|e| profile.ends_with(&*e.file_name().to_string_lossy()));
-        assert!(!leftover, "the profile folder is removed afterwards");
+        let name = profile.rsplit('/').next().unwrap();
+        assert!(name.starts_with("openworship-soffice-"), "{name}");
+        assert!(!std::env::temp_dir().join(name).exists(), "the profile folder is removed afterwards");
     }
 }
 
