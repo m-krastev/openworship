@@ -2,6 +2,7 @@ import { PICTURE_STRINGS } from './i18n_pictures.js';
 import { OBS_STRINGS } from './i18n_obs.js';
 import { BACKUP_STRINGS } from './i18n_backups.js';
 import { SHOW_STRINGS } from './i18n_show.js';
+import { MEDIA_STRINGS } from './i18n_media.js';
 import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
 import { AUTH_STRINGS } from './i18n_auth.js';
@@ -379,10 +380,6 @@ const STRINGS = {
     media_not_added: 'That file is already in the library or does not exist.',
     media_added: 'Added {n} file(s) to the media library.',
     media_add_files: 'Add files…',
-    mpv_install_hint: 'Install mpv with your package manager (for example: sudo apt install mpv).',
-    mpv_download_hint: 'mpv plays videos and audio. OpenWorship downloads the official build once and keeps it in its own folder; a copy placed next to OpenWorship is used first.',
-    mpv_download: 'Download mpv (about 30 MB)',
-    mpv_downloading: 'downloading…',
     web_bible_hint: 'OpenLP web Bibles only hold the chapters someone already opened. Downloaded chapters are saved into the Bible file in the OpenLP data folder, so they also work offline later.',
     web_bible_off: 'Off: only use chapters already saved',
     web_bible_refresh: 'Always get the latest text (download again once per start-up)',
@@ -1150,10 +1147,6 @@ const STRINGS = {
     media_not_added: 'Този файл вече е в библиотеката или не съществува.',
     media_added: 'Добавени са {n} файла в медийната библиотека.',
     media_add_files: 'Добави файлове…',
-    mpv_install_hint: 'Инсталирайте mpv чрез пакетния мениджър (например: sudo apt install mpv).',
-    mpv_download_hint: 'mpv възпроизвежда видео и аудио. OpenWorship изтегля официалната версия веднъж и я пази в своя папка; копие до програмата OpenWorship се използва с предимство.',
-    mpv_download: 'Изтегли mpv (около 30 MB)',
-    mpv_downloading: 'изтегля се…',
     web_bible_hint: 'Уеб Библиите на OpenLP съдържат само главите, които някой вече е отварял. Изтеглените глави се записват във файла на Библията в папката с данни на OpenLP, така че после работят и без интернет.',
     web_bible_off: 'Изключено: само вече записаните глави',
     web_bible_refresh: 'Винаги взимай най-новия текст (изтегляй отново веднъж при всяко стартиране)',
@@ -1604,6 +1597,9 @@ Object.assign(STRINGS.bg, AUTH_STRINGS.bg);
 // The console's Show layout and section jump bar.
 Object.assign(STRINGS.en, SHOW_STRINGS.en);
 Object.assign(STRINGS.bg, SHOW_STRINGS.bg);
+// mpv and PDFium from the package, and the audio output (Settings → General).
+Object.assign(STRINGS.en, MEDIA_STRINGS.en);
+Object.assign(STRINGS.bg, MEDIA_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

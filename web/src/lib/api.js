@@ -112,7 +112,6 @@ export const api = {
   mediaLibrary: () => req('/api/media/library'),
   mediaPick: () => req('/api/media/pick', { method: 'POST' }),
   mediaAdd: (paths) => req('/api/media/add', { method: 'POST', body: JSON.stringify({ paths }) }),
-  mpvDownload: () => req('/api/mpv/download', { method: 'POST' }),
   // Alerts (OpenLP alerts.sqlite)
   listAlerts: () => req('/api/alerts'),
   saveAlert: (id, text) => req('/api/alerts', { method: 'POST', body: JSON.stringify({ id, text }) }),
@@ -230,7 +229,6 @@ export const api = {
   libDeleteFolder: (kind, id) => req(`/api/${kind}/folders/${id}`, { method: 'DELETE' }),
   /** PDF support (PDFium) and the office programs found for PowerPoint/Impress files. */
   presStatus: () => req('/api/presentations/status'),
-  pdfiumDownload: () => req('/api/presentations/pdfium/download', { method: 'POST' }),
   /** OpenLP "Auto play slides" for a service item: mode 'off' | 'loop' | 'once'. */
   serviceAutoPlay: (index, mode, interval_secs = 0) =>
     req(`/api/service/${index}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) })

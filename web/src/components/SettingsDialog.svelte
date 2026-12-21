@@ -7,6 +7,7 @@
   import ObsSettings from './ObsSettings.svelte';
   import NetworkAccessSettings from './NetworkAccessSettings.svelte';
   import BackupSettings from './BackupSettings.svelte';
+  import AudioOutputSettings from './AudioOutputSettings.svelte';
 
   let {
     open = false,
@@ -209,6 +210,8 @@
               {/each}
             </select>
             <p class="dlg-hint" style="margin-top: 4px;">{t('settings_video_screen_hint')}</p>
+
+            <AudioOutputSettings {lang} settings={currentSettings} />
 
             <h4>{t('settings_visible_panels')}</h4>
             <label class="field-check">

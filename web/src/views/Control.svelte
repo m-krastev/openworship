@@ -40,6 +40,7 @@
   import { mdiCalendarCheckOutline } from '@mdi/js';
   import FolderLibrary from '../components/FolderLibrary.svelte';
   import PresentationSupport from '../components/PresentationSupport.svelte';
+  import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
 
@@ -2092,19 +2093,15 @@
       {:else if tab === 'media'}
         <div class="panel-pad col-gap">
           <div class="hint" title={mpv?.path || ''}>
-            mpv: <strong>{mpv?.available ? t('mpv_available') : mpv?.downloading ? t('mpv_downloading') : t('mpv_missing')}</strong>
+            mpv: <strong>{mpv?.available ? t('mpv_available') : t('mpv_missing')}</strong>
             {#if mpv?.playing} · {mpv.paused ? t('mpv_paused') : t('mpv_playing')}{/if}
           </div>
-          {#if !mpv?.available}
-            {#if mpv?.downloadable}
-              <button class="btn primary" disabled={mpv?.downloading} onclick={() => api.mpvDownload()}>
-                {mpv?.downloading ? t('mpv_downloading') : t('mpv_download')}
-              </button>
-              <div class="hint">{t('mpv_download_hint')}</div>
-            {:else}
-              <div class="hint">{t('mpv_install_hint')}</div>
-            {/if}
-            {#if mpv?.error}<div class="hint error-text">{mpv.error}</div>{/if}
+          {#if mpv && !mpv.available}
+            <div class="hint error-text">{bundledMissingText(t, 'mpv_missing_help', mpv.expected_files, MPV_FILES)}</div>
+          {/if}
+          {#if mpv?.error}<div class="hint error-text">{mpv.error}</div>{/if}
+          {#if mpv?.audio_device_missing}
+            <div class="hint error-text">{missingDeviceText(t, mpv.audio_device_missing)}</div>
           {/if}
           <button class="btn" onclick={pickMediaFiles}>{t('media_add_files')}</button>
           {#if mediaStatus}<div class="hint">{mediaStatus}</div>{/if}
