@@ -4,7 +4,7 @@
 //! `ServiceManager.load_file` / `ServiceItem.set_from_service` do, so services move freely
 //! between OpenLP and OpenWorship on the same Data folder.
 
-use std::io::{Cursor, Read, Write};
+use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -38,7 +38,20 @@ pub struct ImportedService {
 
 /// Write the service as an OpenLP 3 `.osz`. Returns the zip bytes and the titles of items that
 /// OpenLP can't receive from OpenWorship (media items).
+#[cfg(test)]
 pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>) -> Result<(Vec<u8>, Vec<String>)> {
+    let (buf, skipped) = export_to(db, items, service_theme, std::io::Cursor::new(Vec::new()))?;
+    Ok((buf.into_inner(), skipped))
+}
+
+/// [`export`] into any file-like writer: the HTTP route writes to a temporary file, so song
+/// audio and pictures are never all held in memory at once. Returns the writer.
+pub fn export_to<W: Write + std::io::Seek>(
+    db: &Database,
+    items: &[ServiceItem],
+    service_theme: Option<&str>,
+    out: W,
+) -> Result<(W, Vec<String>)> {
     let mut service: Vec<Value> = vec![json!({
         "openlp_core": {
             "lite-service": false,
@@ -81,9 +94,8 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
         }
     }
     let content = serde_json::to_string(&service)?;
-    let mut buf = Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(out);
     {
-        let mut zip = zip::ZipWriter::new(&mut buf);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         zip.start_file("service_data.osj", opts)?;
         zip.write_all(content.as_bytes())?;
@@ -102,9 +114,8 @@ pub fn export(db: &Database, items: &[ServiceItem], service_theme: Option<&str>)
                 crate::osz_pictures::ZipEntry::Bytes(b) => zip.write_all(b)?,
             }
         }
-        zip.finish()?;
     }
-    Ok((buf.into_inner(), skipped))
+    Ok((zip.finish()?, skipped))
 }
 
 fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i64]) -> serde_json::Map<String, Value> {
@@ -357,17 +368,23 @@ fn push_verse(x: &mut String, name: &str, raw: &str) {
     x.push_str(&format!("<verse name=\"{}\"><lines>{}</lines></verse>", xml_escape(name), lines.join("<br/>")));
 }
 
-/// Read an OpenLP 2.x/3.x `.osz` (or a bare `.osj` JSON) into OpenWorship service items.
-pub fn import(
+/// Read an OpenLP 2.x/3.x `.osz` (or a bare `.osj` JSON) into OpenWorship service items. The
+/// file is read from `reader` (an uploaded file on disk), never loaded whole.
+pub fn import<R: Read + std::io::Seek>(
     db: &Database,
-    bytes: &[u8],
+    mut reader: R,
     layout: crate::model::BibleLayoutStyle,
     metrics: &crate::db::bibles::SlideBoxMetrics,
 ) -> Result<ImportedService> {
-    let mut archive = if bytes.starts_with(b"PK") {
-        Some(zip::ZipArchive::new(Cursor::new(bytes)).context("Not a valid .osz (zip) file")?)
+    let mut magic = [0u8; 2];
+    let is_zip = reader.read_exact(&mut magic).is_ok() && &magic == b"PK";
+    reader.rewind()?;
+    let (mut archive, bare_json) = if is_zip {
+        (Some(zip::ZipArchive::new(reader).context("Not a valid .osz (zip) file")?), None)
     } else {
-        None
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes)?;
+        (None, Some(String::from_utf8(bytes).context("Not a valid service file")?))
     };
     let json_text = if let Some(zip) = archive.as_mut() {
         let mut found = None;
@@ -387,7 +404,7 @@ pub fn import(
         }
         found.context("No service_data.osj found in the .osz file")?
     } else {
-        String::from_utf8(bytes.to_vec()).context("Not a valid service file")?
+        bare_json.unwrap_or_default()
     };
     let list: Vec<Value> = serde_json::from_str(&json_text).context("service_data.osj is not valid JSON")?;
 

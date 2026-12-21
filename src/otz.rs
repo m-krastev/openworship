@@ -27,7 +27,14 @@ static IMPORT_LOCK: Mutex<()> = Mutex::new(());
 /// Zip a theme folder exactly like OpenLP 3: the folder's direct entries, stored, named
 /// `<folder>/<file>` (sub-folders appear as bare directory entries, as Python's
 /// `ZipFile.write` of a directory does), with each file's own modification time.
+#[cfg(test)]
 pub fn export_theme_dir(dir: &Path) -> Result<Vec<u8>> {
+    Ok(export_theme_dir_to(dir, std::io::Cursor::new(Vec::new()))?.into_inner())
+}
+
+/// [`export_theme_dir`] into any file-like writer (the HTTP route uses a temporary file, so a
+/// theme with a big video is never held in memory). Returns the writer.
+pub fn export_theme_dir_to<W: std::io::Write + std::io::Seek>(dir: &Path, out: W) -> Result<W> {
     let folder = dir
         .file_name()
         .and_then(|n| n.to_str())
@@ -39,7 +46,7 @@ pub fn export_theme_dir(dir: &Path) -> Result<Vec<u8>> {
         .collect();
     entries.sort();
 
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut zip = zip::ZipWriter::new(out);
     for path in entries {
         let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
@@ -63,7 +70,7 @@ pub fn export_theme_dir(dir: &Path) -> Result<Vec<u8>> {
             std::io::copy(&mut f, &mut zip)?;
         }
     }
-    Ok(zip.finish()?.into_inner())
+    Ok(zip.finish()?)
 }
 
 fn zip_time(t: std::time::SystemTime) -> Option<zip::DateTime> {
