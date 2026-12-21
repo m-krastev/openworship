@@ -1,5 +1,7 @@
 <script>
+  import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
+  import { copySettings, settingsToSave } from '../lib/settingsDraft.js';
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import ObsSettings from './ObsSettings.svelte';
@@ -34,19 +36,42 @@
   let pcoAppId = $state('');
   let pcoSecret = $state('');
 
+  // The settings the draft was copied from (to tell the operator's edits from changes made
+  // elsewhere meanwhile).
+  let base = null;
+
+  // The draft is taken once, when the dialog opens (or when the settings first arrive). Every
+  // state update from the server (a slide change, the OBS folder, Apply) brings a new settings
+  // object: that must not reset the tab or throw away unsaved edits.
   $effect(() => {
-    if (open && currentSettings) {
-      activeTab = initialTab || 'general';
-      draft = JSON.parse(JSON.stringify(currentSettings));
-      msg = '';
+    if (!open) {
+      draft = null;
+      base = null;
+      return;
     }
+    if (draft || !currentSettings) return;
+    untrack(() => {
+      activeTab = initialTab || 'general';
+      base = copySettings(currentSettings);
+      draft = copySettings(currentSettings);
+      msg = '';
+    });
   });
+
+  async function save() {
+    const res = await api.saveSettings(settingsToSave(base, $state.snapshot(draft), currentSettings));
+    // Continue from what was saved (the tab and the dialog stay as they are).
+    if (res?.settings) {
+      base = copySettings(res.settings);
+      draft = copySettings(res.settings);
+    }
+  }
 
   async function saveAndClose() {
     if (!draft) return;
     saving = true;
     try {
-      await api.saveSettings(draft);
+      await save();
       onClose();
     } catch (e) {
       msg = t('error_msg').replace('{msg}', e.message);
@@ -59,7 +84,7 @@
     if (!draft) return;
     saving = true;
     try {
-      await api.saveSettings(draft);
+      await save();
       msg = t('settings_saved');
     } catch (e) {
       msg = t('error_msg').replace('{msg}', e.message);
