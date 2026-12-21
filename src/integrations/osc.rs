@@ -305,3 +305,51 @@ mod tests {
         assert!(!sender_allowed("192.168.88.21".parse().unwrap(), &allow));
     }
 }
+
+#[cfg(all(test, feature = "osc"))]
+mod udp_tests {
+    use super::encode::{A, message};
+    use super::*;
+    use crate::model::ServiceItemKind;
+
+    #[tokio::test]
+    async fn osc_messages_drive_the_live_screen() {
+        let e = crate::integrations::api_tests::env();
+        e.state.service_add(crate::integrations::api_tests::item(ServiceItemKind::Song, "a", &["V1", "C1"]));
+        e.state.service_add(crate::integrations::api_tests::item(ServiceItemKind::Song, "b", &["V1"]));
+        let port = {
+            let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            s.local_addr().unwrap().port()
+        };
+        let cfg = OscConfig {
+            enabled: true,
+            port,
+            allow_from: Vec::new(),
+            mappings: vec![OscMapping { address: "/1/push1".into(), action: Action::ToggleBlank }],
+        };
+        let status = Arc::new(Mutex::new(Status::default()));
+        let task = start(Arc::clone(&e.state), cfg, Arc::clone(&status)).unwrap();
+        for _ in 0..50 {
+            if status.lock().unwrap().osc_listening.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(status.lock().unwrap().osc_listening, Some(port));
+        let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let send = async |buf: Vec<u8>| {
+            sock.send_to(&buf, ("127.0.0.1", port)).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        };
+        send(message("/openworship/item", &[A::I(2)])).await;
+        assert_eq!(e.state.snapshot().layers.slide.item.map(|i| i.id).as_deref(), Some("b"));
+        send(message("/openworship/prev-item", &[A::F(1.0)])).await;
+        send(message("/openworship/next-slide", &[A::F(1.0)])).await;
+        send(message("/openworship/next-slide", &[A::F(0.0)])).await; // released: nothing
+        let snap = e.state.snapshot();
+        assert_eq!((snap.layers.slide.item.unwrap().id.as_str(), snap.layers.slide.slide_index), ("a", 1));
+        send(message("/1/push1", &[A::F(1.0)])).await;
+        assert_eq!(e.state.snapshot().layers.mask, crate::model::MaskMode::Black);
+        task.abort();
+    }
+}

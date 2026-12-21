@@ -135,3 +135,47 @@ mod tests {
         assert_eq!(action_for(&[0xf8], &m), None, "clock");
     }
 }
+
+/// A real round trip through the system's MIDI (CoreMIDI): a virtual MIDI source made here
+/// plays the part of a pad controller.
+#[cfg(all(test, feature = "midi", target_os = "macos"))]
+mod coremidi_tests {
+    use super::*;
+    use crate::model::ServiceItemKind;
+    use midir::os::unix::VirtualOutput;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_note_from_a_midi_device_goes_to_the_next_item() {
+        let e = crate::integrations::api_tests::env();
+        e.state.service_add(crate::integrations::api_tests::item(ServiceItemKind::Song, "a", &["V1"]));
+        e.state.service_add(crate::integrations::api_tests::item(ServiceItemKind::Song, "b", &["V1"]));
+        let out = midir::MidiOutput::new("ow-test").unwrap();
+        let mut pad = out.create_virtual("OW Test Pad").unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(input_ports().unwrap().iter().any(|p| p.contains("OW Test Pad")), "{:?}", input_ports());
+        let cfg = MidiConfig {
+            enabled: true,
+            port: "ow test pad".into(),
+            mappings: vec![
+                MidiMapping { kind: MidiKind::Note, channel: None, number: 36, action: Action::NextItem },
+                MidiMapping { kind: MidiKind::Cc, channel: Some(1), number: 64, action: Action::ToggleBlank },
+            ],
+        };
+        let status = Arc::new(Mutex::new(Status::default()));
+        let conn = start(Arc::clone(&e.state), cfg, Arc::clone(&status));
+        assert!(conn.is_some(), "{:?}", status.lock().unwrap().midi_error);
+        assert!(status.lock().unwrap().midi_port.as_deref().unwrap_or("").contains("OW Test Pad"));
+        let wait = || tokio::time::sleep(std::time::Duration::from_millis(150));
+        pad.send(&[0x90, 36, 100]).unwrap();
+        wait().await;
+        assert_eq!(e.state.snapshot().layers.slide.item.map(|i| i.id).as_deref(), Some("a"));
+        pad.send(&[0x80, 36, 0]).unwrap();
+        pad.send(&[0x90, 36, 90]).unwrap();
+        wait().await;
+        assert_eq!(e.state.snapshot().layers.slide.item.map(|i| i.id).as_deref(), Some("b"));
+        pad.send(&[0xb0, 64, 127]).unwrap();
+        wait().await;
+        assert_eq!(e.state.snapshot().layers.mask, crate::model::MaskMode::Black);
+        drop(conn);
+    }
+}
