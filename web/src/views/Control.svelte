@@ -50,6 +50,7 @@
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
   import Icon from '../components/Icon.svelte';
   import * as icons from '../lib/icons.js';
+  import { mdiFileDocumentEditOutline } from '@mdi/js';
 
   // The server's state, with the parts that didn't change since the last snapshot kept as the
   // same objects (lib/showLayout.js keepEqual). A Live step then changes only the live slide,
@@ -1235,6 +1236,28 @@
     return () => cancelAnimationFrame(raf);
   }
 
+  /** A panel toolbar that doesn't fit its panel (a 1280x800 laptop, longer Bulgarian labels)
+      first moves its buttons closer ('tight'), then shows its labelled buttons as icons with the
+      label in the tooltip ('icons-only'). Measured, not guessed, so it holds for any language
+      and window. Checked again only when the toolbar's size or content changes. */
+  function fitToolbar(node) {
+    const fits = () => node.scrollWidth <= node.clientWidth + 1;
+    const fit = () => {
+      node.classList.remove('tight', 'icons-only');
+      if (fits()) return;
+      node.classList.add('tight');
+      if (!fits()) node.classList.add('icons-only');
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(node);
+    const mo = new MutationObserver(fit);
+    mo.observe(node, { childList: true, subtree: true, characterData: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }
+
   // Show layout: which service row is live, what comes next, and what a click on a slide does.
   let liveRow = $derived(liveServiceIndex(service, activeServiceIdx, live?.item));
   let upNext = $derived(layout === 'show' ? nextSlide(service, liveRow, live?.item, live?.slide_index ?? 0) : null);
@@ -1725,7 +1748,7 @@
   <!-- Main OpenLP-Style 4-Pane Studio Workspace -->
   <div
     class="workspace"
-    style="grid-template-columns: {showLibrary ? '275px ' : ''}{showPreview ? '1fr ' : ''}{showLive ? '1fr ' : ''}{showService || showThemes ? '300px' : ''};"
+    style="grid-template-columns: {showLibrary ? '275px ' : ''}{showPreview ? '1fr ' : ''}{showLive ? '1fr ' : ''}300px;"
   >
     <!-- LEFT: Dockable Library (icon-only tabs + OpenLP select+toolbar + right-click menu) -->
     {#if showLibrary}
@@ -1815,7 +1838,7 @@
       </div>
       {/if}
 
-      <div class="deck-toolbar">
+      <div class="deck-toolbar" {@attach fitToolbar}>
         <div class="row-gap">
           <button class="icon-btn" title={withKeys(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
             <Icon path={icons.mdiArrowUp} size={16} />
@@ -1848,11 +1871,12 @@
     </section>
     {/if}
 
-    <!-- RIGHT: Service + OpenLP Themes -->
-    {#if showService || showThemes}
+    <!-- RIGHT: Service + OpenLP Themes, and the overlays (always: they have no View toggle, so
+         hiding Service and Themes leaves the column to them) -->
     <section
       class="right-col"
-      style="grid-template-rows: {showService && showThemes ? '1fr 1fr' : '1fr'} auto;"
+      class:overlays-only={!showService && !showThemes}
+      style="grid-template-rows: {showService && showThemes ? '1fr 1fr auto' : showService || showThemes ? '1fr auto' : 'minmax(0, 1fr)'};"
     >
       {#if showService}
       {@render servicePanel()}
@@ -1943,7 +1967,6 @@
         onNew={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
       />
     </section>
-    {/if}
   </div>
   {/if}
 
@@ -2398,7 +2421,7 @@
       </div>
       {/if}
 
-      <div class="deck-toolbar">
+      <div class="deck-toolbar" {@attach fitToolbar}>
         <div class="row-gap">
           <button
             class="icon-btn"
@@ -2438,8 +2461,9 @@
                 disabled={!previewSlide?.openlp_key}
                 onclick={() => openQuickEdit(preview.item, previewSlide)}
               ><Icon path={icons.mdiPencilOutline} size={16} /></button>
-              <button class="icon-btn text-btn" title={t('edit_song')} onclick={() => openSongEditor(preview.item.source_id)}>
-                {t('edit_song')}
+              <button class="icon-btn text-btn" title={t('edit_song')} aria-label={t('edit_song')} onclick={() => openSongEditor(preview.item.source_id)}>
+                <span class="tb-icon"><Icon path={mdiFileDocumentEditOutline} size={16} /></span>
+                <span class="tb-label">{t('edit_song')}</span>
               </button>
             {:else if preview.item.kind === 'custom' && preview.item.source_id}
               <button class="icon-btn" title={t('edit_custom')} onclick={() => editCustom(preview.item.source_id)}>
@@ -2556,7 +2580,7 @@
           {/if}
         </div>
         <!-- OpenLP-style bottom Service Manager action toolbar -->
-        <div class="deck-toolbar">
+        <div class="deck-toolbar" {@attach fitToolbar}>
           <div class="row-gap">
             <button
               class="icon-btn"
@@ -3987,6 +4011,36 @@
     white-space: nowrap;
     font-size: 0.78rem;
   }
+  .text-btn .tb-icon {
+    display: none;
+  }
+  /* A toolbar too narrow for its buttons (fitToolbar): buttons closer together, then labels as
+     icons (the label stays in the tooltip). */
+  .deck-toolbar:global(.tight) {
+    gap: 4px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .deck-toolbar:global(.tight) .row-gap {
+    gap: 2px;
+  }
+  .deck-toolbar:global(.tight) .icon-btn {
+    width: 26px;
+  }
+  .deck-toolbar:global(.tight) .icon-btn.text-btn {
+    width: auto;
+    padding: 0 6px;
+  }
+  .deck-toolbar:global(.icons-only) .icon-btn.text-btn {
+    width: 26px;
+    padding: 0;
+  }
+  .deck-toolbar:global(.icons-only) .text-btn .tb-icon {
+    display: inline-flex;
+  }
+  .deck-toolbar:global(.icons-only) .text-btn .tb-label {
+    display: none;
+  }
 
   .icon-btn {
     background: transparent;
@@ -4052,6 +4106,11 @@
     grid-template-rows: 1fr 1fr;
     gap: 8px;
     min-height: 0;
+  }
+  /* Service and Themes hidden: the overlays have the whole column. */
+  .right-col.overlays-only :global(.ov-panel) {
+    max-height: 100%;
+    align-self: start;
   }
 
   .deck-toolbar {
@@ -5026,9 +5085,9 @@
   .mask-row {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
-    padding: 6px 8px;
+    padding: 6px;
     border-top: 1px solid var(--border);
   }
   .mask-btn {
@@ -5039,7 +5098,9 @@
     gap: 2px;
     min-width: 0;
     min-height: 46px;
-    padding: 4px 2px;
+    /* Narrow sides and gaps: "Изчисти" (Bulgarian Clear) fits whole at 1280x800, with a few px
+       to spare for other fonts. */
+    padding: 4px 1px;
     background: var(--panel-2);
     border: 1px solid var(--border);
     border-radius: 7px;
@@ -5077,10 +5138,10 @@
     width: 38px;
     height: 34px;
   }
+  /* Never shrinks: when the column is short (overlays, a background-audio bar), the overlay
+     list below gives way and scrolls instead of the Next card being cut off. */
   .show-next {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: hidden;
+    flex: 1 0 auto;
     padding: 6px 8px;
   }
   .show-next-label {
