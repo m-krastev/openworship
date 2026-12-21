@@ -12,12 +12,17 @@ Test switches:
   GET /__mock/log                       -> list of API paths requested so far (to check caching)
   /songs?where[title]=ratelimit         -> always 429, Retry-After: 30
 Plan item lists are served 4 items per page and song searches 25 per page, so links.next is used.
+Plans: filter=future|past|before|after|after,before (with before=/after= YYYY-MM-DD; after is the
+first day included, before the first day left out), order=sort_date|-sort_date, offset paging.
+Service type 11 has a weekly Sunday plan going back two years (like the real account: December
+2025 has the 7th, 14th, 21st and 28th, no 24th); "today" for the mock is 2026-12-21.
 """
 import base64
 import json
 import sys
 import time
 import threading
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urlencode
 
@@ -46,12 +51,28 @@ def plan(pid, title, dates, sort_date, items_count, series="", total_length=0):
     }
 
 
+MONTHS = ["", "януари", "февруари", "март", "април", "май", "юни", "юли", "август", "септември",
+          "октомври", "ноември", "декември"]
+
+
+def weekly_past(start, weeks, first_id):
+    out = []
+    for n in range(weeks):
+        d = start - timedelta(days=7 * n)
+        title = "ЦВЕТНИЦА" if (d.month, d.day) == (4, 5) else ("Рождество" if d.month == 12 and 22 <= d.day <= 28 else "")
+        out.append(plan(str(first_id + n), title, f"{d.day} {MONTHS[d.month]} {d.year}", f"{d.isoformat()}T08:00:00Z",
+                        3 + (n % 5), "Неделя" if n % 3 == 0 else ""))
+    return out
+
+
 PLANS = {
     "11": {
-        "future": [plan("5001", "Рождество", "27 декември 2026", "2026-12-27T10:00:00Z", 11, "Адвент", 5400),
+        "future": [plan("5000", "Коледен концерт", "21 декември 2026", "2026-12-21T18:00:00Z", 2),
+                   plan("5001", "Рождество", "27 декември 2026", "2026-12-27T10:00:00Z", 11, "Адвент", 5400),
                    plan("5002", "", "3 януари 2027", "2027-01-03T10:00:00Z", 0)],
         "past": [plan("4999", "Адвент 3", "20 декември 2026", "2026-12-20T10:00:00Z", 6),
-                 plan("4998", "Адвент 2", "13 декември 2026", "2026-12-13T10:00:00Z", 5)],
+                 plan("4998", "Адвент 2", "13 декември 2026", "2026-12-13T10:00:00Z", 5)]
+                + weekly_past(date(2026, 12, 6), 104, 4000),
     },
     "12": {"future": [], "past": [plan("6001", "Младежи", "19 декември 2026", "2026-12-19T18:00:00Z", 1)]},
 }
@@ -143,6 +164,8 @@ PLAN_ITEMS = {
         item("911", "song", "ЦЕЛУВАЙ СИНА", 11, 260, song="105", arr="206", key_name="Am", position="post"),
     ],
     "5002": [],
+    "5000": [item("981", "song", "Бог изпрати Своя Син", 1, 240, song="101", arr="201", key_name="D"),
+             item("982", "item", "Поздрав", 2, 60)],
     "4999": [item("951", "song", "Велик е нашият Бог", 1, 300, song="103", arr="204", key_name="E")],
     "4998": [item("961", "item", "Псалм 23", 1, 60)],
     "6001": [item("971", "song", "Amazing Grace", 1, 210, song="104", arr="205")],
@@ -225,11 +248,31 @@ def route(path, qs):
         if st is None:
             return not_found()
         flt = qs.get("filter", [""])[0]
-        lst = st["future"] if flt == "future" else st["past"] if flt == "past" else st["future"] + st["past"]
-        per = int(qs.get("per_page", ["25"])[0])
+        if flt == "future":
+            lst = list(st["future"])
+        elif flt == "past":
+            lst = list(st["past"])
+        else:
+            lst = st["future"] + st["past"]
+            filters = set(flt.split(",")) if flt else set()
+            if not filters <= {"after", "before"}:
+                return 400, {"errors": [{"status": "400", "title": "Bad Request", "detail": f"filter {flt}"}]}
+            day = lambda p: p["attributes"]["sort_date"][:10]
+            if "after" in filters:
+                lst = [p for p in lst if day(p) >= qs.get("after", [""])[0]]
+            if "before" in filters:
+                lst = [p for p in lst if day(p) < qs.get("before", [""])[0]]
+        order = qs.get("order", [""])[0]
+        if order in ("sort_date", "-sort_date"):
+            lst.sort(key=lambda p: p["attributes"]["sort_date"], reverse=order.startswith("-"))
+        per = min(int(qs.get("per_page", ["25"])[0]), 100)
         return 200, page(lst, path, qs, per)
     if len(rest) == 5 and rest[0] == "service_types" and rest[2] == "plans" and rest[4] == "items":
         items = PLAN_ITEMS.get(rest[3])
+        if items is None and any(p["id"] == rest[3] for p in PLANS["11"]["past"]):
+            # The generated weekly plans: a song and a reading each.
+            items = [item(f"{rest[3]}1", "song", "Бог изпрати Своя Син", 1, 240, song="101", arr="201", key_name="D"),
+                     item(f"{rest[3]}2", "item", "Псалм 23", 2, 60)]
         if items is None:
             return not_found()
         include = set(qs.get("include", [""])[0].split(","))

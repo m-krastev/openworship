@@ -10,6 +10,7 @@
 //! wrong: no credentials, a wrong ID/secret, offline, rate limited (honouring Retry-After).
 
 use anyhow::Result;
+use chrono::{Datelike, NaiveDate};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -81,6 +82,93 @@ pub struct PcoPlan {
     /// Total planned length in seconds.
     #[serde(default)]
     pub total_length: u64,
+}
+
+/// One page of plans from `list_plans_page`.
+#[derive(Debug, Clone, Serialize)]
+pub struct PcoPlanPage {
+    pub plans: Vec<PcoPlan>,
+    /// How many plans match in all (Planning Center's `meta.total_count`).
+    pub total: Option<u64>,
+    /// Offset of the next page, if Planning Center has one.
+    pub next_offset: Option<u32>,
+}
+
+/// Which plans of a service type to list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanQuery {
+    /// Upcoming plans, nearest first.
+    Upcoming { offset: u32, limit: u32 },
+    /// Past plans, most recent first; `offset` pages further back.
+    Past { offset: u32, limit: u32 },
+    /// Plans after `after` (from that day on) and before `before` (up to the day before),
+    /// either end may be open. Oldest first when `after` is given, else newest first.
+    Range { after: Option<NaiveDate>, before: Option<NaiveDate>, offset: u32, limit: u32 },
+}
+
+/// At most this many plans per request (Planning Center's own page limit is 100).
+pub const PLAN_PAGE_MAX: u32 = 100;
+/// Paging further than this is a mistake, not a church's history.
+pub const PLAN_OFFSET_MAX: u32 = 100_000;
+
+/// A strict `YYYY-MM-DD` calendar date: exactly ten characters, digits and dashes only, and a
+/// day that exists (no 2025-02-30). This is what goes into a Planning Center URL.
+pub fn parse_plan_date(s: &str) -> Option<NaiveDate> {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    if !b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) {
+        return None;
+    }
+    let y: i32 = s[0..4].parse().ok()?;
+    let m: u32 = s[5..7].parse().ok()?;
+    let d: u32 = s[8..10].parse().ok()?;
+    if y < 1900 {
+        return None;
+    }
+    NaiveDate::from_ymd_opt(y, m, d)
+}
+
+/// A strict `YYYY-MM` month: its first day and the first day of the next month.
+pub fn parse_plan_month(s: &str) -> Option<(NaiveDate, NaiveDate)> {
+    if s.len() != 7 {
+        return None;
+    }
+    let first = parse_plan_date(&format!("{s}-01"))?;
+    let next = if first.month() == 12 {
+        NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)?
+    } else {
+        NaiveDate::from_ymd_opt(first.year(), first.month() + 1, 1)?
+    };
+    Some((first, next))
+}
+
+/// The Planning Center path (relative to the API base) for a plan query.
+pub fn plan_query_path(service_type_id: &str, q: &PlanQuery) -> String {
+    let st = urlencoding::encode(service_type_id);
+    let page = |offset: u32, limit: u32| {
+        let limit = limit.clamp(1, PLAN_PAGE_MAX);
+        if offset > 0 { format!("per_page={limit}&offset={offset}") } else { format!("per_page={limit}") }
+    };
+    let ymd = |d: &NaiveDate| d.format("%Y-%m-%d").to_string();
+    match q {
+        PlanQuery::Upcoming { offset, limit } => {
+            format!("/service_types/{st}/plans?filter=future&{}&order=sort_date", page(*offset, *limit))
+        }
+        PlanQuery::Past { offset, limit } => {
+            format!("/service_types/{st}/plans?filter=past&{}&order=-sort_date", page(*offset, *limit))
+        }
+        PlanQuery::Range { after, before, offset, limit } => {
+            let (filter, dates, order) = match (after, before) {
+                (Some(a), Some(b)) => ("after,before", format!("&after={}&before={}", ymd(a), ymd(b)), "sort_date"),
+                (Some(a), None) => ("after", format!("&after={}", ymd(a)), "sort_date"),
+                (None, Some(b)) => ("before", format!("&before={}", ymd(b)), "-sort_date"),
+                (None, None) => ("past", String::new(), "-sort_date"),
+            };
+            format!("/service_types/{st}/plans?filter={filter}{dates}&{}&order={order}", page(*offset, *limit))
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -207,6 +295,8 @@ pub enum PcoErrorKind {
     Server,
     Http,
     BadResponse,
+    /// The console asked for something malformed (e.g. a date that isn't a real date).
+    BadRequest,
 }
 
 impl PcoErrorKind {
@@ -222,6 +312,7 @@ impl PcoErrorKind {
             Self::Server => "server",
             Self::Http => "http",
             Self::BadResponse => "bad_response",
+            Self::BadRequest => "bad_request",
         }
     }
 }
@@ -577,6 +668,40 @@ impl PcoClient {
         Ok(plans)
     }
 
+    /// One page of plans (upcoming, past, or the plans between two dates, e.g. a month).
+    pub async fn list_plans_page(&self, service_type_id: &str, q: &PlanQuery, fresh: bool) -> Result<PcoPlanPage, PcoError> {
+        let path = plan_query_path(service_type_id, q);
+        let today = chrono::Local::now().date_naive();
+        // A range that ended before today is history: it can be kept longer.
+        let ttl = match q {
+            PlanQuery::Range { before: Some(b), .. } if *b <= today => TTL_LONG,
+            _ => TTL_SHORT,
+        };
+        let json = self.get_json(&path, ttl, fresh).await?;
+        let now = chrono::Utc::now();
+        let mut plans = plans_from(&json, false);
+        for p in &mut plans {
+            p.past = match q {
+                PlanQuery::Upcoming { .. } => false,
+                PlanQuery::Past { .. } => true,
+                PlanQuery::Range { .. } => sort_date_is_past(&p.sort_date, now),
+            };
+        }
+        let offset = match q {
+            PlanQuery::Upcoming { offset, .. } | PlanQuery::Past { offset, .. } | PlanQuery::Range { offset, .. } => *offset,
+        };
+        let total = u64_at(&json, "/meta/total_count");
+        let has_next = json.pointer("/links/next").and_then(|v| v.as_str()).is_some();
+        let next_offset = if has_next && !plans.is_empty() {
+            u64_at(&json, "/meta/next/offset")
+                .map(|o| o as u32)
+                .or(Some(offset + plans.len() as u32))
+        } else {
+            None
+        };
+        Ok(PcoPlanPage { plans, total, next_offset })
+    }
+
     // --- Plan items ---------------------------------------------------------------------------
 
     async fn plan_items_json(&self, service_type_id: &str, plan_id: &str, fresh: bool) -> Result<Value, PcoError> {
@@ -874,6 +999,11 @@ fn plans_from(json: &Value, past: bool) -> Vec<PcoPlan> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Whether a plan's `sort_date` (RFC 3339) is before `now`. Unknown dates count as upcoming.
+fn sort_date_is_past(sort_date: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
+    chrono::DateTime::parse_from_rfc3339(sort_date).map(|d| d < now).unwrap_or(false)
 }
 
 /// `included` resources of a JSON:API document, by (type, id).
@@ -1714,6 +1844,52 @@ mod tests {
         // Linking to a song that isn't there is refused.
         assert!(link_songs(&db, &links, &[("7118074".into(), 336, String::new())]).is_err());
         assert_eq!(list_links(&db, &links).len(), 2);
+    }
+
+    #[test]
+    fn plan_query_urls() {
+        let d = |s: &str| parse_plan_date(s).unwrap();
+        assert_eq!(
+            plan_query_path("134602", &PlanQuery::Past { offset: 0, limit: 15 }),
+            "/service_types/134602/plans?filter=past&per_page=15&order=-sort_date"
+        );
+        assert_eq!(
+            plan_query_path("134602", &PlanQuery::Past { offset: 25, limit: 5 }),
+            "/service_types/134602/plans?filter=past&per_page=5&offset=25&order=-sort_date"
+        );
+        assert_eq!(
+            plan_query_path("134602", &PlanQuery::Upcoming { offset: 0, limit: 500 }),
+            "/service_types/134602/plans?filter=future&per_page=100&order=sort_date"
+        );
+        let (first, next) = parse_plan_month("2025-12").unwrap();
+        assert_eq!(
+            plan_query_path("134602", &PlanQuery::Range { after: Some(first), before: Some(next), offset: 0, limit: 100 }),
+            "/service_types/134602/plans?filter=after,before&after=2025-12-01&before=2026-01-01&per_page=100&order=sort_date"
+        );
+        assert_eq!(
+            plan_query_path("134602", &PlanQuery::Range { after: None, before: Some(d("2025-12-26")), offset: 0, limit: 5 }),
+            "/service_types/134602/plans?filter=before&before=2025-12-26&per_page=5&order=-sort_date"
+        );
+        assert_eq!(
+            plan_query_path("134602", &PlanQuery::Range { after: Some(d("2025-12-26")), before: None, offset: 10, limit: 0 }),
+            "/service_types/134602/plans?filter=after&after=2025-12-26&per_page=1&offset=10&order=sort_date"
+        );
+    }
+
+    #[test]
+    fn plan_dates_are_strict() {
+        assert_eq!(parse_plan_date("2025-12-24"), NaiveDate::from_ymd_opt(2025, 12, 24));
+        assert_eq!(parse_plan_date("2024-02-29"), NaiveDate::from_ymd_opt(2024, 2, 29));
+        for bad in ["2025-02-29", "2025-12-32", "2025-12-1", "2025-12-01 ", "2025-12-٠١", "2025-12-0a", "-2025-12-1", ""] {
+            assert_eq!(parse_plan_date(bad), None, "{bad}");
+        }
+        assert_eq!(parse_plan_month("2026-01").map(|(a, b)| (a.to_string(), b.to_string())), Some(("2026-01-01".into(), "2026-02-01".into())));
+        assert_eq!(parse_plan_month("2026-1"), None);
+        assert_eq!(parse_plan_month("2026-12-"), None);
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-21T12:00:00Z").unwrap().with_timezone(&chrono::Utc);
+        assert!(sort_date_is_past("2025-12-21T10:00:00Z", now));
+        assert!(!sort_date_is_past("2026-12-27T10:00:00Z", now));
+        assert!(!sort_date_is_past("", now));
     }
 
     #[test]
