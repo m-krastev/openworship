@@ -1549,6 +1549,29 @@ mod tests {
                    (12, 'Временна', '<song/>', '999', 'временна@', '', 1);
     ";
 
+    /// The matcher's library index is kept between requests and made again when the library
+    /// changes.
+    #[test]
+    fn suggestions_follow_library_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("songs.sqlite");
+        rusqlite::Connection::open(&db_path).unwrap().execute_batch(OPENLP_SONGS_SCHEMA).unwrap();
+        let store = crate::db::songs::SongStore::open(&db_path).unwrap();
+        let q = |t: &str| crate::db::songs::PcoQuery { title: t.into(), ..Default::default() };
+        let top = |t: &str| store.suggest_pco_links(&[q(t)], 4).remove(0).first().map(|c| c.song_id);
+        assert_eq!(top("Свят, свят!"), Some(11));
+        assert_eq!(top("Велик си Ти"), None);
+        rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .execute_batch("UPDATE songs SET title = 'Велик си Ти', search_title = 'велик си ти@' WHERE id = 11")
+            .unwrap();
+        // Not yet re-read: still the old title.
+        assert_eq!(top("Свят, свят!"), Some(11));
+        store.rebuild_index().unwrap();
+        assert_eq!(top("Велик си Ти"), Some(11));
+        assert_eq!(top("Свят, свят!"), None);
+    }
+
     #[test]
     fn library_matching_and_import_into_openlp_db() {
         let dir = tempfile::tempdir().unwrap();

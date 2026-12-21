@@ -231,7 +231,12 @@ impl LibraryIndex {
                 if total_words == 0 {
                     continue;
                 }
-                let worth_difflib = c.score > 0.0 || c.book_hit || dice >= 0.3;
+                // OpenLP's duplicate test only matters for a candidate found by title, number or
+                // CCLI: one found by nothing else needs dice >= 0.6 below whatever it says.
+                if c.score <= 0.0 && !c.book_hit && dice < 0.6 {
+                    continue;
+                }
+                let worth_difflib = c.score > 0.0 || c.book_hit;
                 let similar = dice >= 0.5
                     || (worth_difflib && probably_equal_texts(&q.lyrics, &local_search_lyrics(&self.songs[c.idx].lyrics_lc)));
                 if similar {
@@ -800,6 +805,49 @@ mod tests {
         let started = std::time::Instant::now();
         let _ = store.suggest_pco_links(&page[..1], 4);
         println!("11 titles: {took:?}; 25 titles: {page_took:?}; 1 title: {:?}", started.elapsed());
+
+        // A 25-song plan with Planning Center lyrics (the library's own words; every other one
+        // only the first half, as when Planning Center has part of the song).
+        let lyrics_of: HashMap<i64, String> = {
+            let fts = store.fts.lock().unwrap();
+            let idx = LibraryIndex::load(&fts).unwrap();
+            idx.songs.iter().map(|s| (s.id, local_search_lyrics(&s.lyrics_lc))).collect()
+        };
+        let plan: Vec<PcoQuery> = (0..25)
+            .map(|i| {
+                let (title, id) = want[i % want.len()];
+                let full = lyrics_of.get(&id).cloned().unwrap_or_default();
+                let words: Vec<&str> = full.split_whitespace().collect();
+                let lyrics = if i % 2 == 0 { full.clone() } else { words[..words.len() / 2].join(" ") };
+                PcoQuery { title: title.to_string(), ccli: None, lyrics }
+            })
+            .collect();
+        let mut runs = Vec::new();
+        for _ in 0..3 {
+            let started = std::time::Instant::now();
+            let got = store.suggest_pco_links(&plan, 4);
+            runs.push(started.elapsed());
+            for (i, cands) in got.iter().enumerate() {
+                let (title, id) = want[i % want.len()];
+                if runs.len() == 1 {
+                    println!("{i} {title} + lyrics -> {:?}", cands.iter().map(|c| (c.song_id, c.score, c.strong, c.reasons.join("+"))).collect::<Vec<_>>());
+                }
+                assert_eq!(cands.first().map(|c| (c.song_id, c.strong)), Some((id, true)), "{title} with lyrics: {cands:?}");
+            }
+        }
+        println!("25 songs with lyrics: {runs:?}");
+        // Titles the library doesn't know: found by the lyrics alone.
+        let unknown: Vec<PcoQuery> = want
+            .iter()
+            .map(|(_, id)| PcoQuery { title: "Нова песен".into(), ccli: None, lyrics: lyrics_of.get(id).cloned().unwrap_or_default() })
+            .collect();
+        let started = std::time::Instant::now();
+        let got = store.suggest_pco_links(&unknown, 4);
+        println!("11 unknown titles with lyrics: {:?}", started.elapsed());
+        for ((_, id), cands) in want.iter().zip(&got) {
+            println!("lyrics only {id} -> {:?}", cands.iter().map(|c| (c.song_id, c.score, c.strong, c.reasons.join("+"))).collect::<Vec<_>>());
+            assert_eq!(cands.first().map(|c| c.song_id), Some(*id));
+        }
     }
 
     #[test]
