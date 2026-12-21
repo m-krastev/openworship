@@ -1,5 +1,6 @@
 export {
   mdiArrowUp,
+  mdiClose,
   mdiArrowDown,
   mdiArrowCollapseUp,
   mdiArrowCollapseDown,

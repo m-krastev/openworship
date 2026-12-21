@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
-  import { api, pictureUrl } from '../lib/api.js';
+  import { api, onPreviewSet, pictureUrl } from '../lib/api.js';
   import { authApi } from '../lib/auth.js';
   import { mediaItem } from '../lib/items.js';
   import { sectionColor } from '../lib/chords.js';
@@ -12,12 +12,15 @@
   import SlideViewToggle from '../components/SlideViewToggle.svelte';
   import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref, saveSlidePref } from '../lib/slideGrid.js';
   import {
+    clampSplit,
     itemThemeName,
     keepEqual,
     liveServiceIndex,
     loadLayout,
+    loadSplit,
     nextSlide,
     saveLayout,
+    saveSplit,
     sectionButtons,
     sectionKeyAt,
     showClick,
@@ -58,6 +61,19 @@
   // they are instead of being rebuilt on every step.
   let lastSnap = null;
   let snap = $derived.by(() => (lastSnap = keepEqual(lastSnap, $snapshot)));
+  // The settings and the favourite songs as signals of their own, replaced only when they
+  // change. Read through a $derived of `snap`, every reader (every label of the ~500 library
+  // rows, every Show grid block) would be visited and checked on each Live step, even with the
+  // value unchanged; this way only this effect is.
+  let settings = $state.raw(null);
+  let favouriteIds = $state.raw(null);
+  $effect.pre(() => {
+    const s = snap;
+    untrack(() => {
+      if (s?.settings !== settings) settings = s?.settings;
+      if (s?.favourite_songs !== favouriteIds) favouriteIds = s?.favourite_songs;
+    });
+  });
 
   // Menu bar & modals
   let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
@@ -322,7 +338,8 @@
   let songs = $state([]);
   // Song favourites: stars from the snapshot, and the "Favourites" filter (lib/favourites.js).
   let favouritesOnly = $state(loadFavouritesOnly());
-  let favSet = $derived(favouriteSet(snap?.favourite_songs));
+  // Built again only when the favourites change (favouriteIds above), not on every Live step.
+  let favSet = $derived(favouriteSet(favouriteIds));
   let listSongs = $derived(filterFavourites(songs, favSet, favouritesOnly));
   async function toggleFavourite(s) {
     try {
@@ -440,7 +457,6 @@
   let defaultTheme = $derived(snap?.default_theme ?? null);
   let liveTheme = $derived(snap?.live_theme ?? null);
   let previewTheme = $derived(snap?.preview_theme ?? null);
-  let settings = $derived(snap?.settings);
   let lang = $derived(settings?.language || 'en');
   const t = (key) => tr(lang, key);
   let allCaps = $derived(settings?.all_caps ?? false);
@@ -522,8 +538,16 @@
   // onMount must stay synchronous: an async callback returns a promise, and its cleanup never runs.
   onMount(() => {
     window.addEventListener('keydown', onKeyDown);
+    // Show layout: something picked here (library, a dropped song, a service item's Preview)
+    // opens the preview area under the service slides.
+    const offPreview = onPreviewSet(() => {
+      if (layout === 'show') showPreviewOpen = true;
+    });
     loadLibraries();
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      offPreview();
+    };
   });
 
   async function loadLibraries() {
@@ -578,11 +602,11 @@
       // or Live list/grid: clicking one already selected it, so the key is go-live there too.
       const btn = e.target?.closest?.('button, a, [role="button"], summary');
       if ((btn && !btn.matches(SLIDE_ROWS)) || !preview?.item) return false;
-      // Show layout: the Preview is only on screen while the library drawer is open.
-      if (layout === 'show' && !showDrawer) return false;
+      // Show layout: the Preview is only on screen while its area is open.
+      if (layout === 'show' && !showPreviewOpen) return false;
       api.previewToLive();
       // Like OpenLP after "go live": the keys drive Live again, not the Preview slides.
-      if (btn && e.target.closest('.deck-panel:not(.live-panel)')) btn.blur();
+      if (btn && e.target.closest('.deck-panel:not(.live-panel), .show-preview')) btn.blur();
     },
     next_slide: () => api.liveNext(),
     next_slide_more: () => api.liveNext(),
@@ -608,7 +632,7 @@
   };
 
   // The slides in the Preview and Live panels (list rows and grid cards).
-  const SLIDE_ROWS = '.deck-panel .slide-card, .deck-panel .sg-card';
+  const SLIDE_ROWS = '.deck-panel .slide-card, .deck-panel .sg-card, .show-preview .sg-card';
 
   let shortcutBindings = $derived(effectiveBindings(settings?.shortcuts));
   let keymap = $derived(buildKeymap(shortcutBindings));
@@ -627,7 +651,7 @@
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       // Escape dismisses menus and viewers, one layer at a time: a menu, then the Show layout's
-      // library drawer. Editors (song, theme, settings, quick edit, notes, PCO, stage) keep their
+      // preview area. Editors (song, theme, settings, quick edit, notes, PCO, stage) keep their
       // content and close with their own Cancel/Save buttons.
       const dismissed = !!(openMenu || ctxMenu || omniOpen || qrOpen || aboutOpen);
       openMenu = null;
@@ -642,10 +666,11 @@
         window.dispatchEvent(new MouseEvent('click'));
         return;
       }
-      if (layout === 'show' && showDrawer) {
-        // Not behind a dialog opened from the drawer: that dialog is what Escape is about.
+      if (layout === 'show' && showPreviewOpen) {
+        // Not behind a dialog opened from the preview or the library: that dialog is what
+        // Escape is about.
         if (!anyModalOpen()) {
-          showDrawer = false;
+          closeShowPreview();
           e.preventDefault();
         }
         return;
@@ -1203,15 +1228,69 @@
   // Console layout, chosen per device in View → Layout (lib/showLayout.js): Classic (OpenLP's
   // panels, the default) or Show (the whole service as one scrolling grid of slides).
   let layout = $state(loadLayout());
-  let showDrawer = $state(false); // Show: the library + preview drawer over the slides
+  // Show: the preview area under the service slides (opens when something is picked here).
+  let showPreviewOpen = $state(false);
   let showCardSize = $state(loadSlidePref('show', 'size', GRID_SIZES, 'm'));
   let showScrollEl = $state(null);
+  // Show: the library's share of the left column, the preview's share of the middle one.
+  let showSplit = $state({ library: loadSplit('library'), preview: loadSplit('preview') });
 
   function setLayout(v) {
     openMenu = null;
     layout = v;
     saveLayout(v);
-    if (v !== 'show') showDrawer = false;
+    if (v !== 'show') showPreviewOpen = false;
+  }
+  function closeShowPreview() {
+    showPreviewOpen = false;
+    // Focus left inside the closed area would leave the keys nowhere useful.
+    if (document.activeElement === document.body || !document.activeElement?.isConnected) return;
+    if (document.activeElement.closest?.('.show-preview')) document.activeElement.blur();
+  }
+
+  /** Dragging a Show split bar. `pane` is the pane above the bar ('library') or below it
+      ('preview'); its share follows the pointer and is remembered on release. */
+  function startSplit(e, pane) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const bar = e.currentTarget;
+    const box = bar.parentElement.getBoundingClientRect();
+    bar.setPointerCapture(e.pointerId);
+    let frame = 0;
+    let y = e.clientY;
+    const apply = () => {
+      frame = 0;
+      const f = (y - box.top) / box.height;
+      const v = clampSplit(pane === 'preview' ? 1 - f : f);
+      if (v != null && v !== showSplit[pane]) showSplit = { ...showSplit, [pane]: v };
+    };
+    const move = (ev) => {
+      y = ev.clientY;
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    const done = () => {
+      cancelAnimationFrame(frame);
+      apply();
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', done);
+      bar.removeEventListener('pointercancel', done);
+      saveSplit(pane, showSplit[pane]);
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', done);
+    bar.addEventListener('pointercancel', done);
+  }
+  /** The split bar from the keyboard: arrows move it, Home / End to the ends. The keys stay
+      here (Up / Down are also Live's slide keys). */
+  function splitKey(e, pane) {
+    const step = { ArrowUp: -0.05, ArrowDown: 0.05, PageUp: -0.2, PageDown: 0.2, Home: -1, End: 1 }[e.key];
+    if (step == null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const sign = pane === 'preview' ? -1 : 1;
+    const v = clampSplit(showSplit[pane] + sign * step);
+    showSplit = { ...showSplit, [pane]: v };
+    saveSplit(pane, v);
   }
   function setShowCardSize(sz) {
     showCardSize = sz;
@@ -1710,7 +1789,7 @@
         {#if openMenu === 'tools'}
           <div class="dropdown">
             <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <span class="kbd">{keysOf('quick_search')}</span></button>
-            <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout === 'show') showDrawer = true; else if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
+            <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
             <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">{keysOf('alerts')}</span></button>
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
@@ -2465,30 +2544,7 @@
             disabled={!preview?.item || (preview?.slide_index ?? 0) >= (preview?.item?.slides?.length ?? 1) - 1}
             onclick={() => api.setPreviewSlide((preview?.item?.slides?.length ?? 1) - 1)}
           ><Icon path={icons.mdiArrowCollapseDown} size={16} /></button>
-          {#if preview?.item}
-            <button class="icon-btn" title={`${t('send_live')} (Enter)`} onclick={() => api.previewToLive()}>
-              <Icon path={icons.mdiMonitor} size={16} />
-            </button>
-            <button class="icon-btn" title={t('add_to_service')} onclick={() => api.serviceAdd(preview.item)}>
-              <Icon path={icons.mdiPlusCircleOutline} size={16} />
-            </button>
-            {#if preview.item.kind === 'song' && preview.item.source_id}
-              <button
-                class="icon-btn"
-                title={t('quick_edit_slide')}
-                disabled={!previewSlide?.openlp_key}
-                onclick={() => openQuickEdit(preview.item, previewSlide)}
-              ><Icon path={icons.mdiPencilOutline} size={16} /></button>
-              <button class="icon-btn text-btn" title={t('edit_song')} aria-label={t('edit_song')} onclick={() => openSongEditor(preview.item.source_id)}>
-                <span class="tb-icon"><Icon path={mdiFileDocumentEditOutline} size={16} /></span>
-                <span class="tb-label">{t('edit_song')}</span>
-              </button>
-            {:else if preview.item.kind === 'custom' && preview.item.source_id}
-              <button class="icon-btn" title={t('edit_custom')} onclick={() => editCustom(preview.item.source_id)}>
-                <Icon path={icons.mdiPencilOutline} size={16} />
-              </button>
-            {/if}
-          {/if}
+          {@render previewActions(false)}
         </div>
       </div>
 
@@ -2511,6 +2567,59 @@
         </div>
       </div>
     </section>
+{/snippet}
+
+{#snippet previewActions(labelled)}
+          <!-- The Preview's actions: Classic's Preview toolbar (icons) and Show's preview area
+               (Send live and Add to service with their labels). -->
+          {#if preview?.item}
+            <button
+              class="icon-btn"
+              class:text-btn={labelled}
+              class:pv-live={labelled}
+              title={`${t('send_live')} (Enter)`}
+              aria-label={labelled ? t('send_live') : undefined}
+              onclick={() => api.previewToLive()}
+            >
+              {#if labelled}
+                <span class="tb-icon"><Icon path={icons.mdiMonitor} size={16} /></span>
+                <span class="tb-label">{t('show_pv_live')}</span>
+              {:else}
+                <Icon path={icons.mdiMonitor} size={16} />
+              {/if}
+            </button>
+            <button
+              class="icon-btn"
+              class:text-btn={labelled}
+              class:pv-add={labelled}
+              title={t('add_to_service')}
+              aria-label={labelled ? t('add_to_service') : undefined}
+              onclick={() => api.serviceAdd(preview.item)}
+            >
+              {#if labelled}
+                <span class="tb-icon"><Icon path={icons.mdiPlusCircleOutline} size={16} /></span>
+                <span class="tb-label">{t('show_pv_add')}</span>
+              {:else}
+                <Icon path={icons.mdiPlusCircleOutline} size={16} />
+              {/if}
+            </button>
+            {#if preview.item.kind === 'song' && preview.item.source_id}
+              <button
+                class="icon-btn"
+                title={t('quick_edit_slide')}
+                disabled={!previewSlide?.openlp_key}
+                onclick={() => openQuickEdit(preview.item, previewSlide)}
+              ><Icon path={icons.mdiPencilOutline} size={16} /></button>
+              <button class="icon-btn text-btn" title={t('edit_song')} aria-label={t('edit_song')} onclick={() => openSongEditor(preview.item.source_id)}>
+                <span class="tb-icon"><Icon path={mdiFileDocumentEditOutline} size={16} /></span>
+                <span class="tb-label">{t('edit_song')}</span>
+              </button>
+            {:else if preview.item.kind === 'custom' && preview.item.source_id}
+              <button class="icon-btn" title={t('edit_custom')} onclick={() => editCustom(preview.item.source_id)}>
+                <Icon path={icons.mdiPencilOutline} size={16} />
+              </button>
+            {/if}
+          {/if}
 {/snippet}
 
 {#snippet servicePanel()}
@@ -2561,7 +2670,7 @@
               ondragend={endDrag}
               ondragover={(e) => { e.stopPropagation(); allowDrop(e, `service-row-${idx}`); }}
               ondrop={(e) => handleDropService(e, idx)}
-              onclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, false); scrollShowTo(idx); }}
+              onclick={() => { selectedServiceIdx = idx; if (layout === 'show') scrollShowTo(idx); else api.serviceSelect(idx, false); }}
               ondblclick={() => { selectedServiceIdx = idx; api.serviceSelect(idx, true); }}
               oncontextmenu={(e) => { selectedServiceIdx = idx; openContextMenu(e, 'service', { item, idx }); }}
               title={item.theme_name ? `${t('theme')}: ${item.theme_name}` : ''}
@@ -2763,10 +2872,18 @@
 <!-- Show layout: service plan | the whole service as slides | live output and controls -->
 {#snippet showWorkspace()}
   <div class="workspace show-workspace">
-    <div class="show-left">
+    <!-- Left: the library on top, the service under it, with a bar between them to drag. -->
+    <div class="show-left show-split" style="grid-template-rows: minmax(0, {showSplit.library * 100}fr) 8px minmax(0, {(1 - showSplit.library) * 100}fr);">
+      {@render libraryPanel()}
+      {@render splitBar('library', t('show_split_library'))}
       {@render servicePanel()}
     </div>
 
+    <!-- Middle: the whole service as slides, and under it the preview area for what was picked. -->
+    <div
+      class="show-mid show-split"
+      style={showPreviewOpen ? `grid-template-rows: minmax(0, ${(1 - showSplit.preview) * 100}fr) 8px minmax(0, ${showSplit.preview * 100}fr);` : ''}
+    >
     <section class="panel show-panel">
       <div class="deck-head">
         <div class="row-gap deck-title">
@@ -2785,17 +2902,19 @@
               >{t(`slides_size_${sz}_short`)}</button>
             {/each}
           </div>
-          <button
-            type="button"
-            class="btn show-lib-btn"
-            class:primary={showDrawer}
-            aria-expanded={showDrawer}
-            title={showDrawer ? t('show_library_close') : t('show_library_hint')}
-            onclick={() => (showDrawer = !showDrawer)}
-          >
-            <Icon path={showDrawer ? icons.mdiChevronLeft : icons.mdiMagnify} size={15} />
-            {t('show_library')}
-          </button>
+          {#if preview?.item}
+            <button
+              type="button"
+              class="btn show-preview-btn"
+              class:primary={showPreviewOpen}
+              aria-expanded={showPreviewOpen}
+              title={showPreviewOpen ? t('show_preview_close') : t('show_preview_open')}
+              onclick={() => (showPreviewOpen ? closeShowPreview() : (showPreviewOpen = true))}
+            >
+              <Icon path={icons.mdiMagnify} size={15} />
+              {t('preview')}
+            </button>
+          {/if}
         </div>
       </div>
 
@@ -2885,14 +3004,14 @@
         {/if}
       </div>
 
-      {#if showDrawer}
-        <div class="show-drawer">
-          {@render libraryPanel()}
-          {@render previewPanel()}
-        </div>
-      {/if}
       </div>
     </section>
+
+    {#if showPreviewOpen}
+      {@render splitBar('preview', t('show_split_preview'))}
+      {@render showPreviewArea()}
+    {/if}
+    </div>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <section
@@ -2989,6 +3108,75 @@
       />
     </section>
   </div>
+{/snippet}
+
+<!-- A bar between two panes of a Show column: drag it, or focus it and use the arrow keys. -->
+{#snippet splitBar(pane, label)}
+  <!-- A focusable separator is a widget (WAI-ARIA window splitter); Svelte counts it as static. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    class="split-bar"
+    role="separator"
+    aria-orientation="horizontal"
+    aria-label={label}
+    aria-valuemin="20"
+    aria-valuemax="80"
+    aria-valuenow={Math.round(showSplit[pane] * 100)}
+    tabindex="0"
+    title={label}
+    data-pane={pane}
+    onpointerdown={(e) => startSplit(e, pane)}
+    onkeydown={(e) => splitKey(e, pane)}
+  ></div>
+{/snippet}
+
+<!-- Show layout: the item picked in the library (or dropped here), under the service slides.
+     A click picks a slide, a double click or Enter sends it live. -->
+{#snippet showPreviewArea()}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <section
+    class="panel show-preview"
+    class:drop-active={dropTarget === 'preview'}
+    aria-label={t('preview')}
+    ondragover={(e) => allowDrop(e, 'preview')}
+    ondragleave={() => { if (dropTarget === 'preview') dropTarget = null; }}
+    ondrop={handleDropPreview}
+  >
+    <div class="deck-toolbar show-preview-bar" {@attach fitToolbar}>
+      <div class="row-gap deck-title">
+        <Icon path={icons.mdiMagnify} size={15} />
+        <span class="show-preview-label">{t('preview')}</span>
+        {#if preview?.item}<strong title={preview.item.title}>{preview.item.title}</strong>{/if}
+      </div>
+      <div class="row-gap">
+        {@render previewActions(true)}
+        <button class="icon-btn pv-close" title={t('show_preview_close')} aria-label={t('show_preview_close')} onclick={closeShowPreview}>
+          <Icon path={icons.mdiClose} size={16} />
+        </button>
+      </div>
+    </div>
+    <SlideGrid
+      item={preview?.item}
+      index={preview?.slide_index ?? 0}
+      theme={previewTheme}
+      imageBackground={settings?.image_background_color}
+      {customFormatTags}
+      {allCaps}
+      size={showCardSize}
+      {lang}
+      navigate
+      strip
+      hint={t('slide_row_hint_layout')}
+      emptyText={t('empty_preview')}
+      onselect={(idx) => api.setPreviewSlide(idx)}
+      onactivate={(idx) => api.setLive(preview.item, idx)}
+      oncardmenu={previewSlideMenu}
+      marked={(idx) => slideHasLayout(preview?.item, idx)}
+      markHint={t('le_has_layout')}
+      notes={previewNotes}
+    />
+  </section>
 {/snippet}
 <!-- Omni-Search Command Palette (Ctrl+K) -->
 {#if omniOpen}
@@ -3175,7 +3363,7 @@
           {#if pcoStatus.linked_plan}
             · {t('pco_last_plan')}: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
           {/if}
-          · <button class="btn subtle" onclick={() => { pcoOpen = false; if (!showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</button>
+          · <button class="btn subtle" onclick={() => { pcoOpen = false; if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</button>
         </div>
 
         <div class="row-gap">
@@ -4981,19 +5169,87 @@
     }
   }
 
-  /* Show layout: service plan | the whole service as slides | live output and controls. */
+  /* Show layout: library over the service | the whole service as slides over the preview |
+     live output and controls. */
   .show-workspace {
-    grid-template-columns: 270px minmax(0, 1fr) 340px;
+    grid-template-columns: 280px minmax(0, 1fr) 340px;
   }
   @media (min-width: 1600px) {
     .show-workspace {
-      grid-template-columns: 300px minmax(0, 1fr) 420px;
+      grid-template-columns: 330px minmax(0, 1fr) 420px;
     }
   }
-  .show-left {
+  .show-split {
     display: grid;
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
     min-width: 0;
+  }
+  /* The left column's lists (the ~500 songs, the service) scroll on a compositor layer of their
+     own, opaque so their text keeps its subpixel smoothing. Painted into the page instead, they
+     added ~2 ms of paint and hit testing to every Live step (4x CPU throttle), though nothing in
+     them changes. */
+  .show-left .list {
+    will-change: transform;
+    background: var(--panel);
+  }
+  /* The bar between two panes: the gap between them, a short grip in its middle. */
+  .split-bar {
+    position: relative;
+    cursor: row-resize;
+    touch-action: none;
+    border-radius: 4px;
+    outline: none;
+  }
+  .split-bar::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 36px;
+    height: 4px;
+    margin: -2px 0 0 -18px;
+    border-radius: 2px;
+    background: var(--border);
+  }
+  .split-bar:hover::after,
+  .split-bar:focus-visible::after {
+    background: var(--accent);
+  }
+  .split-bar:focus-visible {
+    background: rgba(59, 130, 246, 0.15);
+  }
+  .show-preview {
+    min-width: 0;
+  }
+  .show-preview.drop-active {
+    border-color: var(--accent);
+  }
+  .show-preview-bar {
+    border-top: none;
+  }
+  /* The title gives way first; the buttons lose their labels only below this. */
+  .show-preview-bar .deck-title {
+    min-width: 120px;
+  }
+  .show-preview-label {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .show-preview-bar .text-btn {
+    gap: 5px;
+  }
+  .show-preview-bar .text-btn .tb-icon {
+    display: inline-flex;
+  }
+  .show-preview-bar .pv-live {
+    color: var(--text);
+    background: rgba(59, 130, 246, 0.22);
+    border-color: var(--accent);
   }
   .show-panel {
     min-width: 0;
@@ -5021,7 +5277,7 @@
     background: rgba(59, 130, 246, 0.25);
     color: #fff;
   }
-  .show-lib-btn {
+  .show-preview-btn {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -5097,18 +5353,6 @@
   }
   .show-empty {
     padding: 32px 18px;
-  }
-  .show-drawer {
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 20;
-    width: min(100%, 700px);
-    display: grid;
-    grid-template-columns: minmax(240px, 290px) minmax(0, 1fr);
-    gap: 8px;
-    padding: 8px;
-    background: var(--bg);
-    border-right: 2px solid var(--accent);
   }
   .show-side {
     min-width: 0;
@@ -5223,16 +5467,11 @@
     .show-side {
       order: -1;
     }
-    .show-panel {
+    .show-mid {
       height: 85vh;
     }
     .show-left {
-      max-height: 60vh;
-    }
-    .show-drawer {
-      width: 100%;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+      height: 90vh;
     }
   }
 </style>

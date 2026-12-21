@@ -26,6 +26,40 @@ export function saveLayout(value, storage = globalThis.localStorage) {
   }
 }
 
+// Show layout splits, per device: how much of the left column the library takes (the service
+// list has the rest), and how much of the middle column the preview area takes when it is open.
+export const SPLITS = { library: 0.55, preview: 0.4 };
+export const SPLIT_MIN = 0.2;
+export const SPLIT_MAX = 0.8;
+const SPLIT_KEY = (which) => `ow_show_split_${which}`;
+
+/** A split share kept between SPLIT_MIN and SPLIT_MAX (both panes stay usable); NaN gives null. */
+export function clampSplit(f) {
+  const n = Number(f);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, n)) * 1000) / 1000;
+}
+
+export function loadSplit(which, storage = globalThis.localStorage) {
+  const fallback = SPLITS[which] ?? 0.5;
+  try {
+    const v = storage?.getItem(SPLIT_KEY(which));
+    return v == null ? fallback : (clampSplit(v) ?? fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveSplit(which, value, storage = globalThis.localStorage) {
+  const v = clampSplit(value);
+  if (v == null || !(which in SPLITS)) return;
+  try {
+    storage?.setItem(SPLIT_KEY(which), String(v));
+  } catch {
+    /* private mode or storage full: the split just isn't remembered */
+  }
+}
+
 /**
  * The section buttons of an item, as ProPresenter's group buttons: one per section tag in order
  * of first appearance (V1, C1, V2, B1 ...), each with the first slide that has it. Tags are

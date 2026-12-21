@@ -1,5 +1,5 @@
 // Screenshots of the console in Show and Classic at 1280x800 and 1920x1080 with a song live,
-// plus Show at 1280x800 with the library drawer open (a song in its Preview).
+// plus Show with its preview area open (a song picked in the library).
 //
 //   node scripts/show-layout/shots.mjs [base] [outdir]
 //   LANGS=en,bg node scripts/show-layout/shots.mjs ...   (one set per console language; the
@@ -56,13 +56,13 @@ for (const lang of LANGS) {
       const file = `${OUT}/${layout}-${w}x${h}${sfx}.png`;
       await page.screenshot({ path: file });
       console.log(file);
-      if (layout === 'show' && w === 1280) {
-        // The drawer with a song in its Preview (its toolbar has the "Edit song" button).
-        await page.locator('.show-lib-btn').click();
-        await page.waitForSelector('.show-drawer .library-panel .compact-row');
-        await page.locator('.show-drawer .library-panel .compact-row').first().dblclick();
+      if (layout === 'show') {
+        // The preview area with a song picked in the library (its toolbar has "Edit song").
+        await page.waitForSelector('.show-left .library-panel .compact-row');
+        await page.locator('.show-left .library-panel .compact-row').first().dblclick();
+        await page.waitForSelector('.show-preview .sg-card');
         await page.waitForTimeout(800);
-        const f2 = `${OUT}/${layout}-drawer-${w}x${h}${sfx}.png`;
+        const f2 = `${OUT}/${layout}-preview-${w}x${h}${sfx}.png`;
         await page.screenshot({ path: f2 });
         console.log(f2);
       }

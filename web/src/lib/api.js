@@ -16,6 +16,20 @@ async function req(url, opts = {}) {
   return res.text();
 }
 
+// Pages that want to know when this page puts something in the Preview (the Show layout opens
+// its preview area then). Only this page's own picks: a Preview set from another device doesn't
+// open anything here.
+const previewWatchers = new Set();
+export function onPreviewSet(fn) {
+  previewWatchers.add(fn);
+  return () => previewWatchers.delete(fn);
+}
+async function previewed(promise) {
+  const res = await promise;
+  for (const fn of previewWatchers) fn();
+  return res;
+}
+
 export const api = {
   info: () => req('/api/info'),
   state: () => req('/api/state'),
@@ -82,7 +96,7 @@ export const api = {
 
   // Preview / Live / Layers
   setPreview: (item, slide_index = 0) =>
-    req('/api/preview', { method: 'POST', body: JSON.stringify({ item, slide_index }) }),
+    previewed(req('/api/preview', { method: 'POST', body: JSON.stringify({ item, slide_index }) })),
   setPreviewSlide: (index) => req(`/api/preview/slide/${index}`, { method: 'POST' }),
   setLive: (item, slide_index = 0, service_index = null) =>
     req('/api/live', {
@@ -130,8 +144,10 @@ export const api = {
     if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
     return res.json();
   },
-  serviceSelect: (index, live = false) =>
-    req(`/api/service/${index}/select`, { method: 'POST', body: JSON.stringify({ live }) }),
+  serviceSelect: (index, live = false) => {
+    const r = req(`/api/service/${index}/select`, { method: 'POST', body: JSON.stringify({ live }) });
+    return live ? r : previewed(r);
+  },
   serviceNotes: (index, notes) =>
     req(`/api/service/${index}/notes`, { method: 'PUT', body: JSON.stringify({ notes }) }),
   applyItemTheme: (target, theme_name, service_index = null) =>

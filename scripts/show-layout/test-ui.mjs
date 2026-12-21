@@ -11,8 +11,11 @@
 // Checks: switching layouts from the View menu; a click on a slide in the Show grid makes that
 // item and slide live (read back from /api/state); the grid follows the live slide; keyboard
 // stepping; the jump bar jumps and lights the live section (Show and Classic); Show / Black /
-// Theme / Clear are on screen and work; the library drawer adds to the service; the choice
-// survives a reload; the jump bar stays one row on a narrow screen; no page errors.
+// Theme / Clear are on screen and work; the library and the service list share the left column
+// (a bar between them to drag, remembered); a pick in the library opens the preview area under
+// the slides, which sends live, adds to the service and closes with Escape or its button; keys
+// typed in the library search stay there; the choice survives a reload; nothing is cut off at
+// 1280x800 in English and Bulgarian; the jump bar stays one row on a narrow screen; no page errors.
 import { buildService } from './build-service.mjs';
 import { sectionButtons } from '../../web/src/lib/showLayout.js';
 import { tr } from '../../web/src/lib/i18n.js';
@@ -90,10 +93,26 @@ async function insideBox(sel, containerSel = null) {
   );
 }
 
-/** Nothing in the toolbars of the panels on screen is cut off, nor a Show mask label. */
+/** Nothing in the toolbars and headers of the panels on screen is cut off, nor a Show mask
+    label, nor a library tab; no panel runs past the window. */
 async function clipped() {
   return page.evaluate(() => {
     const bad = [];
+    const name = (el) => el.className.split(' ').filter((c) => !c.startsWith('svelte-')).join('.');
+    for (const el of document.querySelectorAll('.lib-toolbar, .deck-head, .tabs.icon-tabs, .show-sizes')) {
+      if (!el.offsetParent) continue;
+      if (el.scrollWidth > el.clientWidth + 1) bad.push(`${name(el)}: ${el.scrollWidth} > ${el.clientWidth}`);
+      const box = el.getBoundingClientRect();
+      for (const b of el.querySelectorAll('button, select')) {
+        const r = b.getBoundingClientRect();
+        if (b.offsetParent && r.width && (r.right > box.right + 1 || r.left < box.left - 1)) bad.push(`${name(el)}: ${b.title || b.textContent.trim()} outside`);
+      }
+    }
+    for (const p of document.querySelectorAll('.panel')) {
+      if (!p.offsetParent) continue;
+      const r = p.getBoundingClientRect();
+      if (r.bottom > innerHeight + 1 || r.right > innerWidth + 1) bad.push(`${name(p)} runs past the window (${Math.round(r.right)}x${Math.round(r.bottom)})`);
+    }
     for (const tb of document.querySelectorAll('.deck-toolbar')) {
       if (!tb.offsetParent) continue;
       const box = tb.getBoundingClientRect();
@@ -259,26 +278,150 @@ try {
   // ------------------------------------------------------------ next slide
   check('the next slide is shown', (await page.locator('.show-next .sg-card').count()) === 1);
 
-  // ------------------------------------------------------------ library drawer
-  await page.locator('.show-lib-btn').click();
-  await page.waitForSelector('.show-drawer .library-panel');
-  check('the Library button opens the library drawer', await page.locator('.show-drawer .library-panel').isVisible());
-  check('the drawer has the Preview panel', (await page.locator('.show-drawer .deck-panel').count()) === 1);
+  // ------------------------------------------------------------ library and preview area
+  check('Show: the library is on screen, over the service list', await page.locator('.show-left .library-panel').isVisible() && await page.locator('.show-left .service-panel').isVisible() &&
+    (await page.evaluate(() => document.querySelector('.show-left .library-panel').getBoundingClientRect().bottom <= document.querySelector('.show-left .service-panel').getBoundingClientRect().top)));
+  check('Show: no preview area before anything is picked', (await page.locator('.show-preview').count()) === 0);
+  check('Show: no library drawer any more', (await page.locator('.show-drawer, .show-lib-btn').count()) === 0);
+  // A click on a service row brings its slides into view; it doesn't open the preview area.
+  {
+    const svcRow = Math.min(st.service.length - 1, 22);
+    await page.locator('.show-left .service-item-row').nth(svcRow).click();
+    await page.waitForTimeout(400);
+    check('Show: a click on a service row scrolls its slides into view', await insideBox(`.show-block[data-row="${svcRow}"] .show-item-head`, '.show-scroll'));
+    check('Show: ... and leaves the preview area closed', (await page.locator('.show-preview').count()) === 0);
+  }
+  // Keys typed in the library search are typing, not console shortcuts.
+  {
+    const s0 = await state();
+    const search = page.locator('.show-left .library-panel input[type="search"]').first();
+    await search.click();
+    for (const k of ['ArrowDown', 'ArrowUp', 'Space', 'Period', 'KeyB']) await page.keyboard.press(k);
+    await page.waitForTimeout(400);
+    const s1 = await state();
+    check('Show: keys in the library search never step Live or blank the screen',
+      s1.layers.slide.slide_index === s0.layers.slide.slide_index && s1.active_service_index === s0.active_service_index && s1.layers.mask === s0.layers.mask,
+      `slide ${s0.layers.slide.slide_index} -> ${s1.layers.slide.slide_index}, mask ${s1.layers.mask}`);
+    await search.fill('');
+    await search.dispatchEvent('input');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(300);
+  }
   const before = (await state()).service.length;
-  await page.waitForSelector('.show-drawer .library-panel .compact-row');
-  await page.locator('.show-drawer .library-panel .compact-row').first().click();
-  await page.locator('.show-drawer .library-panel .lib-toolbar button').nth(6).click(); // Add to service
-  st = await waitState((s) => s.service.length === before + 1, 'a song added from the drawer');
-  check('the drawer adds a song to the service', true);
+  await page.waitForSelector('.show-left .library-panel .compact-row');
+  // The library toolbar's Add to service, as in Classic (the song is selected by a click).
+  await page.locator('.show-left .library-panel .compact-row').first().click();
+  await page.locator('.show-left .library-panel .lib-toolbar button').nth(6).click(); // Add to service
+  st = await waitState((s) => s.service.length === before + 1, 'a song added from the library');
+  check('the library adds a song to the service', true);
   await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before + 1);
   check('the new item appears in the Show grid', true);
   await api(`/api/service/remove/${before}`, { method: 'POST' });
-  await page.locator('.show-lib-btn').click();
-  check('the Library button closes the drawer', (await page.locator('.show-drawer').count()) === 0);
+  await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before);
+  check('a single click in the song list only selects (as in Classic)', (await page.locator('.show-preview').count()) === 0);
+  // A double click previews: the preview area opens under the slides with that song.
+  const pickRow = page.locator('.show-left .library-panel .compact-row').nth(1);
+  await pickRow.dblclick();
+  await page.waitForSelector('.show-preview .sg-card');
+  const pv = (await state()).preview.item;
+  check('a pick in the library opens the preview area', await page.locator('.show-mid .show-preview').isVisible());
+  check('the preview area shows the picked song, one card per slide', (await page.locator('.show-preview .sg-card').count()) === pv.slides.length &&
+    (await page.locator('.show-preview .deck-title strong').innerText()).trim() === pv.title, pv.title);
+  check('the preview area sits under the service slides', await page.evaluate(() =>
+    document.querySelector('.show-panel').getBoundingClientRect().bottom <= document.querySelector('.show-preview').getBoundingClientRect().top));
+  check('the service slides keep most of the middle', await page.evaluate(() =>
+    document.querySelector('.show-panel').getBoundingClientRect().height > document.querySelector('.show-preview').getBoundingClientRect().height));
+  // A click on a card picks that slide of the Preview; Live doesn't move.
+  {
+    const s0 = await state();
+    await page.locator('.show-preview .sg-card[data-idx="1"]').click();
+    const s1 = await waitState((s) => s.preview.slide_index === 1, 'preview slide 1');
+    check('a click in the preview area picks the Preview slide, not Live', s1.layers.slide.item?.id === s0.layers.slide.item?.id && s1.layers.slide.slide_index === s0.layers.slide.slide_index);
+    await page.evaluate(() => document.activeElement?.blur());
+  }
+  // Add to service from the preview area.
+  await page.locator('.show-preview .pv-add').click();
+  st = await waitState((s) => s.service.length === before + 1 && s.service[before].title === pv.title, 'the previewed song added');
+  check('the preview area adds its song to the service', true);
+  await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before + 1);
+  await api(`/api/service/remove/${before}`, { method: 'POST' });
+  await page.waitForFunction((n) => document.querySelectorAll('.show-block[data-row]').length === n, before);
+  // Send live from the preview area, at the picked slide.
+  await page.locator('.show-preview .pv-live').click();
+  st = await waitState((s) => s.layers.slide.item?.title === pv.title && s.layers.slide.slide_index === 1, 'the previewed song live');
+  check('Send live in the preview area puts the previewed song live at its slide', true);
+  await page.waitForSelector('.show-block.live-block .show-item-meta');
+  check('... and the grid marks one item live', (await page.locator('.show-block.live-block').count()) === 1);
+  // A double click on a card sends that slide live.
+  await page.locator('.show-preview .sg-card[data-idx="0"]').dblclick();
+  await waitState((s) => s.layers.slide.item?.title === pv.title && s.layers.slide.slide_index === 0, 'double click: slide 0 live');
+  check('a double click in the preview area sends that slide live', true);
+  // Enter with nothing focused sends the Preview live (OpenLP), while the preview area is open.
+  await api(`/api/service/${songRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+  await page.waitForSelector(`.show-block[data-row="${songRow}"].live-block`);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Enter');
+  await waitState((s) => s.layers.slide.item?.title === pv.title, 'Enter: preview live');
+  check('Enter with the preview area open sends the Preview live', true);
+  // Its close button closes it; the Preview button in the header opens it again.
+  await page.locator('.show-preview .pv-close').click();
+  check('the close button closes the preview area', (await page.locator('.show-preview').count()) === 0);
+  check('... and the service slides take the whole middle again', await page.evaluate(() => {
+    const m = document.querySelector('.show-mid').getBoundingClientRect();
+    const p = document.querySelector('.show-panel').getBoundingClientRect();
+    return Math.abs(m.height - p.height) < 2;
+  }));
+  {
+    await api(`/api/service/${songRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
+    await page.waitForSelector(`.show-block[data-row="${songRow}"].live-block`);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    const s = await state();
+    check('Enter with the preview area closed doesn\'t send the Preview live', s.active_service_index === songRow && s.layers.slide.item?.id === s.service[songRow].id);
+  }
+  await page.locator('.show-preview-btn').click();
+  await page.waitForSelector('.show-preview .sg-card');
+  check('the header\'s Preview button opens the preview area again', true);
+  await page.locator('.show-preview-btn').click();
+  check('... and closes it', (await page.locator('.show-preview').count()) === 0);
 
-  // ------------------------------------------------------------ Escape and the drawer
-  // Escape bound to Show Desktop (OpenLP's alternate key): with the drawer open it only closes the
-  // drawer, typing in its search field or not; with nothing open it is the shortcut again.
+  // ------------------------------------------------------------ the split bars
+  {
+    const libH = () => page.evaluate(() => document.querySelector('.show-left .library-panel').getBoundingClientRect().height);
+    const h0 = await libH();
+    const bar = await page.locator('.show-left .split-bar').boundingBox();
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2 + 90, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    const h1 = await libH();
+    const saved = await page.evaluate(() => localStorage.getItem('ow_show_split_library'));
+    check('dragging the bar between library and service resizes them', h1 > h0 + 60, `${Math.round(h0)} -> ${Math.round(h1)} px`);
+    check('... and the split is remembered on this device', saved != null && Math.abs(Number(saved) - 0.55) > 0.05, saved);
+    // From the keyboard: Up on the focused bar moves it and doesn't step Live.
+    const s0 = await state();
+    await page.locator('.show-left .split-bar').focus();
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(300);
+    const h2 = await libH();
+    const s1 = await state();
+    check('the split bar moves with the arrow keys, and they don\'t step Live', h2 < h1 - 10 && s1.layers.slide.slide_index === s0.layers.slide.slide_index, `${Math.round(h1)} -> ${Math.round(h2)} px`);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.reload();
+    await page.waitForSelector('.show-left .library-panel');
+    await page.waitForTimeout(300);
+    check('the split survives a reload', Math.abs((await libH()) - h2) < 3);
+    await page.evaluate(() => localStorage.removeItem('ow_show_split_library'));
+    await page.reload();
+    await page.waitForSelector('.show-workspace');
+    await dismissNotice();
+  }
+
+  // ------------------------------------------------------------ Escape and the preview area
+  // Escape bound to Show Desktop (OpenLP's alternate key): with the preview area open it only
+  // closes the area, typing in the library search or not; with nothing open it is the shortcut.
   {
     const saved = await api('/api/settings');
     const plain = { ...(saved.shortcuts || {}) };
@@ -287,16 +430,18 @@ try {
     await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...saved, shortcuts }) });
     await page.waitForTimeout(400);
     await api('/api/layers/mask', { method: 'POST', body: JSON.stringify({ mode: 'normal' }) });
-    for (const where of ['grid', 'search field']) {
-      await page.locator('.show-lib-btn').click();
-      await page.waitForSelector('.show-drawer .library-panel');
-      if (where === 'search field') await page.locator('.show-drawer .library-panel input').first().focus();
+    for (const where of ['grid', 'library search', 'preview card']) {
+      await page.locator('.show-left .library-panel .compact-row').nth(2).dblclick();
+      await page.waitForSelector('.show-preview .sg-card');
+      if (where === 'library search') await page.locator('.show-left .library-panel input[type="search"]').first().focus();
+      if (where === 'preview card') await page.locator('.show-preview .sg-card').first().click();
       await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
       const s = await state();
-      check(`Escape (${where}) closes the drawer`, (await page.locator('.show-drawer').count()) === 0);
-      check(`Escape (${where}) with the drawer open leaves the projector alone`, s.layers.mask === 'normal', s.layers.mask);
+      check(`Escape (${where}) closes the preview area`, (await page.locator('.show-preview').count()) === 0);
+      check(`Escape (${where}) with the preview area open leaves the projector alone`, s.layers.mask === 'normal', s.layers.mask);
     }
+    await page.evaluate(() => document.activeElement?.blur());
     // The Show grid's slide menu offers Quick edit for a song, with that slide's own text.
     {
       const lang = (await api('/api/settings')).language || 'en';
@@ -329,7 +474,7 @@ try {
     await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...saved, shortcuts: plain }) });
     await page.waitForTimeout(300);
   }
-  check('Blank/Black stay on screen with the drawer closed', await insideBox('.show-side .mask-black'));
+  check('Blank/Black stay on screen with the preview area closed', await insideBox('.show-side .mask-black'));
 
   // ------------------------------------------------------------ survives a reload
   await page.reload();
@@ -337,8 +482,8 @@ try {
   check('Show survives a reload', (await page.locator('.show-workspace').count()) === 1);
 
   // ------------------------------------------------------------ 1280x800: nothing cut off (en and bg)
-  // Four overlays in the compact list under Next; a song live (with its jump bar); the drawer
-  // open with a song in its Preview, whose toolbar has the "Edit song" button.
+  // Four overlays in the compact list under Next; a song live (with its jump bar); the preview
+  // area closed, then open with a song (its toolbar has "Edit song").
   await makeOverlays();
   await page.waitForFunction(() => document.querySelectorAll('.show-side .ov-row').length >= 4, null, { timeout: 5000 }).catch(() => {});
   await api(`/api/service/${songRow}/select`, { method: 'POST', body: JSON.stringify({ live: true }) });
@@ -355,14 +500,26 @@ try {
     });
     check(`[${lang}] Show 1280x800: the Next card is whole with 4 overlays listed`, next?.ok, JSON.stringify(next));
     check(`[${lang}] Show 1280x800: the overlays are listed under it`, (await page.locator('.show-side .ov-row').count()) >= 4);
-    await page.locator('.show-lib-btn').click();
-    await page.waitForSelector('.show-drawer .library-panel .compact-row');
-    await page.locator('.show-drawer .library-panel .compact-row').first().dblclick();
-    await page.waitForSelector('.show-drawer .deck-panel .deck-toolbar .text-btn');
+    const bad0 = await clipped();
+    check(`[${lang}] Show 1280x800: nothing cut off (library, service, slides, live)`, bad0.length === 0, bad0.join('; '));
+    await page.locator('.show-left .library-panel .compact-row').first().dblclick();
+    await page.waitForSelector('.show-preview .deck-toolbar .text-btn');
     await page.waitForTimeout(300);
     const bad = await clipped();
-    check(`[${lang}] Show 1280x800 with the drawer: no toolbar or mask label cut off`, bad.length === 0, bad.join('; '));
-    await page.locator('.show-lib-btn').click();
+    check(`[${lang}] Show 1280x800 with the preview area: nothing cut off`, bad.length === 0, bad.join('; '));
+    // Send live and Add to service keep their labels at 1280x800.
+    const labels = await page.evaluate(() => [...document.querySelectorAll('.show-preview .pv-live .tb-label, .show-preview .pv-add .tb-label')].filter((l) => l.offsetParent && l.scrollWidth <= l.clientWidth + 1).length);
+    check(`[${lang}] Show 1280x800: the preview area's Send live and Add to service have their labels`, labels === 2, `${labels} of 2`);
+    const tabBad = [];
+    for (const [i, tab] of ['bibles', 'custom', 'media', 'images', 'presentations'].entries()) {
+      await page.locator('.show-left .library-panel .icon-tabs button').nth(i + 1).click();
+      await page.waitForTimeout(250);
+      for (const x of await clipped()) tabBad.push(`${tab}: ${x}`);
+    }
+    check(`[${lang}] Show 1280x800: every library tab fits (Bible, custom, media, images, presentations)`, tabBad.length === 0, tabBad.join('; '));
+    await page.locator('.show-left .library-panel .icon-tabs button').first().click();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.show-preview', { state: 'detached' });
   }
   await setLanguage(lang0 || 'en');
 
