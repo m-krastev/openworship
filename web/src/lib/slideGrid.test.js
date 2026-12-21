@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GRID_SIZES, SLIDE_VIEWS, baseName, cardBackground, cardTextColor, gridMove, loadSlidePref, saveSlidePref } from './slideGrid.js';
+
+function memoryStorage() {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m };
+}
+
+test('List is the default and each panel remembers its own view and size', () => {
+  const s = memoryStorage();
+  assert.equal(loadSlidePref('preview', 'view', SLIDE_VIEWS, 'list', s), 'list');
+  saveSlidePref('preview', 'view', 'grid', s);
+  saveSlidePref('live', 'size', 'l', s);
+  assert.equal(loadSlidePref('preview', 'view', SLIDE_VIEWS, 'list', s), 'grid');
+  assert.equal(loadSlidePref('live', 'view', SLIDE_VIEWS, 'list', s), 'list');
+  assert.equal(loadSlidePref('live', 'size', GRID_SIZES, 'm', s), 'l');
+  assert.equal(loadSlidePref('preview', 'size', GRID_SIZES, 'm', s), 'm');
+});
+
+test('an unknown stored value or a broken storage falls back to the default', () => {
+  const s = memoryStorage();
+  s.setItem('ow_slides_view_preview', 'mosaic');
+  assert.equal(loadSlidePref('preview', 'view', SLIDE_VIEWS, 'list', s), 'list');
+  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
+  assert.equal(loadSlidePref('preview', 'view', SLIDE_VIEWS, 'list', broken), 'list');
+  assert.doesNotThrow(() => saveSlidePref('preview', 'view', 'grid', broken));
+  assert.equal(loadSlidePref('preview', 'view', SLIDE_VIEWS, 'list', undefined), 'list');
+});
+
+test('arrow keys move through a grid by card and by row', () => {
+  // 10 cards, 4 per row:  0 1 2 3 / 4 5 6 7 / 8 9
+  assert.equal(gridMove(5, 'ArrowRight', 4, 10), 6);
+  assert.equal(gridMove(5, 'ArrowLeft', 4, 10), 4);
+  assert.equal(gridMove(3, 'ArrowRight', 4, 10), 4, 'Right at the end of a row wraps to the next row');
+  assert.equal(gridMove(5, 'ArrowUp', 4, 10), 1);
+  assert.equal(gridMove(1, 'ArrowDown', 4, 10), 5);
+  assert.equal(gridMove(6, 'ArrowDown', 4, 10), 9, 'Down into a short last row lands on its last card');
+  assert.equal(gridMove(0, 'Home', 4, 10), null);
+  assert.equal(gridMove(6, 'Home', 4, 10), 0);
+  assert.equal(gridMove(6, 'End', 4, 10), 9);
+});
+
+test('keys that would leave the grid, or are not navigation keys, do nothing', () => {
+  assert.equal(gridMove(0, 'ArrowLeft', 4, 10), null);
+  assert.equal(gridMove(9, 'ArrowRight', 4, 10), null);
+  assert.equal(gridMove(2, 'ArrowUp', 4, 10), null);
+  assert.equal(gridMove(9, 'ArrowDown', 4, 10), null);
+  assert.equal(gridMove(8, 'ArrowDown', 4, 10), null);
+  assert.equal(gridMove(3, 'Enter', 4, 10), null);
+  assert.equal(gridMove(0, 'ArrowRight', 4, 0), null);
+  assert.equal(gridMove(0, 'ArrowDown', 0, 3), 1, 'a zero column count counts as one column');
+});
+
+test('card backgrounds are a colour, a gradient or a small still, never video', () => {
+  assert.equal(cardBackground(null), '#000000');
+  assert.equal(cardBackground({ background_type: 'solid', background_color: '#123456' }), '#123456');
+  assert.equal(
+    cardBackground({ background_type: 'gradient', background_start_color: '#000', background_end_color: '#fff', background_direction: 'horizontal' }),
+    'linear-gradient(90deg, #000, #fff)'
+  );
+  assert.equal(
+    cardBackground({ background_type: 'gradient', background_start_color: '#000', background_end_color: '#fff', background_direction: 'circular' }),
+    'radial-gradient(circle, #000, #fff)'
+  );
+  assert.equal(
+    cardBackground({ background_type: 'image', background_color: '#111', bg_url: '/api/themes/A%20B/bg?v=3' }),
+    'linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.3)), #111 url("/api/themes/A%20B/bg?v=3&w=320") center / cover no-repeat'
+  );
+  assert.equal(cardBackground({ background_type: 'image', background_color: '#111', bg_url: null }), '#111');
+  assert.equal(cardBackground({ background_type: 'video', background_color: '#222', bg_url: '/api/themes/V/bg' }), '#222');
+});
+
+test('text colour and file names', () => {
+  assert.equal(cardTextColor(null), '#ffffff');
+  assert.equal(cardTextColor({ font_main_color: '#ffff00' }), '#ffff00');
+  assert.equal(baseName('C:\\Users\\EPC\\Videos\\intro.mp4'), 'intro.mp4');
+  assert.equal(baseName('/home/a/b.mov'), 'b.mov');
+  assert.equal(baseName(null), '');
+});
