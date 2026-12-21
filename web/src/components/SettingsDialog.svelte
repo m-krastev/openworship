@@ -128,7 +128,7 @@
       const res = await api.pcoSaveConfig(pcoAppId, pcoSecret);
       pcoSecret = '';
       onPcoUpdated(res.status);
-      msg = t('pco_connected_ok');
+      msg = t('pco_connected_ok') + openlpNote(res.status);
     } catch (e) {
       msg = t('pco_error').replace('{msg}', e.message);
     } finally {
@@ -139,7 +139,12 @@
   async function disconnectPco() {
     const st = await api.pcoDisconnect();
     onPcoUpdated(st);
-    msg = t('pco_disconnected');
+    msg = t('pco_disconnected') + openlpNote(st);
+  }
+
+  // OpenLP's settings couldn't be changed (OpenWorship's own copy was).
+  function openlpNote(st) {
+    return st?.openlp_error ? ' ' + t('pco_openlp_write_failed').replace('{msg}', st.openlp_error) : '';
   }
 </script>
 
@@ -410,6 +415,9 @@
 
           {:else if activeTab === 'pco'}
             <h4>{t('pco_credentials')}</h4>
+            {#if pcoStatus?.shared_with_openlp}
+              <p class="hint">{t('pco_shared_openlp')}</p>
+            {/if}
             {#if pcoStatus?.configured}
               <p class="hint">{t('pco_connected')} (App ID: <code>{pcoStatus.app_id_hint}</code>)</p>
               <button class="btn-sm" onclick={disconnectPco}>{t('pco_disconnect')}</button>
