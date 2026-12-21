@@ -1520,6 +1520,36 @@ const STRINGS = {
 Object.assign(STRINGS.en, PICTURE_STRINGS.en);
 Object.assign(STRINGS.bg, PICTURE_STRINGS.bg);
 
+// Slide grid view of the Preview and Live panels (SlideGrid, SlideViewToggle).
+Object.assign(STRINGS.en, {
+  slides_view: 'Slide view',
+  slides_view_list: 'List view',
+  slides_view_grid: 'Grid view',
+  slides_card_size: 'Card size',
+  slides_size_s: 'Small cards',
+  slides_size_m: 'Medium cards',
+  slides_size_l: 'Large cards',
+  slides_size_s_short: 'S',
+  slides_size_m_short: 'M',
+  slides_size_l_short: 'L',
+  slides_preview_grid: 'Preview slides',
+  slides_live_grid: 'Live slides'
+});
+Object.assign(STRINGS.bg, {
+  slides_view: 'Изглед на слайдовете',
+  slides_view_list: 'Списък',
+  slides_view_grid: 'Мрежа',
+  slides_card_size: 'Размер на картите',
+  slides_size_s: 'Малки карти',
+  slides_size_m: 'Средни карти',
+  slides_size_l: 'Големи карти',
+  slides_size_s_short: 'М',
+  slides_size_m_short: 'С',
+  slides_size_l_short: 'Г',
+  slides_preview_grid: 'Слайдове в прегледа',
+  slides_live_grid: 'Слайдове на живо'
+});
+
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;
   return dict[key] ?? STRINGS.en[key] ?? key;

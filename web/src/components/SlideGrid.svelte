@@ -1,0 +1,301 @@
+<script>
+  // The console's optional Grid view of an item's slides (ProPresenter / FreeShow style): every
+  // slide as a small 16:9 card, so the operator sees the whole song and clicks the one wanted.
+  //
+  // Built to stay cheap on an old laptop without a usable GPU: a card is the theme's colour or
+  // one small cached still picture with plain text on it. No SlideCanvas, theme fonts, video,
+  // blur or big shadows per card; pictures are the server's small cached copies, loaded lazily.
+  // Clicks and keys call the same handlers the list uses.
+  import { untrack } from 'svelte';
+  import { mdiPlay } from '@mdi/js';
+  import Icon from './Icon.svelte';
+  import { pictureUrl } from '../lib/api.js';
+  import { sectionColor } from '../lib/chords.js';
+  import { stripOpenLpTags } from '../lib/formatTags.js';
+  import { tr } from '../lib/i18n.js';
+  import { CARD_PICTURE_WIDTH, baseName, cardBackground, cardTextColor, gridColumns, gridMove } from '../lib/slideGrid.js';
+
+  let {
+    item = null,
+    index = 0,
+    theme = null,
+    imageBackground = '#000000',
+    customFormatTags = [],
+    allCaps = false,
+    size = 'm',
+    live = false,
+    lang = 'en',
+    hint = '',
+    /** Arrow keys move the selection through the grid (Preview). Off for Live, where the
+        arrows keep their configured meaning (next / previous slide) like a presentation clicker. */
+    navigate = false,
+    onselect = () => {},
+    /** Double-click / Enter (Preview: send that slide live). */
+    onactivate = null,
+    oncardmenu = null,
+    emptyText = ''
+  } = $props();
+  const t = (key) => tr(lang, key);
+
+  let gridEl = $state(null);
+
+  let cards = $derived.by(() => {
+    const slides = item?.slides ?? [];
+    const media = item?.kind === 'media';
+    return slides.map((sl, idx) => ({
+      sl,
+      picture: sl.image ? pictureUrl(sl.image, CARD_PICTURE_WIDTH) : null,
+      media,
+      text: media || sl.image ? '' : stripOpenLpTags(sl.text, customFormatTags),
+      name: media ? baseName(item.media_path) || item.title : sl.image ? sl.text : '',
+      color: sectionColor(sl.section_type),
+      num: slides.length < 2 || sl.tag === String(idx + 1) ? '' : String(idx + 1)
+    }));
+  });
+
+  // One background for all text cards of the item, set once on the grid (not per card).
+  let gridStyle = $derived.by(() => {
+    const pictures = cards.some((c) => c.picture);
+    const bg = pictures && !theme ? imageBackground || '#000000' : cardBackground(theme);
+    return `--sg-bg: ${bg}; --sg-fg: ${cardTextColor(theme)};`;
+  });
+
+  // Keep the selected (Live: the live) card in sight, and keep keyboard focus on it when the
+  // operator is working in the grid, wherever the change came from (keys, clicker, phone).
+  // Only when the slide or the item really changes: every state update from the server brings
+  // new objects, and those must not pull the grid back while the operator scrolls through it.
+  let selectedKey = $derived(`${item?.id ?? ''}|${cards.length}|${index}`);
+  $effect(() => {
+    void selectedKey;
+    untrack(() => {
+      const el = gridEl?.children?.[index];
+      if (!el || !el.classList.contains('sg-card')) return;
+      if (gridEl.contains(document.activeElement) && document.activeElement !== el) el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: 'nearest' });
+    });
+  });
+
+  function activate(idx) {
+    if (!onactivate) return;
+    onactivate(idx);
+    // Like OpenLP after "go live": the keys drive Live again, not this grid.
+    if (gridEl?.contains(document.activeElement)) document.activeElement.blur();
+  }
+
+  const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+
+  function onkeydown(e) {
+    const card = e.target?.closest?.('.sg-card');
+    if (!card) return;
+    const idx = Number(card.dataset.idx);
+    const mods = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
+    if (e.key === 'Enter' && onactivate && !mods) {
+      e.preventDefault();
+      e.stopPropagation();
+      activate(idx);
+      return;
+    }
+    if (!navigate || mods || !NAV_KEYS.has(e.key)) return;
+    // These keys belong to the grid here, even at its edges: they never reach Live.
+    e.preventDefault();
+    e.stopPropagation();
+    const next = gridMove(idx, e.key, gridColumns(gridEl), cards.length);
+    if (next == null) return;
+    gridEl.children[next]?.focus();
+    onselect(next);
+  }
+</script>
+
+{#if cards.length}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    class="sg size-{size}"
+    class:live
+    class:caps={allCaps}
+    role="group"
+    aria-label={t(live ? 'slides_live_grid' : 'slides_preview_grid')}
+    style={gridStyle}
+    bind:this={gridEl}
+    {onkeydown}
+  >
+    {#each cards as c, idx}
+      <button
+        type="button"
+        class="sg-card"
+        class:selected={index === idx}
+        aria-current={index === idx ? 'true' : undefined}
+        tabindex={index === idx ? 0 : -1}
+        data-idx={idx}
+        title={hint}
+        onclick={() => onselect(idx)}
+        ondblclick={() => activate(idx)}
+        oncontextmenu={oncardmenu ? (e) => oncardmenu(e, c.sl) : undefined}
+      >
+        <span class="sg-face" class:pic={c.picture} class:media={c.media}>
+          {#if c.picture}
+            <img src={c.picture} alt="" loading="lazy" decoding="async" draggable="false" />
+          {:else if c.media}
+            <Icon path={mdiPlay} size={22} />
+          {:else}
+            <span class="sg-text">{c.text}</span>
+          {/if}
+        </span>
+        <span class="sg-cap">
+          <span class="sg-chip" style="--chip: {c.color};">{c.sl.tag}</span>
+          {#if c.name}<span class="sg-name">{c.name}</span>{/if}
+          {#if c.num}<span class="sg-num">{c.num}</span>{/if}
+        </span>
+      </button>
+    {/each}
+  </div>
+{:else}
+  <div class="sg-empty">{emptyText}</div>
+{/if}
+
+<style>
+  /* Narrowest card per size. On a 1280x800 laptop the Preview and Live panels are ~300 px
+     wide: 3 / 2 / 1 cards per row; at 1440 px wide, 3 / 2 / 2. */
+  .sg {
+    --sg-min: 136px;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--sg-min), 1fr));
+    align-content: start;
+    gap: 8px;
+    padding: 8px;
+    background: var(--bg);
+  }
+  .sg.size-s {
+    --sg-min: 92px;
+  }
+  .sg.size-l {
+    --sg-min: 180px;
+  }
+
+  .sg-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 3px;
+    background: #1a1a1d;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    text-align: left;
+    /* A change inside one card (the selection moving) never re-lays-out the others.
+       Deliberately NOT content-visibility: auto. Measured with the CPU throttled 6x, it made
+       every scroll and every Live step re-lay-out the cards coming into view (scrolling a
+       30-slide song cost ~370 ms of main-thread time instead of ~30 ms, a Live step ~47 ms
+       instead of ~27 ms) and saved nothing worth having when an item loads, even at 200
+       slides. The cards are cheap enough to all be laid out once. */
+    contain: layout paint style;
+  }
+  .sg-card:hover {
+    background: #242429;
+    border-color: #4a4a55;
+  }
+  .sg-card.selected {
+    background: #2a3a52;
+    border-color: #60a5fa;
+    box-shadow: 0 0 0 1px #60a5fa;
+  }
+  .live .sg-card.selected {
+    background: #1d4ed8;
+    border-color: #93c5fd;
+    box-shadow: 0 0 0 1px #93c5fd;
+  }
+  .sg-card:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+
+  .sg-face {
+    container-type: inline-size;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    overflow: hidden;
+    padding: 4% 5%;
+    background: var(--sg-bg);
+    color: var(--sg-fg);
+    text-align: center;
+  }
+  .sg-face.pic,
+  .sg-face.media {
+    padding: 0;
+  }
+  .sg-face.media {
+    background: #000;
+    color: var(--muted);
+  }
+  .sg-face img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .sg-text {
+    font-size: 9px;
+    font-size: max(8px, 5.4cqw);
+    line-height: 1.18;
+    font-weight: 600;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    max-height: 100%;
+  }
+  .caps .sg-text {
+    text-transform: uppercase;
+  }
+
+  .sg-cap {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    height: 18px;
+    padding: 0 1px;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .sg-chip {
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    font-weight: 800;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: color-mix(in srgb, var(--chip) 28%, #ffffff);
+    background: color-mix(in srgb, var(--chip) 34%, #18181b);
+    border: 1px solid color-mix(in srgb, var(--chip) 60%, transparent);
+  }
+  .sg-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sg-num {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .sg-card.selected .sg-cap {
+    color: #e4e4e7;
+  }
+  .live .sg-card.selected .sg-cap {
+    color: #fff;
+  }
+
+  .sg-empty {
+    flex: 1;
+    padding: 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.84rem;
+  }
+</style>

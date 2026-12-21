@@ -7,6 +7,9 @@
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
+  import SlideGrid from '../components/SlideGrid.svelte';
+  import SlideViewToggle from '../components/SlideViewToggle.svelte';
+  import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref } from '../lib/slideGrid.js';
   import SettingsDialog from '../components/SettingsDialog.svelte';
   import ShortcutsDialog from '../components/ShortcutsDialog.svelte';
   import { actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, parseCombo, worksWhileTyping } from '../lib/shortcuts.js';
@@ -1048,6 +1051,16 @@
     }
   }
 
+  // Preview / Live slides as OpenLP's list or as a grid of cards, chosen per panel (remembered).
+  let previewView = $state(loadSlidePref('preview', 'view', SLIDE_VIEWS, 'list'));
+  let liveView = $state(loadSlidePref('live', 'view', SLIDE_VIEWS, 'list'));
+  let previewCardSize = $state(loadSlidePref('preview', 'size', GRID_SIZES, 'm'));
+  let liveCardSize = $state(loadSlidePref('live', 'size', GRID_SIZES, 'm'));
+  /** Right-click on a Preview slide (list row or grid card): Quick Edit for song verses. */
+  function previewSlideMenu(e, sl) {
+    if (preview?.item?.kind === 'song' && sl.openlp_key) { e.preventDefault(); openQuickEdit(preview.item, sl); }
+  }
+
   // Quick Edit
   function openQuickEdit(item, slide) {
     if (!item?.source_id || !slide?.openlp_key) return;
@@ -1821,8 +1834,27 @@
           <Icon path={icons.mdiMagnify} size={15} />
           <strong>{preview?.item?.title || t('preview')}</strong>
         </div>
+        <SlideViewToggle panel="preview" bind:view={previewView} bind:size={previewCardSize} {lang} />
       </div>
 
+      {#if previewView === 'grid'}
+      <SlideGrid
+        item={preview?.item}
+        index={preview?.slide_index ?? 0}
+        theme={previewTheme}
+        imageBackground={settings?.image_background_color}
+        {customFormatTags}
+        {allCaps}
+        size={previewCardSize}
+        {lang}
+        navigate
+        hint={preview?.item?.kind === 'song' ? t('slide_row_hint') : ''}
+        emptyText={t('empty_preview')}
+        onselect={(idx) => api.setPreviewSlide(idx)}
+        onactivate={(idx) => api.setLive(preview.item, idx)}
+        oncardmenu={previewSlideMenu}
+      />
+      {:else}
       <div class="slides-grid">
         {#if preview?.item}
           {#each preview.item.slides as sl, idx}
@@ -1831,9 +1863,7 @@
               class:selected={preview.slide_index === idx}
               onclick={() => api.setPreviewSlide(idx)}
               ondblclick={() => api.setLive(preview.item, idx)}
-              oncontextmenu={(e) => {
-                if (preview.item.kind === 'song' && sl.openlp_key) { e.preventDefault(); openQuickEdit(preview.item, sl); }
-              }}
+              oncontextmenu={(e) => previewSlideMenu(e, sl)}
               title={preview.item.kind === 'song' ? t('slide_row_hint') : ''}
             >
               <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
@@ -1845,6 +1875,7 @@
           <div class="empty-hint">{t('empty_preview')}</div>
         {/if}
       </div>
+      {/if}
 
       <div class="deck-toolbar">
         <div class="row-gap">
@@ -1932,6 +1963,7 @@
           <Icon path={icons.mdiMonitor} size={15} />
           <strong>{live?.item?.title || t('live')}</strong>
         </div>
+        <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
       </div>
 
       {#if live?.item?.background_audio?.length}
@@ -1956,7 +1988,7 @@
         </div>
       {/if}
 
-      {#if live?.item?.slides?.length}
+      {#if live?.item?.slides?.length && liveView !== 'grid'}
         <div class="pills-bar">
           {#each live.item.slides as sl, idx}
             <button
@@ -1971,6 +2003,21 @@
         </div>
       {/if}
 
+      {#if liveView === 'grid'}
+      <SlideGrid
+        item={live?.item}
+        index={live?.slide_index ?? 0}
+        theme={liveTheme}
+        imageBackground={settings?.image_background_color}
+        {customFormatTags}
+        {allCaps}
+        size={liveCardSize}
+        {lang}
+        live
+        emptyText="← / →"
+        onselect={(idx) => api.liveSelectSlide(idx)}
+      />
+      {:else}
       <div class="slides-grid">
         {#if live?.item}
           {#each live.item.slides as sl, idx}
@@ -1988,6 +2035,7 @@
           <div class="empty-hint">← / →</div>
         {/if}
       </div>
+      {/if}
 
       <div class="deck-toolbar">
         <div class="row-gap">
