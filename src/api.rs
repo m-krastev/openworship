@@ -149,6 +149,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::api_pictures::routes())
         // Network access: login, pairing, devices (src/auth_api.rs)
         .merge(crate::auth_api::routes())
+        .merge(crate::server_port::routes())
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
         // (src/overlays_api.rs)
         .merge(crate::overlays_api::routes())
@@ -302,10 +303,11 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
     let ip = local_ip_address::local_ip()
         .map(|ip| ip.to_string())
         .unwrap_or_else(|_| "127.0.0.1".to_string());
-    let control_url = format!("http://{}:{}/control", ip, state.port);
-    let display_url = format!("http://{}:{}/display", ip, state.port);
-    let stage_url = format!("http://{}:{}/stage", ip, state.port);
-    let obs_url = format!("http://{}:{}/obs", ip, state.port);
+    let base = crate::server_port::base_url(&ip, state.port);
+    let control_url = format!("{base}/control");
+    let display_url = format!("{base}/display");
+    let stage_url = format!("{base}/stage");
+    let obs_url = format!("{base}/obs");
 
     Json(json!({
         "name": "OpenWorship",
@@ -321,7 +323,7 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
             "display": display_url,
             "stage": stage_url,
             "obs": obs_url,
-            "remote": format!("http://{}:{}/remote", ip, state.port),
+            "remote": format!("{base}/remote"),
         }
     }))
 }
@@ -340,7 +342,7 @@ async fn get_qr_svg(
     let same_origin = headers
         .get("sec-fetch-site")
         .is_none_or(|v| matches!(v.to_str().unwrap_or(""), "same-origin" | "none"));
-    let url = crate::auth_api::remote_url(&state, &peer, &format!("http://{}:{}", ip, state.port), same_origin);
+    let url = crate::auth_api::remote_url(&state, &peer, &crate::server_port::base_url(&ip, state.port), same_origin);
     let svg_str = QrCode::new(url.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()

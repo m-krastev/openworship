@@ -117,3 +117,31 @@ test('card background and text colour drop a theme colour that is not a colour',
   assert.ok(!cardBackground({ background_type: 'image', background_color: evil, bg_url: '/x.png' }).includes(';'));
   assert.equal(cardTextColor({ font_main_color: evil }), '#ffffff');
 });
+
+test('cards draw text in the theme box, larger only while it still fits', async () => {
+  const { cardTextBox, cardFontSize, cardTextParts, lineLengths, CARD_TEXT_MAX } = await import('./slideGrid.js');
+  const theme = {
+    font_main_x: 100, font_main_y: 50, font_main_width: 1720, font_main_height: 980,
+    font_main_size: 40, horizontal_align: 3, vertical_align: 1, font_main_bold: true, font_main_name: 'Arial'
+  };
+  const box = cardTextBox(theme);
+  assert.equal(box.align, 'justify');
+  assert.equal(box.valign, 'safe center');
+  assert.ok(Math.abs(box.size - 2.78) < 0.01);
+  // A short song line gets the readable size, a full Bible slide stays near the theme's size.
+  assert.equal(cardFontSize(lineLengths('Amazing grace'), box), CARD_TEXT_MAX);
+  const verse = 'a'.repeat(320);
+  const s = cardFontSize(lineLengths(verse), box);
+  assert.ok(s < CARD_TEXT_MAX && s >= box.size, String(s));
+  // The estimate fits: lines * size * line height within the box.
+  const perLine = box.width / (0.56 * s);
+  assert.ok(Math.ceil(320 / perLine) * s * box.lineHeight <= box.heightCqw);
+  // Verse numbers stay superscript; other tags go.
+  const strip = (t) => t.replace(/\{\/?(b|su)\}/g, '');
+  assert.deepEqual(cardTextParts('{su}13{/su} {b}защото{/b}', strip), [
+    { sup: true, t: '13' },
+    { sup: false, t: ' защото' }
+  ]);
+  // No theme: OpenWorship's default box, centred.
+  assert.equal(cardTextBox(null).align, 'center');
+});

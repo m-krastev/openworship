@@ -632,7 +632,7 @@
   };
 
   // The slides in the Preview and Live panels (list rows and grid cards).
-  const SLIDE_ROWS = '.deck-panel .slide-card, .deck-panel .sg-card, .show-preview .sg-card';
+  const SLIDE_ROWS = '.deck-panel .slide-card, .deck-panel .sg-card, .show-panel .sg-card, .show-preview .sg-card';
 
   let shortcutBindings = $derived(effectiveBindings(settings?.shortcuts));
   let keymap = $derived(buildKeymap(shortcutBindings));
@@ -666,7 +666,8 @@
         window.dispatchEvent(new MouseEvent('click'));
         return;
       }
-      if (layout === 'show' && showPreviewOpen) {
+      // In a text field (the library search) Escape is the field's own: it clears the search.
+      if (layout === 'show' && showPreviewOpen && !isTypingTarget(e.target)) {
         // Not behind a dialog opened from the preview or the library: that dialog is what
         // Escape is about.
         if (!anyModalOpen()) {

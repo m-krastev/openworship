@@ -55,7 +55,8 @@ impl ObsTexts {
             return Self::default();
         };
         let tags = &settings.custom_format_tags;
-        let caps = settings.all_caps;
+        // ALL CAPS is for song lyrics only; Bible verses and custom slides keep their spelling.
+        let caps = settings.all_caps && item.kind == crate::model::ServiceItemKind::Song;
         let idx = layers.slide.slide_index;
         let shown = layers.mask == MaskMode::Normal;
         let slide = item.slides.get(idx).filter(|s| has_text(item, s));

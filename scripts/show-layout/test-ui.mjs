@@ -421,7 +421,8 @@ try {
 
   // ------------------------------------------------------------ Escape and the preview area
   // Escape bound to Show Desktop (OpenLP's alternate key): with the preview area open it only
-  // closes the area, typing in the library search or not; with nothing open it is the shortcut.
+  // closes the area; in the library search it is the field's own (clears the search) and neither
+  // closes the area nor blanks the screen; with nothing open it is the shortcut.
   {
     const saved = await api('/api/settings');
     const plain = { ...(saved.shortcuts || {}) };
@@ -438,10 +439,32 @@ try {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
       const s = await state();
-      check(`Escape (${where}) closes the preview area`, (await page.locator('.show-preview').count()) === 0);
+      if (where === 'library search') {
+        check('Escape (library search) leaves the preview area open', (await page.locator('.show-preview').count()) === 1);
+        await page.evaluate(() => document.activeElement?.blur());
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(300);
+      } else {
+        check(`Escape (${where}) closes the preview area`, (await page.locator('.show-preview').count()) === 0);
+      }
       check(`Escape (${where}) with the preview area open leaves the projector alone`, s.layers.mask === 'normal', s.layers.mask);
     }
     await page.evaluate(() => document.activeElement?.blur());
+    // Enter on a Show grid card that was just clicked (so it is live and has the focus) sends the
+    // open preview live, as on any other slide card; it doesn't press the card again.
+    {
+      await page.locator('.show-left .library-panel .compact-row').nth(3).dblclick();
+      await page.waitForSelector('.show-preview .sg-card');
+      const want = (await state()).preview?.item?.title;
+      await page.locator(`.show-block[data-row="${songRow}"] .sg-card[data-idx="0"]`).click();
+      await page.waitForTimeout(300);
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(500);
+      const got = (await state()).layers?.slide?.item?.title;
+      check('Show: Enter on a clicked grid card sends the open preview live', !!want && got === want, `${got} vs ${want}`);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => document.activeElement?.blur());
+    }
     // The Show grid's slide menu offers Quick edit for a song, with that slide's own text.
     {
       const lang = (await api('/api/settings')).language || 'en';

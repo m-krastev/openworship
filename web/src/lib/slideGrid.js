@@ -131,3 +131,100 @@ export function cardTextColor(theme) {
 export function baseName(path) {
   return String(path || '').split(/[\\/]/).pop() || '';
 }
+
+// ---- Card text drawn like the projector draws it ----------------------------------------------
+// A card is the slide at a small size: the theme's text box, alignment, font, weight and line
+// spacing, scaled to the card's width (CSS container units, 1cqw = 1% of the card's width). The
+// projector's own text size is often too small to read on a card, so a card may draw it larger,
+// but only as far as the text still fits the theme's box: an estimate from the character counts,
+// no measuring (a whole service of cards must stay cheap on an old laptop).
+
+/** The largest card text, in cqw (about 13 px on a 240 px card). */
+export const CARD_TEXT_MAX = 5.4;
+/** Average character width as a share of the font size (bold Cyrillic and Latin). */
+const CHAR_WIDTH = 0.56;
+
+/** The theme's main text box and text style on a card (OpenLP's 1920x1080 geometry). */
+export function cardTextBox(theme) {
+  const x = theme ? Number(theme.font_main_x) || 0 : 80;
+  const y = theme ? Number(theme.font_main_y) || 0 : 60;
+  const w = theme?.font_main_width > 0 ? theme.font_main_width : 1760;
+  const h = theme?.font_main_height > 0 ? theme.font_main_height : 920;
+  const pt = theme?.font_main_size > 0 ? theme.font_main_size : 54;
+  const align = !theme
+    ? 'center'
+    : ({ 0: 'left', 1: 'right', 3: 'justify' }[theme.horizontal_align] ?? 'center');
+  // "safe": text that runs over the box is cut at the bottom, never above the top.
+  const valign = !theme ? 'safe center' : ({ 0: 'flex-start', 2: 'safe flex-end' }[theme.vertical_align] ?? 'safe center');
+  return {
+    // Position in % of the card (left/width of its width, top/height of its height).
+    left: (x / 1920) * 100,
+    top: (y / 1080) * 100,
+    width: (w / 1920) * 100,
+    height: (h / 1080) * 100,
+    // The box's height and the theme's text size in cqw (both measured against the card's width).
+    heightCqw: (h / 1920) * 100,
+    size: ((pt * 4) / 3 / 1920) * 100,
+    lineHeight: theme ? (100 + (Number(theme.font_main_line_adjustment) || 0)) / 100 : 1.2,
+    align,
+    valign,
+    family: theme?.font_main_name ? `"${String(theme.font_main_name).replace(/["\\]/g, '')}", ` : '',
+    weight: !theme || theme.font_main_bold ? 700 : 400,
+    italic: !!theme?.font_main_italics
+  };
+}
+
+/** CSS custom properties for a grid's cards under `box` (set once on the grid). */
+export function cardTextVars(box) {
+  return [
+    `--tx-l: ${box.left.toFixed(2)}%`,
+    `--tx-t: ${box.top.toFixed(2)}%`,
+    `--tx-w: ${box.width.toFixed(2)}%`,
+    `--tx-h: ${box.height.toFixed(2)}%`,
+    `--tx-a: ${box.align}`,
+    `--tx-v: ${box.valign}`,
+    `--tx-f: ${box.family}`,
+    `--tx-wt: ${box.weight}`,
+    `--tx-i: ${box.italic ? 'italic' : 'normal'}`,
+    `--tx-lh: ${box.lineHeight}`
+  ].join('; ');
+}
+
+/** The lengths of a card text's lines, for cardFontSize. */
+export function lineLengths(text) {
+  return String(text || '')
+    .split('\n')
+    .map((l) => l.length);
+}
+
+/**
+ * The text size of a card, in cqw: the theme's own size, or larger (at most CARD_TEXT_MAX) as long
+ * as lines of `lens` characters still fit the box when wrapped.
+ */
+export function cardFontSize(lens, box) {
+  if (box.size >= CARD_TEXT_MAX) return box.size;
+  const fits = (s) => {
+    const perLine = Math.max(1, box.width / (CHAR_WIDTH * s));
+    let lines = 0;
+    for (const n of lens) lines += Math.max(1, Math.ceil(n / perLine));
+    return lines * s * box.lineHeight <= box.heightCqw;
+  };
+  for (let s = CARD_TEXT_MAX; s > box.size; s *= 0.92) if (fits(s)) return Math.round(s * 100) / 100;
+  return Math.round(box.size * 100) / 100;
+}
+
+/**
+ * A slide's text as parts for a card: plain text, and the superscript verse numbers of Bible
+ * slides ({su}…{/su}) marked `sup`. Other formatting tags are dropped (see stripOpenLpTags).
+ */
+export function cardTextParts(text, strip) {
+  const marked = String(text || '').replace(/\{su\}([\s\S]*?)\{\/su\}/gi, '\u0001$1\u0002');
+  const plain = strip(marked);
+  const parts = [];
+  for (const piece of plain.split(/(\u0001[^\u0002]*\u0002)/)) {
+    if (!piece) continue;
+    if (piece.startsWith('\u0001')) parts.push({ sup: true, t: piece.slice(1, -1) });
+    else parts.push({ sup: false, t: piece });
+  }
+  return parts;
+}

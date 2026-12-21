@@ -6,6 +6,7 @@
   import ItemLayer from './ItemLayer.svelte';
   import { footerAlignCss } from '../lib/themeAlign.js';
   import { renderBalancedLines } from '../lib/balancedLines.js';
+  import { capsForSlide } from '../lib/caps.js';
 
   let {
     slide = null,
@@ -244,7 +245,7 @@
       `line-height: ${lineHeightPct}%`,
       `letter-spacing: ${letterSpacing}`,
       textShadow ? `text-shadow: ${textShadow}` : '',
-      allCaps ? 'text-transform: uppercase' : ''
+      capsForSlide(allCaps, slide) ? 'text-transform: uppercase' : ''
     ]
       .filter(Boolean)
       .join('; ');

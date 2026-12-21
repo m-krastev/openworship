@@ -9,6 +9,7 @@
   import { renderOpenLpTags } from '../lib/formatTags.js';
   import { fitLines, parseObsOptions, slideHasWords } from '../lib/obs.js';
   import ItemLayer from '../components/ItemLayer.svelte';
+  import { capsForItem } from '../lib/caps.js';
 
   const opts = parseObsOptions(location.search);
 
@@ -29,7 +30,7 @@
   let visible = $derived(mask === 'normal' && slideHasWords(item, slide));
   let isBible = $derived(item?.kind === 'bible');
   let reference = $derived(opts.ref && isBible ? slide?.verse_ref || '' : '');
-  let allCaps = $derived(settings?.all_caps ?? false);
+  let allCaps = $derived(capsForItem(settings?.all_caps ?? false, item));
   let animate = $derived(settings?.slide_transitions ?? true);
   // Overlays marked "also on /obs", on a 1920x1080 stage scaled to the page. Black and Desktop
   // hide them as they hide the projector picture; Clear and Theme keep them.

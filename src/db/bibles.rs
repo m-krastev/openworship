@@ -1128,114 +1128,79 @@ fn build_run_slides(
     slides
 }
 
-/// Flow a continuous stream of `(verse_num, word)` tokens across slides, filling each slide
-/// up to the theme box's actual capacity and breaking between words.
+/// Flow a continuous stream of `(verse_num, word)` tokens across as few slides as fit the theme
+/// box, breaking between words, with the words spread evenly over those slides.
 fn split_tokens_to_fit(tokens: &[(i64, String)], metrics: &SlideBoxMetrics) -> Vec<(i64, i64, String)> {
-    if tokens.is_empty() {
-        return Vec::new();
-    }
-    let join_slice = |slice: &[(i64, String)]| -> String {
-        let mut s = String::new();
-        for (i, (_, w)) in slice.iter().enumerate() {
-            if i > 0 {
-                s.push(' ');
-            }
-            s.push_str(w);
-        }
-        s
-    };
-
-    let mut out = Vec::new();
-    let mut start = 0usize;
-
-    while start < tokens.len() {
-        let rest = join_slice(&tokens[start..]);
-        if metrics.text_fits(&rest) {
-            out.push((tokens[start].0, tokens[tokens.len() - 1].0, rest));
-            break;
-        }
-
-        // Binary search for the largest prefix tokens[start..=best] that fits inside the box
-        let mut lo = start;
-        let mut hi = tokens.len() - 1;
-        let mut best = start;
-        while lo <= hi {
-            let mid = lo + (hi - lo) / 2;
-            let candidate = join_slice(&tokens[start..=mid]);
-            if metrics.text_fits(&candidate) {
-                best = mid;
-                lo = mid + 1;
-            } else {
-                if mid == 0 {
-                    break;
-                }
-                hi = mid - 1;
-            }
-        }
-
-        // Fill the slide word by word; a verse continues on the next slide where the words run out.
-        let chosen = best;
-
-        out.push((
-            tokens[start].0,
-            tokens[chosen].0,
-            join_slice(&tokens[start..=chosen]),
-        ));
-        start = chosen + 1;
-    }
-
-    out
+    let words: Vec<&str> = tokens.iter().map(|(_, w)| w.as_str()).collect();
+    even_ranges(&words, |t| metrics.text_fits(t))
+        .into_iter()
+        .map(|(s, e)| (tokens[s].0, tokens[e - 1].0, words[s..e].join(" ")))
+        .collect()
 }
 
-/// Dynamically split overflowing text into slides that fit inside `metrics`: a binary chop over
-/// words that puts as many words on each slide as fit.
+/// Split overflowing text into as few slides as fit `metrics`, breaking between words, with the
+/// words spread evenly over those slides.
 fn split_text_to_fit(text: &str, metrics: &SlideBoxMetrics) -> Vec<String> {
     let trimmed = text.trim();
     if trimmed.is_empty() || metrics.text_fits(trimmed) {
         return vec![trimmed.to_string()];
     }
-
     let words: Vec<&str> = trimmed.split_whitespace().collect();
-    if words.len() <= 1 {
-        return vec![trimmed.to_string()];
+    even_ranges(&words, |t| metrics.text_fits(t)).into_iter().map(|(s, e)| words[s..e].join(" ")).collect()
+}
+
+/// Word ranges `[start, end)` covering `words`, each fitting by `fits` (a word too long to fit
+/// alone still gets a slide of its own). It uses the fewest slides a word-by-word fill needs,
+/// then shortens the slides as far as that count allows, so a passage that runs over by a word
+/// or two is shared between its slides instead of leaving those words alone on the last one.
+fn even_ranges(words: &[&str], fits: impl Fn(&str) -> bool) -> Vec<(usize, usize)> {
+    let n = words.len();
+    if n == 0 {
+        return Vec::new();
     }
-
-    let mut out = Vec::new();
-    let mut start = 0usize;
-
-    while start < words.len() {
-        let rest = words[start..].join(" ");
-        if metrics.text_fits(&rest) {
-            out.push(rest);
-            break;
-        }
-
-        // Binary search for the largest prefix words[start..=hi] that fits inside the box
-        let mut lo = start;
-        let mut hi = words.len() - 1;
-        let mut best = start;
-        while lo <= hi {
-            let mid = lo + (hi - lo) / 2;
-            let candidate = words[start..=mid].join(" ");
-            if metrics.text_fits(&candidate) {
-                best = mid;
-                lo = mid + 1;
-            } else {
-                if mid == 0 {
-                    break;
+    // prefix[i] = characters of words[..i], each followed by one space.
+    let mut prefix = Vec::with_capacity(n + 1);
+    prefix.push(0usize);
+    for w in words {
+        prefix.push(prefix.last().unwrap() + w.chars().count() + 1);
+    }
+    let chars = |s: usize, e: usize| prefix[e] - prefix[s] - 1;
+    // Word-by-word fill where a slide also holds at most `cap` characters.
+    let fill = |cap: usize| -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut start = 0;
+        while start < n {
+            let (mut lo, mut hi, mut best) = (start + 1, n, start + 1);
+            while lo <= hi {
+                let mid = lo + (hi - lo) / 2;
+                if chars(start, mid) <= cap && fits(&words[start..mid].join(" ")) {
+                    best = mid;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
                 }
-                hi = mid - 1;
             }
+            out.push((start, best));
+            start = best;
         }
-
-        // Fill the slide word by word; the text continues on the next slide where the words run out.
-        let chosen = best;
-
-        out.push(words[start..=chosen].join(" "));
-        start = chosen + 1;
+        out
+    };
+    let full = fill(usize::MAX);
+    if full.len() < 2 {
+        return full;
     }
-
-    out
+    let count = full.len();
+    // The smallest character cap that still needs no more slides than the plain fill.
+    let (mut lo, mut hi) = (chars(0, n) / count, full.iter().map(|&(s, e)| chars(s, e)).max().unwrap_or(0));
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if fill(mid).len() <= count {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    fill(hi)
 }
 
 fn make_verse_slide(
@@ -1682,6 +1647,27 @@ mod tests {
         assert_eq!(format_passage_title([v(3, 16), v(3, 17), v(3, 18), v(3, 20)]), "Йоан 3:16-18, 20");
         assert_eq!(format_passage_title([v(3, 36), v(4, 1), v(4, 2)]), "Йоан 3:36; 4:1-2");
         assert_eq!(format_passage_title([v(3, 16)]), "Йоан 3:16");
+    }
+
+    #[test]
+    fn overflow_is_shared_between_slides() {
+        // A fill word by word would leave "ff" alone on a second slide.
+        let words = ["aaaa", "bbbb", "cccc", "dddd", "eeee", "ff"];
+        let fits = |t: &str| t.chars().count() <= 24;
+        let r = even_ranges(&words, fits);
+        assert_eq!(r, vec![(0, 3), (3, 6)]);
+        // Fewest slides still: text that fits stays one slide, and every slide fits.
+        assert_eq!(even_ranges(&words, |t| t.len() <= 100), vec![(0, 6)]);
+        let long: Vec<String> = (0..50).map(|i| format!("w{i}")).collect();
+        let long: Vec<&str> = long.iter().map(|s| s.as_str()).collect();
+        let r = even_ranges(&long, |t| t.chars().count() <= 40);
+        let plain = (long.join(" ").chars().count() + 40) / 41;
+        assert!(r.len() <= plain + 1, "{r:?}");
+        let sizes: Vec<usize> = r.iter().map(|&(s, e)| long[s..e].join(" ").chars().count()).collect();
+        assert!(sizes.iter().all(|&c| c <= 40));
+        assert!(sizes.iter().max().unwrap() - sizes.iter().min().unwrap() <= 12, "{sizes:?}");
+        // A word too long for any slide still gets one.
+        assert_eq!(even_ranges(&["toolongword", "x"], |t| t.len() <= 5), vec![(0, 1), (1, 2)]);
     }
 
     #[test]

@@ -65,6 +65,17 @@ export const authApi = {
   logout: () => call('/api/auth/logout', { method: 'POST' }),
   // Only on the computer running OpenWorship:
   settings: () => call('/api/auth/settings'),
+  port: () => must('/api/server/port'),
+  setPort: async (port) => {
+    const res = await fetch('/api/server/port', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ port })
+    });
+    if (!res.ok) throw new Error((await res.text().catch(() => '')) || `HTTP ${res.status}`);
+    return res.json();
+  },
   setPassword: (password, logout_all = false) =>
     must('/api/auth/password', { method: 'POST', body: JSON.stringify({ password, logout_all }) }),
   setViewers: (allow) => must('/api/auth/viewers', { method: 'PUT', body: JSON.stringify({ allow }) }),

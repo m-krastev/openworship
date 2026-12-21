@@ -6,6 +6,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { tr } from '../lib/i18n.js';
   import { authApi } from '../lib/auth.js';
+  import { api } from '../lib/api.js';
 
   let { lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
@@ -24,6 +25,48 @@
 
   let minLen = $derived(info?.min_password ?? 6);
 
+  // Port: GET /api/server/port ({ running, saved, default, fixed, problem }) and this computer's
+  // address on the network (for the example address).
+  let port = $state(null);
+  let portText = $state('');
+  let ip = $state('');
+  let portMsg = $state('');
+  let portBad = $state(false);
+  const portErrors = { port_low: 'net_port_low', port_blocked: 'net_port_blocked', port_in_use: 'net_port_in_use' };
+
+  function baseUrl(host, p) {
+    return p === 80 ? `http://${host}` : `http://${host}:${p}`;
+  }
+
+  async function loadPort() {
+    port = await authApi.port().catch(() => null);
+    if (port) portText = String(port.saved ?? port.default);
+    const i = await api.info().catch(() => null);
+    ip = i?.local_ip || location.hostname;
+  }
+
+  async function savePort(value) {
+    portMsg = '';
+    portBad = false;
+    const n = value == null ? null : Number(value);
+    if (n != null && !(Number.isInteger(n) && n >= 1 && n <= 65535)) {
+      portMsg = t('net_port_low');
+      portBad = true;
+      return;
+    }
+    busy = true;
+    try {
+      port = await authApi.setPort(n);
+      portText = String(port.saved ?? port.default);
+      portMsg = t('net_port_saved').replace('{n}', String(port.saved ?? port.default));
+    } catch (e) {
+      portMsg = portErrors[e.message] ? t(portErrors[e.message]) : t('error_msg').replace('{msg}', e.message);
+      portBad = true;
+    } finally {
+      busy = false;
+    }
+  }
+
   async function load() {
     const r = await authApi.settings().catch(() => null);
     if (!r) return;
@@ -36,6 +79,7 @@
 
   onMount(() => {
     load();
+    loadPort();
     // Keep "last seen" fresh while the tab is open.
     timer = setInterval(() => {
       if (!editing) load();
@@ -149,6 +193,31 @@
   </label>
   <p class="hint indent">{t('net_viewers_hint')}</p>
 
+  {#if port}
+    <h4>{t('net_port')}</h4>
+    <p class="hint">{t('net_port_intro').replace('{url}', baseUrl(ip, port.running) + '/remote')}</p>
+    {#if port.fixed}
+      <p class="banner warn">{t('net_port_fixed').replace('{n}', String(port.fixed))}</p>
+    {:else if port.problem}
+      <p class="banner warn">
+        {t('net_port_problem').replace('{saved}', String(port.saved)).replace('{msg}', port.problem).replace('{n}', String(port.running))}
+      </p>
+    {:else if (port.saved ?? port.default) !== port.running && !portMsg}
+      <p class="banner ok">{t('net_port_pending').replace('{n}', String(port.saved ?? port.default))}</p>
+    {/if}
+    <form class="port-form" onsubmit={(e) => { e.preventDefault(); savePort(portText); }}>
+      <input class="dlg-input port" type="number" min="1" max="65535" inputmode="numeric" aria-label={t('net_port')} bind:value={portText} />
+      <button class="btn-sm primary" type="submit" disabled={busy || String(portText) === String(port.saved ?? port.default)}>{t('net_port_save')}</button>
+      {#if port.saved != null}
+        <button class="btn-sm" type="button" disabled={busy} onclick={() => savePort(null)}>{t('net_port_default').replace('{n}', String(port.default))}</button>
+      {/if}
+    </form>
+    {#if portMsg}
+      <p class="banner" class:warn={portBad} class:ok={!portBad} role="status">{portMsg}</p>
+    {/if}
+    <p class="hint">{t('net_port_hint').replace('{ip}', ip)}</p>
+  {/if}
+
   <h4>{t('net_devices')}</h4>
   {#if info.devices.length === 0}
     <p class="hint">{t('net_devices_none')}</p>
@@ -259,6 +328,14 @@
   .row {
     display: flex;
     gap: 6px;
+  }
+  .port-form {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .dlg-input.port {
+    width: 110px;
   }
   .devices {
     display: flex;

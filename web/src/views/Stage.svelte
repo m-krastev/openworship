@@ -11,6 +11,7 @@
   } from '../lib/chords.js';
   import { renderOpenLpTags, stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
+  import { capsForItem } from '../lib/caps.js';
 
   /** /chords is /stage opened in chords mode (the link for musicians). */
   let { chordsPage = false } = $props();
@@ -134,7 +135,7 @@
   let currentNote = $derived(liveNotes[slideIdx] || '');
   let nextSlide = $derived(item?.slides?.[slideIdx + 1] ?? null);
   let mask = $derived(layers?.mask || 'normal');
-  let allCaps = $derived($snapshot?.all_caps ?? false);
+  let allCaps = $derived(capsForItem($snapshot?.all_caps ?? false, item));
   let lang = $derived($snapshot?.settings?.language || 'en');
   const t = (key) => tr(lang, key);
 

@@ -40,6 +40,7 @@ mod presentations;
 mod print;
 mod songimport;
 mod state;
+mod server_port;
 mod streaming;
 mod web;
 mod webbible;
@@ -67,9 +68,9 @@ struct Args {
     #[arg(long, default_value = "0.0.0.0", env = "OPENWORSHIP_HOST")]
     host: String,
 
-    /// HTTP / WebSocket port
-    #[arg(long, default_value_t = 4317, env = "OPENWORSHIP_PORT")]
-    port: u16,
+    /// HTTP / WebSocket port (default: the one saved in Settings, else 4317)
+    #[arg(long, env = "OPENWORSHIP_PORT")]
+    port: Option<u16>,
 
     /// Don't open the console (and projector window) in the browser at startup
     #[arg(long, env = "OPENWORSHIP_NO_OPEN")]
@@ -128,27 +129,56 @@ async fn already_running(port: u16) -> bool {
     }
 }
 
-async fn run(args: Args) -> anyhow::Result<()> {
-    // The console URL the browser opens. 127.0.0.1 (not "localhost") so the browser always
-    // reaches us over IPv4 and keeps its screen permission for one origin.
-    let console_url = format!("http://127.0.0.1:{}/control", args.port);
-    let addr: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
-    let listener = match tokio::net::TcpListener::bind(addr).await {
-        Ok(l) => l,
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && already_running(args.port).await => {
-            // Started a second time (a volunteer double-clicked again): show the running one.
-            tracing::info!("OpenWorship is already running; opening its console");
-            if !args.no_open {
-                display_launch::open_url(&console_url);
+/// Start listening: on `--port` if given, else on the port saved in Settings, else on 4317.
+/// A saved port that cannot be used falls back to 4317 (Settings says why), so a volunteer is
+/// never left without a console. `None`: OpenWorship is already running, and its console was
+/// opened instead.
+async fn listen(args: &Args) -> anyhow::Result<Option<(tokio::net::TcpListener, u16)>> {
+    let saved = if args.port.is_some() { None } else { server_port::saved() };
+    let wanted = args.port.or(saved).unwrap_or(server_port::DEFAULT_PORT);
+    let mut startup = server_port::Startup { fixed: args.port, problem: None };
+    let mut tries = vec![wanted];
+    if saved.is_some() && wanted != server_port::DEFAULT_PORT {
+        tries.push(server_port::DEFAULT_PORT);
+    }
+    let mut last_err = None;
+    for port in tries {
+        // The console URL the browser opens. 127.0.0.1 (not "localhost") so the browser always
+        // reaches us over IPv4 and keeps its screen permission for one origin.
+        let console_url = format!("{}/control", server_port::base_url("127.0.0.1", port));
+        let addr: SocketAddr = format!("{}:{}", args.host, port).parse()?;
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(l) => {
+                server_port::set_startup(startup);
+                return Ok(Some((l, port)));
             }
-            return Ok(());
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && already_running(port).await => {
+                // Started a second time (a volunteer double-clicked again): show the running one.
+                tracing::info!("OpenWorship is already running; opening its console");
+                if !args.no_open {
+                    display_launch::open_url(&console_url);
+                }
+                return Ok(None);
+            }
+            Err(e) => {
+                tracing::warn!("Cannot listen on port {port}: {e}");
+                if startup.problem.is_none() && saved == Some(port) {
+                    startup.problem = Some(e.to_string());
+                }
+                last_err = Some((port, e));
+            }
         }
-        Err(e) => {
-            return Err(anyhow::Error::new(e).context(format!(
-                "Port {} is in use by another program (start OpenWorship with --port to pick another)",
-                args.port
-            )));
-        }
+    }
+    let (port, e) = last_err.expect("at least one port was tried");
+    Err(anyhow::Error::new(e).context(format!(
+        "Port {port} is in use by another program (start OpenWorship with --port to pick another)"
+    )))
+}
+
+async fn run(args: Args) -> anyhow::Result<()> {
+    let (listener, port) = match listen(&args).await? {
+        Some(l) => l,
+        None => return Ok(()),
     };
 
     let data_dir = args.data_dir.unwrap_or_else(db::detect_openlp_data_dir);
@@ -163,7 +193,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
 
     let mpv = mpv::MpvController::new();
     let mpv_for_shutdown = std::sync::Arc::clone(&mpv);
-    let app_state = state::AppState::new(database, mpv, args.port);
+    let app_state = state::AppState::new(database, mpv, port);
     let open_on_start = app_state.get_settings().open_on_start;
     let quit_state = Arc::clone(&app_state);
     let obs_state = Arc::clone(&app_state);
@@ -179,15 +209,17 @@ async fn run(args: Args) -> anyhow::Result<()> {
     println!();
     println!("  OpenWorship v{} is running!", env!("CARGO_PKG_VERSION"));
     println!("  ----------------------------------------");
-    println!("  Control : http://{}:{}/control", ip, args.port);
-    println!("  Phone   : http://{}:{}/remote", ip, args.port);
-    println!("  Display : http://{}:{}/display", ip, args.port);
-    println!("  Stage   : http://{}:{}/stage", ip, args.port);
-    println!("  Chords  : http://{}:{}/chords", ip, args.port);
-    println!("  OBS     : http://{}:{}/obs", ip, args.port);
+    let base = server_port::base_url(&ip, port);
+    println!("  Control : {base}/control");
+    println!("  Phone   : {base}/remote");
+    println!("  Display : {base}/display");
+    println!("  Stage   : {base}/stage");
+    println!("  Chords  : {base}/chords");
+    println!("  OBS     : {base}/obs");
     println!("  ----------------------------------------");
     println!();
 
+    let console_url = format!("{}/control", server_port::base_url("127.0.0.1", port));
     if open_on_start && !args.no_open {
         // The console then opens the projector window on the remembered monitor by itself.
         display_launch::open_url(&console_url);

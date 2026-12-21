@@ -13,7 +13,21 @@
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
-  import { CARD_PICTURE_WIDTH, baseName, cardBackground, cardTextColor, cssColor, gridColumns, gridMove } from '../lib/slideGrid.js';
+  import {
+    CARD_PICTURE_WIDTH,
+    baseName,
+    cardBackground,
+    cardFontSize,
+    cardTextBox,
+    cardTextColor,
+    cardTextParts,
+    cardTextVars,
+    cssColor,
+    gridColumns,
+    gridMove,
+    lineLengths
+  } from '../lib/slideGrid.js';
+  import { capsForItem } from '../lib/caps.js';
 
   let {
     item = null,
@@ -76,12 +90,15 @@
       const old = prev[idx];
       if (old && old.sl === sl && old.num === num) return old;
       changed = true;
+      const text = media || sl.image ? '' : stripOpenLpTags(sl.text, customFormatTags);
       return {
         key: `${itemKey}|${idx}`,
         sl,
         picture: sl.image ? pictureUrl(sl.image, CARD_PICTURE_WIDTH) : null,
         media,
-        text: media || sl.image ? '' : stripOpenLpTags(sl.text, customFormatTags),
+        text,
+        parts: text ? cardTextParts(sl.text, (t) => stripOpenLpTags(t, customFormatTags)) : [],
+        lens: lineLengths(text),
         name: media ? mediaName : sl.image ? sl.text : '',
         color: sectionColor(sl.section_type),
         num
@@ -97,8 +114,10 @@
   let gridStyle = $derived.by(() => {
     const pictures = cards.some((c) => c.picture);
     const bg = pictures && !theme ? cssColor(imageBackground) : cardBackground(theme);
-    return `--sg-bg: ${bg}; --sg-fg: ${cardTextColor(theme)};`;
+    return `--sg-bg: ${bg}; --sg-fg: ${cardTextColor(theme)}; ${cardTextVars(textBox)};`;
   });
+  // The theme's text box, so a card draws its text where and how the projector does.
+  let textBox = $derived(cardTextBox(theme));
 
   // Keep the selected (Live: the live) card in sight, and keep keyboard focus on it when the
   // operator is working in the grid, wherever the change came from (keys, clicker, phone).
@@ -192,7 +211,7 @@
     class:live
     class:strip
     class:flow
-    class:caps={allCaps}
+    class:caps={capsForItem(allCaps, item)}
     role="group"
     aria-label={t(live ? 'slides_live_grid' : 'slides_preview_grid')}
     style={gridStyle}
@@ -218,7 +237,7 @@
           {:else if c.media}
             <Icon path={mdiPlay} size={22} />
           {:else}
-            <span class="sg-text">{c.text}</span>
+            <span class="sg-text" style="font-size: {cardFontSize(c.lens, textBox)}cqw"><span class="sg-lines">{#each c.parts as p}{#if p.sup}<sup>{p.t}</sup>{:else}{p.t}{/if}{/each}</span></span>
           {/if}
         </span>
         {#if strip}<span class="sg-strip" style="background: {c.color};"></span>{/if}
@@ -315,6 +334,7 @@
 
   .sg-face {
     container-type: inline-size;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -340,14 +360,31 @@
     object-fit: contain;
     display: block;
   }
+  /* The theme's main text box (lib/slideGrid.js cardTextBox), placed like on the projector. */
   .sg-text {
-    font-size: 9px;
-    font-size: max(8px, 5.4cqw);
-    line-height: 1.18;
-    font-weight: 600;
+    position: absolute;
+    left: var(--tx-l);
+    top: var(--tx-t);
+    width: var(--tx-w);
+    height: var(--tx-h);
+    display: flex;
+    flex-direction: column;
+    justify-content: var(--tx-v);
+    overflow: hidden;
+    text-align: var(--tx-a);
+    font-family: var(--tx-f) system-ui, sans-serif;
+    font-weight: var(--tx-wt);
+    font-style: var(--tx-i);
+    line-height: var(--tx-lh);
+  }
+  .sg-lines {
+    display: block;
     white-space: pre-line;
     overflow-wrap: anywhere;
-    max-height: 100%;
+  }
+  .sg-lines sup {
+    font-size: 0.6em;
+    line-height: 0;
   }
   .caps .sg-text {
     text-transform: uppercase;
