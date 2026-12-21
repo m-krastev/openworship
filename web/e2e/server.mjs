@@ -1,0 +1,74 @@
+// Starts OpenWorship (the cargo debug build) for the end-to-end tests, on a fresh synthetic data
+// folder in the temp dir, and removes that folder when it stops. Playwright runs this as its
+// webServer and stops it when the tests are done.
+//
+//   node e2e/server.mjs            (port 4404, or OW_E2E_PORT)
+//
+// Never the real OpenLP folder: the data comes from e2e/fixture/build.mjs. OpenLP's own settings
+// (Planning Center credentials) are switched off, the app data (login, backups) goes to the temp
+// folder too, and the projector window is never opened.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildFixture } from './fixture/build.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '..', '..');
+const port = process.env.OW_E2E_PORT || '4404';
+const exe = path.join(repo, 'target', 'debug', process.platform === 'win32' ? 'openworship.exe' : 'openworship');
+
+if (!process.env.OW_E2E_SKIP_CARGO) {
+  const r = spawnSync('cargo', ['build', '--quiet'], { cwd: repo, stdio: 'inherit' });
+  if (r.status !== 0) process.exit(r.status ?? 1);
+}
+if (!fs.existsSync(path.join(repo, 'web', 'dist', 'index.html'))) {
+  console.error('web/dist is missing: run `npm run build` first (npm run test:e2e does).');
+  process.exit(1);
+}
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-e2e-'));
+const data = buildFixture(path.join(root, 'Data'));
+const appData = path.join(root, 'app');
+fs.mkdirSync(appData);
+// Where the tests can find the folder (to check files the server wrote).
+fs.writeFileSync(path.join(here, '.data-dir'), data);
+
+const env = { ...process.env };
+for (const k of ['PCO_APP_ID', 'PCO_SECRET', 'PCO_BASE_URL', 'OPENWORSHIP_DATA_DIR', 'OPENWORSHIP_PORT']) delete env[k];
+Object.assign(env, {
+  OPENWORSHIP_APP_DATA_DIR: appData,
+  OPENWORSHIP_OPENLP_SETTINGS: 'off',
+  OPENWORSHIP_DISPLAY_BROWSER: process.platform === 'win32' ? 'cmd /c rem' : '/usr/bin/true',
+  RUST_LOG: env.RUST_LOG || 'warn'
+});
+
+// Planning Center: the mock (scripts/pco_mock.py, app id "mock-app", secret "mock-secret"), so
+// nothing the tests do can reach the real Planning Center.
+const pcoPort = String(Number(port) + 1);
+const pco = spawn('python3', ['-I', path.join(repo, 'scripts', 'pco_mock.py'), pcoPort], { stdio: 'ignore' });
+env.PCO_BASE_URL = `http://127.0.0.1:${pcoPort}/services/v2`;
+process.on('exit', () => pco.kill());
+
+const child = spawn(exe, ['--data-dir', data, '--port', port, '--host', '127.0.0.1', '--no-open'], { env, stdio: 'inherit' });
+console.log(`[e2e] OpenWorship pid ${child.pid} on port ${port}, data ${data}`);
+
+let stopping = false;
+function stop(code = 0) {
+  if (stopping) return;
+  stopping = true;
+  if (child.exitCode == null) child.kill('SIGTERM');
+  const done = () => {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(path.join(here, '.data-dir'), { force: true });
+    process.exit(code);
+  };
+  if (child.exitCode != null) done();
+  else {
+    child.once('exit', done);
+    setTimeout(() => { child.kill('SIGKILL'); done(); }, 3000).unref();
+  }
+}
+child.on('exit', (code) => { if (!stopping) { console.error(`[e2e] server exited (${code})`); stop(code ?? 1); } });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => stop(0));

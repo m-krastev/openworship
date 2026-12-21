@@ -4580,9 +4580,13 @@
     font-size: 0.8rem;
     color: var(--muted, #9aa3b2);
   }
+  /* Wide enough for the longest mode ("Авторски права"): Chrome cuts a select's text without
+     an ellipsis. The search box beside it repeats the mode only as its placeholder. */
   .search-mode {
     width: auto;
-    max-width: 120px;
+    max-width: 134px;
+    padding-left: 6px;
+    padding-right: 4px;
     flex-shrink: 0;
   }
   .row-muted {

@@ -7,3 +7,6 @@ openworship_state.json
 /dist
 # mpv and PDFium downloads for scripts/package-windows.sh (checked by SHA-256 on every run)
 /vendor-cache
+/web/e2e/.results
+/web/e2e/.data-dir
+/web/playwright-report
