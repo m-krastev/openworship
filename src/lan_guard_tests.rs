@@ -788,3 +788,17 @@ async fn only_this_computer_manages_backups() {
     let (status, _) = call(&e, LOCAL, "POST", "/api/backups/restore", Some(json!({ "name": "../Data/x.zip", "groups": ["songs"] }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn many_guesses_at_once_are_limited_too() {
+    let e = env();
+    with_password(&e);
+    // Twelve wrong passwords sent at the same moment: they queue for the one password check,
+    // and those whose turn comes after the 5th failure are refused without being checked.
+    let tries = (0..12).map(|_| send(&e, LAN, "POST", "/api/auth/login", &[], Some(json!({ "password": "guess" }))));
+    let statuses: Vec<StatusCode> = futures_util::future::join_all(tries).await.into_iter().map(|r| r.status).collect();
+    let checked = statuses.iter().filter(|s| **s == StatusCode::UNAUTHORIZED).count();
+    let refused = statuses.iter().filter(|s| **s == StatusCode::TOO_MANY_REQUESTS).count();
+    assert_eq!(checked, 5, "{statuses:?}");
+    assert_eq!(refused, 7, "{statuses:?}");
+}

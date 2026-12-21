@@ -182,12 +182,7 @@ impl PcoLinkStore {
             std::fs::create_dir_all(parent)?;
         }
         let doc = LinksFile { version: 1, links: links.clone() };
-        let tmp = self.path.with_file_name(format!("{FILE_NAME}.tmp"));
-        std::fs::write(&tmp, serde_json::to_string_pretty(&doc)?)?;
-        if let Err(e) = std::fs::rename(&tmp, &self.path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e.into());
-        }
+        crate::atomic::write(&self.path, serde_json::to_string_pretty(&doc)?.as_bytes())?;
         Ok(())
     }
 }

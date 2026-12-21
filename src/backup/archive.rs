@@ -377,6 +377,10 @@ pub struct Plan<'a> {
     pub previous: Option<(String, Manifest)>,
     /// Does a backup with this name exist in the folder (for holders of unchanged parts)?
     pub exists: &'a dyn Fn(&str) -> bool,
+    /// Called once the small parts (songs, custom slides, themes, settings, other databases)
+    /// are copied, before the big ones are read: from then on the backup has them as they
+    /// were, and writes to them may go on (see `super::before_write`).
+    pub captured: &'a dyn Fn(),
 }
 
 pub struct Written {
@@ -423,6 +427,30 @@ pub fn write_backup(plan: &Plan) -> Result<Written> {
     zip.start_file(README, zip::write::SimpleFileOptions::default())?;
     zip.write_all(README_TEXT.as_bytes())?;
 
+    // The small parts first, all copied to the scratch folder in one go (databases through
+    // SQLite's backup API): a save waiting for this backup may go on as soon as they are
+    // copied, while the big parts are still being packed. rel -> the copy (None: it was
+    // deleted since it was listed, so it isn't part of this backup).
+    let mut copies: BTreeMap<String, Option<PathBuf>> = BTreeMap::new();
+    for sources in parts.iter().filter(|(p, _)| !p.heavy()).map(|(_, s)| s) {
+        for s in sources {
+            let copy = scratch.0.join(format!("{}.copy", copies.len()));
+            let kept = match s.kind {
+                Kind::Db => {
+                    snapshot_db(&s.path, &copy)?;
+                    Some(copy)
+                }
+                Kind::File => match std::fs::copy(&s.path, &copy) {
+                    Ok(_) => Some(copy),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => return Err(anyhow!("{}: {e}", s.path.display())),
+                },
+            };
+            copies.insert(s.rel.clone(), kept);
+        }
+    }
+    (plan.captured)();
+
     let mut buf = vec![0u8; 256 * 1024];
     for (part, sources) in &parts {
         let fp = fingerprint(sources);
@@ -450,11 +478,22 @@ pub fn write_backup(plan: &Plan) -> Result<Written> {
         }
         let mut count = 0u64;
         for s in sources {
+            let copied = copies.get(&s.rel);
+            if matches!(copied, Some(None)) {
+                continue;
+            }
+            let copied = copied.cloned().flatten();
             match s.kind {
                 Kind::Db => {
-                    let copy = scratch.0.join("db.sqlite");
-                    let _ = std::fs::remove_file(&copy);
-                    snapshot_db(&s.path, &copy)?;
+                    let copy = match &copied {
+                        Some(c) => c.clone(),
+                        None => {
+                            let copy = scratch.0.join("db.sqlite");
+                            let _ = std::fs::remove_file(&copy);
+                            snapshot_db(&s.path, &copy)?;
+                            copy
+                        }
+                    };
                     let table = match s.rel.as_str() {
                         "songs/songs.sqlite" => Some("songs"),
                         "custom/custom.sqlite" => Some("custom_slide"),
@@ -471,7 +510,7 @@ pub fn write_backup(plan: &Plan) -> Result<Written> {
                     let _ = std::fs::remove_file(&copy);
                 }
                 Kind::File => {
-                    let mut f = match std::fs::File::open(&s.path) {
+                    let mut f = match std::fs::File::open(copied.as_deref().unwrap_or(&s.path)) {
                         Ok(f) => f,
                         // Deleted since it was listed: not part of this backup then.
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -500,26 +539,10 @@ pub fn write_backup(plan: &Plan) -> Result<Written> {
     file.sync_all().with_context(|| format!("{} could not be written to disk", temp_path.display()))?;
     let size = file.metadata()?.len();
     drop(file);
-    rename_retrying(&temp_path, &final_path).with_context(|| format!("{} could not be renamed", temp_path.display()))?;
+    crate::atomic::rename_retrying(&temp_path, &final_path).with_context(|| format!("{} could not be renamed", temp_path.display()))?;
     guard.0 = None;
-    sync_dir(plan.folder);
+    crate::atomic::sync_dir(plan.folder);
     Ok(Written { name: plan.final_name.clone(), size, manifest })
-}
-
-/// Rename, trying again for a moment: on Windows a virus scanner or indexer that has just
-/// opened the new file makes the rename fail with a sharing violation.
-fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match std::fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(e) if tries < 10 && e.kind() != std::io::ErrorKind::NotFound => {
-                tries += 1;
-                std::thread::sleep(Duration::from_millis(200));
-            }
-            Err(e) => return Err(e),
-        }
-    }
 }
 
 fn copy_stream(from: &mut dyn Read, to: &mut dyn Write, buf: &mut [u8]) -> Result<()> {
@@ -530,14 +553,4 @@ fn copy_stream(from: &mut dyn Read, to: &mut dyn Write, buf: &mut [u8]) -> Resul
         }
         to.write_all(&buf[..n])?;
     }
-}
-
-/// Make the rename itself durable (Unix; Windows has no directory handles for this).
-fn sync_dir(dir: &Path) {
-    #[cfg(unix)]
-    if let Ok(d) = std::fs::File::open(dir) {
-        let _ = d.sync_all();
-    }
-    #[cfg(not(unix))]
-    let _ = dir;
 }

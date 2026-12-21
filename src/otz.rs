@@ -58,8 +58,8 @@ pub fn export_theme_dir_to<W: std::io::Write + std::io::Seek>(dir: &Path, out: W
         let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if file_name.ends_with(".json.tmp") {
-            continue; // a save in progress (ThemeStore writes via a temporary file)
+        if file_name.ends_with(".tmp") {
+            continue; // a save in progress (ThemeStore writes via a temporary file, src/atomic.rs)
         }
         let meta = std::fs::metadata(&path)?;
         let mut opts = zip::write::SimpleFileOptions::default()

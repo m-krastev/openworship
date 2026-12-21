@@ -257,6 +257,11 @@ async fn login(
         let Ok(_permit) = state.auth.hashing.acquire().await else {
             return refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "Try again");
         };
+        // Checked again now that it is this request's turn: many guesses sent at once all
+        // passed the first check while they waited, and each must count the failures before it.
+        if let Err(wait) = state.auth.login_allowed(peer.ip()) {
+            return too_many(wait);
+        }
         let st = Arc::clone(&state);
         tokio::task::spawn_blocking(move || st.auth.check_password(&body.password)).await.unwrap_or(false)
     };

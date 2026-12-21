@@ -565,30 +565,9 @@ fn parse_slide_items(v: Option<Value>) -> SlideItemsFile {
     }
 }
 
-/// Write a temporary file in the same folder, flush it to disk, and rename it over the old one
-/// (a rename within a folder is atomic on NTFS and Unix file systems): a crash or a full disk
-/// never leaves half a file.
+/// Temporary file, fsync, rename (src/atomic.rs): a crash or a full disk never leaves half a file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let dir = path.parent().ok_or_else(|| std::io::Error::other("no folder"))?;
-    std::fs::create_dir_all(dir)?;
-    let name = path.file_name().ok_or_else(|| std::io::Error::other("no file name"))?.to_string_lossy();
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    let written = (|| -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()
-    })();
-    if let Err(e) = written.and_then(|_| std::fs::rename(&tmp, path)) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    // The rename itself survives a power cut too (Unix: the folder's entry is flushed).
-    #[cfg(unix)]
-    if let Ok(d) = std::fs::File::open(dir) {
-        let _ = d.sync_all();
-    }
-    Ok(())
+    crate::atomic::write(path, bytes)
 }
 
 // --- The stores ---

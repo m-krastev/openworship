@@ -344,9 +344,7 @@ fn is_windows_device_name(name: &str) -> bool {
 
 /// Write via a temporary file and rename, so a crash never leaves a half-written theme.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)?;
+    crate::atomic::write(path, bytes)?;
     Ok(())
 }
 
