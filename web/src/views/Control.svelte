@@ -459,9 +459,13 @@
     alerts: () => openAlerts(),
     configure: () => openSettings('general'),
     go_live: (e) => {
-      // On a focused button the key presses that button instead.
-      if (e.target?.closest?.('button, a, [role="button"], summary') || !preview?.item) return false;
+      // On a focused button the key presses that button instead. Not on a slide of the Preview
+      // or Live list/grid: clicking one already selected it, so the key is go-live there too.
+      const btn = e.target?.closest?.('button, a, [role="button"], summary');
+      if ((btn && !btn.matches(SLIDE_ROWS)) || !preview?.item) return false;
       api.previewToLive();
+      // Like OpenLP after "go live": the keys drive Live again, not the Preview slides.
+      if (btn && e.target.closest('.deck-panel:not(.live-panel)')) btn.blur();
     },
     next_slide: () => api.liveNext(),
     next_slide_more: () => api.liveNext(),
@@ -485,6 +489,9 @@
     tag_b: () => api.liveJumpTag('B'),
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`tag_v${n}`, () => api.liveJumpTag(`V${n}`)]))
   };
+
+  // The slides in the Preview and Live panels (list rows and grid cards).
+  const SLIDE_ROWS = '.deck-panel .slide-card, .deck-panel .sg-card';
 
   let shortcutBindings = $derived(effectiveBindings(settings?.shortcuts));
   let keymap = $derived(buildKeymap(shortcutBindings));

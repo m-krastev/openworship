@@ -95,6 +95,13 @@
       activate(idx);
       return;
     }
+    // Space presses the focused card (selects it) like any button, and in the Preview grid it
+    // belongs to the grid like the arrows: it never steps Live there. In Live it stays the
+    // next-slide key (the console's handler takes it).
+    if (navigate && !mods && (e.key === ' ' || e.code === 'Space')) {
+      e.stopPropagation();
+      return;
+    }
     if (!navigate || mods || !NAV_KEYS.has(e.key)) return;
     // These keys belong to the grid here, even at its edges: they never reach Live.
     e.preventDefault();
