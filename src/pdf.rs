@@ -305,8 +305,13 @@ mod backend {
                 unsafe {
                     CGContextSetRGBFillColor(ctx.0, 1.0, 1.0, 1.0, 1.0);
                     CGContextFillRect(ctx.0, target);
-                    let transform = CGPDFPageGetDrawingTransform(page, box_kind, target, 0, true);
-                    CGContextConcatCTM(ctx.0, transform);
+                    // The page's own transform only ever makes it smaller, never larger: here it
+                    // turns and places the page at its own size, and the scale fills the picture.
+                    let (pw, ph) = (eff_w.max(1.0), eff_h.max(1.0));
+                    let scale = CGAffineTransform { a: w as f64 / pw, b: 0.0, c: 0.0, d: h as f64 / ph, tx: 0.0, ty: 0.0 };
+                    CGContextConcatCTM(ctx.0, scale);
+                    let own = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: pw, height: ph } };
+                    CGContextConcatCTM(ctx.0, CGPDFPageGetDrawingTransform(page, box_kind, own, 0, true));
                     CGContextSetInterpolationQuality(ctx.0, K_CGINTERPOLATION_HIGH);
                     CGContextDrawPDFPage(ctx.0, page);
                 }
@@ -570,7 +575,13 @@ trailer << /Size 5 /Root 1 0 R >>\nstartxref\n274\n%%EOF\n";
         let out = dir.path().join("out");
         let pages = render_pages(&pdf, &out, 1920, 1080).unwrap();
         assert_eq!(pages.len(), 1);
-        assert_eq!(image::image_dimensions(&pages[0]).unwrap(), (1440, 1080));
+        // The page fills the whole picture, though it is smaller than it (720x540 pt).
+        let img = image::open(&pages[0]).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (1440, 1080));
+        for (x, y) in [(5, 5), (1434, 5), (5, 1074), (1434, 1074), (720, 540)] {
+            let p = img.get_pixel(x, y).0;
+            assert!(p[0] < 40 && p[1] < 40 && p[2] > 215, "{x},{y} is {p:?}, not blue");
+        }
     }
 
     #[test]

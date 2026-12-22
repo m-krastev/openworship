@@ -32,10 +32,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: mingw-w64 and NSIS
+      # poppler-utils: pdftoppm draws PDF pages on Linux (src/pdf.rs and its tests).
+      - name: mingw-w64, NSIS and poppler
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mingw-w64 nsis zip unzip
+          sudo apt-get install -y --no-install-recommends mingw-w64 nsis zip unzip poppler-utils
 
       - name: Web tests and build
         working-directory: web
