@@ -108,5 +108,33 @@ pub fn detect_openlp_data_dir() -> PathBuf {
             return linux;
         }
     }
-    Path::new("./data").to_path_buf()
+    // No OpenLP here: our own library, in one place however the program is started (from its
+    // shortcut or with Windows, which start it in different folders). 0.1.0 made a "data" folder
+    // where it was started, usually next to the program: one that exists stays in use.
+    let beside_program = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("data")));
+    own_data_dir(
+        [beside_program, Some(Path::new("./data").to_path_buf())].into_iter().flatten(),
+        dirs::data_local_dir(),
+    )
+}
+
+fn own_data_dir(earlier: impl IntoIterator<Item = PathBuf>, local: Option<PathBuf>) -> PathBuf {
+    earlier.into_iter().find(|p| p.is_dir()).unwrap_or_else(|| match local {
+        Some(l) => l.join("OpenWorship").join("data"),
+        None => Path::new("./data").to_path_buf(),
+    })
+}
+
+#[cfg(test)]
+mod data_dir_tests {
+    use super::own_data_dir;
+
+    #[test]
+    fn one_place_for_our_own_library_unless_there_already_is_one() {
+        let t = tempfile::tempdir().unwrap();
+        let (beside, local) = (t.path().join("program/data"), t.path().join("local"));
+        assert_eq!(own_data_dir([beside.clone()], Some(local.clone())), local.join("OpenWorship").join("data"));
+        std::fs::create_dir_all(&beside).unwrap();
+        assert_eq!(own_data_dir([beside.clone()], Some(local)), beside);
+    }
 }
