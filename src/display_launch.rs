@@ -80,7 +80,16 @@ fn launch_native(exe: &std::path::Path, port: u16, left: i32, top: i32, width: u
         cmd.arg("--windowed");
     }
     let child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    LAUNCHED.lock().unwrap().push(child);
+    keep(child);
+    Ok(())
+}
+
+/// Fill a monitor found by src/screens.rs, which then keeps the window on it.
+#[cfg(windows)]
+pub fn launch_on(port: u16, s: &crate::screens::Screen) -> Result<()> {
+    launch(port, s.left, s.top, s.width, s.height, true)?;
+    let pid = LAUNCHED.lock().unwrap().last().map_or(0, |c| c.id());
+    crate::screens::set_target(pid, &s.device);
     Ok(())
 }
 
@@ -99,10 +108,15 @@ pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bo
     // A separate profile makes the browser honour the window flags even if it's already open.
     let profile = std::env::temp_dir().join("openworship-display-profile");
     let url = format!("http://127.0.0.1:{}/display", port);
+    let edge = exe.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("msedge"));
     let mut cmd = Command::new(exe);
     cmd.arg(format!("--app={}", url));
     if kiosk {
         cmd.arg("--kiosk");
+        if edge {
+            // Edge's other kiosk type is a browser with tabs that resets itself when idle.
+            cmd.arg("--edge-kiosk-type=fullscreen");
+        }
     }
     let child = cmd
         .arg(format!("--window-position={},{}", left, top))
@@ -130,12 +144,19 @@ pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bo
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    LAUNCHED.lock().unwrap().push(child);
+    keep(child);
     Ok(())
 }
 
 /// Projector windows this OpenWorship opened, closed again when it quits.
 static LAUNCHED: crate::sync::Mutex<Vec<std::process::Child>> = crate::sync::Mutex::new(Vec::new());
+
+fn keep(child: std::process::Child) {
+    let mut all = LAUNCHED.lock().unwrap();
+    // Those that ended meanwhile.
+    all.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+    all.push(child);
+}
 
 /// Close the projector windows we opened (on quit), so no frozen slide stays on the projector.
 pub fn close_launched() {

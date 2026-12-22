@@ -793,6 +793,9 @@ pub struct SavedScreen {
     pub index: u32,
     #[serde(default)]
     pub label: String,
+    /// Windows' id of the monitor (src/screens.rs); empty when the browser listed the screens.
+    #[serde(default)]
+    pub device: String,
     pub left: i32,
     pub top: i32,
     pub width: u32,
@@ -1029,7 +1032,7 @@ mod tests {
     fn videos_follow_the_projector_screen() {
         let mut s = AppSettings::default();
         assert_eq!(s.effective_video_screen(), 2, "no projector chosen yet: screen 2");
-        s.display_screen = Some(SavedScreen { index: 2, label: "Epson".into(), left: 1280, top: 0, width: 1024, height: 768 });
+        s.display_screen = Some(SavedScreen { index: 2, label: "Epson".into(), device: String::new(), left: 1280, top: 0, width: 1024, height: 768 });
         assert_eq!(s.effective_video_screen(), 3);
         s.video_screen = 1;
         assert_eq!(s.effective_video_screen(), 1, "an explicit choice wins");

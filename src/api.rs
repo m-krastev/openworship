@@ -134,6 +134,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/themes/{name}/thumb", get(get_theme_thumb))
         .route("/api/themes/{name}/bg", get(get_theme_bg))
         .route("/api/display/all-caps", post(set_all_caps))
+        .route("/api/display/screens", get(display_screens))
+        .route("/api/display/extend", post(display_extend))
         .route("/api/display/launch", get(display_launch_info).post(display_launch))
         .route("/api/quit", post(quit_app))
         .route("/api/settings", get(get_settings).put(put_settings))
@@ -418,6 +420,9 @@ struct LaunchReq {
     index: Option<u32>,
     #[serde(default)]
     label: Option<String>,
+    /// Windows' id of the monitor, when it comes from `/api/display/screens`.
+    #[serde(default)]
+    device: String,
     /// Opened by the console at startup rather than by the operator: skipped when a
     /// projector window is already there.
     #[serde(default)]
@@ -443,7 +448,30 @@ async fn display_launch_info(State(state): State<Arc<AppState>>) -> Json<Value> 
     Json(json!({
         "browser_available": crate::display_launch::browser_available(),
         "display_open": open || display_recently_launched(&state),
+        // The program finds the screens and opens the projector by itself (src/screens.rs).
+        "managed": cfg!(windows),
+        "duplicated": crate::screens::duplicated(),
     }))
+}
+
+/// The monitors of this computer, for the console's screen picker. Empty where only the browser
+/// can list them.
+async fn display_screens(axum::extract::ConnectInfo(addr): Peer) -> Result<Json<Vec<crate::screens::Screen>>, (StatusCode, String)> {
+    local_only(&addr)?;
+    Ok(Json(crate::screens::list()))
+}
+
+/// Windows+P, "Extend": the projector shows the slides instead of a copy of the console.
+async fn display_extend(axum::extract::ConnectInfo(addr): Peer) -> Result<StatusCode, (StatusCode, String)> {
+    local_only(&addr)?;
+    if !cfg!(windows) {
+        return Err((StatusCode::NOT_IMPLEMENTED, "Only on Windows".into()));
+    }
+    std::process::Command::new("DisplaySwitch.exe")
+        .arg("/extend")
+        .spawn()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Open the projector window fullscreen on a monitor (only from this computer).
@@ -466,13 +494,24 @@ async fn display_launch(
     } else {
         (req.left, req.top, req.width, req.height)
     };
-    crate::display_launch::launch(state.port, left, top, width, height, !use_custom)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // A monitor Windows knows: its place now, not the one the page saw, and it is kept there.
+    let known = crate::screens::list().into_iter().find(|s| !use_custom && !req.device.is_empty() && s.device == req.device);
+    let launched = match &known {
+        #[cfg(windows)]
+        Some(s) => {
+            // One projector window at a time: the old one would stay on the other screen.
+            crate::display_launch::close_launched();
+            crate::display_launch::launch_on(state.port, s)
+        }
+        _ => crate::display_launch::launch(state.port, left, top, width, height, !use_custom),
+    };
+    launched.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     *state.display_launched_at.lock().unwrap() = Some(std::time::Instant::now());
     if let (false, Some(index)) = (req.auto, req.index) {
         let screen = SavedScreen {
             index,
             label: req.label.unwrap_or_default(),
+            device: req.device,
             left: req.left,
             top: req.top,
             width: req.width,

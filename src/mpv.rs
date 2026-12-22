@@ -260,7 +260,15 @@ impl MpvController {
             // Not known for a new mpv (its mpv.conf may name one): the first check always sets it.
             *self.audio_applied.lock().unwrap() = None;
             let hwdec = format!("--hwdec={}", hwdec_choice(std::env::var("OPENWORSHIP_MPV_HWDEC").ok().as_deref()));
+            #[cfg_attr(not(windows), allow(unused_mut))]
+            let mut window: Vec<String> = Vec::new();
+            #[cfg(windows)]
+            if let Some(w) = crate::video_surface::handle() {
+                window.push(format!("--wid={w}"));
+            }
             let spawned = Command::new(&binary)
+                .args(["--show-in-taskbar=no"].iter().filter(|_| cfg!(windows)))
+                .args(&window)
                 .args([
                     "--idle=yes",
                     "--no-terminal",

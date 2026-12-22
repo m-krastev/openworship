@@ -18,6 +18,9 @@ mod bgcache;
 mod compat_tests;
 mod db;
 mod display_launch;
+mod screens;
+#[cfg(windows)]
+mod video_surface;
 #[cfg(test)]
 mod extras_tests;
 #[cfg(test)]
@@ -272,8 +275,11 @@ async fn run(args: Args) -> anyhow::Result<()> {
     println!();
 
     let console_url = format!("{}/control", server_port::base_url("127.0.0.1", port));
+    // The slides on the second screen, now or when one is connected (src/screens.rs).
+    #[cfg(windows)]
+    screens::start(Arc::clone(&quit_state), open_on_start && !args.no_open);
     if open_on_start && !args.no_open {
-        // The console then opens the projector window on the remembered monitor by itself.
+        // Not on Windows: the console opens the projector window on the remembered monitor.
         display_launch::open_url(&console_url);
     }
 

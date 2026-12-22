@@ -21,6 +21,7 @@
   import { mdiMonitorMultiple } from '@mdi/js';
   import { snapshot } from '../lib/ws.js';
   import Button from '../lib/ui/Button.svelte';
+  import { programScreens } from '../lib/screens.js';
   import Dialog from '../lib/ui/Dialog.svelte';
 
   let {
@@ -95,9 +96,9 @@
 
   async function detectScreens() {
     screenMsg = '';
-    let list = [];
+    let list = await programScreens(t('screen'));
     try {
-      if ('getScreenDetails' in window) {
+      if (!list.length && 'getScreenDetails' in window) {
         const details = await window.getScreenDetails();
         list = details.screens.map((sc, i) => ({
           index: i,
@@ -123,7 +124,9 @@
     }
     detectedScreens = list;
     const savedIdx = draft?.display_screen?.index;
-    const found = savedIdx != null ? list.findIndex((s) => s.index === savedIdx) : list.findIndex((s) => !s.primary);
+    const savedDevice = draft?.display_screen?.device;
+    const byDevice = savedDevice ? list.findIndex((s) => s.device === savedDevice) : -1;
+    const found = byDevice >= 0 ? byDevice : savedIdx != null ? list.findIndex((s) => s.index === savedIdx) : list.findIndex((s) => !s.primary);
     chosenScreenIdx = found >= 0 ? found : 0;
   }
 

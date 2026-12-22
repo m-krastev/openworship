@@ -38,7 +38,8 @@
   });
   // Named outputs say which they are in the window's title (to find the right window).
   $effect(() => {
-    if (look.title) document.title = look.title;
+    // The projector's own title is how src/screens.rs finds its window on Windows.
+    document.title = look.title || 'OpenWorship Projector';
   });
 
   function toggleFullscreen() {

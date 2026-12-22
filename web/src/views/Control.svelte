@@ -1,5 +1,6 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
+  import { isLocalConsole, programScreens } from '../lib/screens.js';
   import { snapshot, connected } from '../lib/ws.js';
   import { api, onPreviewSet, pictureUrl } from '../lib/api.js';
   import { authApi } from '../lib/auth.js';
@@ -236,10 +237,10 @@
 
   /** List monitors (Window Management API in Chrome/Edge) so the operator can pick the projector. */
   async function openScreenPicker() {
-    let screens = [];
     let note = '';
+    let screens = await programScreens(t('screen'));
     try {
-      if ('getScreenDetails' in window) {
+      if (!screens.length && 'getScreenDetails' in window) {
         const details = await window.getScreenDetails();
         screens = details.screens.map((sc, i) => ({
           index: i,
@@ -280,6 +281,7 @@
           height: sc.height,
           index: sc.index ?? null,
           label: sc.label ?? null,
+          device: sc.device ?? '',
           auto,
           custom_geometry: customGeometry
         })
@@ -300,14 +302,16 @@
 
   // Projector window at startup, like OpenLP: reopen it on the monitor chosen last time, but only
   // from the computer running OpenWorship, only if that monitor is connected, and never twice.
-  let displayNotice = $state(null); // { text, pick } shown when it couldn't open by itself
-  const isLocalConsole = ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(location.hostname);
+  let displayNotice = $state(null); // { text, pick, extend } shown when it couldn't open by itself
 
   async function autoOpenDisplay(saved) {
-    if (!isLocalConsole || !saved?.open_on_start || !saved?.display_screen) return;
-    const want = saved.display_screen;
+    if (!isLocalConsole || !saved?.open_on_start) return;
     const status = await fetch('/api/display/launch').then((r) => r.json()).catch(() => null);
-    if (!status || status.display_open) return;
+    // The projector copies the console (Windows+P, "Duplicate"): there is no second screen to fill.
+    if (status?.duplicated) displayNotice = { text: t('display_duplicated'), extend: true };
+    // On Windows the program opens the projector window itself (src/screens.rs).
+    if (!status || status.managed || status.display_open || !saved.display_screen) return;
+    const want = saved.display_screen;
     if (!status.browser_available) {
       displayNotice = { text: t('display_auto_no_browser'), pick: true };
       return;
@@ -337,6 +341,11 @@
       { index: screens.indexOf(match), label: match.label, left: match.left, top: match.top, width: match.width, height: match.height },
       true
     );
+  }
+
+  async function extendScreens() {
+    displayNotice = null;
+    await fetch('/api/display/extend', { method: 'POST' }).catch(() => {});
   }
 
   /** The one-click version, for when the browser needs a click before it lists screens. */
@@ -3673,6 +3682,8 @@
       <Button variant="primary" size="sm" class="btn primary" onclick={() => openRememberedDisplay(displayNotice.open)}>{t('display_open_now')}</Button>
     {:else if displayNotice.pick}
       <Button variant="primary" size="sm" class="btn primary" onclick={() => { displayNotice = null; openScreenPicker(); }}>{t('show_display_on')}…</Button>
+    {:else if displayNotice.extend}
+      <Button variant="primary" size="sm" class="btn primary" onclick={extendScreens}>{t('display_extend')}</Button>
     {/if}
     <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (displayNotice = null)} ariaLabel={t('close')}>×</Button>
   </div>
