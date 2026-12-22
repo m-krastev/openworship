@@ -12,9 +12,10 @@ cd "$(dirname "$0")/.."
 . scripts/deps.env
 
 os=$(uname -s)
-# Package for what cargo builds (rustc's host), not the shell's: a Terminal running under
-# Rosetta says x86_64 on an Apple-silicon Mac whose Rust builds arm64.
-host=$(rustc -vV | sed -n 's/^host: //p')
+# Package for OPENWORSHIP_TARGET if given (e.g. x86_64-apple-darwin when cross-compiling on an
+# Apple-silicon Mac), otherwise rustc's host (not uname -m, which lies under Rosetta).
+target="${OPENWORSHIP_TARGET:-}"
+host="${target:-$(rustc -vV | sed -n 's/^host: //p')}"
 case "$host" in
   x86_64-*)  arch=x86_64 ;;
   aarch64-*) arch=$([ "$os" = Darwin ] && echo arm64 || echo aarch64) ;;
@@ -28,12 +29,18 @@ case "$os-$arch" in
 esac
 
 (cd web && npm ci && npm run build)
-cargo build --release
+if [ -n "$target" ]; then
+  cargo build --release --target "$target"
+  bin="target/$target/release/openworship"
+else
+  cargo build --release
+  bin="target/release/openworship"
+fi
 
 out="dist/openworship-$(echo "$os" | tr '[:upper:]' '[:lower:]')-$arch"
 rm -rf "$out"
 mkdir -p "$out"
-cp target/release/openworship "$out/"
+cp "$bin" "$out/"
 
 if [ -n "$asset" ]; then
   tmp=$(mktemp -d)
@@ -42,7 +49,9 @@ if [ -n "$asset" ]; then
   echo "$sha  $tmp/$asset" | shasum -a 256 -c -
   unzip -q "$tmp/$asset" -d "$tmp/mpv"
   tar -xzf "$tmp/mpv/mpv.tar.gz" -C "$out"
-  "$out/mpv.app/Contents/MacOS/mpv" --version | head -1
+  if [ -z "$target" ] || [ "$target" = "$(rustc -vV | sed -n 's/^host: //p')" ]; then
+    "$out/mpv.app/Contents/MacOS/mpv" --version | head -1
+  fi
 else
   echo "No bundled mpv for $os-$arch: install mpv with the system package manager."
 fi
