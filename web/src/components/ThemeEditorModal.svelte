@@ -4,6 +4,8 @@
   import SlideCanvas from './SlideCanvas.svelte';
   import { tr } from '../lib/i18n.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   let {
     open = false,
@@ -27,10 +29,7 @@
 
   function onKey(e) {
     if (!open) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      requestClose();
-    } else if (comboFromEvent(e) === 'Ctrl+S') {
+    if (comboFromEvent(e) === 'Ctrl+S') {
       // By the key's place too, so Ctrl+S saves with a Bulgarian layout (e.key is "я" / "с").
       e.preventDefault();
       save();
@@ -140,232 +139,196 @@
 <svelte:window onkeydown={onKey} />
 
 {#if open && draft}
-  <div class="th-backdrop">
-    <div class="th-window" role="dialog" aria-modal="true">
-      <header class="th-header">
-        <strong>{t('theme_editor')} — {draft.name}{dirty ? ' •' : ''}</strong>
-        <button class="th-close" title={t('close')} onclick={requestClose}>×</button>
-      </header>
+  <Dialog
+    open flush
+    class="th-window"
+    title={`${t('theme_editor')} — ${draft.name}${dirty ? ' •' : ''}`}
+    width="980px" height="670px"
+    closeLabel={t('close')} onClose={requestClose}
+  >
+    <div class="th-body">
+      <div class="th-controls">
+        <label class="field">
+          <span>{t('theme_name')}</span>
+          <input class="th-input" bind:value={draft.name} />
+        </label>
 
-      <div class="th-body">
-        <div class="th-controls">
+        <div class="row-2">
           <label class="field">
-            <span>{t('theme_name')}</span>
-            <input class="th-input" bind:value={draft.name} />
+            <span>{t('background')}</span>
+            <select class="th-input" bind:value={draft.background_type}>
+              <option value="solid">{t('bg_solid')}</option>
+              <option value="gradient">{t('bg_gradient')}</option>
+              <option value="image">{t('bg_image')}</option>
+              <option value="video">{t('bg_video')}</option>
+            </select>
           </label>
-
-          <div class="row-2">
-            <label class="field">
-              <span>{t('background')}</span>
-              <select class="th-input" bind:value={draft.background_type}>
-                <option value="solid">{t('bg_solid')}</option>
-                <option value="gradient">{t('bg_gradient')}</option>
-                <option value="image">{t('bg_image')}</option>
-                <option value="video">{t('bg_video')}</option>
-              </select>
-            </label>
-            {#if draft.background_type === 'solid'}
-              <label class="field">
-                <span>{t('color')}</span>
-                <input class="th-input" type="color" bind:value={draft.background_color} />
-              </label>
-            {:else if draft.background_type === 'gradient'}
-              <label class="field">
-                <span>{t('direction')}</span>
-                <select class="th-input" bind:value={draft.background_direction}>
-                  <option value="vertical">{t('dir_vertical')}</option>
-                  <option value="horizontal">{t('dir_horizontal')}</option>
-                  <option value="circular">{t('dir_circular')}</option>
-                  <option value="leftTop">{t('dir_diagonal')} ↘</option>
-                  <option value="leftBottom">{t('dir_diagonal')} ↗</option>
-                </select>
-              </label>
-            {/if}
-          </div>
-
-          {#if draft.background_type === 'gradient'}
-            <div class="row-2">
-              <label class="field">
-                <span>{t('start_color')}</span>
-                <input class="th-input" type="color" bind:value={draft.background_start_color} />
-              </label>
-              <label class="field">
-                <span>{t('end_color')}</span>
-                <input class="th-input" type="color" bind:value={draft.background_end_color} />
-              </label>
-            </div>
-          {/if}
-
-          <div class="row-3">
-            <label class="field">
-              <span>{t('font')}</span>
-              <input class="th-input" bind:value={draft.font_main_name} />
-            </label>
-            <label class="field">
-              <span>{t('size_pt')}</span>
-              <input class="th-input" type="number" min="16" max="160" bind:value={draft.font_main_size} />
-            </label>
+          {#if draft.background_type === 'solid'}
             <label class="field">
               <span>{t('color')}</span>
-              <input class="th-input" type="color" bind:value={draft.font_main_color} />
+              <input class="th-input" type="color" bind:value={draft.background_color} />
             </label>
-          </div>
-
-          <div class="row-3">
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_bold} /> {t('bold')}</label>
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_italics} /> {t('italic')}</label>
+          {:else if draft.background_type === 'gradient'}
             <label class="field">
-              <span>{t('line_spacing')}</span>
-              <input class="th-input" type="number" min="-30" max="80" bind:value={draft.font_main_line_adjustment} />
-            </label>
-          </div>
-
-          <div class="row-3">
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_outline} /> {t('outline')}</label>
-            <label class="field">
-              <span>{t('size_pt')}</span>
-              <input class="th-input" type="number" min="0" max="8" bind:value={draft.font_main_outline_size} />
-            </label>
-            <label class="field">
-              <span>{t('outline_color')}</span>
-              <input class="th-input" type="color" bind:value={draft.font_main_outline_color} />
-            </label>
-          </div>
-
-          <div class="row-3">
-            <label class="chk"><input type="checkbox" bind:checked={draft.font_main_shadow} /> {t('shadow')}</label>
-            <label class="field">
-              <span>{t('size_pt')}</span>
-              <input class="th-input" type="number" min="0" max="12" bind:value={draft.font_main_shadow_size} />
-            </label>
-            <label class="field">
-              <span>{t('shadow_color')}</span>
-              <input class="th-input" type="color" bind:value={draft.font_main_shadow_color} />
-            </label>
-          </div>
-
-          <div class="row-2">
-            <label class="field">
-              <span>{t('horizontal_align')}</span>
-              <select class="th-input" bind:value={draft.horizontal_align}>
-                <option value={0}>{t('align_left')}</option>
-                <option value={2}>{t('align_center')}</option>
-                <option value={1}>{t('align_right')}</option>
-                <option value={3}>{t('align_justify')}</option>
+              <span>{t('direction')}</span>
+              <select class="th-input" bind:value={draft.background_direction}>
+                <option value="vertical">{t('dir_vertical')}</option>
+                <option value="horizontal">{t('dir_horizontal')}</option>
+                <option value="circular">{t('dir_circular')}</option>
+                <option value="leftTop">{t('dir_diagonal')} ↘</option>
+                <option value="leftBottom">{t('dir_diagonal')} ↗</option>
               </select>
             </label>
-            <label class="field">
-              <span>{t('vertical_align')}</span>
-              <select class="th-input" bind:value={draft.vertical_align}>
-                <option value={0}>{t('loc_top')}</option>
-                <option value={1}>{t('loc_middle')}</option>
-                <option value={2}>{t('loc_bottom')}</option>
-              </select>
-            </label>
-          </div>
-
-          <div class="row-2">
-            <label class="field">
-              <span>{t('footer_horizontal_align')}</span>
-              <select class="th-input" bind:value={draft.horizontal_align_footer}>
-                <option value={0}>{t('align_left')}</option>
-                <option value={2}>{t('align_center')}</option>
-                <option value={1}>{t('align_right')}</option>
-                <option value={3}>{t('align_justify')}</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>{t('footer_vertical_align')}</span>
-              <select class="th-input" bind:value={draft.vertical_align_footer}>
-                <option value={0}>{t('loc_top')}</option>
-                <option value={1}>{t('loc_middle')}</option>
-                <option value={2}>{t('loc_bottom')}</option>
-              </select>
-            </label>
-          </div>
-
-          <div class="row-2">
-            <label class="field">
-              <span>{t('footer_size')}</span>
-              <input class="th-input" type="number" min="0" max="48" bind:value={draft.font_footer_size} />
-            </label>
-            <label class="field">
-              <span>{t('footer_height')}</span>
-              <input class="th-input" type="number" min="0" max="200" bind:value={draft.font_footer_height} />
-            </label>
-          </div>
+          {/if}
         </div>
 
-        <div class="th-preview-col">
-          <div class="th-preview-box">
-            <SlideCanvas
-              slide={sampleSlide}
-              theme={draft}
-              media={null}
-              propsLayer={null}
-              mask="normal"
-              animate={false}
-              showProps={false}
-            />
+        {#if draft.background_type === 'gradient'}
+          <div class="row-2">
+            <label class="field">
+              <span>{t('start_color')}</span>
+              <input class="th-input" type="color" bind:value={draft.background_start_color} />
+            </label>
+            <label class="field">
+              <span>{t('end_color')}</span>
+              <input class="th-input" type="color" bind:value={draft.background_end_color} />
+            </label>
           </div>
-          <p class="hint">{t('theme_preview_hint')}</p>
+        {/if}
+
+        <div class="row-3">
+          <label class="field">
+            <span>{t('font')}</span>
+            <input class="th-input" bind:value={draft.font_main_name} />
+          </label>
+          <label class="field">
+            <span>{t('size_pt')}</span>
+            <input class="th-input" type="number" min="16" max="160" bind:value={draft.font_main_size} />
+          </label>
+          <label class="field">
+            <span>{t('color')}</span>
+            <input class="th-input" type="color" bind:value={draft.font_main_color} />
+          </label>
+        </div>
+
+        <div class="row-3">
+          <label class="chk"><input type="checkbox" bind:checked={draft.font_main_bold} /> {t('bold')}</label>
+          <label class="chk"><input type="checkbox" bind:checked={draft.font_main_italics} /> {t('italic')}</label>
+          <label class="field">
+            <span>{t('line_spacing')}</span>
+            <input class="th-input" type="number" min="-30" max="80" bind:value={draft.font_main_line_adjustment} />
+          </label>
+        </div>
+
+        <div class="row-3">
+          <label class="chk"><input type="checkbox" bind:checked={draft.font_main_outline} /> {t('outline')}</label>
+          <label class="field">
+            <span>{t('size_pt')}</span>
+            <input class="th-input" type="number" min="0" max="8" bind:value={draft.font_main_outline_size} />
+          </label>
+          <label class="field">
+            <span>{t('outline_color')}</span>
+            <input class="th-input" type="color" bind:value={draft.font_main_outline_color} />
+          </label>
+        </div>
+
+        <div class="row-3">
+          <label class="chk"><input type="checkbox" bind:checked={draft.font_main_shadow} /> {t('shadow')}</label>
+          <label class="field">
+            <span>{t('size_pt')}</span>
+            <input class="th-input" type="number" min="0" max="12" bind:value={draft.font_main_shadow_size} />
+          </label>
+          <label class="field">
+            <span>{t('shadow_color')}</span>
+            <input class="th-input" type="color" bind:value={draft.font_main_shadow_color} />
+          </label>
+        </div>
+
+        <div class="row-2">
+          <label class="field">
+            <span>{t('horizontal_align')}</span>
+            <select class="th-input" bind:value={draft.horizontal_align}>
+              <option value={0}>{t('align_left')}</option>
+              <option value={2}>{t('align_center')}</option>
+              <option value={1}>{t('align_right')}</option>
+              <option value={3}>{t('align_justify')}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>{t('vertical_align')}</span>
+            <select class="th-input" bind:value={draft.vertical_align}>
+              <option value={0}>{t('loc_top')}</option>
+              <option value={1}>{t('loc_middle')}</option>
+              <option value={2}>{t('loc_bottom')}</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="row-2">
+          <label class="field">
+            <span>{t('footer_horizontal_align')}</span>
+            <select class="th-input" bind:value={draft.horizontal_align_footer}>
+              <option value={0}>{t('align_left')}</option>
+              <option value={2}>{t('align_center')}</option>
+              <option value={1}>{t('align_right')}</option>
+              <option value={3}>{t('align_justify')}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>{t('footer_vertical_align')}</span>
+            <select class="th-input" bind:value={draft.vertical_align_footer}>
+              <option value={0}>{t('loc_top')}</option>
+              <option value={1}>{t('loc_middle')}</option>
+              <option value={2}>{t('loc_bottom')}</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="row-2">
+          <label class="field">
+            <span>{t('footer_size')}</span>
+            <input class="th-input" type="number" min="0" max="48" bind:value={draft.font_footer_size} />
+          </label>
+          <label class="field">
+            <span>{t('footer_height')}</span>
+            <input class="th-input" type="number" min="0" max="200" bind:value={draft.font_footer_height} />
+          </label>
         </div>
       </div>
 
-      <footer class="th-footer">
-        <span class="th-err">{error}</span>
-        <div class="th-btns">
-          <button class="btn-sm" onclick={requestClose}>{t('cancel')}</button>
-          <button class="btn-sm primary" disabled={saving} onclick={save}>
-            {saving ? t('saving') : t('save_theme')}
-          </button>
+      <div class="th-preview-col">
+        <div class="th-preview-box">
+          <SlideCanvas
+            slide={sampleSlide}
+            theme={draft}
+            media={null}
+            propsLayer={null}
+            mask="normal"
+            animate={false}
+            showProps={false}
+          />
         </div>
-      </footer>
+        <p class="hint">{t('theme_preview_hint')}</p>
+      </div>
     </div>
-  </div>
+    {#snippet footer()}
+      <span class="th-err">{error}</span>
+      <div class="th-btns">
+        <Button variant="secondary" size="sm" class="btn-sm" onclick={requestClose}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn-sm primary" disabled={saving} onclick={save}>
+          {saving ? t('saving') : t('save_theme')}
+        </Button>
+      </div>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .th-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.72);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 85;
-    padding: 16px;
-  }
-  .th-window {
-    width: min(980px, 100%);
-    height: min(650px, 92vh);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .th-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line-strong);
-  }
-  .th-close {
-    background: transparent;
-    border: none;
-    color: var(--text-2);
-    font-size: 1.2rem;
-  }
   .th-body {
     flex: 1;
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 16px;
-    padding: 14px;
+    padding: var(--sp-4);
     min-height: 0;
     overflow-y: auto;
   }
@@ -430,34 +393,13 @@
     margin: 0;
     text-align: center;
   }
-  .th-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-top: 1px solid var(--line-strong);
-  }
   .th-err {
+    margin-right: auto;
     font-size: var(--text-sm);
     color: #f87171;
   }
   .th-btns {
     display: flex;
     gap: 6px;
-  }
-  .btn-sm {
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    padding: 5px 12px;
-    font-size: var(--text-sm);
-    font-weight: 600;
-    color: var(--text-1);
-  }
-  .btn-sm.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
   }
 </style>

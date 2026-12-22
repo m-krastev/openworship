@@ -56,9 +56,12 @@
   import Icon from '../components/Icon.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Chip from '../lib/ui/Chip.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
   import EmptyState from '../lib/ui/EmptyState.svelte';
   import Field from '../lib/ui/Field.svelte';
-  import Keycap from '../lib/ui/Keycap.svelte';
+  import Menu from '../lib/ui/Menu.svelte';
+  import MenuItem from '../lib/ui/MenuItem.svelte';
+  import SubMenu from '../lib/ui/SubMenu.svelte';
   import Segmented from '../lib/ui/Segmented.svelte';
   import * as icons from '../lib/icons.js';
   import { mdiFileDocumentEditOutline } from '@mdi/js';
@@ -85,6 +88,11 @@
 
   // Menu bar & modals
   let openMenu = $state(null); // 'file' | 'view' | 'tools' | 'settings' | 'help' | null
+  let menuAnchor = $state.raw(null); // its button in the menu bar
+  function toggleMenu(e, name) {
+    menuAnchor = e.currentTarget;
+    openMenu = openMenu === name ? null : name;
+  }
   let settingsOpen = $state(false);
   let settingsTab = $state('general');
   let shortcutsOpen = $state(false);
@@ -724,22 +732,8 @@
 
   function onKeyDown(e) {
     if (e.key === 'Escape') {
-      // Escape dismisses menus and viewers, one layer at a time: a menu, then the Show layout's
-      // preview area. Editors (song, theme, settings, quick edit, notes, PCO, stage) keep their
-      // content and close with their own Cancel/Save buttons.
-      const dismissed = !!(openMenu || ctxMenu || omniOpen || qrOpen || aboutOpen);
-      openMenu = null;
-      ctxMenu = null;
-      omniOpen = false;
-      qrOpen = false;
-      aboutOpen = false;
-      if (dismissed) return;
-      // A component's own menu (the overlay ⋯ menu, a library folder menu): they close on any
-      // click outside them, so hand them one.
-      if (document.querySelector('[role="menu"]')) {
-        window.dispatchEvent(new MouseEvent('click'));
-        return;
-      }
+      // An open menu or dialog answers Escape itself (lib/ui). What is left for the console: the
+      // Show layout's preview area, then the operator's own shortcut.
       // In a text field (the library search) Escape is the field's own: it clears the search.
       if (layout === 'show' && showPreviewOpen && !isTypingTarget(e.target)) {
         // Not behind a dialog opened from the preview or the library: that dialog is what
@@ -990,14 +984,8 @@
   function openContextMenu(e, kind, target) {
     e.preventDefault();
     e.stopPropagation();
-    const x = Math.min(e.clientX, window.innerWidth - 210);
-    const y = Math.min(e.clientY, window.innerHeight - 220);
-    ctxMenu = { x, y, kind, target };
-    // Menus differ in length: once drawn, lift a tall one so its last items stay on screen.
-    tick().then(() => {
-      const h = document.querySelector('.ctx-menu')?.offsetHeight ?? 0;
-      if (ctxMenu && ctxMenu.y + h > window.innerHeight - 8) ctxMenu.y = Math.max(8, window.innerHeight - h - 8);
-    });
+    // The menu key (or Shift+F10) starts in the menu; the mouse doesn't, so the slide keys go on.
+    ctxMenu = { x: e.clientX, y: e.clientY, kind, target, byKey: e.button !== 2 && !e.ctrlKey };
   }
 
   async function saveServiceNoteModal() {
@@ -1555,7 +1543,7 @@
   function openSlideNote({ where, item, sl, idx, serviceIndex = null }) {
     if (!item) return;
     const notes = where === 'preview' ? previewNotes : where === 'live' ? liveNotes : notesAt(teamNotes, where, serviceIndex);
-    slideNoteModal = { where, serviceIndex, idx, tag: sl?.tag || String(idx + 1), title: item.title, note: noteOf(notes, idx), had: !!noteOf(notes, idx), scope: noteScope(item, idx) };
+    slideNoteModal = { where, serviceIndex, idx, tag: sl?.tag || String(idx + 1), title: item.title, note: noteOf(notes, idx), was: noteOf(notes, idx), had: !!noteOf(notes, idx), scope: noteScope(item, idx) };
   }
   async function saveSlideNote(note = slideNoteModal?.note ?? '') {
     if (!slideNoteModal) return;
@@ -1578,6 +1566,18 @@
       rawText: slide.raw_text,
       originalRawText: slide.raw_text
     };
+  }
+
+  // The small editors ask before they throw typed text away, as the song editor does.
+  const discard = (changed) => !changed || confirm(t('discard_changes'));
+  function closeQuickEdit() {
+    if (discard(editModal.rawText !== editModal.originalRawText)) editModal = null;
+  }
+  function closeNote() {
+    if (discard(noteModal.notes !== (service[noteModal.index]?.notes || ''))) noteModal = null;
+  }
+  function closeSlideNote() {
+    if (discard(slideNoteModal.note !== slideNoteModal.was)) slideNoteModal = null;
   }
 
   async function saveQuickEdit() {
@@ -1835,109 +1835,103 @@
 
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-<div class="control-shell" class:off-air={offAir} onclick={() => { if (openMenu) openMenu = null; if (ctxMenu) ctxMenu = null; }}>
+<div class="control-shell" class:off-air={offAir}>
   <!-- Classic OpenLP Menu Bar: File | View | Tools | Settings | Help -->
-  <header class="menubar" onclick={(e) => e.stopPropagation()}>
+  <header class="menubar">
     <div class="menu-left">
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'file'} onclick={() => (openMenu = openMenu === 'file' ? null : 'file')}>{t('menu_file')}</button>
+        <button class="menu-trigger" class:open={openMenu === 'file'} aria-haspopup="menu" aria-expanded={openMenu === 'file'} onclick={(e) => toggleMenu(e, 'file')}>{t('menu_file')}</button>
         {#if openMenu === 'file'}
-          <div class="dropdown">
-            <button onclick={newService}>{t('new_service')}</button>
-            <button onclick={triggerImportService}>{t('open_service')} <Keycap class="kbd" key={keysOf('open_service')} /></button>
-            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <Keycap class="kbd" key={keysOf('save_service')} /></button>
-            <button onclick={exportServiceJson}>{t('save_service_json')}</button>
-            <div class="sep"></div>
-            <div class="sub-host">
-              <button class="sub-trigger" aria-haspopup="true">{t('menu_import')} <span class="kbd">▸</span></button>
-              <div class="dropdown submenu">
-                <button onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</button>
-              </div>
-            </div>
-            <button onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</button>
-            <button onclick={importThemeFiles}>{t('import_theme')}</button>
-            <button onclick={() => exportSelectedThemes()}>{t('export_theme')}</button>
-            <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
-            <div class="sep"></div>
-            <button onclick={openPrint}>{t('print_service')} {#if keysOf('print_service')}<Keycap class="kbd" key={keysOf('print_service')} />{/if}</button>
+          <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
+            <MenuItem onclick={newService}>{t('new_service')}</MenuItem>
+            <MenuItem keycap={keysOf('open_service')} onclick={triggerImportService}>{t('open_service')}</MenuItem>
+            <MenuItem keycap={keysOf('save_service')} onclick={saveServiceOsz}>{t('save_service')} (.osz)</MenuItem>
+            <MenuItem onclick={exportServiceJson}>{t('save_service_json')}</MenuItem>
+            <div class="ow-menu-sep"></div>
+            <SubMenu label={t('menu_import')}>
+              <MenuItem onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</MenuItem>
+            </SubMenu>
+            <MenuItem onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</MenuItem>
+            <MenuItem onclick={importThemeFiles}>{t('import_theme')}</MenuItem>
+            <MenuItem onclick={() => exportSelectedThemes()}>{t('export_theme')}</MenuItem>
+            <MenuItem href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</MenuItem>
+            <div class="ow-menu-sep"></div>
+            <MenuItem keycap={keysOf('print_service')} onclick={openPrint}>{t('print_service')}</MenuItem>
             {#if isLocalConsole}
-              <div class="sep"></div>
-              <button onclick={quitApp}>{t('quit_app')}</button>
+              <div class="ow-menu-sep"></div>
+              <MenuItem onclick={quitApp}>{t('quit_app')}</MenuItem>
             {/if}
-          </div>
+          </Menu>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'view'} onclick={() => (openMenu = openMenu === 'view' ? null : 'view')}>{t('menu_view')}</button>
+        <button class="menu-trigger" class:open={openMenu === 'view'} aria-haspopup="menu" aria-expanded={openMenu === 'view'} onclick={(e) => toggleMenu(e, 'view')}>{t('menu_view')}</button>
         {#if openMenu === 'view'}
-          <div class="dropdown">
-            <div class="menu-label">{t('view_layout')}</div>
-            <button class="layout-classic" role="menuitemradio" aria-checked={layout === 'classic'} onclick={() => setLayout('classic')}>{layout === 'classic' ? '✓ ' : '   '}{t('layout_classic')}</button>
-            <button class="layout-show" role="menuitemradio" aria-checked={layout === 'show'} onclick={() => setLayout('show')}>{layout === 'show' ? '✓ ' : '   '}{t('layout_show')}</button>
-            <div class="sep"></div>
+          <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
+            <div class="ow-menu-label">{t('view_layout')}</div>
+            <MenuItem radio checked={layout === 'classic'} class="layout-classic" onclick={() => setLayout('classic')}>{t('layout_classic')}</MenuItem>
+            <MenuItem radio checked={layout === 'show'} class="layout-show" onclick={() => setLayout('show')}>{t('layout_show')}</MenuItem>
+            <div class="ow-menu-sep"></div>
             {#if layout === 'classic'}
-            <button onclick={() => toggleViewSetting('show_library')}>{showLibrary ? '✓ ' : '   '}{t('view_library')}</button>
-            <button onclick={() => toggleViewSetting('show_preview')}>{showPreview ? '✓ ' : '   '}{t('view_preview')}</button>
-            <button onclick={() => toggleViewSetting('show_live')}>{showLive ? '✓ ' : '   '}{t('view_live')}</button>
-            <button onclick={() => toggleViewSetting('show_service')}>{showService ? '✓ ' : '   '}{t('view_service')}</button>
-            <button onclick={() => toggleViewSetting('show_themes')}>{showThemes ? '✓ ' : '   '}{t('view_themes')}</button>
-            <div class="sep"></div>
+            <MenuItem checked={showLibrary} onclick={() => toggleViewSetting('show_library')}>{t('view_library')}</MenuItem>
+            <MenuItem checked={showPreview} onclick={() => toggleViewSetting('show_preview')}>{t('view_preview')}</MenuItem>
+            <MenuItem checked={showLive} onclick={() => toggleViewSetting('show_live')}>{t('view_live')}</MenuItem>
+            <MenuItem checked={showService} onclick={() => toggleViewSetting('show_service')}>{t('view_service')}</MenuItem>
+            <MenuItem checked={showThemes} onclick={() => toggleViewSetting('show_themes')}>{t('view_themes')}</MenuItem>
+            <div class="ow-menu-sep"></div>
             {/if}
-            <button onclick={() => { openMenu = null; openScreenPicker(); }}>{t('show_display_on')}…</button>
-            <a href="/display" target="_blank" onclick={() => (openMenu = null)}>{t('open_display')}</a>
-            <a href="/stage" target="_blank" onclick={() => (openMenu = null)}>{t('open_stage')}</a>
-            <a href="/chords" target="_blank" onclick={() => (openMenu = null)}>{t('open_chords')}</a>
-            <a href="/obs" target="_blank" onclick={() => (openMenu = null)}>{t('open_obs')}</a>
-          </div>
+            <MenuItem onclick={() => { openMenu = null; openScreenPicker(); }}>{t('show_display_on')}…</MenuItem>
+            <MenuItem href="/display" target="_blank" onclick={() => (openMenu = null)}>{t('open_display')}</MenuItem>
+            <MenuItem href="/stage" target="_blank" onclick={() => (openMenu = null)}>{t('open_stage')}</MenuItem>
+            <MenuItem href="/chords" target="_blank" onclick={() => (openMenu = null)}>{t('open_chords')}</MenuItem>
+            <MenuItem href="/obs" target="_blank" onclick={() => (openMenu = null)}>{t('open_obs')}</MenuItem>
+          </Menu>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'tools'} onclick={() => (openMenu = openMenu === 'tools' ? null : 'tools')}>{t('menu_tools')}</button>
+        <button class="menu-trigger" class:open={openMenu === 'tools'} aria-haspopup="menu" aria-expanded={openMenu === 'tools'} onclick={(e) => toggleMenu(e, 'tools')}>{t('menu_tools')}</button>
         {#if openMenu === 'tools'}
-          <div class="dropdown">
-            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <Keycap class="kbd" key={keysOf('quick_search')} /></button>
-            <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
-            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <Keycap class="kbd" key={keysOf('alerts')} /></button>
-            <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
-            <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
-            <div class="sep"></div>
-            <button onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</button>
-            <button onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</button>
-            <button onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</button>
-            <div class="sep"></div>
-            <button onclick={() => { openMenu = null; backupsOpen = true; }}>{t('bk_menu')}</button>
-          </div>
+          <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
+            <MenuItem keycap={keysOf('quick_search')} onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</MenuItem>
+            <MenuItem keycap={keysOf('alerts')} onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}…</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</MenuItem>
+            <div class="ow-menu-sep"></div>
+            <MenuItem onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</MenuItem>
+            <MenuItem onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</MenuItem>
+            <div class="ow-menu-sep"></div>
+            <MenuItem onclick={() => { openMenu = null; backupsOpen = true; }}>{t('bk_menu')}</MenuItem>
+          </Menu>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'settings'} onclick={() => (openMenu = openMenu === 'settings' ? null : 'settings')}>{t('menu_settings')}</button>
+        <button class="menu-trigger" class:open={openMenu === 'settings'} aria-haspopup="menu" aria-expanded={openMenu === 'settings'} onclick={(e) => toggleMenu(e, 'settings')}>{t('menu_settings')}</button>
         {#if openMenu === 'settings'}
-          <div class="dropdown">
-            <button onclick={() => openSettings('general')}>{t('configure_app')} <Keycap class="kbd" key={keysOf('configure')} /></button>
-            <button onclick={() => openSettings('tags')}>{t('configure_tags')}</button>
-            <button onclick={() => { openMenu = null; shortcutsOpen = true; }}>{t('sc_menu')}</button>
-            <button onclick={() => openSettings('themes')}>{t('theme_settings')}</button>
-            <div class="sep"></div>
-            <button onclick={() => setLanguage('en')}>{lang === 'en' ? '✓ ' : '   '}English</button>
-            <button onclick={() => setLanguage('bg')}>{lang === 'bg' ? '✓ ' : '   '}Български</button>
-            <div class="sep"></div>
-            <button onclick={() => { openMenu = null; api.setUsageTracking(!usageTracking); }}>
-              {usageTracking ? '✓ ' : '   '}{t('song_usage_tracking')}
-            </button>
-          </div>
+          <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
+            <MenuItem keycap={keysOf('configure')} onclick={() => openSettings('general')}>{t('configure_app')}</MenuItem>
+            <MenuItem onclick={() => openSettings('tags')}>{t('configure_tags')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; shortcutsOpen = true; }}>{t('sc_menu')}</MenuItem>
+            <MenuItem onclick={() => openSettings('themes')}>{t('theme_settings')}</MenuItem>
+            <div class="ow-menu-sep"></div>
+            <MenuItem radio checked={lang === 'en'} onclick={() => setLanguage('en')}>English</MenuItem>
+            <MenuItem radio checked={lang === 'bg'} onclick={() => setLanguage('bg')}>Български</MenuItem>
+            <div class="ow-menu-sep"></div>
+            <MenuItem checked={usageTracking} onclick={() => { openMenu = null; api.setUsageTracking(!usageTracking); }}>{t('song_usage_tracking')}</MenuItem>
+          </Menu>
         {/if}
       </div>
 
       <div class="menu-item">
-        <button class="menu-trigger" class:open={openMenu === 'help'} onclick={() => (openMenu = openMenu === 'help' ? null : 'help')}>{t('menu_help')}</button>
+        <button class="menu-trigger" class:open={openMenu === 'help'} aria-haspopup="menu" aria-expanded={openMenu === 'help'} onclick={(e) => toggleMenu(e, 'help')}>{t('menu_help')}</button>
         {#if openMenu === 'help'}
-          <div class="dropdown">
-            <button onclick={() => { openMenu = null; aboutOpen = true; }}>{t('about_app')}</button>
-          </div>
+          <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
+            <MenuItem onclick={() => { openMenu = null; aboutOpen = true; }}>{t('about_app')}</MenuItem>
+          </Menu>
         {/if}
       </div>
     </div>
@@ -2094,7 +2088,7 @@
       <!-- OpenLP Themes Panel (with real .png thumbnails + Create/Edit/Duplicate!) -->
       {#if showThemes}
       <div class="panel themes-panel">
-        <div class="deck-head">
+        <div class="deck-head themes-head">
           <strong>{t('themes')} ({themes.length})</strong>
           <div class="row-gap">
             <button class="icon-btn" title={t('new_theme')} onclick={() => openThemeEditor(null)}>
@@ -2192,7 +2186,7 @@
 
 <!-- Panels shared by the Classic and Show layouts -->
 {#snippet libraryPanel()}
-    <section class="panel library-panel">
+    <section class="panel library-panel" data-no-focus-return>
       <div class="tabs icon-tabs">
         <button class:active={tab === 'songs'} onclick={() => (tab = 'songs')} title={t('songs')}>
           <Icon path={icons.mdiMusicNote} size={18} />
@@ -3306,235 +3300,211 @@
 {/snippet}
 <!-- Omni-Search Command Palette (Ctrl+K) -->
 {#if omniOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={() => (omniOpen = false)}>
-    <div class="modal omni-modal" onclick={(e) => e.stopPropagation()}>
-      <input
-        bind:this={omniInputEl}
-        class="input omni-input"
-        placeholder={t('omni_placeholder')}
-        bind:value={omniQuery}
-        oninput={onOmniInput}
-        onkeydown={onOmniSubmit}
-      />
-      <div class="omni-list">
-        {#each omniSongs as s}
-          <button
-            class="omni-item"
-            onclick={() => { openSong(s.id, false); omniOpen = false; }}
-            ondblclick={() => { openSong(s.id, true); omniOpen = false; }}
-          >
-            <strong>{s.title}</strong>
-            <span>{s.snippet}</span>
-          </button>
-        {/each}
-      </div>
+  <Dialog open class="omni-modal" label={t('quick_search')} width="560px" align="top" closeOnOutsideClick onClose={() => (omniOpen = false)}>
+    <input
+      bind:this={omniInputEl}
+      class="input omni-input"
+      data-autofocus
+      placeholder={t('omni_placeholder')}
+      bind:value={omniQuery}
+      oninput={onOmniInput}
+      onkeydown={onOmniSubmit}
+    />
+    <div class="omni-list">
+      {#each omniSongs as s}
+        <button
+          class="omni-item"
+          onclick={() => { openSong(s.id, false); omniOpen = false; }}
+          ondblclick={() => { openSong(s.id, true); omniOpen = false; }}
+        >
+          <strong>{s.title}</strong>
+          <span>{s.snippet}</span>
+        </button>
+      {/each}
     </div>
-  </div>
+  </Dialog>
 {/if}
 
 <!-- Quick Edit Modal -->
 {#if editModal}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={() => (editModal = null)}>
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h3>{t('quick_edit_slide')} — {editModal.tag}</h3>
-      <p class="hint">{t('quick_edit_hint')}</p>
-      <textarea class="input" rows="7" bind:value={editModal.rawText}></textarea>
-      <div class="row-gap end">
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (editModal = null)}>{t('cancel')}</Button>
-        <Button variant="primary" size="sm" class="btn primary" onclick={saveQuickEdit}>{t('save')}</Button>
-      </div>
-    </div>
-  </div>
+  <Dialog open title={`${t('quick_edit_slide')} — ${editModal.tag}`} width="560px" closeLabel={t('close')} onClose={closeQuickEdit}>
+    <p class="hint">{t('quick_edit_hint')}</p>
+    <textarea class="input" data-autofocus rows="7" bind:value={editModal.rawText}></textarea>
+    {#snippet footer()}
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={closeQuickEdit}>{t('cancel')}</Button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={saveQuickEdit}>{t('save')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- QR Connect Modal -->
 {#if qrOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={() => (qrOpen = false)}>
-    <div class="modal qr-modal" onclick={(e) => e.stopPropagation()}>
-      <h3>{t('qr_title')}</h3>
-      <!-- With a password set, each picture carries a new one-time pairing code (5 minutes). -->
-      <img src={`/api/qr.svg?k=${qrKey}`} alt={t('qr_code')} class="qr-img" />
-      <p class="dlg-hint">{t('qr_hint')}</p>
-      {#if info?.urls?.remote}
-        <code class="qr-url">{info.urls.remote}</code>
-      {/if}
-      {#if qrAuth?.password_set}
-        <p class="dlg-hint">{t('qr_pair_hint')}</p>
-      {:else if qrAuth}
-        <p class="qr-warn">{t('qr_open_warning')}</p>
-        <Button variant="secondary" size="sm" class="btn" onclick={() => { qrOpen = false; openSettings('network'); }}>{t('qr_set_password')}</Button>
-      {/if}
+  <Dialog open class="qr-modal" title={t('qr_title')} width="340px" closeLabel={t('close')} closeOnOutsideClick onClose={() => (qrOpen = false)}>
+    <!-- With a password set, each picture carries a new one-time pairing code (5 minutes). -->
+    <img src={`/api/qr.svg?k=${qrKey}`} alt={t('qr_code')} class="qr-img" />
+    <p class="dlg-hint">{t('qr_hint')}</p>
+    {#if info?.urls?.remote}
+      <code class="qr-url">{info.urls.remote}</code>
+    {/if}
+    {#if qrAuth?.password_set}
+      <p class="dlg-hint">{t('qr_pair_hint')}</p>
+    {:else if qrAuth}
+      <p class="qr-warn">{t('qr_open_warning')}</p>
+      <Button variant="secondary" size="sm" class="btn" onclick={() => { qrOpen = false; openSettings('network'); }}>{t('qr_set_password')}</Button>
+    {/if}
+    {#snippet footer()}
       <Button variant="secondary" size="sm" class="btn" onclick={() => (qrOpen = false)}>{t('close')}</Button>
-    </div>
-  </div>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- Stage, Props & Macros Modal -->
 {#if stageModalOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={() => (stageModalOpen = false)}>
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <div class="row-gap" style="justify-content: space-between;">
-        <h3>{t('stage_modal_title')}</h3>
-        <Button variant="ghost" size="sm" class="btn subtle" title={t('close')} ariaLabel={t('close')} onclick={() => (stageModalOpen = false)}>×</Button>
-      </div>
-
-      <div class="sub-label">{t('macros_label')}</div>
-      <div class="row-gap wrap">
-        {#each macros as m}
-          <button class="macro-btn" style="--mc: {m.color};" onclick={() => api.runMacro(m.id)}>
-            {t(`macro_${m.id}`) === `macro_${m.id}` ? m.name : t(`macro_${m.id}`)}
-          </button>
-        {/each}
-      </div>
-
-      <div class="sub-label">{t('clear_layers_label')}</div>
-      <div class="row-gap wrap">
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.clearLayer('text')}>{t('clear_text')}</Button>
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.clearLayer('props')}>{t('clear_props')}</Button>
-        <Button variant="danger" size="sm" class="btn danger" onclick={() => api.clearLayer('all')}>{t('clear_all')}</Button>
-      </div>
-
-      <div class="sub-label">{t('stage_label')} (/stage)</div>
-      <div class="row-gap">
-        <input
-          class="input"
-          placeholder={t('stage_msg_placeholder')}
-          bind:value={stageMsg}
-          onkeydown={(e) => e.key === 'Enter' && sendStageMessage()}
-        />
-        <Button variant="secondary" size="sm" class="btn" onclick={sendStageMessage}>{t('send')}</Button>
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</Button>
-      </div>
-
-      <div class="row-gap wrap">
-        <Button variant="secondary" size="sm" active={stage?.show_chords} class="btn" onclick={toggleStageChords}>{t('chords')}</Button>
-      </div>
-
-      <!-- Stage timer (countdown, until a time, elapsed) and the projector's countdown -->
-      <TimersPanel {stage} props={layers?.props} {lang} />
-
-      <div class="sub-label">{t('display_label')} (/display)</div>
-
-      <div class="row-gap">
-        <input
-          class="input"
-          placeholder={t('screen_alert_placeholder')}
-          bind:value={alertInput}
-          onkeydown={(e) => e.key === 'Enter' && setAlert()}
-        />
-        <Button variant="secondary" size="sm" class="btn" onclick={setAlert}>{t('alert_display')}</Button>
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</Button>
-      </div>
-
-      <div class="sub-label">{t('default_bg_label')}</div>
-      <div class="chip-wrap">
-        {#each bgPresets as preset}
-          <button class="chip" onclick={() => applyBgPreset(preset)}>{t(`bg_preset_${preset.name}`)}</button>
-        {/each}
-      </div>
-      <label class="row-gap">
-        <span class="sub-label">{t('dim')}: {Math.round((layers?.media?.dim ?? 0.25) * 100)}%</span>
-        <input
-          type="range"
-          min="0"
-          max="80"
-          value={Math.round((layers?.media?.dim ?? 0.25) * 100)}
-          oninput={updateDim}
-        />
-      </label>
+  <Dialog open title={t('stage_modal_title')} width="560px" closeLabel={t('close')} closeOnOutsideClick onClose={() => (stageModalOpen = false)}>
+    <div class="sub-label">{t('macros_label')}</div>
+    <div class="row-gap wrap">
+      {#each macros as m}
+        <button class="macro-btn" style="--mc: {m.color};" onclick={() => api.runMacro(m.id)}>
+          {t(`macro_${m.id}`) === `macro_${m.id}` ? m.name : t(`macro_${m.id}`)}
+        </button>
+      {/each}
     </div>
-  </div>
+
+    <div class="sub-label">{t('clear_layers_label')}</div>
+    <div class="row-gap wrap">
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.clearLayer('text')}>{t('clear_text')}</Button>
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.clearLayer('props')}>{t('clear_props')}</Button>
+      <Button variant="danger" size="sm" class="btn danger" onclick={() => api.clearLayer('all')}>{t('clear_all')}</Button>
+    </div>
+
+    <div class="sub-label">{t('stage_label')} (/stage)</div>
+    <div class="row-gap">
+      <input
+        class="input"
+        placeholder={t('stage_msg_placeholder')}
+        bind:value={stageMsg}
+        onkeydown={(e) => e.key === 'Enter' && sendStageMessage()}
+      />
+      <Button variant="secondary" size="sm" class="btn" onclick={sendStageMessage}>{t('send')}</Button>
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</Button>
+    </div>
+
+    <div class="row-gap wrap">
+      <Button variant="secondary" size="sm" active={stage?.show_chords} class="btn" onclick={toggleStageChords}>{t('chords')}</Button>
+    </div>
+
+    <!-- Stage timer (countdown, until a time, elapsed) and the projector's countdown -->
+    <TimersPanel {stage} props={layers?.props} {lang} />
+
+    <div class="sub-label">{t('display_label')} (/display)</div>
+
+    <div class="row-gap">
+      <input
+        class="input"
+        placeholder={t('screen_alert_placeholder')}
+        bind:value={alertInput}
+        onkeydown={(e) => e.key === 'Enter' && setAlert()}
+      />
+      <Button variant="secondary" size="sm" class="btn" onclick={setAlert}>{t('alert_display')}</Button>
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</Button>
+    </div>
+
+    <div class="sub-label">{t('default_bg_label')}</div>
+    <div class="chip-wrap">
+      {#each bgPresets as preset}
+        <button class="chip" onclick={() => applyBgPreset(preset)}>{t(`bg_preset_${preset.name}`)}</button>
+      {/each}
+    </div>
+    <label class="row-gap">
+      <span class="sub-label">{t('dim')}: {Math.round((layers?.media?.dim ?? 0.25) * 100)}%</span>
+      <input
+        type="range"
+        min="0"
+        max="80"
+        value={Math.round((layers?.media?.dim ?? 0.25) * 100)}
+        oninput={updateDim}
+      />
+    </label>
+  </Dialog>
 {/if}
 
 <!-- Planning Center Services Modal -->
 {#if pcoOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={() => (pcoOpen = false)}>
-    <div class="modal pco-modal" onclick={(e) => e.stopPropagation()}>
-      <div class="row-gap" style="justify-content: space-between;">
-        <h3>Planning Center Services</h3>
-        {#if pcoStatus?.configured}
-          <Button variant="ghost" size="sm" class="btn subtle" onclick={disconnectPco}>{t('disconnect')}</Button>
+  <Dialog open title="Planning Center Services" width="620px" closeLabel={t('close')} onClose={() => (pcoOpen = false)}>
+    {#if !pcoStatus?.configured}
+      <p class="hint">
+        {t('pco_token_hint')}
+        <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" style="color: var(--accent-2);">
+          api.planningcenteronline.com/oauth/applications
+        </a>
+        {t('pco_enter_creds')}
+      </p>
+      {#if pcoStatus?.shared_with_openlp}
+        <p class="hint">{t('pco_shared_openlp')}</p>
+      {/if}
+      <input class="input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
+      <input class="input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
+    {:else}
+      <div class="hint">
+        {t('pco_connected')} (App ID: <code>{pcoStatus.app_id_hint}</code>)
+        {#if pcoStatus.linked_plan}
+          · {t('pco_last_plan')}: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
+        {/if}
+        · <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { pcoOpen = false; if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</Button>
+      </div>
+
+      <div class="row-gap">
+        <select
+          class="input"
+          bind:value={pcoSelectedType}
+          onchange={() => loadPcoPlans(pcoSelectedType)}
+        >
+          {#each pcoTypes as st}
+            <option value={st.id}>{st.name}</option>
+          {/each}
+        </select>
+        <Button variant="secondary" size="sm" class="btn" disabled={pcoBusy} onclick={loadPcoTypes}>↻</Button>
+      </div>
+
+      <div class="pco-plans">
+        {#each pcoPlans as plan (plan.id)}
+          <div class="pco-plan-row">
+            <div class="pco-plan-info">
+              <strong>{plan.dates || plan.title}</strong>
+              <span>{plan.title} · {t('items_count').replace('{n}', String(plan.items_count))}</span>
+            </div>
+            <div class="row-gap">
+              <Button variant="primary" size="sm" class="btn primary" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, true)}>
+                {t('sync')}
+              </Button>
+              <Button variant="ghost" size="sm" class="btn subtle" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, false)}>
+                {t('append')}
+              </Button>
+            </div>
+          </div>
+        {/each}
+        {#if pcoPlans.length === 0 && !pcoBusy}
+          <div class="empty-hint">{t('pco_no_plans')}</div>
         {/if}
       </div>
 
+    {/if}
+
+    {#if pcoMsg}
+      <div class="hint" style="color: var(--accent-hover);">{pcoMsg}</div>
+    {/if}
+    {#snippet footer()}
       {#if !pcoStatus?.configured}
-        <p class="hint">
-          {t('pco_token_hint')}
-          <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" style="color: var(--accent-2);">
-            api.planningcenteronline.com/oauth/applications
-          </a>
-          {t('pco_enter_creds')}
-        </p>
-        {#if pcoStatus?.shared_with_openlp}
-          <p class="hint">{t('pco_shared_openlp')}</p>
-        {/if}
-        <input class="input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
-        <input class="input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
-        <div class="row-gap end">
-          <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (pcoOpen = false)}>{t('cancel')}</Button>
-          <Button variant="primary" size="sm" class="btn primary" disabled={pcoBusy} onclick={savePcoConfig}>
-            {pcoBusy ? t('connecting') : t('connect')}
-          </Button>
-        </div>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (pcoOpen = false)}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn primary" disabled={pcoBusy} onclick={savePcoConfig}>
+          {pcoBusy ? t('connecting') : t('connect')}
+        </Button>
       {:else}
-        <div class="hint">
-          {t('pco_connected')} (App ID: <code>{pcoStatus.app_id_hint}</code>)
-          {#if pcoStatus.linked_plan}
-            · {t('pco_last_plan')}: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
-          {/if}
-          · <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { pcoOpen = false; if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</Button>
-        </div>
-
-        <div class="row-gap">
-          <select
-            class="input"
-            bind:value={pcoSelectedType}
-            onchange={() => loadPcoPlans(pcoSelectedType)}
-          >
-            {#each pcoTypes as st}
-              <option value={st.id}>{st.name}</option>
-            {/each}
-          </select>
-          <Button variant="secondary" size="sm" class="btn" disabled={pcoBusy} onclick={loadPcoTypes}>↻</Button>
-        </div>
-
-        <div class="pco-plans">
-          {#each pcoPlans as plan (plan.id)}
-            <div class="pco-plan-row">
-              <div class="pco-plan-info">
-                <strong>{plan.dates || plan.title}</strong>
-                <span>{plan.title} · {t('items_count').replace('{n}', String(plan.items_count))}</span>
-              </div>
-              <div class="row-gap">
-                <Button variant="primary" size="sm" class="btn primary" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, true)}>
-                  {t('sync')}
-                </Button>
-                <Button variant="ghost" size="sm" class="btn subtle" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, false)}>
-                  {t('append')}
-                </Button>
-              </div>
-            </div>
-          {/each}
-          {#if pcoPlans.length === 0 && !pcoBusy}
-            <div class="empty-hint">{t('pco_no_plans')}</div>
-          {/if}
-        </div>
-
-        <div class="row-gap end">
-          <Button variant="secondary" size="sm" class="btn" onclick={() => (pcoOpen = false)}>{t('close')}</Button>
-        </div>
+        <Button variant="ghost" size="sm" class="foot-left" onclick={disconnectPco}>{t('disconnect')}</Button>
+        <Button variant="secondary" size="sm" class="btn" onclick={() => (pcoOpen = false)}>{t('close')}</Button>
       {/if}
-
-      {#if pcoMsg}
-        <div class="hint" style="color: var(--accent-hover);">{pcoMsg}</div>
-      {/if}
-    </div>
-  </div>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- File → Print Service (OpenLP's Print Service dialog); built only while open -->
@@ -3617,84 +3587,81 @@
 
 <!-- Right-Click Context Menu (OpenLP style) -->
 {#if ctxMenu}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div
-    class="ctx-menu"
-    style="left: {ctxMenu.x}px; top: {ctxMenu.y}px;"
-    onclick={(e) => e.stopPropagation()}
-  >
+  {#key ctxMenu}
+  <Menu class="ctx-menu" at={ctxMenu} focusFirst={ctxMenu.byKey} onClose={() => (ctxMenu = null)}>
     {#if ctxMenu.kind === 'song'}
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, false); }}>{t('preview')}</button>
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, true); }}>{t('send_live')}</button>
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; addSongToService(s.id); }}>{t('add_to_service')}</button>
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; toggleFavourite(s); }}>{favSet.has(ctxMenu.target.id) ? t('fav_remove') : t('fav_add')}</button>
-      <div class="sep"></div>
-      <button onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>{t('edit_song')}…</button>
-      <button onclick={() => { ctxMenu = null; openSongEditor(null); }}>{t('new_song')}…</button>
-      <div class="sep"></div>
-      <button class="danger-item" onclick={() => { const s = ctxMenu.target; ctxMenu = null; removeSong(s); }}>{t('delete_song')}</button>
+      <MenuItem onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, false); }}>{t('preview')}</MenuItem>
+      <MenuItem onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSong(s.id, true); }}>{t('send_live')}</MenuItem>
+      <MenuItem onclick={() => { const s = ctxMenu.target; ctxMenu = null; addSongToService(s.id); }}>{t('add_to_service')}</MenuItem>
+      <MenuItem onclick={() => { const s = ctxMenu.target; ctxMenu = null; toggleFavourite(s); }}>{favSet.has(ctxMenu.target.id) ? t('fav_remove') : t('fav_add')}</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>{t('edit_song')}…</MenuItem>
+      <MenuItem onclick={() => { ctxMenu = null; openSongEditor(null); }}>{t('new_song')}…</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem danger class="danger-item" onclick={() => { const s = ctxMenu.target; ctxMenu = null; removeSong(s); }}>{t('delete_song')}</MenuItem>
     {:else if ctxMenu.kind === 'service'}
-      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, false); }}>{t('preview')}</button>
-      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, true); }}>{t('send_live')}</button>
-      <div class="sep"></div>
-      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; noteModal = { index: idx, title: item.title, notes: item.notes || '' }; }}>{t('edit_note')}</button>
-      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; itemThemeModal = { idx, title: item.title, theme: item.theme_name || '' }; }}>{t('change_item_theme')}…</button>
+      <MenuItem onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, false); }}>{t('preview')}</MenuItem>
+      <MenuItem onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceSelect(idx, true); }}>{t('send_live')}</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; noteModal = { index: idx, title: item.title, notes: item.notes || '' }; }}>{t('edit_note')}</MenuItem>
+      <MenuItem onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; itemThemeModal = { idx, title: item.title, theme: item.theme_name || '' }; }}>{t('change_item_theme')}…</MenuItem>
       {#if ctxMenu.target.item.kind === 'song' && ctxMenu.target.item.source_id}
-        <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; openSongEditor(item.source_id); }}>{t('edit_song')}…</button>
+        <MenuItem onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; openSongEditor(item.source_id); }}>{t('edit_song')}…</MenuItem>
       {:else if ctxMenu.target.item.kind === 'custom' && ctxMenu.target.item.source_id}
-        <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; editCustom(item.source_id); }}>{t('edit_custom')}…</button>
+        <MenuItem onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; editCustom(item.source_id); }}>{t('edit_custom')}…</MenuItem>
       {/if}
-      <button onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; toggleServiceExpand(item); }}>{expandedService[ctxMenu.target.item.id] ? t('collapse') : t('expand')}</button>
+      <MenuItem onclick={() => { const { item } = ctxMenu.target; ctxMenu = null; toggleServiceExpand(item); }}>{expandedService[ctxMenu.target.item.id] ? t('collapse') : t('expand')}</MenuItem>
       <!-- OpenLP's "Auto play slides" submenu, flattened -->
-      <div class="sep"></div>
-      <button class:checked={ctxMenu.target.item.auto_play?.mode === 'loop'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'loop'); }}>{ctxMenu.target.item.auto_play?.mode === 'loop' ? '✓ ' : ''}{t('auto_play_loop')}</button>
-      <button class:checked={ctxMenu.target.item.auto_play?.mode === 'once'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'once'); }}>{ctxMenu.target.item.auto_play?.mode === 'once' ? '✓ ' : ''}{t('auto_play_once')}</button>
-      <button onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlayDelay(idx, item); }}>{t('auto_play_delay')}{item_delay_label(ctxMenu.target.item)}…</button>
-      <button disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>{t('move_up')}</button>
-      <button disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</button>
-      <div class="sep"></div>
-      <button class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; removeServiceItem(idx); }}>{t('remove_from_service')}</button>
+      <div class="ow-menu-sep"></div>
+      <MenuItem checked={ctxMenu.target.item.auto_play?.mode === 'loop'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'loop'); }}>{t('auto_play_loop')}</MenuItem>
+      <MenuItem checked={ctxMenu.target.item.auto_play?.mode === 'once'} onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlay(idx, item, 'once'); }}>{t('auto_play_once')}</MenuItem>
+      <MenuItem onclick={() => { const { item, idx } = ctxMenu.target; ctxMenu = null; setItemAutoPlayDelay(idx, item); }}>{t('auto_play_delay')}{item_delay_label(ctxMenu.target.item)}…</MenuItem>
+      <MenuItem disabled={ctxMenu.target.idx <= 0} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx - 1); selectedServiceIdx = idx - 1; }}>{t('move_up')}</MenuItem>
+      <MenuItem disabled={ctxMenu.target.idx >= service.length - 1} onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; api.serviceMove(idx, idx + 1); selectedServiceIdx = idx + 1; }}>{t('move_down')}</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem danger class="danger-item" onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; removeServiceItem(idx); }}>{t('remove_from_service')}</MenuItem>
     {:else if ctxMenu.kind === 'bible_verse'}
-      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('preview', idx); }}>{t('preview')}</button>
-      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('live', idx); }}>{t('send_live')}</button>
-      <button onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('service', idx); }}>{t('add_to_service')}</button>
-      <div class="sep"></div>
-      <button onclick={() => { ctxMenu = null; selectedBibleIndices = bibleTextResults.map((_, i) => i); }}>{t('select_all')} ({bibleTextResults.length})</button>
+      <MenuItem onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('preview', idx); }}>{t('preview')}</MenuItem>
+      <MenuItem onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('live', idx); }}>{t('send_live')}</MenuItem>
+      <MenuItem onclick={() => { const { idx } = ctxMenu.target; ctxMenu = null; sendSelectedVerses('service', idx); }}>{t('add_to_service')}</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem onclick={() => { ctxMenu = null; selectedBibleIndices = bibleTextResults.map((_, i) => i); }}>{t('select_all')} ({bibleTextResults.length})</MenuItem>
     {:else if ctxMenu.kind === 'custom'}
-      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; openCustom(c.id, false); }}>{t('preview')}</button>
-      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; openCustom(c.id, true); }}>{t('send_live')}</button>
-      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; addCustomToService(c.id); }}>{t('add_to_service')}</button>
-      <div class="sep"></div>
-      <button onclick={() => { const c = ctxMenu.target; ctxMenu = null; editCustom(c.id); }}>{t('edit_custom')}…</button>
-      <button class="danger-item" onclick={() => { const c = ctxMenu.target; ctxMenu = null; removeCustom(c); }}>{t('delete_custom')}</button>
+      <MenuItem onclick={() => { const c = ctxMenu.target; ctxMenu = null; openCustom(c.id, false); }}>{t('preview')}</MenuItem>
+      <MenuItem onclick={() => { const c = ctxMenu.target; ctxMenu = null; openCustom(c.id, true); }}>{t('send_live')}</MenuItem>
+      <MenuItem onclick={() => { const c = ctxMenu.target; ctxMenu = null; addCustomToService(c.id); }}>{t('add_to_service')}</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem onclick={() => { const c = ctxMenu.target; ctxMenu = null; editCustom(c.id); }}>{t('edit_custom')}…</MenuItem>
+      <MenuItem danger class="danger-item" onclick={() => { const c = ctxMenu.target; ctxMenu = null; removeCustom(c); }}>{t('delete_custom')}</MenuItem>
     {:else if ctxMenu.kind === 'slide'}
       {@const tg = ctxMenu.target}
       {@const sl = tg.item.slides?.[tg.idx]}
       <!-- Quick edit: a song's slide in the Preview or in the Show grid (a service item). Saving
            updates that song wherever it is (Preview, Live, service), as from the Preview. -->
       {#if (tg.where === 'preview' || tg.where === 'service') && tg.item.kind === 'song' && tg.item.source_id && sl?.openlp_key}
-        <button onclick={() => { const { item } = tg; const slide = sl; ctxMenu = null; openQuickEdit(item, slide); }}>{t('quick_edit_slide')}…</button>
+        <MenuItem onclick={() => { const { item } = tg; const slide = sl; ctxMenu = null; openQuickEdit(item, slide); }}>{t('quick_edit_slide')}…</MenuItem>
       {/if}
-      <button
+      <MenuItem
         disabled={!slideRefFor(tg.item, tg.idx)}
         title={slideRefFor(tg.item, tg.idx) ? '' : t('le_slide_no_items')}
         onclick={() => { const { item, idx, theme } = tg; ctxMenu = null; layoutEditor = { mode: 'slide', item, index: idx, theme }; }}
-      >{t('le_edit_layout')}</button>
-      <button onclick={() => { const target = ctxMenu.target; ctxMenu = null; openSlideNote(target); }}>{t('team_note_menu')}</button>
+      >{t('le_edit_layout')}</MenuItem>
+      <MenuItem onclick={() => { const target = ctxMenu.target; ctxMenu = null; openSlideNote(target); }}>{t('team_note_menu')}</MenuItem>
     {:else if ctxMenu.kind === 'theme'}
-      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</button>
-      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</button>
-      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('live', th.name); }}>{t('apply_live')}</button>
-      <div class="sep"></div>
-      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; openThemeEditor(th.name); }}>{t('edit_theme')}…</button>
-      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(th.name); }}>{t('duplicate_theme')}…</button>
-      <button onclick={() => { ctxMenu = null; openThemeEditor(null); }}>{t('new_theme')}…</button>
-      <button class="danger-item" disabled={ctxMenu.target.name === defaultTheme} onclick={() => { const th = ctxMenu.target; ctxMenu = null; deleteTheme(th.name); }}>{t('delete_theme')}…</button>
-      <div class="sep"></div>
-      <button onclick={() => { const th = ctxMenu.target; ctxMenu = null; exportSelectedThemes(th.name); }}>{t('export_theme')}{themeMulti.length > 1 && themeMulti.includes(ctxMenu.target.name) ? ` (${themeMulti.length})` : ''}</button>
-      <button onclick={() => { ctxMenu = null; importThemeFiles(); }}>{t('import_theme')}</button>
+      <MenuItem onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</MenuItem>
+      <MenuItem onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</MenuItem>
+      <MenuItem onclick={() => { const th = ctxMenu.target; ctxMenu = null; api.applyItemTheme('live', th.name); }}>{t('apply_live')}</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem onclick={() => { const th = ctxMenu.target; ctxMenu = null; openThemeEditor(th.name); }}>{t('edit_theme')}…</MenuItem>
+      <MenuItem onclick={() => { const th = ctxMenu.target; ctxMenu = null; duplicateSelectedTheme(th.name); }}>{t('duplicate_theme')}…</MenuItem>
+      <MenuItem onclick={() => { ctxMenu = null; openThemeEditor(null); }}>{t('new_theme')}…</MenuItem>
+      <MenuItem danger class="danger-item" disabled={ctxMenu.target.name === defaultTheme} onclick={() => { const th = ctxMenu.target; ctxMenu = null; deleteTheme(th.name); }}>{t('delete_theme')}…</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem onclick={() => { const th = ctxMenu.target; ctxMenu = null; exportSelectedThemes(th.name); }}>{t('export_theme')}{themeMulti.length > 1 && themeMulti.includes(ctxMenu.target.name) ? ` (${themeMulti.length})` : ''}</MenuItem>
+      <MenuItem onclick={() => { ctxMenu = null; importThemeFiles(); }}>{t('import_theme')}</MenuItem>
     {/if}
-  </div>
+  </Menu>
+  {/key}
 {/if}
 
 <!-- Display screen picker (OpenLP Settings > Screens) -->
@@ -3729,172 +3696,146 @@
 {/if}
 
 {#if screenPicker}
-  <div class="modal-backdrop">
-    <div class="modal" role="dialog" aria-modal="true">
-      <h3>{t('show_display_on')}</h3>
-      <div class="col-gap">
-        {#each screenPicker.screens as sc, i}
-          <label class="check screen-choice">
-            <input type="radio" name="ow-screen" checked={screenPicker.chosen === i} onchange={() => (screenPicker.chosen = i)} />
-            <span>{sc.label} — {sc.width}×{sc.height}{sc.primary ? ` (${t('screen_primary')})` : ''}</span>
-          </label>
-        {/each}
-        {#if screenPicker.note}<div class="hint">{screenPicker.note}</div>{/if}
-        {#if screenPicker.error}<div class="hint" style="color: #f87171;">{screenPicker.error}</div>{/if}
-      </div>
-      <div class="row-gap end" style="margin-top: 10px;">
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (screenPicker = null)}>{t('cancel')}</Button>
-        <Button variant="primary" size="sm" class="btn primary" onclick={() => launchDisplayOn(screenPicker.screens[screenPicker.chosen])}>{t('screen_open_fullscreen')}</Button>
-      </div>
+  <Dialog open title={t('show_display_on')} width="560px" closeLabel={t('close')} onClose={() => (screenPicker = null)}>
+    <div class="col-gap">
+      {#each screenPicker.screens as sc, i}
+        <label class="check screen-choice">
+          <input type="radio" name="ow-screen" checked={screenPicker.chosen === i} onchange={() => (screenPicker.chosen = i)} />
+          <span>{sc.label} — {sc.width}×{sc.height}{sc.primary ? ` (${t('screen_primary')})` : ''}</span>
+        </label>
+      {/each}
+      {#if screenPicker.note}<div class="hint">{screenPicker.note}</div>{/if}
+      {#if screenPicker.error}<div class="hint" style="color: #f87171;">{screenPicker.error}</div>{/if}
     </div>
-  </div>
+    {#snippet footer()}
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (screenPicker = null)}>{t('cancel')}</Button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={() => launchDisplayOn(screenPicker.screens[screenPicker.chosen])}>{t('screen_open_fullscreen')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- Alerts (OpenLP Tools > Alert, F7) -->
 {#if alertsOpen}
-  <div class="modal-backdrop">
-    <div class="modal alerts-modal" role="dialog" aria-modal="true">
-      <h3>{t('alerts')}</h3>
-      <div class="alerts-body">
-        <div class="list alerts-list">
-          {#each savedAlerts as a (a.id)}
-            <div class="list-row" class:selected={alertDraft.id === a.id}>
-              <button class="row-main" onclick={() => (alertDraft = { id: a.id, text: a.text })} ondblclick={() => { alertDraft = { id: a.id, text: a.text }; displayAlert(); }}>
-                <div class="row-title">{a.text}</div>
-              </button>
-              <button class="icon-btn" title={t('delete')} onclick={() => deleteSavedAlert(a)}><Icon path={icons.mdiDeleteOutline} size={14} /></button>
-            </div>
-          {/each}
-          {#if savedAlerts.length === 0}
-            <div class="empty-hint">{t('alerts_none')}</div>
-          {/if}
-        </div>
-        <label class="col-gap">
-          <span class="sub-label">{t('alert_text')}</span>
-          <input class="input" bind:value={alertDraft.text} placeholder={t('alert_text_hint')} onkeydown={(e) => { if (e.key === 'Enter') displayAlert(); }} />
-        </label>
-        {#if alertDraft.text.includes('<>')}
-          <label class="col-gap">
-            <span class="sub-label">{t('alert_param')}</span>
-            <input class="input" bind:value={alertParam} onkeydown={(e) => { if (e.key === 'Enter') displayAlert(); }} />
-          </label>
+  <Dialog open class="alerts-modal" title={t('alerts')} width="560px" closeLabel={t('close')} onClose={() => (alertsOpen = false)}>
+    <div class="alerts-body">
+      <div class="list alerts-list">
+        {#each savedAlerts as a (a.id)}
+          <div class="list-row" class:selected={alertDraft.id === a.id}>
+            <button class="row-main" onclick={() => (alertDraft = { id: a.id, text: a.text })} ondblclick={() => { alertDraft = { id: a.id, text: a.text }; displayAlert(); }}>
+              <div class="row-title">{a.text}</div>
+            </button>
+            <button class="icon-btn" title={t('delete')} onclick={() => deleteSavedAlert(a)}><Icon path={icons.mdiDeleteOutline} size={14} /></button>
+          </div>
+        {/each}
+        {#if savedAlerts.length === 0}
+          <div class="empty-hint">{t('alerts_none')}</div>
         {/if}
-        <div class="row-gap wrap">
-          <Button variant="secondary" size="sm" class="btn" onclick={() => (alertDraft = { id: null, text: '' })}>{t('new')}</Button>
-          <Button variant="secondary" size="sm" class="btn" onclick={saveAlertDraft} disabled={!alertDraft.text.trim()}>{t('save')}</Button>
-          {#if alertActive}
-            <span class="hint" style="margin-left: auto;">{t('alert_showing')}: “{alertActive}”</span>
-          {/if}
-        </div>
-        <div class="alert-settings">
-          <label>{t('alert_location')}
-            <select class="input" value={settings?.alert_location || 'bottom'} onchange={(e) => api.saveSettings({ ...settings, alert_location: e.target.value })}>
-              <option value="top">{t('loc_top')}</option>
-              <option value="middle">{t('loc_middle')}</option>
-              <option value="bottom">{t('loc_bottom')}</option>
-            </select>
-          </label>
-          <label>{t('alert_timeout')}
-            <input class="input num-in" type="number" min="0" max="600" value={settings?.alert_timeout_secs ?? 5} onchange={(e) => api.saveSettings({ ...settings, alert_timeout_secs: Math.max(0, Number(e.target.value) || 0) })} />
-          </label>
-          <label>{t('alert_bg')}
-            <input type="color" value={settings?.alert_background_color || '#660000'} onchange={(e) => api.saveSettings({ ...settings, alert_background_color: e.target.value })} />
-          </label>
-          <label>{t('alert_fg')}
-            <input type="color" value={settings?.alert_font_color || '#ffffff'} onchange={(e) => api.saveSettings({ ...settings, alert_font_color: e.target.value })} />
-          </label>
-        </div>
       </div>
-      <div class="row-gap end" style="margin-top: 10px;">
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.showAlert(null)} disabled={!alertActive}>{t('alert_clear')}</Button>
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (alertsOpen = false)}>{t('close')}</Button>
-        <Button variant="secondary" size="sm" class="btn" onclick={() => displayAlert(false)} disabled={!alertDraft.text.trim()}>{t('alert_display')}</Button>
-        <Button variant="primary" size="sm" class="btn primary" onclick={() => displayAlert(true)} disabled={!alertDraft.text.trim()}>{t('alert_display_close')}</Button>
+      <label class="col-gap">
+        <span class="sub-label">{t('alert_text')}</span>
+        <input class="input" bind:value={alertDraft.text} placeholder={t('alert_text_hint')} onkeydown={(e) => { if (e.key === 'Enter') displayAlert(); }} />
+      </label>
+      {#if alertDraft.text.includes('<>')}
+        <label class="col-gap">
+          <span class="sub-label">{t('alert_param')}</span>
+          <input class="input" bind:value={alertParam} onkeydown={(e) => { if (e.key === 'Enter') displayAlert(); }} />
+        </label>
+      {/if}
+      <div class="row-gap wrap">
+        <Button variant="secondary" size="sm" class="btn" onclick={() => (alertDraft = { id: null, text: '' })}>{t('new')}</Button>
+        <Button variant="secondary" size="sm" class="btn" onclick={saveAlertDraft} disabled={!alertDraft.text.trim()}>{t('save')}</Button>
+        {#if alertActive}
+          <span class="hint" style="margin-left: auto;">{t('alert_showing')}: “{alertActive}”</span>
+        {/if}
+      </div>
+      <div class="alert-settings">
+        <label>{t('alert_location')}
+          <select class="input" value={settings?.alert_location || 'bottom'} onchange={(e) => api.saveSettings({ ...settings, alert_location: e.target.value })}>
+            <option value="top">{t('loc_top')}</option>
+            <option value="middle">{t('loc_middle')}</option>
+            <option value="bottom">{t('loc_bottom')}</option>
+          </select>
+        </label>
+        <label>{t('alert_timeout')}
+          <input class="input num-in" type="number" min="0" max="600" value={settings?.alert_timeout_secs ?? 5} onchange={(e) => api.saveSettings({ ...settings, alert_timeout_secs: Math.max(0, Number(e.target.value) || 0) })} />
+        </label>
+        <label>{t('alert_bg')}
+          <input type="color" value={settings?.alert_background_color || '#660000'} onchange={(e) => api.saveSettings({ ...settings, alert_background_color: e.target.value })} />
+        </label>
+        <label>{t('alert_fg')}
+          <input type="color" value={settings?.alert_font_color || '#ffffff'} onchange={(e) => api.saveSettings({ ...settings, alert_font_color: e.target.value })} />
+        </label>
       </div>
     </div>
-  </div>
+    {#snippet footer()}
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.showAlert(null)} disabled={!alertActive}>{t('alert_clear')}</Button>
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (alertsOpen = false)}>{t('close')}</Button>
+      <Button variant="secondary" size="sm" class="btn" onclick={() => displayAlert(false)} disabled={!alertDraft.text.trim()}>{t('alert_display')}</Button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={() => displayAlert(true)} disabled={!alertDraft.text.trim()}>{t('alert_display_close')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- Change Item Theme (OpenLP service item "Change Item Theme") -->
 {#if itemThemeModal}
-  <div class="modal-backdrop">
-    <div class="modal" role="dialog" aria-modal="true">
-      <h3>{t('change_item_theme')} — {itemThemeModal.title}</h3>
-      <select class="input" bind:value={itemThemeModal.theme}>
-        <option value="">{t('theme_default_option')}</option>
-        {#each themes as th (th.name)}
-          <option value={th.name}>{th.name}</option>
-        {/each}
-      </select>
-      <div class="row-gap end" style="margin-top: 10px;">
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (itemThemeModal = null)}>{t('cancel')}</Button>
-        <Button variant="primary" size="sm" class="btn primary" onclick={async () => { const m = itemThemeModal; itemThemeModal = null; await api.applyItemTheme('service', m.theme || null, m.idx); }}>{t('apply')}</Button>
-      </div>
-    </div>
-  </div>
+  <Dialog open title={`${t('change_item_theme')} — ${itemThemeModal.title}`} width="480px" closeLabel={t('close')} onClose={() => (itemThemeModal = null)}>
+    <select class="input" bind:value={itemThemeModal.theme}>
+      <option value="">{t('theme_default_option')}</option>
+      {#each themes as th (th.name)}
+        <option value={th.name}>{th.name}</option>
+      {/each}
+    </select>
+    {#snippet footer()}
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (itemThemeModal = null)}>{t('cancel')}</Button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={async () => { const m = itemThemeModal; itemThemeModal = null; await api.applyItemTheme('service', m.theme || null, m.idx); }}>{t('apply')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- Service Item Note Modal (via right-click -> Edit Note…) -->
 {#if noteModal}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop">
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h3>{t('edit_note')} — {noteModal.title}</h3>
-      <textarea class="input" rows="4" placeholder={t('note_placeholder')} bind:value={noteModal.notes}></textarea>
-      <div class="row-gap end">
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (noteModal = null)}>{t('cancel')}</Button>
-        <Button variant="primary" size="sm" class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</Button>
-      </div>
-    </div>
-  </div>
+  <Dialog open title={`${t('edit_note').replace('…', '')} — ${noteModal.title}`} width="560px" closeLabel={t('close')} onClose={closeNote}>
+    <textarea class="input" data-autofocus rows="4" placeholder={t('note_placeholder')} bind:value={noteModal.notes}></textarea>
+    {#snippet footer()}
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={closeNote}>{t('cancel')}</Button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- Team note on a slide (shown here and on /stage, never on the projector) -->
 {#if slideNoteModal}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop">
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h3>{t('team_note_title')} — {slideNoteModal.title} · {slideNoteModal.tag}</h3>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        class="input"
-        type="text"
-        maxlength={MAX_NOTE_CHARS}
-        autofocus
-        placeholder={t('team_note_placeholder')}
-        bind:value={slideNoteModal.note}
-        onkeydown={(e) => {
-          // Handled here: the console's shortcuts (Escape = Show Desktop) must not see these keys.
-          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); saveSlideNote(); }
-          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); slideNoteModal = null; }
-        }}
-      />
-      <p class="hint">{t(`team_note_scope_${slideNoteModal.scope || 'item'}`)}</p>
-      <div class="row-gap end">
-        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (slideNoteModal = null)}>{t('cancel')}</Button>
-        <Button variant="secondary" size="sm" class="btn" disabled={!slideNoteModal.had} onclick={() => saveSlideNote('')}>{t('team_note_remove')}</Button>
-        <Button variant="primary" size="sm" class="btn primary" onclick={() => saveSlideNote()}>{t('save')}</Button>
-      </div>
-    </div>
-  </div>
+  <Dialog open title={`${t('team_note_title')} — ${slideNoteModal.title} · ${slideNoteModal.tag}`} width="560px" closeLabel={t('close')} onClose={closeSlideNote}>
+    <input
+      class="input"
+      type="text"
+      maxlength={MAX_NOTE_CHARS}
+      data-autofocus
+      placeholder={t('team_note_placeholder')}
+      bind:value={slideNoteModal.note}
+      onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveSlideNote(); } }}
+    />
+    <p class="hint">{t(`team_note_scope_${slideNoteModal.scope || 'item'}`)}</p>
+    {#snippet footer()}
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={closeSlideNote}>{t('cancel')}</Button>
+      <Button variant="secondary" size="sm" class="btn" disabled={!slideNoteModal.had} onclick={() => saveSlideNote('')}>{t('team_note_remove')}</Button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={() => saveSlideNote()}>{t('save')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <!-- About Modal -->
 {#if aboutOpen}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onclick={() => (aboutOpen = false)}>
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h3>OpenWorship</h3>
-      <p class="hint">
-        {t('about_desc')}<br />
-        {t('data_dir')}: <code>{info?.data_dir}</code><br />
-        {t('loaded')}: {t('about_counts').replace('{songs}', String(info?.song_count)).replace('{bibles}', String(info?.bible_count)).replace('{themes}', String(info?.theme_count ?? themes.length))}
-      </p>
-      <div class="row-gap end">
-        <Button variant="primary" size="sm" class="btn primary" onclick={() => (aboutOpen = false)}>{t('ok')}</Button>
-      </div>
-    </div>
-  </div>
+  <Dialog open title="OpenWorship" width="560px" closeLabel={t('close')} closeOnOutsideClick onClose={() => (aboutOpen = false)}>
+    <p class="hint">
+      {t('about_desc')}<br />
+      {t('data_dir')}: <code>{info?.data_dir}</code><br />
+      {t('loaded')}: {t('about_counts').replace('{songs}', String(info?.song_count)).replace('{bibles}', String(info?.bible_count)).replace('{themes}', String(info?.theme_count ?? themes.length))}
+    </p>
+    {#snippet footer()}
+      <Button variant="primary" size="sm" class="btn primary" onclick={() => (aboutOpen = false)}>{t('ok')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
@@ -3940,70 +3881,6 @@
   .menu-trigger:hover,
   .menu-trigger.open {
     background: var(--surface-3);
-  }
-
-  .dropdown {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    min-width: 225px;
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    padding: 4px;
-    box-shadow: var(--shadow-overlay);
-    display: flex;
-    flex-direction: column;
-    z-index: 60;
-  }
-
-  .dropdown button,
-  .dropdown a {
-    text-align: left;
-    background: transparent;
-    border: none;
-    color: var(--text);
-    text-decoration: none;
-    padding: 6px 10px;
-    border-radius: var(--r-xs);
-    font-size: var(--text-sm);
-    white-space: pre;
-    display: flex;
-    align-items: center;
-  }
-  .dropdown .kbd,
-  .dropdown :global(.ow-keycap) {
-    margin-left: auto;
-  }
-  .dropdown :global(.ow-keycap) {
-    position: relative;
-    left: 4px;
-    margin-block: -2px;
-  }
-  .dropdown button:hover,
-  .dropdown a:hover {
-    background: var(--surface-3);
-    color: var(--text-1);
-  }
-  .sub-host {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-  }
-  .dropdown .submenu {
-    display: none;
-    top: -5px;
-    left: 100%;
-    min-width: 160px;
-  }
-  .sub-host:hover > .submenu,
-  .sub-host:focus-within > .submenu {
-    display: flex;
-  }
-  .dropdown .sep {
-    height: 1px;
-    background: var(--surface-3);
-    margin: 4px 2px;
   }
 
   .menu-meta {
@@ -4336,10 +4213,10 @@
     width: 26px;
     padding: 0;
   }
-  .deck-toolbar:global(.icons-only) .text-btn .tb-icon {
+  .deck-toolbar:global(.icons-only) .tb-icon {
     display: inline-flex;
   }
-  .deck-toolbar:global(.icons-only) .text-btn .tb-label {
+  .deck-toolbar:global(.icons-only) .tb-label {
     display: none;
   }
 
@@ -4373,13 +4250,21 @@
     background: var(--border);
   }
   /* Six tools (OpenLP's Theme Manager toolbar) fit beside the title in the 300px column. */
-  .themes-panel .deck-head strong {
-    white-space: nowrap;
+  /* Two-part selectors here and below on purpose: with three parts Svelte takes half a minute to
+     compile this file. */
+  .deck-head.themes-head {
+    padding-inline: 8px;
+    gap: 4px;
   }
-  .themes-panel .deck-head .row-gap {
+  .themes-head strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .themes-head .row-gap {
     gap: 2px;
   }
-  .themes-panel .deck-head .icon-btn {
+  .themes-head .icon-btn {
     width: 24px;
     height: 24px;
   }
@@ -4481,9 +4366,6 @@
   }
   .media-list {
     max-height: 40vh;
-  }
-  .alerts-modal {
-    width: min(560px, 94vw);
   }
   .alerts-body {
     display: flex;
@@ -4872,44 +4754,6 @@
     color: var(--warn);
   }
 
-  .ctx-menu {
-    position: fixed;
-    min-width: 190px;
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    padding: 4px;
-    box-shadow: var(--shadow-overlay);
-    display: flex;
-    flex-direction: column;
-    z-index: 95;
-  }
-  .ctx-menu button {
-    text-align: left;
-    background: transparent;
-    border: none;
-    color: var(--text);
-    padding: 6px 10px;
-    border-radius: var(--r-xs);
-    font-size: var(--text-sm);
-  }
-  .ctx-menu button:hover:not(:disabled) {
-    background: var(--surface-3);
-    color: var(--text-1);
-  }
-  .ctx-menu button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-  .ctx-menu button.danger-item:hover {
-    background: var(--live-tint);
-    color: var(--text-1);
-  }
-  .ctx-menu .sep {
-    height: 1px;
-    background: var(--surface-3);
-    margin: 4px 2px;
-  }
   .slide-card-btn {
     flex: 1;
     display: flex;
@@ -5059,33 +4903,6 @@
     color: var(--muted);
   }
 
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.7);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 50;
-    padding: 16px;
-  }
-  .modal {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    padding: 18px;
-    width: min(560px, 100%);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .modal h3 {
-    margin: 0;
-  }
-  .omni-modal {
-    align-self: flex-start;
-    margin-top: 10vh;
-  }
   .omni-input {
     font-size: var(--text-lg);
     padding: 10px 12px;
@@ -5115,8 +4932,7 @@
     color: var(--muted);
   }
 
-  .qr-modal {
-    width: min(320px, 100%);
+  :global(.qr-modal .ow-dialog-body) {
     align-items: center;
     text-align: center;
   }
@@ -5142,9 +4958,6 @@
     word-break: break-all;
   }
 
-  .pco-modal {
-    width: min(620px, 100%);
-  }
   .pco-plans {
     display: flex;
     flex-direction: column;
@@ -5222,13 +5035,6 @@
     color: rgba(255, 255, 255, 0.88);
   }
   /* View → Layout heading */
-  .dropdown .menu-label {
-    padding: 5px 12px 2px;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--muted);
-  }
-
   /* Section jump bar (both layouts): one row that scrolls sideways, never many rows. */
   .section-bar {
     position: relative;
@@ -5280,10 +5086,18 @@
   .section-btn:not(.active):hover {
     background: color-mix(in srgb, var(--pc) 26%, transparent);
   }
+  /* The live section is on the projector, so it is red like the live slide, whatever its kind;
+     amber while the projector is black, on the theme only or on the desktop. */
   .section-btn.active {
-    background: var(--pc);
-    border-color: var(--pc);
-    color: var(--on-accent);
+    background: var(--live-tint);
+    border-color: var(--live);
+    box-shadow: inset 0 0 0 1px var(--live);
+    color: var(--text-1);
+  }
+  .off-air .section-btn.active {
+    background: var(--warn-tint);
+    border-color: var(--warn);
+    box-shadow: inset 0 0 0 1px var(--warn);
   }
   @media (pointer: coarse) {
     .section-btn {
@@ -5364,7 +5178,7 @@
   .show-preview-bar .text-btn {
     gap: 5px;
   }
-  .show-preview-bar .text-btn .tb-icon {
+  .show-preview-bar .tb-icon {
     display: inline-flex;
   }
   .show-preview-bar .pv-live {

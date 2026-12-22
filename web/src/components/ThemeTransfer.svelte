@@ -7,6 +7,8 @@
   // lists every file that failed and why.
   // Export: each selected theme downloads as <name>.otz, the zip OpenLP itself writes.
   import { tr } from '../lib/i18n.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   // asking: true while the "theme already exists" question is up, so the console treats it as an
   // open dialog (no live shortcuts behind it; its F5 and Ctrl+P guards still apply).
@@ -192,17 +194,6 @@
     asking = !!conflict;
   });
   $effect(() => {
-    if (!conflict) return;
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        answer('skip');
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-  $effect(() => {
     if (nameInput) {
       nameInput.focus();
       nameInput.select();
@@ -211,22 +202,23 @@
 </script>
 
 {#if conflict}
-  <div class="otz-backdrop">
-    <div class="otz-modal" role="alertdialog" aria-modal="true" aria-labelledby="otz-title">
-      <form onsubmit={(e) => { e.preventDefault(); answer('rename'); }}>
-        <h3 id="otz-title">{t('otz_exists_title')}</h3>
-        <p>{t('otz_exists_text').replace('{name}', conflict.theme)}</p>
-        <label class="otz-label" for="otz-new-name">{t('otz_new_name')}</label>
-        <input id="otz-new-name" class="otz-input" bind:this={nameInput} bind:value={conflict.newName} />
-        {#if conflict.nameError}<div class="otz-err">{conflict.nameError}</div>{/if}
-        <div class="otz-row">
-          <button type="button" class="otz-btn" onclick={() => answer('skip')}>{t('otz_skip')}</button>
-          <button type="submit" class="otz-btn">{t('otz_import_as')}</button>
-          <button type="button" class="otz-btn primary" onclick={() => answer('replace')}>{t('otz_replace')}</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  <Dialog
+    open hideClose
+    role="alertdialog" title={t('otz_exists_title')} width="480px"
+    onClose={() => answer('skip')}
+  >
+    <form id="otz-form" class="otz-form" onsubmit={(e) => { e.preventDefault(); answer('rename'); }}>
+    <p>{t('otz_exists_text').replace('{name}', conflict.theme)}</p>
+    <label class="otz-label" for="otz-new-name">{t('otz_new_name')}</label>
+    <input id="otz-new-name" class="otz-input" data-autofocus bind:this={nameInput} bind:value={conflict.newName} />
+    {#if conflict.nameError}<div class="otz-err">{conflict.nameError}</div>{/if}
+    </form>
+    {#snippet footer()}
+    <Button variant="ghost" size="sm" onclick={() => answer('skip')}>{t('otz_skip')}</Button>
+    <Button variant="secondary" size="sm" type="submit" form="otz-form">{t('otz_import_as')}</Button>
+    <Button variant="primary" size="sm" onclick={() => answer('replace')}>{t('otz_replace')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 {#if busy && !conflict}
@@ -245,35 +237,12 @@
 {/if}
 
 <style>
-  .otz-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.7);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 60;
-    padding: 16px;
-  }
-  .otz-modal {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    padding: 18px;
-    width: min(480px, 100%);
+  .otz-form {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
-  .otz-modal form {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .otz-modal h3 {
-    margin: 0;
-  }
-  .otz-modal p {
+  .otz-form p {
     margin: 0 0 4px;
   }
   .otz-label {
@@ -296,34 +265,11 @@
     color: #fca5a5;
     font-size: var(--text-sm);
   }
-  .otz-row {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-    margin-top: 8px;
-  }
-  .otz-btn {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    padding: 5px 10px;
-    border-radius: var(--r-sm);
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-  .otz-btn:hover {
-    background: var(--surface-3);
-    border-color: var(--line-strong);
-  }
-  .otz-btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
   .otz-toasts {
     position: fixed;
     left: 16px;
     bottom: 16px;
-    z-index: 950;
+    z-index: var(--z-toast);
     display: flex;
     flex-direction: column;
     gap: 8px;

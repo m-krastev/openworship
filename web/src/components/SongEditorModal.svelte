@@ -3,6 +3,8 @@
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   let {
     open = false,
@@ -105,10 +107,7 @@
 
   function onKey(e) {
     if (!open) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      requestClose();
-    } else if (comboFromEvent(e) === 'Ctrl+S') {
+    if (comboFromEvent(e) === 'Ctrl+S') {
       // By the key's place too, so Ctrl+S saves with a Bulgarian layout (e.key is "я" / "с").
       e.preventDefault();
       save();
@@ -202,202 +201,166 @@
   <datalist id="ow-authors">{#each library.authors as a}<option value={a}></option>{/each}</datalist>
   <datalist id="ow-songbooks">{#each library.songbooks as b}<option value={b}></option>{/each}</datalist>
   <datalist id="ow-topics">{#each library.topics as tp}<option value={tp}></option>{/each}</datalist>
-  <div class="ed-backdrop">
-    <div class="ed-window" role="dialog" aria-modal="true">
-      <header class="ed-header">
-        <strong>{draft.id != null ? `${t('edit_song')} — ${draft.title}` : t('new_song')}{dirty ? ' •' : ''}</strong>
-        <button class="ed-close" title={t('close')} onclick={requestClose}>×</button>
-      </header>
+  <Dialog
+    open flush
+    class="ed-window"
+    title={(draft.id != null ? `${t('edit_song')} — ${draft.title}` : t('new_song')) + (dirty ? ' •' : '')}
+    width="820px" height="660px"
+    closeLabel={t('close')} onClose={requestClose}
+  >
+    <div class="ed-tabs">
+      <button class:active={tab === 'lyrics'} onclick={() => (tab = 'lyrics')}>{t('song_tab_lyrics')}</button>
+      <button class:active={tab === 'meta'} onclick={() => (tab = 'meta')}>{t('song_tab_meta')}</button>
+      <button class:active={tab === 'arrangements'} onclick={() => (tab = 'arrangements')}>{t('song_tab_arrangements')} ({draft.arrangements?.length || 0})</button>
+    </div>
 
-      <div class="ed-tabs">
-        <button class:active={tab === 'lyrics'} onclick={() => (tab = 'lyrics')}>{t('song_tab_lyrics')}</button>
-        <button class:active={tab === 'meta'} onclick={() => (tab = 'meta')}>{t('song_tab_meta')}</button>
-        <button class:active={tab === 'arrangements'} onclick={() => (tab = 'arrangements')}>{t('song_tab_arrangements')} ({draft.arrangements?.length || 0})</button>
-      </div>
+    <div class="ed-body">
+      {#if tab === 'lyrics'}
+        <div class="row-2">
+          <label class="field">
+            <span>{t('title')}</span>
+            <input class="ed-input" bind:value={draft.title} />
+          </label>
+          <label class="field">
+            <span>{t('verse_order')}</span>
+            <input class="ed-input" bind:value={draft.verse_order} placeholder={t('verse_order_placeholder')} />
+            {#if unknownOrderTags.length}
+              <span class="ed-warn">{t('verse_order_unknown_short')}: {unknownOrderTags.join(' ')}</span>
+            {/if}
+          </label>
+        </div>
 
-      <div class="ed-body">
-        {#if tab === 'lyrics'}
-          <div class="row-2">
-            <label class="field">
-              <span>{t('title')}</span>
-              <input class="ed-input" bind:value={draft.title} />
-            </label>
-            <label class="field">
-              <span>{t('verse_order')}</span>
-              <input class="ed-input" bind:value={draft.verse_order} placeholder={t('verse_order_placeholder')} />
-              {#if unknownOrderTags.length}
-                <span class="ed-warn">{t('verse_order_unknown_short')}: {unknownOrderTags.join(' ')}</span>
-              {/if}
-            </label>
-          </div>
-
-          <div class="verses-list">
-            {#each draft.verses as v, idx}
-              <div class="verse-box">
-                <div class="verse-head">
-                  <select class="ed-select" bind:value={v.verse_type}>
-                    {#each VERSE_TYPES as vt}
-                      <option value={vt}>{t(`verse_type_${vt}`)} ({vt.toUpperCase()})</option>
-                    {/each}
-                  </select>
-                  <input class="ed-input small-num" bind:value={v.label} />
-                  <span class="hint-key">{v.verse_type}{v.label}</span>
-                  <div class="spacer"></div>
-                  <button class="btn-xs" title={t('move_up')} onclick={() => moveVerse(idx, -1)} disabled={idx === 0}>↑</button>
-                  <button class="btn-xs" title={t('move_down')} onclick={() => moveVerse(idx, 1)} disabled={idx === draft.verses.length - 1}>↓</button>
-                  <button class="btn-xs danger" title={t('delete')} onclick={() => removeVerse(idx)} disabled={draft.verses.length <= 1}>×</button>
-                </div>
-                <textarea class="ed-textarea" rows="4" bind:value={v.raw_text} placeholder={t('lyrics_placeholder')}></textarea>
+        <div class="verses-list">
+          {#each draft.verses as v, idx}
+            <div class="verse-box">
+              <div class="verse-head">
+                <select class="ed-select" bind:value={v.verse_type}>
+                  {#each VERSE_TYPES as vt}
+                    <option value={vt}>{t(`verse_type_${vt}`)} ({vt.toUpperCase()})</option>
+                  {/each}
+                </select>
+                <input class="ed-input small-num" bind:value={v.label} />
+                <span class="hint-key">{v.verse_type}{v.label}</span>
+                <div class="spacer"></div>
+                <Button variant="secondary" size="xs" class="btn-xs" title={t('move_up')} onclick={() => moveVerse(idx, -1)} disabled={idx === 0}>↑</Button>
+                <Button variant="secondary" size="xs" class="btn-xs" title={t('move_down')} onclick={() => moveVerse(idx, 1)} disabled={idx === draft.verses.length - 1}>↓</Button>
+                <Button variant="danger" size="xs" class="btn-xs danger" title={t('delete')} onclick={() => removeVerse(idx)} disabled={draft.verses.length <= 1}>×</Button>
               </div>
-            {/each}
-          </div>
-
-          <div class="add-row">
-            <button class="btn-sm" onclick={() => addVerse('v')}>+ {t('verse_type_v')}</button>
-            <button class="btn-sm" onclick={() => addVerse('c')}>+ {t('verse_type_c')}</button>
-            <button class="btn-sm" onclick={() => addVerse('b')}>+ {t('verse_type_b')}</button>
-            <button class="btn-sm" onclick={() => addVerse('p')}>+ {t('verse_type_p')}</button>
-          </div>
-
-        {:else if tab === 'meta'}
-          <div class="meta-grid">
-            <label class="field">
-              <span>{t('alternate_title')}</span>
-              <input class="ed-input" bind:value={draft.alternate_title} />
-            </label>
-
-            <div class="field">
-              <span>{t('authors')}</span>
-              {#each draft.authorRows as a, i}
-                <div class="pair-row">
-                  <input class="ed-input grow" list="ow-authors" bind:value={a.name} />
-                  <select class="ed-select" bind:value={a.type}>
-                    {#each AUTHOR_TYPES as at}
-                      <option value={at}>{t(`author_type_${at.replace('+', '_') || 'none'}`)}</option>
-                    {/each}
-                  </select>
-                  <button class="btn-xs danger" title={t('delete')} onclick={() => (draft.authorRows = draft.authorRows.filter((_, j) => j !== i))}>×</button>
-                </div>
-              {/each}
-              <button class="btn-sm self-start" onclick={() => (draft.authorRows = [...draft.authorRows, { name: '', type: '' }])}>+ {t('add_author')}</button>
-            </div>
-
-            <div class="field">
-              <span>{t('songbooks')}</span>
-              {#each draft.songbooks as b, i}
-                <div class="pair-row">
-                  <input class="ed-input grow" list="ow-songbooks" bind:value={b.name} placeholder={t('songbook_name')} />
-                  <input class="ed-input entry-num" bind:value={b.entry} placeholder="#" />
-                  <button class="btn-xs danger" title={t('delete')} onclick={() => (draft.songbooks = draft.songbooks.filter((_, j) => j !== i))}>×</button>
-                </div>
-              {/each}
-              <button class="btn-sm self-start" onclick={() => (draft.songbooks = [...draft.songbooks, { name: '', entry: '' }])}>+ {t('add_songbook')}</button>
-            </div>
-
-            <div class="field">
-              <span>{t('topics')}</span>
-              <div class="chips">
-                {#each draft.topics as tp, i}
-                  <span class="chip">{tp} <button class="chip-x" title={t('delete')} onclick={() => (draft.topics = draft.topics.filter((_, j) => j !== i))}>×</button></span>
-                {/each}
-              </div>
-              <div class="pair-row">
-                <input class="ed-input grow" list="ow-topics" bind:value={newTopic} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTopic(); } }} />
-                <button class="btn-sm" onclick={addTopic}>+ {t('add_topic')}</button>
-              </div>
-            </div>
-
-            <label class="field">
-              <span>{t('theme')}</span>
-              <select class="ed-input" bind:value={draft.theme_name}>
-                <option value="">{t('theme_default_option')}</option>
-                {#each themes as th}
-                  <option value={th.name}>{th.name}</option>
-                {/each}
-              </select>
-            </label>
-            <div class="row-2">
-              <label class="field">
-                <span>{t('song_search_ccli')}</span>
-                <input class="ed-input" bind:value={draft.ccli_number} />
-              </label>
-              <label class="field">
-                <span>{t('song_search_copyright')}</span>
-                <input class="ed-input" bind:value={draft.copyright} />
-              </label>
-            </div>
-            <label class="field">
-              <span>{t('comments')}</span>
-              <textarea class="ed-textarea" rows="3" bind:value={draft.comments}></textarea>
-            </label>
-          </div>
-
-        {:else if tab === 'arrangements'}
-          <p class="hint">{t('arrangements_hint')}</p>
-          {#each draft.arrangements || [] as arr, idx}
-            <div class="arr-row">
-              <strong>{arr.name}</strong>
-              <code>{arr.verse_order}</code>
-              <button class="btn-xs" onclick={() => (draft.verse_order = arr.verse_order)}>{t('apply')}</button>
-              <button class="btn-xs danger" title={t('delete')} onclick={() => removeArrangement(idx)}>×</button>
+              <textarea class="ed-textarea" rows="4" bind:value={v.raw_text} placeholder={t('lyrics_placeholder')}></textarea>
             </div>
           {/each}
-          <div class="row-2" style="margin-top: 8px;">
-            <input class="ed-input" placeholder={t('arrangement_name')} bind:value={newArrName} />
-            <input class="ed-input" placeholder={t('verse_order_placeholder')} bind:value={newArrOrder} />
-          </div>
-          <button class="btn-sm" onclick={addArrangement}>+ {t('add_arrangement')}</button>
-        {/if}
-      </div>
-
-      <footer class="ed-footer">
-        <span class="ed-err">{error}</span>
-        <div class="ed-btns">
-          <button class="btn-sm" onclick={requestClose}>{t('cancel')}</button>
-          <button class="btn-sm primary" disabled={saving} onclick={save} title="Ctrl/Cmd+S">
-            {saving ? t('saving') : t('save')}
-          </button>
         </div>
-      </footer>
+
+        <div class="add-row">
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={() => addVerse('v')}>+ {t('verse_type_v')}</Button>
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={() => addVerse('c')}>+ {t('verse_type_c')}</Button>
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={() => addVerse('b')}>+ {t('verse_type_b')}</Button>
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={() => addVerse('p')}>+ {t('verse_type_p')}</Button>
+        </div>
+
+      {:else if tab === 'meta'}
+        <div class="meta-grid">
+          <label class="field">
+            <span>{t('alternate_title')}</span>
+            <input class="ed-input" bind:value={draft.alternate_title} />
+          </label>
+
+          <div class="field">
+            <span>{t('authors')}</span>
+            {#each draft.authorRows as a, i}
+              <div class="pair-row">
+                <input class="ed-input grow" list="ow-authors" bind:value={a.name} />
+                <select class="ed-select" bind:value={a.type}>
+                  {#each AUTHOR_TYPES as at}
+                    <option value={at}>{t(`author_type_${at.replace('+', '_') || 'none'}`)}</option>
+                  {/each}
+                </select>
+                <Button variant="danger" size="xs" class="btn-xs danger" title={t('delete')} onclick={() => (draft.authorRows = draft.authorRows.filter((_, j) => j !== i))}>×</Button>
+              </div>
+            {/each}
+            <Button variant="secondary" size="sm" class="btn-sm self-start" onclick={() => (draft.authorRows = [...draft.authorRows, { name: '', type: '' }])}>+ {t('add_author')}</Button>
+          </div>
+
+          <div class="field">
+            <span>{t('songbooks')}</span>
+            {#each draft.songbooks as b, i}
+              <div class="pair-row">
+                <input class="ed-input grow" list="ow-songbooks" bind:value={b.name} placeholder={t('songbook_name')} />
+                <input class="ed-input entry-num" bind:value={b.entry} placeholder="#" />
+                <Button variant="danger" size="xs" class="btn-xs danger" title={t('delete')} onclick={() => (draft.songbooks = draft.songbooks.filter((_, j) => j !== i))}>×</Button>
+              </div>
+            {/each}
+            <Button variant="secondary" size="sm" class="btn-sm self-start" onclick={() => (draft.songbooks = [...draft.songbooks, { name: '', entry: '' }])}>+ {t('add_songbook')}</Button>
+          </div>
+
+          <div class="field">
+            <span>{t('topics')}</span>
+            <div class="chips">
+              {#each draft.topics as tp, i}
+                <span class="chip">{tp} <button class="chip-x" title={t('delete')} onclick={() => (draft.topics = draft.topics.filter((_, j) => j !== i))}>×</button></span>
+              {/each}
+            </div>
+            <div class="pair-row">
+              <input class="ed-input grow" list="ow-topics" bind:value={newTopic} onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTopic(); } }} />
+              <Button variant="secondary" size="sm" class="btn-sm" onclick={addTopic}>+ {t('add_topic')}</Button>
+            </div>
+          </div>
+
+          <label class="field">
+            <span>{t('theme')}</span>
+            <select class="ed-input" bind:value={draft.theme_name}>
+              <option value="">{t('theme_default_option')}</option>
+              {#each themes as th}
+                <option value={th.name}>{th.name}</option>
+              {/each}
+            </select>
+          </label>
+          <div class="row-2">
+            <label class="field">
+              <span>{t('song_search_ccli')}</span>
+              <input class="ed-input" bind:value={draft.ccli_number} />
+            </label>
+            <label class="field">
+              <span>{t('song_search_copyright')}</span>
+              <input class="ed-input" bind:value={draft.copyright} />
+            </label>
+          </div>
+          <label class="field">
+            <span>{t('comments')}</span>
+            <textarea class="ed-textarea" rows="3" bind:value={draft.comments}></textarea>
+          </label>
+        </div>
+
+      {:else if tab === 'arrangements'}
+        <p class="hint">{t('arrangements_hint')}</p>
+        {#each draft.arrangements || [] as arr, idx}
+          <div class="arr-row">
+            <strong>{arr.name}</strong>
+            <code>{arr.verse_order}</code>
+            <Button variant="secondary" size="xs" class="btn-xs" onclick={() => (draft.verse_order = arr.verse_order)}>{t('apply')}</Button>
+            <Button variant="danger" size="xs" class="btn-xs danger" title={t('delete')} onclick={() => removeArrangement(idx)}>×</Button>
+          </div>
+        {/each}
+        <div class="row-2" style="margin-top: 8px;">
+          <input class="ed-input" placeholder={t('arrangement_name')} bind:value={newArrName} />
+          <input class="ed-input" placeholder={t('verse_order_placeholder')} bind:value={newArrOrder} />
+        </div>
+        <Button variant="secondary" size="sm" class="btn-sm" onclick={addArrangement}>+ {t('add_arrangement')}</Button>
+      {/if}
     </div>
-  </div>
+    {#snippet footer()}
+      <span class="ed-err">{error}</span>
+      <div class="ed-btns">
+        <Button variant="secondary" size="sm" class="btn-sm" onclick={requestClose}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn-sm primary" disabled={saving} onclick={save} title="Ctrl/Cmd+S">
+          {saving ? t('saving') : t('save')}
+        </Button>
+      </div>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .ed-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.72);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 85;
-    padding: 16px;
-  }
-  .ed-window {
-    width: min(820px, 100%);
-    height: min(640px, 92vh);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .ed-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line-strong);
-  }
-  .ed-close {
-    background: transparent;
-    border: none;
-    color: var(--text-2);
-    font-size: 1.2rem;
-  }
   .ed-tabs {
     display: flex;
     gap: 4px;
@@ -421,7 +384,7 @@
   .ed-body {
     flex: 1;
     overflow-y: auto;
-    padding: 14px;
+    padding: var(--sp-4);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -506,42 +469,14 @@
     color: var(--text-2);
     margin: 0;
   }
-  .ed-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-top: 1px solid var(--line-strong);
-  }
   .ed-err {
+    margin-right: auto;
     font-size: var(--text-sm);
     color: #f87171;
   }
   .ed-btns {
     display: flex;
     gap: 6px;
-  }
-  .btn-sm,
-  .btn-xs {
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    color: var(--text-1);
-    font-weight: 600;
-  }
-  .btn-sm {
-    padding: 5px 12px;
-    font-size: var(--text-sm);
-  }
-  .btn-xs {
-    padding: 2px 7px;
-    font-size: var(--text-xs);
-  }
-  .btn-sm.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
   }
   .pair-row {
     display: flex;
@@ -554,7 +489,7 @@
   .entry-num {
     width: 80px;
   }
-  .self-start {
+  .meta-grid :global(.self-start) {
     align-self: flex-start;
   }
   .chips {
@@ -579,9 +514,5 @@
   .ed-warn {
     color: #fbbf24;
     font-size: var(--text-xs);
-  }
-  .btn-xs.danger:hover {
-    background: var(--live);
-    border-color: var(--live);
   }
 </style>

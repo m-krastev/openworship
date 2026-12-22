@@ -293,8 +293,8 @@ try {
   check('the next slide is shown', (await page.locator('.show-next .sg-card').count()) === 1);
 
   // ------------------------------------------------------------ library and preview area
-  check('Show: the library is on screen, over the service list', await page.locator('.show-left .library-panel').isVisible() && await page.locator('.show-left .service-panel').isVisible() &&
-    (await page.evaluate(() => document.querySelector('.show-left .library-panel').getBoundingClientRect().bottom <= document.querySelector('.show-left .service-panel').getBoundingClientRect().top)));
+  check('Show: the library is on screen, under the service list', await page.locator('.show-left .library-panel').isVisible() && await page.locator('.show-left .service-panel').isVisible() &&
+    (await page.evaluate(() => document.querySelector('.show-left .service-panel').getBoundingClientRect().bottom <= document.querySelector('.show-left .library-panel').getBoundingClientRect().top)));
   check('Show: no preview area before anything is picked', (await page.locator('.show-preview').count()) === 0);
   check('Show: no library drawer any more', (await page.locator('.show-drawer, .show-lib-btn').count()) === 0);
   // A click on a service row brings its slides into view; it doesn't open the preview area.
@@ -418,7 +418,7 @@ try {
     await page.waitForTimeout(200);
     const h1 = await libH();
     const saved = await page.evaluate(() => localStorage.getItem('ow_show_split_library'));
-    check('dragging the bar between library and service resizes them', h1 > h0 + 60, `${Math.round(h0)} -> ${Math.round(h1)} px`);
+    check('dragging the bar between service and library resizes them', h1 < h0 - 60, `${Math.round(h0)} -> ${Math.round(h1)} px`);
     check('... and the split is remembered on this device', saved != null && Math.abs(Number(saved) - 0.55) > 0.05, saved);
     // From the keyboard: Up on the focused bar moves it and doesn't step Live.
     const s0 = await state();
@@ -427,7 +427,7 @@ try {
     await page.waitForTimeout(300);
     const h2 = await libH();
     const s1 = await state();
-    check('the split bar moves with the arrow keys, and they don\'t step Live', h2 < h1 - 10 && s1.layers.slide.slide_index === s0.layers.slide.slide_index, `${Math.round(h1)} -> ${Math.round(h2)} px`);
+    check('the split bar moves with the arrow keys, and they don\'t step Live', h2 > h1 + 10 && s1.layers.slide.slide_index === s0.layers.slide.slide_index, `${Math.round(h1)} -> ${Math.round(h2)} px`);
     await page.evaluate(() => document.activeElement?.blur());
     await page.reload();
     await page.waitForSelector('.show-left .library-panel');
@@ -495,12 +495,12 @@ try {
       check('Show grid: the slide menu of a song has Quick edit', (await qe.count()) === 1);
       if (await qe.count()) {
         await qe.click();
-        await page.waitForSelector('.modal textarea');
+        await page.waitForSelector('.ow-dialog textarea');
         const want = (await state()).service[songRow].slides[1].raw_text;
-        const got = await page.locator('.modal textarea').inputValue();
+        const got = await page.locator('.ow-dialog textarea').inputValue();
         check('Show grid: Quick edit opens on the right-clicked slide', got === want, `${JSON.stringify(got.slice(0, 30))} vs ${JSON.stringify(want.slice(0, 30))}`);
-        await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
-        await page.waitForSelector('.modal textarea', { state: 'detached' });
+        await page.keyboard.press('Escape'); // unchanged text: closes without asking
+        await page.waitForSelector('.ow-dialog textarea', { state: 'detached' });
       }
     }
     // A slide menu open: Escape closes it and nothing else.

@@ -1,50 +1,16 @@
 <script>
-  import { Popover as BitsPopover } from 'bits-ui';
+  import Menu from './Menu.svelte';
 
-  /**
-   * Popover — portalled non-blocking panel (e.g. per-item Theme picker).
-   */
-  let {
-    open = $bindable(false),
-    align = 'end',
-    side = 'bottom',
-    sideOffset = 6,
-    width = '280px',
-    trigger,
-    children,
-  } = $props();
+  /** Popover — a small panel beside its button (a picker, a few settings) that blocks nothing. */
+  let { open = $bindable(false), trigger, align = 'end', width = '260px', label = undefined, children } = $props();
 </script>
 
-<BitsPopover.Root bind:open>
-  <BitsPopover.Trigger>
-    {#snippet child({ props })}
-      {@render trigger(props)}
-    {/snippet}
-  </BitsPopover.Trigger>
-
-  <BitsPopover.Portal>
-    <BitsPopover.Content
-      {align}
-      {side}
-      {sideOffset}
-      class="ow-popover"
-      style="--ow-pop-w: {width}"
-      data-ow-overlay="true"
-    >
-      {@render children?.()}
-    </BitsPopover.Content>
-  </BitsPopover.Portal>
-</BitsPopover.Root>
+<Menu bind:open {trigger} {align} {label} role="group" class="ow-popover" style="width: {width};">
+  <div class="ow-popover-body">{@render children?.()}</div>
+</Menu>
 
 <style>
-  :global(.ow-popover) {
-    z-index: var(--z-popover);
-    width: min(var(--ow-pop-w, 280px), calc(100vw - 24px));
-    padding: var(--sp-3);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    box-shadow: var(--shadow-overlay);
-    color: var(--text-1);
+  .ow-popover-body {
+    padding: var(--sp-2);
   }
 </style>

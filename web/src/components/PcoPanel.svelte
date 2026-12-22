@@ -45,6 +45,8 @@
     mdiCalendarClock,
     mdiCalendarCheckOutline
   } from '@mdi/js';
+  import Menu from '../lib/ui/Menu.svelte';
+  import MenuItem from '../lib/ui/MenuItem.svelte';
 
   let {
     t,
@@ -579,26 +581,12 @@
       x = r.right - 180;
       y = r.bottom + 2;
     }
-    // Keep the menu over the library panel when it fits there (it's narrow), else on screen.
-    const box = panelEl?.getBoundingClientRect();
-    const right = box && box.width >= 200 ? box.right - 4 : window.innerWidth - 4;
-    menu = { x: Math.max(4, Math.min(x, right - 186)), y: Math.max(4, Math.min(y, window.innerHeight - 130)), plan: p };
-    tick().then(() => document.querySelector('.pco-menu button')?.focus());
+    menu = { x, y, plan: p };
   }
 
-  function menuKey(e) {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      e.preventDefault();
-      menu = null;
-      listEl?.focus();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.stopPropagation();
-      e.preventDefault();
-      const btns = [...document.querySelectorAll('.pco-menu button:not(:disabled)')];
-      const i = btns.indexOf(document.activeElement);
-      btns[(i + (e.key === 'ArrowDown' ? 1 : btns.length - 1)) % btns.length]?.focus();
-    }
+  function closeMenu(why) {
+    menu = null;
+    if (why === 'escape') listEl?.focus();
   }
 
   async function importToLibrary() {
@@ -791,11 +779,6 @@
     else searchSongs();
   });
 </script>
-
-<svelte:window
-  onclick={() => (menu = null)}
-  onresize={() => (menu = null)}
-/>
 
 <div class="pco-panel" bind:this={panelEl}>
   <div class="lib-toolbar">
@@ -1184,13 +1167,14 @@
     {/if}
   </div>
   {#if menu}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="pco-menu" role="menu" tabindex="-1" style="left: {menu.x}px; top: {menu.y}px;" onclick={(e) => e.stopPropagation()} onkeydown={menuKey}>
-      <div class="mhead">{planFullLabel(menu.plan)}</div>
-      <button role="menuitem" title={t('pcob_open_hint')} onclick={() => openPlanRow(menu.plan)}>{t('pcob_open')}</button>
-      <button role="menuitem" title={t('pcob_add_plan_hint')} disabled={!!busy} onclick={() => addPlan(menu.plan, false)}>{t('pcob_add_plan')}</button>
-      <button role="menuitem" title={t('pcob_replace_plan_hint')} disabled={!!busy} onclick={() => addPlan(menu.plan, true)}>{t('pcob_replace_plan')}…</button>
-    </div>
+    {#key menu}
+    <Menu class="pco-menu" at={menu} focusFirst onClose={closeMenu}>
+      <div class="ow-menu-label">{planFullLabel(menu.plan)}</div>
+      <MenuItem title={t('pcob_open_hint')} onclick={() => openPlanRow(menu.plan)}>{t('pcob_open')}</MenuItem>
+      <MenuItem title={t('pcob_add_plan_hint')} disabled={!!busy} onclick={() => addPlan(menu.plan, false)}>{t('pcob_add_plan')}</MenuItem>
+      <MenuItem title={t('pcob_replace_plan_hint')} disabled={!!busy} onclick={() => addPlan(menu.plan, true)}>{t('pcob_replace_plan')}…</MenuItem>
+    </Menu>
+    {/key}
   {/if}
 </div>
 
@@ -1638,47 +1622,5 @@
   .ptitle .pname {
     font-size: var(--text-xs);
     color: var(--muted);
-  }
-  .pco-menu {
-    position: fixed;
-    z-index: 95;
-    width: 186px;
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    padding: 4px;
-    box-shadow: var(--shadow-overlay);
-    display: flex;
-    flex-direction: column;
-    outline: none;
-  }
-  .pco-menu .mhead {
-    padding: 4px 10px 5px;
-    font-size: var(--text-xs);
-    color: var(--muted);
-    border-bottom: 1px solid var(--line-strong);
-    margin-bottom: 3px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .pco-menu button {
-    text-align: left;
-    background: transparent;
-    border: none;
-    color: var(--text);
-    padding: 6px 10px;
-    border-radius: var(--r-xs);
-    font-size: var(--text-sm);
-  }
-  .pco-menu button:hover:not(:disabled),
-  .pco-menu button:focus-visible {
-    background: var(--surface-3);
-    color: var(--text-1);
-    outline: none;
-  }
-  .pco-menu button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
   }
 </style>

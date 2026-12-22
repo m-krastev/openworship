@@ -6,6 +6,7 @@
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import { formatSecs, parseTimeOfDay, startTimer, stopTimer, timeOfDayTarget, timerRunning, timerView } from '../lib/timers.js';
+  import Button from '../lib/ui/Button.svelte';
 
   let { stage = null, props = null, lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
@@ -105,8 +106,8 @@
       <label class="tm-field"><span>{t('tm_planned')}</span><input class="tm-input tm-num" type="number" min="0" max="600" bind:value={planned} /></label>
     {/if}
     <label class="tm-field tm-label"><span>{t('tm_label')}</span><input class="tm-input" placeholder={stage?.timer_label || t('timer')} bind:value={label} /></label>
-    <button class="tm-btn primary" onclick={start} data-timer-start>{running ? t('tm_restart') : t('tm_start')}</button>
-    <button class="tm-btn subtle" onclick={stop} disabled={!running}>{t('tm_stop')}</button>
+    <Button variant="primary" size="sm" class="tm-btn primary" onclick={start} data-timer-start>{running ? t('tm_restart') : t('tm_start')}</Button>
+    <Button variant="ghost" size="sm" class="tm-btn subtle" onclick={stop} disabled={!running}>{t('tm_stop')}</Button>
   </div>
   <p class="tm-hint">{t('tm_hint')}</p>
 
@@ -124,8 +125,8 @@
     {:else}
       <input class="tm-input tm-num" type="number" min="1" max="600" bind:value={cdMinutes} aria-label={t('tm_minutes')} />
     {/if}
-    <button class="tm-btn" onclick={startCountdown}>{t('countdown')}</button>
-    <button class="tm-btn subtle" onclick={stopCountdown} disabled={cdLeft == null}>{t('tm_stop')}</button>
+    <Button variant="secondary" size="sm" class="tm-btn" onclick={startCountdown}>{t('countdown')}</Button>
+    <Button variant="ghost" size="sm" class="tm-btn subtle" onclick={stopCountdown} disabled={cdLeft == null}>{t('tm_stop')}</Button>
   </div>
   <p class="tm-hint">{t('tm_display_hint')}</p>
   {#if err}<p class="tm-err" role="alert">{err}</p>{/if}
@@ -221,34 +222,6 @@
   }
   .tm-num {
     width: 72px;
-  }
-  .tm-btn {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    padding: 6px 12px;
-    border-radius: var(--r-sm);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    color: var(--text);
-  }
-  .tm-btn:hover:not(:disabled) {
-    background: var(--surface-3);
-    border-color: var(--line-strong);
-  }
-  .tm-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  .tm-btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
-  .tm-btn.primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
-  .tm-btn.subtle {
-    color: var(--muted);
   }
   .tm-field {
     display: flex;

@@ -3,6 +3,8 @@
   // merging when an edit makes an entry identical to an existing one, and delete only when unused.
   import { maint } from '../lib/maintenanceApi.js';
   import { tr } from '../lib/i18n.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   let { open = false, lang = 'en', onClose = () => {}, onChanged = () => {} } = $props();
 
@@ -235,15 +237,11 @@
     }
   }
 
-  function onKey(e) {
-    if (!open) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (prompt) prompt = null;
-      else if (form) form = null;
-      else onClose();
-    }
+  // Escape: the question or the form inside goes first, then the dialog.
+  function onEscape() {
+    if (prompt) prompt = null;
+    else if (form) form = null;
+    else onClose();
   }
 
   function listKey(e) {
@@ -266,181 +264,133 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
-
 {#if open}
-  <div class="sm-backdrop">
-    <div class="sm-window" role="dialog" aria-modal="true" aria-label={t('sm_title')}>
-      <header class="sm-header">
-        <strong>{t('sm_title')}</strong>
-        <button class="sm-close" title={t('close')} onclick={onClose}>×</button>
-      </header>
+  <Dialog
+    open flush
+    class="sm-window" title={t('sm_title')} width="880px" height="620px"
+    closeLabel={t('close')} {onClose} {onEscape}
+  >
+    <div class="sm-body">
+      <nav class="sm-types">
+        {#each KINDS as k}
+          <button class:active={kind === k} onclick={() => switchKind(k)}>
+            <span>{t(KIND_LABEL[k])}</span>
+            <span class="sm-badge">{lists[k]?.length ?? 0}</span>
+          </button>
+        {/each}
+      </nav>
 
-      <div class="sm-body">
-        <nav class="sm-types">
-          {#each KINDS as k}
-            <button class:active={kind === k} onclick={() => switchKind(k)}>
-              <span>{t(KIND_LABEL[k])}</span>
-              <span class="sm-badge">{lists[k]?.length ?? 0}</span>
-            </button>
-          {/each}
-        </nav>
-
-        <section class="sm-main">
-          <div class="sm-listcol">
-            <input class="sm-input" type="search" placeholder={t('sm_filter')} bind:value={filter} />
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <div class="sm-list" tabindex="0" role="listbox" onkeydown={listKey}>
-              {#each visible as e (e.id)}
-                <button
-                  class="sm-row"
-                  class:selected={selected[kind] === e.id}
-                  role="option"
-                  aria-selected={selected[kind] === e.id}
-                  tabindex="-1"
-                  onclick={() => select(e.id)}
-                  ondblclick={() => { select(e.id); startEdit(); }}
-                >
-                  <span class="sm-name">
-                    {label(kind, e)}{#if kind === 'books' && e.publisher}<span class="sm-muted"> ({e.publisher})</span>{/if}
-                  </span>
-                  <span class="sm-count" class:zero={!e.songs}>{countText(e.songs)}</span>
-                </button>
-              {:else}
-                <p class="sm-empty">{t('sm_empty')}</p>
-              {/each}
-            </div>
-            <div class="sm-actions">
-              <button class="btn-sm" onclick={startAdd}>+ {t('sm_add')}</button>
-              <button class="btn-sm" disabled={!current} onclick={startEdit}>{t('sm_edit')}</button>
+      <section class="sm-main">
+        <div class="sm-listcol">
+          <input class="sm-input" type="search" placeholder={t('sm_filter')} bind:value={filter} />
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div class="sm-list" tabindex="0" role="listbox" onkeydown={listKey}>
+            {#each visible as e (e.id)}
               <button
-                class="btn-sm danger"
-                disabled={!current || current.songs > 0}
-                title={current && current.songs > 0 ? t(`sm_in_use_${kind}`) : ''}
-                onclick={askDelete}>{t('delete')}</button
+                class="sm-row"
+                class:selected={selected[kind] === e.id}
+                role="option"
+                aria-selected={selected[kind] === e.id}
+                tabindex="-1"
+                onclick={() => select(e.id)}
+                ondblclick={() => { select(e.id); startEdit(); }}
               >
-            </div>
-          </div>
-
-          <div class="sm-detail">
-            {#if prompt}
-              <div class="sm-prompt" class:danger={prompt.danger}>
-                <p>{prompt.text}</p>
-                <div class="sm-btns">
-                  <button class="btn-sm" onclick={() => answer(false)}>{t('sm_no')}</button>
-                  <button class="btn-sm" class:primary={!prompt.danger} class:danger-solid={prompt.danger} disabled={busy} onclick={() => answer(true)}>{prompt.yes}</button>
-                </div>
-              </div>
-            {/if}
-
-            {#if form}
-              <form class="sm-form" onsubmit={(e) => { e.preventDefault(); save(); }}>
-                <h3>{t(`sm_${form.mode === 'add' ? 'new' : 'edit'}_${KIND_ONE[kind]}`)}</h3>
-                {#if kind === 'authors'}
-                  <label class="sm-field">
-                    <span>{t('sm_first_name')}</span>
-                    <input class="sm-input" bind:this={firstInput} bind:value={form.first_name} oninput={onNamePart} />
-                  </label>
-                  <label class="sm-field">
-                    <span>{t('sm_last_name')}</span>
-                    <input class="sm-input" bind:value={form.last_name} oninput={onNamePart} />
-                  </label>
-                  <label class="sm-field">
-                    <span>{t('sm_display_name')}</span>
-                    <input class="sm-input" bind:value={form.display_name} oninput={() => (form.auto = false)} />
-                  </label>
-                {:else}
-                  <label class="sm-field">
-                    <span>{t('sm_name')}</span>
-                    <input class="sm-input" bind:this={firstInput} bind:value={form.name} />
-                  </label>
-                  {#if kind === 'books'}
-                    <label class="sm-field">
-                      <span>{t('sm_publisher')}</span>
-                      <input class="sm-input" bind:value={form.publisher} />
-                    </label>
-                  {/if}
-                {/if}
-                <div class="sm-btns">
-                  <button type="button" class="btn-sm" onclick={() => (form = null)}>{t('cancel')}</button>
-                  <button type="submit" class="btn-sm primary" disabled={busy || !!prompt}>{t('save')}</button>
-                </div>
-              </form>
-            {:else if current}
-              <div class="sm-info">
-                <h3>{label(kind, current)}</h3>
-                {#if kind === 'authors'}
-                  <dl>
-                    <dt>{t('sm_first_name')}</dt><dd>{current.first_name || '—'}</dd>
-                    <dt>{t('sm_last_name')}</dt><dd>{current.last_name || '—'}</dd>
-                  </dl>
-                {:else if kind === 'books'}
-                  <dl><dt>{t('sm_publisher')}</dt><dd>{current.publisher || '—'}</dd></dl>
-                {/if}
-                <div class="sm-usedby-head">{t('sm_used_by')}: {countText(current.songs)}</div>
-                {#if usedBy.length}
-                  <ul class="sm-usedby">
-                    {#each usedBy as title}<li>{title}</li>{/each}
-                  </ul>
-                {/if}
-              </div>
+                <span class="sm-name">
+                  {label(kind, e)}{#if kind === 'books' && e.publisher}<span class="sm-muted"> ({e.publisher})</span>{/if}
+                </span>
+                <span class="sm-count" class:zero={!e.songs}>{countText(e.songs)}</span>
+              </button>
             {:else}
-              <p class="sm-hint">{t('sm_delete_hint')}</p>
-            {/if}
+              <p class="sm-empty">{t('sm_empty')}</p>
+            {/each}
           </div>
-        </section>
-      </div>
+          <div class="sm-actions">
+            <Button variant="secondary" size="sm" class="btn-sm" onclick={startAdd}>+ {t('sm_add')}</Button>
+            <Button variant="secondary" size="sm" class="btn-sm" disabled={!current} onclick={startEdit}>{t('sm_edit')}</Button>
+            <Button
+              variant="danger" size="sm" class="btn-sm danger"
+              disabled={!current || current.songs > 0}
+              title={current && current.songs > 0 ? t(`sm_in_use_${kind}`) : ''}
+              onclick={askDelete}>{t('delete')}</Button>
+          </div>
+        </div>
 
-      <footer class="sm-footer">
-        <span class="sm-msg" class:error={msg.error}>{msg.text}</span>
-        <button class="btn-sm" onclick={onClose}>{t('close')}</button>
-      </footer>
+        <div class="sm-detail">
+          {#if prompt}
+            <div class="sm-prompt" class:danger={prompt.danger}>
+              <p>{prompt.text}</p>
+              <div class="sm-btns">
+                <Button variant="secondary" size="sm" class="btn-sm" onclick={() => answer(false)}>{t('sm_no')}</Button>
+                <Button variant={prompt.danger ? 'danger' : 'primary'} size="sm" class="btn-sm" disabled={busy} onclick={() => answer(true)}>{prompt.yes}</Button>
+              </div>
+            </div>
+          {/if}
+
+          {#if form}
+            <form class="sm-form" onsubmit={(e) => { e.preventDefault(); save(); }}>
+              <h3>{t(`sm_${form.mode === 'add' ? 'new' : 'edit'}_${KIND_ONE[kind]}`)}</h3>
+              {#if kind === 'authors'}
+                <label class="sm-field">
+                  <span>{t('sm_first_name')}</span>
+                  <input class="sm-input" bind:this={firstInput} bind:value={form.first_name} oninput={onNamePart} />
+                </label>
+                <label class="sm-field">
+                  <span>{t('sm_last_name')}</span>
+                  <input class="sm-input" bind:value={form.last_name} oninput={onNamePart} />
+                </label>
+                <label class="sm-field">
+                  <span>{t('sm_display_name')}</span>
+                  <input class="sm-input" bind:value={form.display_name} oninput={() => (form.auto = false)} />
+                </label>
+              {:else}
+                <label class="sm-field">
+                  <span>{t('sm_name')}</span>
+                  <input class="sm-input" bind:this={firstInput} bind:value={form.name} />
+                </label>
+                {#if kind === 'books'}
+                  <label class="sm-field">
+                    <span>{t('sm_publisher')}</span>
+                    <input class="sm-input" bind:value={form.publisher} />
+                  </label>
+                {/if}
+              {/if}
+              <div class="sm-btns">
+                <Button variant="secondary" size="sm" class="btn-sm" onclick={() => (form = null)}>{t('cancel')}</Button>
+                <Button type="submit" variant="primary" size="sm" class="btn-sm primary" disabled={busy || !!prompt}>{t('save')}</Button>
+              </div>
+            </form>
+          {:else if current}
+            <div class="sm-info">
+              <h3>{label(kind, current)}</h3>
+              {#if kind === 'authors'}
+                <dl>
+                  <dt>{t('sm_first_name')}</dt><dd>{current.first_name || '—'}</dd>
+                  <dt>{t('sm_last_name')}</dt><dd>{current.last_name || '—'}</dd>
+                </dl>
+              {:else if kind === 'books'}
+                <dl><dt>{t('sm_publisher')}</dt><dd>{current.publisher || '—'}</dd></dl>
+              {/if}
+              <div class="sm-usedby-head">{t('sm_used_by')}: {countText(current.songs)}</div>
+              {#if usedBy.length}
+                <ul class="sm-usedby">
+                  {#each usedBy as title}<li>{title}</li>{/each}
+                </ul>
+              {/if}
+            </div>
+          {:else}
+            <p class="sm-hint">{t('sm_delete_hint')}</p>
+          {/if}
+        </div>
+      </section>
     </div>
-  </div>
+    {#snippet footer()}
+      <span class="sm-msg" class:error={msg.error}>{msg.text}</span>
+      <Button variant="secondary" size="sm" class="btn-sm" onclick={onClose}>{t('close')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .sm-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.72);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 85;
-    padding: 16px;
-  }
-  .sm-window {
-    width: min(880px, 100%);
-    height: min(600px, 92vh);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .sm-header,
-  .sm-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 14px;
-    background: var(--surface-2);
-  }
-  .sm-header {
-    border-bottom: 1px solid var(--line-strong);
-  }
-  .sm-footer {
-    border-top: 1px solid var(--line-strong);
-  }
-  .sm-close {
-    background: transparent;
-    border: none;
-    color: var(--text-2);
-    font-size: 1.2rem;
-  }
   .sm-body {
     flex: 1;
     display: flex;
@@ -644,33 +594,11 @@
     line-height: 1.4;
   }
   .sm-msg {
+    margin-right: auto;
     font-size: var(--text-sm);
     color: #86efac;
   }
   .sm-msg.error {
     color: #f87171;
-  }
-  .btn-sm {
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    color: var(--text-1);
-    font-weight: 600;
-    padding: 5px 12px;
-    font-size: var(--text-sm);
-  }
-  .btn-sm:disabled {
-    opacity: 0.45;
-  }
-  .btn-sm.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
-  .btn-sm.danger:not(:disabled):hover,
-  .btn-sm.danger-solid {
-    background: var(--live);
-    border-color: var(--live);
-    color: #fff;
   }
 </style>

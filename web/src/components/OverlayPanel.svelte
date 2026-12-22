@@ -11,6 +11,8 @@
   import { snapshot } from '../lib/ws.js';
   import { newId, normalizeOverlay } from '../lib/layoutItems.js';
   import { tr } from '../lib/i18n.js';
+  import Menu from '../lib/ui/Menu.svelte';
+  import MenuItem from '../lib/ui/MenuItem.svelte';
 
   let {
     lang = 'en',
@@ -134,66 +136,16 @@
     });
   }
 
-  // The ⋯ menu is drawn fixed on the page, next to its button, so the list's scrolling and the
-  // panel's clipping can't cut it off (the bottom overlay, the compact panel in Show). It opens
-  // below the button, or above it near the bottom of the window, and closes on a click
-  // elsewhere, Escape, scrolling or resizing.
-  let menuAnchor = null; // the ⋯ button's rectangle when it was clicked
-  let menuBtn = null;
-  let menuEl = null;
+  // The ⋯ and + menus stand beside their button (lib/ui/Menu).
+  let menuBtn = $state.raw(null);
+  const closeMenu = () => (menuFor = null);
   function openMenu(e, o) {
     e.stopPropagation();
     // o: an overlay (its ⋯ menu) or a menu's own key ('+new').
     const key = typeof o === 'string' ? o : o.id;
-    if (menuFor === key) {
-      menuFor = null;
-      return;
-    }
     menuBtn = e.currentTarget;
-    menuAnchor = menuBtn.getBoundingClientRect();
-    menuFor = key;
+    menuFor = menuFor === key ? null : key;
   }
-  function placeMenu(node) {
-    menuEl = node;
-    const a = menuAnchor;
-    if (!a) return;
-    const gap = 4;
-    const edge = 8;
-    const w = node.offsetWidth;
-    const h = node.offsetHeight;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const left = Math.max(edge, Math.min(a.right - w, vw - w - edge));
-    let top = a.bottom + gap;
-    if (top + h > vh - edge) top = Math.max(edge, a.top - gap - h);
-    node.style.left = `${Math.round(left)}px`;
-    node.style.top = `${Math.round(top)}px`;
-  }
-  $effect(() => {
-    if (menuFor == null) return;
-    const close = () => (menuFor = null);
-    // Its own button toggles it on click; anything else outside closes it.
-    const onDown = (e) => {
-      if (!menuEl?.contains(e.target) && !menuBtn?.contains(e.target)) close();
-    };
-    // Capture, ahead of the console's own keys: Escape here only closes the menu.
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    };
-    window.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
-  });
 
   function summary(o) {
     const n = o.items?.length ?? 0;
@@ -225,13 +177,13 @@
         <Icon path={mdiPlus} size={16} />
       </button>
       {#if menuFor === '+new'}
-        <div class="ov-menu" role="menu" aria-label={t('ov_new_menu')} {@attach placeMenu}>
+        <Menu class="ov-menu" label={t('ov_new_menu')} anchor={menuBtn} align="end" onClose={closeMenu}>
           {#each PROP_TEMPLATES as kind (kind)}
-            <button type="button" role="menuitem" data-template={kind} onclick={(e) => { e.stopPropagation(); fromTemplate(kind); }}>
+            <MenuItem data-template={kind} onclick={(e) => { e.stopPropagation(); fromTemplate(kind); }}>
               {t(`prop_tpl_${kind}`)}
-            </button>
+            </MenuItem>
           {/each}
-        </div>
+        </Menu>
       {/if}
     </div>
   </div>
@@ -281,25 +233,17 @@
             onclick={(e) => openMenu(e, o)}
           ><Icon path={mdiDotsVertical} size={15} /></button>
           {#if menuFor === o.id}
-            <div class="ov-menu" role="menu" data-menu-for={o.id} {@attach placeMenu}>
-              <button type="button" role="menuitem" onclick={(e) => { e.stopPropagation(); menuFor = null; onEdit(o); }}>
-                <Icon path={mdiPencilOutline} size={14} />{t('ov_edit')}
-              </button>
+            <Menu class="ov-menu" data-menu-for={o.id} anchor={menuBtn} align="end" onClose={closeMenu}>
+              <MenuItem icon={mdiPencilOutline} onclick={(e) => { e.stopPropagation(); menuFor = null; onEdit(o); }}>{t('ov_edit')}</MenuItem>
               {#if outputs.length > 1}
-                <button type="button" role="menuitem" data-outputs-for={o.id} onclick={(e) => { e.stopPropagation(); menuFor = `out:${o.id}`; }}>
-                  <Icon path={mdiMonitorMultiple} size={14} />{t('ov_outputs')}…
-                </button>
+                <MenuItem icon={mdiMonitorMultiple} data-outputs-for={o.id} onclick={(e) => { e.stopPropagation(); menuFor = `out:${o.id}`; }}>{t('ov_outputs')}…</MenuItem>
               {/if}
-              <button type="button" role="menuitem" onclick={(e) => { e.stopPropagation(); duplicate(o); }}>
-                <Icon path={mdiContentCopy} size={14} />{t('ov_duplicate')}
-              </button>
-              <button type="button" role="menuitem" class="danger" onclick={(e) => { e.stopPropagation(); remove(o); }}>
-                <Icon path={mdiDeleteOutline} size={14} />{t('ov_delete')}
-              </button>
-            </div>
+              <MenuItem icon={mdiContentCopy} onclick={(e) => { e.stopPropagation(); duplicate(o); }}>{t('ov_duplicate')}</MenuItem>
+              <MenuItem icon={mdiDeleteOutline} danger onclick={(e) => { e.stopPropagation(); remove(o); }}>{t('ov_delete')}</MenuItem>
+            </Menu>
           {:else if menuFor === `out:${o.id}`}
-            <div class="ov-menu ov-outputs" role="group" aria-label={t('ov_outputs_hint')} data-outputs-menu={o.id} {@attach placeMenu}>
-              <div class="ov-menu-title">{t('ov_outputs_hint')}</div>
+            <Menu class="ov-menu ov-outputs" role="group" label={t('ov_outputs_hint')} data-outputs-menu={o.id} anchor={menuBtn} align="end" onClose={closeMenu}>
+              <div class="ow-menu-label">{t('ov_outputs_hint')}</div>
               {#each outputs as out (out.id)}
                 {@const on = shownOn(o, out.id)}
                 <label class="ov-check">
@@ -312,7 +256,7 @@
                   <span>{out.name || out.id}</span>
                 </label>
               {/each}
-            </div>
+            </Menu>
           {/if}
         </div>
       </div>
@@ -502,44 +446,6 @@
   }
   .ov-btn:hover:not(:disabled) {
     background: var(--surface-3);
-  }
-  .ov-menu {
-    position: fixed;
-    left: 0;
-    top: 0;
-    z-index: 1000;
-    min-width: 150px;
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    padding: 4px;
-    box-shadow: var(--shadow-overlay);
-    display: flex;
-    flex-direction: column;
-  }
-  .ov-menu button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    text-align: left;
-    background: transparent;
-    border: none;
-    color: var(--text);
-    padding: 6px 10px;
-    border-radius: var(--r-xs);
-    font-size: var(--text-sm);
-  }
-  .ov-menu button:hover {
-    background: var(--surface-3);
-    color: var(--text-1);
-  }
-  .ov-menu button.danger:hover {
-    background: var(--live-tint);
-  }
-  .ov-menu-title {
-    padding: 4px 8px 6px;
-    font-size: var(--text-xs);
-    color: var(--muted);
   }
   .ov-check {
     display: flex;

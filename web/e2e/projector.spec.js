@@ -106,9 +106,9 @@ test('alerts: F7, type, show on the projector, clear', async ({ page, api, lang,
   behaviourOnly(ti);
   const display = await openDisplay(context);
   await dlg.locator('input.input').first().fill('Колата с номер СТ 1234 АВ да се премести');
-  await dlg.locator('.row-gap.end .btn').nth(2).click(); // Display
+  await dlg.locator('.ow-dialog-foot .btn').nth(2).click(); // Display
   await expect(display.locator('.prop-alert')).toHaveText('Колата с номер СТ 1234 АВ да се премести');
-  await dlg.locator('.row-gap.end .btn').first().click(); // Clear
+  await dlg.locator('.ow-dialog-foot .btn').first().click(); // Clear
   await expect(display.locator('.prop-alert')).toHaveCount(0);
   // Saved alerts are listed and can be shown again with a double click.
   await dlg.locator('.row-gap.wrap .btn').nth(1).click(); // Save

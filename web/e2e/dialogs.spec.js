@@ -14,7 +14,7 @@ const ENTRIES = [
   [0, 'print_service', 'print']
 ];
 
-const DIALOG = '[role="dialog"], .modal';
+const DIALOG = '[role="dialog"]';
 
 for (const [menu, key, name] of ENTRIES) {
   test(`dialog: ${name}`, async ({ page, api, lang, t }, ti) => {

@@ -1,49 +1,100 @@
 <script>
-  import { Dialog as BitsDialog } from 'bits-ui';
+  import { untrack } from 'svelte';
   import { mdiClose } from '@mdi/js';
   import Icon from '../../components/Icon.svelte';
+  import { dialogLayer } from './layer.js';
 
   /**
-   * Dialog — portalled modal backed by bits-ui.
-   * Default interactOutsideBehavior='ignore' prevents accidental dismissal of editors.
+   * Dialog — a window over the console: title and ×, body, footer with the buttons.
+   *
+   * Escape and × ask to close: `onClose` when given (the owner then takes the dialog away),
+   * otherwise `open` turns false. `onEscape` answers Escape differently (an open prompt inside goes
+   * first; an editor asks about unsaved changes). Clicking outside does nothing unless
+   * `closeOnOutsideClick`: an editor never loses its text to a stray click.
+   *
+   * Drawn where it is used, not moved to the end of the page, so the owner's styles still reach
+   * its content. Focus, Tab and Escape: layer.js.
    */
+  const uid = $props.id();
   let {
     open = $bindable(false),
     title = '',
     description = '',
+    label = '',
+    role = 'dialog',
     width = '520px',
+    height = '',
+    align = 'center',
+    flush = false,
     closeLabel = 'Затвори',
+    closeDisabled = false,
+    hideClose = false,
     closeOnOutsideClick = false,
-    onOpenChange = undefined,
-    children,
+    onClose = undefined,
+    onEscape = undefined,
+    onBackdrop = undefined,
+    panel = $bindable(null),
+    class: className = '',
+    head = undefined,
     footer = undefined,
+    children,
+    ...rest
   } = $props();
+
+  function close() {
+    if (closeDisabled) return;
+    if (onClose) onClose();
+    else open = false;
+  }
+  const escape = (e) => untrack(() => (onEscape ? onEscape(e) : close()));
+
+  // Only a press that also started outside counts: dragging a text selection out doesn't close.
+  let pressedOutside = false;
+  function backdropDown(e) {
+    pressedOutside = e.target === e.currentTarget;
+    if (!pressedOutside) return;
+    e.preventDefault(); // the focus stays in the dialog
+    onBackdrop?.();
+  }
+  function backdropClick(e) {
+    e.stopPropagation();
+    if (closeOnOutsideClick && pressedOutside && e.target === e.currentTarget) close();
+  }
 </script>
 
-<BitsDialog.Root bind:open {onOpenChange}>
-  <BitsDialog.Portal>
-    <BitsDialog.Overlay class="ow-dialog-backdrop" />
-    <BitsDialog.Content
-      class="ow-dialog-panel"
-      style="--ow-dialog-w: {width}"
+{#if open}
+  <div class="ow-dialog-backdrop {align === 'top' ? 'top' : ''}" role="presentation" onmousedown={backdropDown} onclick={backdropClick}>
+    <div
+      class="ow-dialog {className}"
+      {role}
+      aria-modal="true"
+      aria-labelledby={title && !label ? `${uid}-t` : undefined}
+      aria-label={label || undefined}
+      aria-describedby={description ? `${uid}-d` : undefined}
+      tabindex="-1"
+      style:width="min({width}, 100%)"
+      style:height={height ? `min(${height}, 100%)` : undefined}
       data-ow-overlay="true"
-      interactOutsideBehavior={closeOnOutsideClick ? 'close' : 'ignore'}
+      bind:this={panel}
+      {@attach dialogLayer(escape)}
+      {...rest}
     >
-      <header class="ow-dialog-head">
-        <div class="ow-dialog-titles">
-          {#if title}
-            <BitsDialog.Title class="ow-dialog-title">{title}</BitsDialog.Title>
+      {#if title || head}
+        <header class="ow-dialog-head">
+          <div class="ow-dialog-titles">
+            {#if title}<h3 class="ow-dialog-title" id="{uid}-t" {title}>{title}</h3>{/if}
+            {#if description}<p class="ow-dialog-desc" id="{uid}-d">{description}</p>{/if}
+          </div>
+          {@render head?.()}
+          {#if !hideClose}
+            <button type="button" class="ow-dialog-close" aria-label={closeLabel} title={closeLabel} disabled={closeDisabled} onclick={close}>
+              <Icon path={mdiClose} size={18} />
+            </button>
           {/if}
-          {#if description}
-            <BitsDialog.Description class="ow-dialog-desc">{description}</BitsDialog.Description>
-          {/if}
-        </div>
-        <BitsDialog.Close class="ow-dialog-close" aria-label={closeLabel} title={closeLabel}>
-          <Icon path={mdiClose} size={18} />
-        </BitsDialog.Close>
-      </header>
+        </header>
+      {/if}
 
-      <div class="ow-dialog-body">
+      <div class="ow-dialog-body {flush ? 'flush' : ''}">
         {@render children?.()}
       </div>
 
@@ -52,93 +103,111 @@
           {@render footer()}
         </footer>
       {/if}
-    </BitsDialog.Content>
-  </BitsDialog.Portal>
-</BitsDialog.Root>
+    </div>
+  </div>
+{/if}
 
 <style>
-  :global(.ow-dialog-backdrop) {
+  .ow-dialog-backdrop {
     position: fixed;
     inset: 0;
     z-index: var(--z-overlay);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--sp-4);
     background: rgba(0, 0, 0, 0.68);
   }
+  .ow-dialog-backdrop.top {
+    align-items: flex-start;
+    padding-top: 10vh;
+  }
 
-  :global(.ow-dialog-panel) {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: var(--z-dialog);
-    width: min(var(--ow-dialog-w, 520px), calc(100vw - 32px));
-    max-height: calc(100vh - 32px);
+  .ow-dialog {
+    position: relative;
     display: flex;
     flex-direction: column;
+    max-height: 100%;
+    overflow: hidden;
     background: var(--surface-1);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-lg);
     box-shadow: var(--shadow-overlay);
     color: var(--text-1);
-    overflow: hidden;
+    font-size: var(--text-md);
+    outline: none;
   }
 
   .ow-dialog-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: var(--sp-3);
-    padding: var(--sp-4) var(--sp-4) var(--sp-3);
+    flex-shrink: 0;
+    padding: 9px var(--sp-3) 9px var(--sp-4);
     border-bottom: 1px solid var(--line);
   }
-
   .ow-dialog-titles {
     display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
   }
-
-  :global(.ow-dialog-title) {
+  .ow-dialog-title {
     margin: 0;
     font-size: var(--text-xl);
     line-height: var(--lh-xl);
     font-weight: 600;
-    color: var(--text-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-
-  :global(.ow-dialog-desc) {
+  .ow-dialog-desc {
     margin: 0;
     font-size: var(--text-sm);
     line-height: var(--lh-sm);
     color: var(--text-2);
   }
-
-  :global(.ow-dialog-close) {
+  .ow-dialog-close {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: var(--h-sm);
     height: var(--h-sm);
+    padding: 0;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
     cursor: pointer;
     flex-shrink: 0;
-    transition: background var(--t-fast), color var(--t-fast);
   }
-
-  :global(.ow-dialog-close:hover) {
+  .ow-dialog-close:hover:not(:disabled) {
     background: var(--surface-2);
     color: var(--text-1);
   }
+  .ow-dialog-close:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
 
   .ow-dialog-body {
-    padding: var(--sp-4);
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
+    flex: 1 1 auto;
     gap: var(--sp-3);
+    min-height: 0;
+    padding: var(--sp-4);
+    overflow-y: auto;
+  }
+  .ow-dialog-body > :global(p) {
+    margin: 0;
+  }
+  /* The content brings its own padding and scrolling (tabs, lists beside a form). */
+  .ow-dialog-body.flush {
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
   }
 
   .ow-dialog-foot {
@@ -146,8 +215,12 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--sp-2);
-    padding: var(--sp-3) var(--sp-4);
+    flex-shrink: 0;
+    padding: 10px var(--sp-4);
     border-top: 1px solid var(--line);
-    background: var(--surface-1);
+  }
+  /* What stands at the left of the buttons: a message, or an action apart from them. */
+  .ow-dialog-foot > :global(.foot-left) {
+    margin-right: auto;
   }
 </style>

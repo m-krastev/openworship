@@ -12,6 +12,8 @@
   import { tr } from '../lib/i18n.js';
   import { buildServiceSheet } from '../lib/printService.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   /** OpenLP's Print Service dialog: options, live preview, Print (also "Save as PDF"), copy. */
   let { service = [], settings = null, lang = 'en', onClose = () => {} } = $props();
@@ -205,10 +207,7 @@
   }
 
   function onKey(e) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      close();
-    } else if (comboFromEvent(e) === 'Ctrl+P') {
+    if (comboFromEvent(e) === 'Ctrl+P') {
       // By the console's key rule, so it also works on a Bulgarian (Cyrillic) layout.
       e.preventDefault();
       printSheet();
@@ -218,132 +217,79 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="pd-backdrop">
-  <div class="pd-window" role="dialog" aria-modal="true" aria-label={t('print_service')}>
-    <div class="pd-header">
-      <strong>{t('print_service').replace('…', '')}</strong>
-      <button class="pd-close" title={t('close')} onclick={close}>×</button>
-    </div>
+<Dialog
+  open flush
+  class="pd-window" title={t('print_service').replace('…', '')} width="1180px" height="920px"
+  closeLabel={t('close')} onClose={close}
+>
+  <div class="pd-toolbar">
+    <Button icon={icons.mdiPrinterOutline} variant="primary" size="sm" class="pd-btn primary" onclick={printSheet} title="Ctrl+P">{t('print_print')}</Button>
+    <Button icon={icons.mdiContentCopy} variant="secondary" size="sm" class="pd-btn" onclick={() => copy(false)}>{t('print_copy_text')}</Button>
+    <Button icon={icons.mdiLanguageHtml5} variant="secondary" size="sm" class="pd-btn" onclick={() => copy(true)}>{t('print_copy_html')}</Button>
+    <span class="pd-msg" role="status">{msg}</span>
+    <label class="pd-zoom">
+      {t('print_zoom')}
+      <select bind:value={opts.zoom} onchange={persist}>
+        {#each ZOOMS as [value, label]}
+          <option {value}>{label.includes('%') ? label : t(label)}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
 
-    <div class="pd-toolbar">
-      <button class="pd-btn primary" onclick={printSheet} title="Ctrl+P">
-        <Icon path={icons.mdiPrinterOutline} size={16} />
-        {t('print_print')}
-      </button>
-      <button class="pd-btn" onclick={() => copy(false)}>
-        <Icon path={icons.mdiContentCopy} size={15} />
-        {t('print_copy_text')}
-      </button>
-      <button class="pd-btn" onclick={() => copy(true)}>
-        <Icon path={icons.mdiLanguageHtml5} size={15} />
-        {t('print_copy_html')}
-      </button>
-      <span class="pd-msg" role="status">{msg}</span>
-      <label class="pd-zoom">
-        {t('print_zoom')}
-        <select bind:value={opts.zoom} onchange={persist}>
-          {#each ZOOMS as [value, label]}
-            <option {value}>{label.includes('%') ? label : t(label)}</option>
-          {/each}
-        </select>
+  <div class="pd-body">
+    <div class="pd-options">
+      <label class="pd-field">
+        <span>{t('print_title_label')}</span>
+        <input class="pd-input" type="text" bind:value={opts.title} placeholder={t('print_default_title')} oninput={persist} />
       </label>
-    </div>
+      <label class="pd-field">
+        <span>{t('print_footer_label')}</span>
+        <textarea class="pd-input" rows="3" bind:value={footer} placeholder={t('print_footer_ph')}></textarea>
+      </label>
 
-    <div class="pd-body">
-      <div class="pd-options">
-        <label class="pd-field">
-          <span>{t('print_title_label')}</span>
-          <input class="pd-input" type="text" bind:value={opts.title} placeholder={t('print_default_title')} oninput={persist} />
+      <div class="pd-group">
+        <div class="pd-group-title">{t('print_options')}</div>
+        <label class="pd-check">
+          <input type="checkbox" bind:checked={opts.slide_text} onchange={persist} />
+          {t('print_opt_slide_text')}
         </label>
-        <label class="pd-field">
-          <span>{t('print_footer_label')}</span>
-          <textarea class="pd-input" rows="3" bind:value={footer} placeholder={t('print_footer_ph')}></textarea>
+        <label class="pd-check sub" class:disabled={!opts.slide_text}>
+          <input type="checkbox" bind:checked={opts.chords} disabled={!opts.slide_text} onchange={persist} />
+          {t('print_opt_chords')}
         </label>
-
-        <div class="pd-group">
-          <div class="pd-group-title">{t('print_options')}</div>
-          <label class="pd-check">
-            <input type="checkbox" bind:checked={opts.slide_text} onchange={persist} />
-            {t('print_opt_slide_text')}
-          </label>
-          <label class="pd-check sub" class:disabled={!opts.slide_text}>
-            <input type="checkbox" bind:checked={opts.chords} disabled={!opts.slide_text} onchange={persist} />
-            {t('print_opt_chords')}
-          </label>
-          <label class="pd-check sub" class:disabled={!opts.slide_text}>
-            <input type="checkbox" bind:checked={opts.page_break} disabled={!opts.slide_text} onchange={persist} />
-            {t('print_opt_page_break')}
-          </label>
-          <label class="pd-check">
-            <input type="checkbox" bind:checked={opts.copyright} onchange={persist} />
-            {t('print_opt_copyright')}
-          </label>
-          <label class="pd-check">
-            <input type="checkbox" bind:checked={opts.notes} onchange={persist} />
-            {t('print_opt_notes')}
-          </label>
-          <label class="pd-check">
-            <input type="checkbox" bind:checked={opts.media_length} onchange={persist} />
-            {t('print_opt_media')}
-          </label>
-        </div>
-
-        <p class="pd-hint">{t('print_pdf_hint')}</p>
+        <label class="pd-check sub" class:disabled={!opts.slide_text}>
+          <input type="checkbox" bind:checked={opts.page_break} disabled={!opts.slide_text} onchange={persist} />
+          {t('print_opt_page_break')}
+        </label>
+        <label class="pd-check">
+          <input type="checkbox" bind:checked={opts.copyright} onchange={persist} />
+          {t('print_opt_copyright')}
+        </label>
+        <label class="pd-check">
+          <input type="checkbox" bind:checked={opts.notes} onchange={persist} />
+          {t('print_opt_notes')}
+        </label>
+        <label class="pd-check">
+          <input type="checkbox" bind:checked={opts.media_length} onchange={persist} />
+          {t('print_opt_media')}
+        </label>
       </div>
 
-      <iframe
-        class="pd-preview"
-        bind:this={frame}
-        title={t('print_service')}
-        srcdoc={initialHtml}
-        onload={onFrameLoad}
-      ></iframe>
+      <p class="pd-hint">{t('print_pdf_hint')}</p>
     </div>
+
+    <iframe
+      class="pd-preview"
+      bind:this={frame}
+      title={t('print_service')}
+      srcdoc={initialHtml}
+      onload={onFrameLoad}
+    ></iframe>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .pd-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.68);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 80;
-    padding: 12px;
-  }
-  .pd-window {
-    width: min(1180px, 100%);
-    height: min(920px, 100%);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .pd-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 12px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line-strong);
-    font-size: var(--text-md);
-  }
-  .pd-close {
-    background: transparent;
-    border: none;
-    color: var(--text-2);
-    font-size: 1.3rem;
-    line-height: 1;
-    padding: 0 6px;
-    cursor: pointer;
-  }
-  .pd-close:hover {
-    color: var(--text-1);
-  }
   .pd-toolbar {
     display: flex;
     align-items: center;
@@ -351,26 +297,6 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
-  }
-  .pd-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: var(--r-sm);
-    padding: 6px 11px;
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
-  .pd-btn:hover {
-    border-color: var(--text-3);
-  }
-  .pd-btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
   }
   .pd-msg {
     color: #86efac;

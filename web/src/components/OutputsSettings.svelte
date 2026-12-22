@@ -6,6 +6,7 @@
   import { outputsApi } from '../lib/outputsApi.js';
   import { snapshot } from '../lib/ws.js';
   import { idFromName, MAIN, OUTPUT_PRESETS, outputPath, outputPreset, parseResolution } from '../lib/outputs.js';
+  import Button from '../lib/ui/Button.svelte';
 
   let { themes = [], info = null, lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
@@ -132,8 +133,8 @@
         <code class="out-url">{urlOf(o)}</code>
       </span>
       <span class="out-actions">
-        <button class="ow-btn" type="button" onclick={(e) => { e.stopPropagation(); copy(o); }}>{copied === o.id ? t('out_copied') : t('out_copy')}</button>
-        <button class="ow-btn" type="button" title={t('out_open_hint')} onclick={(e) => { e.stopPropagation(); openWindow(o); }}>{t('out_open')}</button>
+        <Button variant="secondary" size="sm" onclick={(e) => { e.stopPropagation(); copy(o); }}>{copied === o.id ? t('out_copied') : t('out_copy')}</Button>
+        <Button variant="secondary" size="sm" title={t('out_open_hint')} onclick={(e) => { e.stopPropagation(); openWindow(o); }}>{t('out_open')}</Button>
       </span>
     </div>
   {/each}
@@ -266,7 +267,7 @@
       {#if !isMain}
         <div class="ow-row">
           <span></span>
-          <button class="ow-btn danger" type="button" onclick={remove} data-delete-output>{t('out_delete')}</button>
+          <Button variant="danger" size="sm" class="danger" onclick={remove} data-delete-output>{t('out_delete')}</Button>
         </div>
       {/if}
     </div>

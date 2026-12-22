@@ -13,6 +13,7 @@
     formatOscLines,
     parseAddressList
   } from '../lib/integrations.js';
+  import Button from '../lib/ui/Button.svelte';
 
   let { lang = 'en', info = null } = $props();
   const t = (k) => tr(lang, k);
@@ -218,12 +219,12 @@
         </div>
         <div class="ow-actions">
           <input class="ow-input" style="flex: 1; width: auto; min-width: 12em;" placeholder={t('int_key_label_ph')} aria-label={t('int_key_label')} bind:value={keyLabel} />
-          <button class="ow-btn" type="button" disabled={busy} onclick={makeKey}>{t('int_key_make')}</button>
+          <Button variant="secondary" size="sm" disabled={busy} onclick={makeKey}>{t('int_key_make')}</Button>
         </div>
         {#if newKey}
           <div class="ow-actions">
             <code class="key">{newKey}</code>
-            <button class="ow-btn" type="button" onclick={copyKey}>{copied ? t('obs_copied') : t('obs_copy')}</button>
+            <Button variant="secondary" size="sm" onclick={copyKey}>{copied ? t('obs_copied') : t('obs_copy')}</Button>
           </div>
           <p class="ow-note" style="margin: 0;">{t('int_key_shown_once')}</p>
         {/if}
@@ -267,7 +268,7 @@
         </div>
         {#if isLocal}
           <div class="ow-actions">
-            <button class="ow-btn" type="button" disabled={busy} onclick={testObs}>{t('int_obs_test')}</button>
+            <Button variant="secondary" size="sm" disabled={busy} onclick={testObs}>{t('int_obs_test')}</Button>
           </div>
         {/if}
         {#if obsMsg}<p class="ow-banner {obsBad ? 'err' : 'ok'}" style="margin: 0;">{obsMsg}</p>{/if}
@@ -309,7 +310,7 @@
               <option value={p}>{p}</option>
             {/each}
           </select>
-          <button class="ow-btn" type="button" onclick={loadMidiPorts}>{t('int_midi_refresh')}</button>
+          <Button variant="secondary" size="sm" onclick={loadMidiPorts}>{t('int_midi_refresh')}</Button>
         </div>
         <p class="ow-note" style="margin: 0;">{t('int_midi_map_hint')}</p>
         <textarea class="ow-input map" rows="6" spellcheck="false" disabled={!isLocal} bind:value={midiText}></textarea>
@@ -356,7 +357,7 @@
 
   {#if isLocal}
     <div class="ow-actions" style="margin-top: 10px;">
-      <button class="ow-btn primary" type="button" disabled={busy || lineErrors.length > 0} onclick={() => save().catch(() => {})}>{t('int_save')}</button>
+      <Button variant="primary" size="sm" class="primary" disabled={busy || lineErrors.length > 0} onclick={() => save().catch(() => {})}>{t('int_save')}</Button>
     </div>
   {/if}
 {/if}

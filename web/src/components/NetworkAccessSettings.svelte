@@ -7,6 +7,7 @@
   import { tr } from '../lib/i18n.js';
   import { authApi } from '../lib/auth.js';
   import { api } from '../lib/api.js';
+  import Button from '../lib/ui/Button.svelte';
 
   let { lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
@@ -179,11 +180,11 @@
           </label>
         {/if}
         <div class="ow-actions">
-          <button class="ow-btn primary" type="submit" disabled={busy || !pw1}>
+          <Button variant="primary" size="sm" class="primary" type="submit" disabled={busy || !pw1}>
             {info.password_set ? t('net_change_password') : t('net_set_password')}
-          </button>
+          </Button>
           {#if info.password_set}
-            <button class="ow-btn" type="button" disabled={busy} onclick={removePassword}>{t('net_remove_password')}</button>
+            <Button variant="secondary" size="sm" disabled={busy} onclick={removePassword}>{t('net_remove_password')}</Button>
           {/if}
         </div>
       </form>
@@ -211,9 +212,9 @@
         </div>
         <form class="port-form" onsubmit={(e) => { e.preventDefault(); savePort(portText); }}>
           <input class="ow-input port-num" type="number" min="1" max="65535" inputmode="numeric" aria-label={t('net_port')} bind:value={portText} />
-          <button class="ow-btn primary" type="submit" disabled={busy || String(portText) === String(port.saved ?? port.default)}>{t('net_port_save')}</button>
+          <Button variant="primary" size="sm" class="primary" type="submit" disabled={busy || String(portText) === String(port.saved ?? port.default)}>{t('net_port_save')}</Button>
           {#if port.saved != null}
-            <button class="ow-btn" type="button" disabled={busy} onclick={() => savePort(null)}>{t('net_port_default').replace('{n}', String(port.default))}</button>
+            <Button variant="secondary" size="sm" disabled={busy} onclick={() => savePort(null)}>{t('net_port_default').replace('{n}', String(port.default))}</Button>
           {/if}
         </form>
       </div>
@@ -246,8 +247,8 @@
             <form class="rename" onsubmit={(e) => { e.preventDefault(); saveRename(); }}>
               <!-- svelte-ignore a11y_autofocus -->
               <input class="ow-input" maxlength="60" bind:value={editLabel} autofocus />
-              <button class="ow-btn primary" type="submit" disabled={busy}>{t('net_save_name')}</button>
-              <button class="ow-btn" type="button" onclick={() => (editing = null)}>{t('cancel')}</button>
+              <Button variant="primary" size="sm" class="primary" type="submit" disabled={busy}>{t('net_save_name')}</Button>
+              <Button variant="secondary" size="sm" onclick={() => (editing = null)}>{t('cancel')}</Button>
             </form>
           {:else}
             <div class="ow-row-text">
@@ -257,15 +258,15 @@
               </span>
             </div>
             <div class="dev-btns">
-              <button class="ow-btn" type="button" disabled={busy} onclick={() => startRename(d)}>{t('net_rename')}</button>
-              <button class="ow-btn danger" type="button" disabled={busy} onclick={() => run(() => authApi.removeDevice(d.id))}>{t('net_remove')}</button>
+              <Button variant="secondary" size="sm" disabled={busy} onclick={() => startRename(d)}>{t('net_rename')}</Button>
+              <Button variant="danger" size="sm" class="danger" disabled={busy} onclick={() => run(() => authApi.removeDevice(d.id))}>{t('net_remove')}</Button>
             </div>
           {/if}
         </div>
       {/each}
       <div class="ow-row">
         <span class="ow-row-hint"></span>
-        <button class="ow-btn danger" type="button" disabled={busy} onclick={removeAll}>{t('net_remove_all')}</button>
+        <Button variant="danger" size="sm" class="danger" disabled={busy} onclick={removeAll}>{t('net_remove_all')}</Button>
       </div>
     {/if}
   </div>

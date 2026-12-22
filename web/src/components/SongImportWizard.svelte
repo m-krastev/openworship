@@ -1,6 +1,8 @@
 <script>
   // File > Import > Songs: OpenLP's Song Import Wizard (format → sources → preview → summary).
   import { tr } from '../lib/i18n.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   let {
     open = false,
@@ -65,13 +67,6 @@
   function close() {
     if (busy) return;
     onClose();
-  }
-
-  function onKey(e) {
-    if (open && e.key === 'Escape' && !busy) {
-      e.preventDefault();
-      close();
-    }
   }
 
   function baseName(p) {
@@ -227,235 +222,203 @@
   let stepIndex = $derived(STEPS.indexOf(step === 'importing' ? 'done' : step));
 </script>
 
-<svelte:window onkeydown={onKey} />
-
 {#if open}
-  <div class="wz-backdrop" role="presentation">
-    <div class="wz-window" role="dialog" aria-modal="true" aria-label={t('import_wizard_title')}>
-      <header class="wz-header">
-        <strong>{t('import_wizard_title')}</strong>
-        <ol class="wz-steps">
-          {#each STEPS as s, i}
-            <li class:active={i === stepIndex} class:done={i < stepIndex}>{i + 1}. {t(`import_step_${s}`)}</li>
-          {/each}
-        </ol>
-        <button class="wz-close" title={t('close')} onclick={close} disabled={busy}>×</button>
-      </header>
-
-      <div class="wz-body">
-        {#if step === 'format'}
-          <p class="hint">{t('import_choose_format')}</p>
-          <div class="format-list" role="radiogroup">
-            {#each FORMATS as f}
-              <label class="format-row" class:checked={format === f.id}>
-                <input type="radio" name="song-import-format" value={f.id} bind:group={format} />
-                <span class="format-name">{t(`import_fmt_${f.id}`)}</span>
-                <span class="format-ext">{f.folder ? t('import_folder') : f.ext.length ? f.ext.map((e) => `*.${e}`).join(' ') : t('import_any_file')}</span>
-              </label>
-            {/each}
-          </div>
-          <p class="fmt-hint">{t(`import_hint_${format}`)}</p>
-          {#if NEEDS_CODEPAGE.has(format)}
-            <label class="cp-row">
-              <span>{t('import_codepage')}</span>
-              <select class="wz-select" bind:value={codepage}>
-                {#each CODEPAGES as cp}
-                  <option value={cp}>{t(`codepage_${cp}`)}</option>
-                {/each}
-              </select>
+  <Dialog
+    open flush
+    class="wz-window" title={t('import_wizard_title')} width="900px" height="660px"
+    closeLabel={t('close')} closeDisabled={busy} onClose={close}
+  >
+    {#snippet head()}
+      <ol class="wz-steps">
+        {#each STEPS as s, i}
+          <li class:active={i === stepIndex} class:done={i < stepIndex}>{i + 1}. {t(`import_step_${s}`)}</li>
+        {/each}
+      </ol>
+    {/snippet}
+    <div class="wz-body">
+      {#if step === 'format'}
+        <p class="hint">{t('import_choose_format')}</p>
+        <div class="format-list" role="radiogroup">
+          {#each FORMATS as f}
+            <label class="format-row" class:checked={format === f.id}>
+              <input type="radio" name="song-import-format" value={f.id} bind:group={format} />
+              <span class="format-name">{t(`import_fmt_${f.id}`)}</span>
+              <span class="format-ext">{f.folder ? t('import_folder') : f.ext.length ? f.ext.map((e) => `*.${e}`).join(' ') : t('import_any_file')}</span>
             </label>
-          {/if}
-        {:else if step === 'sources'}
-          <p class="hint"><strong>{t(`import_fmt_${format}`)}</strong> — {t(`import_hint_${format}`)}</p>
-          <div class="src-buttons">
-            {#if local}
-              {#if fmt.folder}
-                <button class="btn-sm" onclick={() => pick(true)} disabled={busy}>{t('import_pick_folder')}</button>
-              {:else}
-                <button class="btn-sm" onclick={() => pick(false)} disabled={busy}>{t('import_pick_files')}</button>
-                {#if format !== 'open_lp' && format !== 'easy_worship_service'}
-                  <button class="btn-sm" onclick={() => pick(true)} disabled={busy}>{t('import_pick_folder')}</button>
-                {/if}
+          {/each}
+        </div>
+        <p class="fmt-hint">{t(`import_hint_${format}`)}</p>
+        {#if NEEDS_CODEPAGE.has(format)}
+          <label class="cp-row">
+            <span>{t('import_codepage')}</span>
+            <select class="wz-select" bind:value={codepage}>
+              {#each CODEPAGES as cp}
+                <option value={cp}>{t(`codepage_${cp}`)}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+      {:else if step === 'sources'}
+        <p class="hint"><strong>{t(`import_fmt_${format}`)}</strong> — {t(`import_hint_${format}`)}</p>
+        <div class="src-buttons">
+          {#if local}
+            {#if fmt.folder}
+              <Button variant="secondary" size="sm" class="btn-sm" onclick={() => pick(true)} disabled={busy}>{t('import_pick_folder')}</Button>
+            {:else}
+              <Button variant="secondary" size="sm" class="btn-sm" onclick={() => pick(false)} disabled={busy}>{t('import_pick_files')}</Button>
+              {#if format !== 'open_lp' && format !== 'easy_worship_service'}
+                <Button variant="secondary" size="sm" class="btn-sm" onclick={() => pick(true)} disabled={busy}>{t('import_pick_folder')}</Button>
               {/if}
             {/if}
-            {#if !fmt.folder}
-              <button class="btn-sm" class:primary-outline={!local} onclick={() => fileInput?.click()} disabled={busy}>
-                {local ? t('import_upload_files') : t('import_pick_files')}
-              </button>
-              <input
-                bind:this={fileInput}
-                type="file"
-                multiple={format !== 'open_lp'}
-                accept={fmt.ext.length ? fmt.ext.map((e) => `.${e}`).join(',') : undefined}
-                onchange={onUpload}
-                hidden
-              />
-            {:else if !local}
-              <p class="wz-warn">{t('import_folder_local_only')}</p>
-            {/if}
-          </div>
-          {#if sources.length}
-            <ul class="src-list">
-              {#each sources as s, i}
-                <li>
-                  <span class="src-name" title={s.kind === 'path' ? s.path : s.file.name}><bdi>{s.kind === 'path' ? s.path : s.file.name}</bdi></span>
-                  <button class="btn-xs danger" title={t('delete')} onclick={() => removeSource(i)} disabled={busy}>×</button>
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="empty">{fmt.folder ? t('import_no_folder') : t('import_no_files')}</p>
           {/if}
-        {:else if step === 'preview'}
-          {#if allSongs.length === 0}
-            <p class="empty">{t('import_nothing_found')}</p>
-          {:else}
-            <div class="pv-bar">
-              <span>{t('import_found').replace('{n}', String(allSongs.length)).replace('{f}', String(files.length))}</span>
-              <button class="btn-xs" onclick={() => setAll(true)}>{t('select_all')}</button>
-              <button class="btn-xs" onclick={() => setAll(false)}>{t('select_none')}</button>
-              {#if dupCount}
-                <span class="dup-choice">
-                  <span class="dup-badge">{t('import_dups').replace('{n}', String(dupCount))}</span>
-                  <label><input type="radio" checked={dupMode === 'skip'} onchange={() => setDupMode('skip')} /> {t('import_dup_skip')}</label>
-                  <label><input type="radio" checked={dupMode === 'import'} onchange={() => setDupMode('import')} /> {t('import_dup_import')}</label>
-                </span>
-              {/if}
-            </div>
+          {#if !fmt.folder}
+            <Button variant="secondary" size="sm" class="btn-sm" onclick={() => fileInput?.click()} disabled={busy}>
+              {local ? t('import_upload_files') : t('import_pick_files')}
+            </Button>
+            <input
+              bind:this={fileInput}
+              type="file"
+              multiple={format !== 'open_lp'}
+              accept={fmt.ext.length ? fmt.ext.map((e) => `.${e}`).join(',') : undefined}
+              onchange={onUpload}
+              hidden
+            />
+          {:else if !local}
+            <p class="wz-warn">{t('import_folder_local_only')}</p>
           {/if}
-          <div class="pv-split">
-            <div class="pv-list">
-              {#each files as f, fi}
-                {#if files.length > 1 || f.errors.length}
-                  <div class="pv-file" title={f.file}>{baseName(f.file)}</div>
-                {/if}
-                {#each f.errors as e}
-                  <div class="pv-error">⚠ {errText(e)}</div>
-                {/each}
-                {#each f.songs as s, si}
-                  <div
-                    class="pv-row"
-                    class:sel={selected?.fi === fi && selected?.si === si}
-                    class:off={!s.keep}
-                    role="button"
-                    tabindex="0"
-                    onclick={() => (selected = { fi, si })}
-                    onkeydown={(e) => { if (e.key === 'Enter') selected = { fi, si }; }}
-                  >
-                    <input type="checkbox" bind:checked={s.keep} onclick={(e) => e.stopPropagation()} aria-label={t('import_keep')} />
-                    <div class="pv-text">
-                      <div class="pv-title">
-                        {s.song.title}
-                        {#if s.duplicate_of}
-                          <span class="dup-badge" title={s.duplicate_of.title}>{s.duplicate_of.id != null ? t('import_dup_library') : t('import_dup_batch')}</span>
-                        {/if}
-                      </div>
-                      <div class="pv-sub">{authorsOf(s.song) || '—'} · {s.first_line}</div>
-                    </div>
-                    <span class="pv-count">{s.song.verses.length}</span>
-                  </div>
-                {/each}
-              {/each}
-            </div>
-            <div class="pv-detail">
-              {#if selectedSong}
-                {@const sg = selectedSong.song}
-                <h4>{sg.title}</h4>
-                {#if sg.alternate_title}<div class="meta">{sg.alternate_title}</div>{/if}
-                {#if selectedSong.duplicate_of}
-                  <div class="wz-warn">
-                    {selectedSong.duplicate_of.id != null ? t('import_dup_library_long') : t('import_dup_batch_long')}: „{selectedSong.duplicate_of.title}“
-                  </div>
-                {/if}
-                <dl class="meta-list">
-                  {#if sg.authors?.length}<dt>{t('authors')}</dt><dd>{sg.authors.map((a) => (a.author_type ? `${a.name} (${t(`author_type_${a.author_type.replace('+', '_')}`)})` : a.name)).join(', ')}</dd>{/if}
-                  {#if sg.verse_order}<dt>{t('verse_order')}</dt><dd><code>{sg.verse_order}</code></dd>{/if}
-                  {#if sg.songbooks?.length}<dt>{t('songbooks')}</dt><dd>{sg.songbooks.map((b) => (b.entry ? `${b.name} #${b.entry}` : b.name)).join(', ')}</dd>{/if}
-                  {#if sg.topics?.length}<dt>{t('topics')}</dt><dd>{sg.topics.join(', ')}</dd>{/if}
-                  {#if sg.copyright}<dt>{t('song_search_copyright')}</dt><dd>{sg.copyright}</dd>{/if}
-                  {#if sg.ccli_number}<dt>{t('song_search_ccli')}</dt><dd>{sg.ccli_number}</dd>{/if}
-                </dl>
-                {#each sg.verses as v}
-                  <div class="pv-verse">
-                    <span class="tag">{verseTag(v)}</span>
-                    <pre>{v.text}</pre>
-                  </div>
-                {/each}
-              {:else}
-                <p class="empty">{t('import_select_song')}</p>
-              {/if}
-            </div>
-          </div>
-        {:else if step === 'importing'}
-          <p class="center">{t('import_importing').replace('{n}', String(keptCount))}</p>
-        {:else if step === 'done' && result}
-          <div class="summary">
-            <p class="ok-line">{t('import_done').replace('{n}', String(result.imported))}</p>
-            {#if result.skippedDup}<p>{t('import_done_dups').replace('{n}', String(result.skippedDup))}</p>{/if}
-            {#if result.unchecked}<p>{t('import_done_unchecked').replace('{n}', String(result.unchecked))}</p>{/if}
-            {#if result.fileErrors.length || result.failed.length}
-              <p class="err-head">{t('import_errors_head')}</p>
-              <ul class="err-list">
-                {#each result.fileErrors as f}<li><strong>{f.file}</strong> — {errText(f.error)}</li>{/each}
-                {#each result.failed as f}<li><strong>{f.title}</strong> — {errText(f.error)}</li>{/each}
-              </ul>
-              <button class="btn-xs" onclick={copyReport}>{t('import_copy_report')}</button>
+        </div>
+        {#if sources.length}
+          <ul class="src-list">
+            {#each sources as s, i}
+              <li>
+                <span class="src-name" title={s.kind === 'path' ? s.path : s.file.name}><bdi>{s.kind === 'path' ? s.path : s.file.name}</bdi></span>
+                <Button variant="danger" size="xs" class="btn-xs danger" title={t('delete')} onclick={() => removeSource(i)} disabled={busy}>×</Button>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="empty">{fmt.folder ? t('import_no_folder') : t('import_no_files')}</p>
+        {/if}
+      {:else if step === 'preview'}
+        {#if allSongs.length === 0}
+          <p class="empty">{t('import_nothing_found')}</p>
+        {:else}
+          <div class="pv-bar">
+            <span>{t('import_found').replace('{n}', String(allSongs.length)).replace('{f}', String(files.length))}</span>
+            <Button variant="secondary" size="xs" class="btn-xs" onclick={() => setAll(true)}>{t('select_all')}</Button>
+            <Button variant="secondary" size="xs" class="btn-xs" onclick={() => setAll(false)}>{t('select_none')}</Button>
+            {#if dupCount}
+              <span class="dup-choice">
+                <span class="dup-badge">{t('import_dups').replace('{n}', String(dupCount))}</span>
+                <label><input type="radio" checked={dupMode === 'skip'} onchange={() => setDupMode('skip')} /> {t('import_dup_skip')}</label>
+                <label><input type="radio" checked={dupMode === 'import'} onchange={() => setDupMode('import')} /> {t('import_dup_import')}</label>
+              </span>
             {/if}
           </div>
         {/if}
-      </div>
-
-      <footer class="wz-footer">
-        <span class="wz-err">{error}</span>
-        <div class="wz-btns">
-          {#if step === 'format'}
-            <button class="btn-sm" onclick={close}>{t('cancel')}</button>
-            <button class="btn-sm primary" onclick={goToSources}>{t('next')} ›</button>
-          {:else if step === 'sources'}
-            <button class="btn-sm" onclick={() => (step = 'format')} disabled={busy}>‹ {t('back')}</button>
-            <button class="btn-sm primary" onclick={loadPreview} disabled={busy || !sources.length}>{busy ? t('import_reading') : `${t('next')} ›`}</button>
-          {:else if step === 'preview'}
-            <button class="btn-sm" onclick={() => (step = 'sources')} disabled={busy}>‹ {t('back')}</button>
-            <button class="btn-sm primary" onclick={runImport} disabled={busy || !keptCount}>{t('import_go').replace('{n}', String(keptCount))}</button>
-          {:else if step === 'done'}
-            <button class="btn-sm" onclick={reset}>{t('import_more')}</button>
-            <button class="btn-sm primary" onclick={close}>{t('close')}</button>
+        <div class="pv-split">
+          <div class="pv-list">
+            {#each files as f, fi}
+              {#if files.length > 1 || f.errors.length}
+                <div class="pv-file" title={f.file}>{baseName(f.file)}</div>
+              {/if}
+              {#each f.errors as e}
+                <div class="pv-error">⚠ {errText(e)}</div>
+              {/each}
+              {#each f.songs as s, si}
+                <div
+                  class="pv-row"
+                  class:sel={selected?.fi === fi && selected?.si === si}
+                  class:off={!s.keep}
+                  role="button"
+                  tabindex="0"
+                  onclick={() => (selected = { fi, si })}
+                  onkeydown={(e) => { if (e.key === 'Enter') selected = { fi, si }; }}
+                >
+                  <input type="checkbox" bind:checked={s.keep} onclick={(e) => e.stopPropagation()} aria-label={t('import_keep')} />
+                  <div class="pv-text">
+                    <div class="pv-title">
+                      {s.song.title}
+                      {#if s.duplicate_of}
+                        <span class="dup-badge" title={s.duplicate_of.title}>{s.duplicate_of.id != null ? t('import_dup_library') : t('import_dup_batch')}</span>
+                      {/if}
+                    </div>
+                    <div class="pv-sub">{authorsOf(s.song) || '—'} · {s.first_line}</div>
+                  </div>
+                  <span class="pv-count">{s.song.verses.length}</span>
+                </div>
+              {/each}
+            {/each}
+          </div>
+          <div class="pv-detail">
+            {#if selectedSong}
+              {@const sg = selectedSong.song}
+              <h4>{sg.title}</h4>
+              {#if sg.alternate_title}<div class="meta">{sg.alternate_title}</div>{/if}
+              {#if selectedSong.duplicate_of}
+                <div class="wz-warn">
+                  {selectedSong.duplicate_of.id != null ? t('import_dup_library_long') : t('import_dup_batch_long')}: „{selectedSong.duplicate_of.title}“
+                </div>
+              {/if}
+              <dl class="meta-list">
+                {#if sg.authors?.length}<dt>{t('authors')}</dt><dd>{sg.authors.map((a) => (a.author_type ? `${a.name} (${t(`author_type_${a.author_type.replace('+', '_')}`)})` : a.name)).join(', ')}</dd>{/if}
+                {#if sg.verse_order}<dt>{t('verse_order')}</dt><dd><code>{sg.verse_order}</code></dd>{/if}
+                {#if sg.songbooks?.length}<dt>{t('songbooks')}</dt><dd>{sg.songbooks.map((b) => (b.entry ? `${b.name} #${b.entry}` : b.name)).join(', ')}</dd>{/if}
+                {#if sg.topics?.length}<dt>{t('topics')}</dt><dd>{sg.topics.join(', ')}</dd>{/if}
+                {#if sg.copyright}<dt>{t('song_search_copyright')}</dt><dd>{sg.copyright}</dd>{/if}
+                {#if sg.ccli_number}<dt>{t('song_search_ccli')}</dt><dd>{sg.ccli_number}</dd>{/if}
+              </dl>
+              {#each sg.verses as v}
+                <div class="pv-verse">
+                  <span class="tag">{verseTag(v)}</span>
+                  <pre>{v.text}</pre>
+                </div>
+              {/each}
+            {:else}
+              <p class="empty">{t('import_select_song')}</p>
+            {/if}
+          </div>
+        </div>
+      {:else if step === 'importing'}
+        <p class="center">{t('import_importing').replace('{n}', String(keptCount))}</p>
+      {:else if step === 'done' && result}
+        <div class="summary">
+          <p class="ok-line">{t('import_done').replace('{n}', String(result.imported))}</p>
+          {#if result.skippedDup}<p>{t('import_done_dups').replace('{n}', String(result.skippedDup))}</p>{/if}
+          {#if result.unchecked}<p>{t('import_done_unchecked').replace('{n}', String(result.unchecked))}</p>{/if}
+          {#if result.fileErrors.length || result.failed.length}
+            <p class="err-head">{t('import_errors_head')}</p>
+            <ul class="err-list">
+              {#each result.fileErrors as f}<li><strong>{f.file}</strong> — {errText(f.error)}</li>{/each}
+              {#each result.failed as f}<li><strong>{f.title}</strong> — {errText(f.error)}</li>{/each}
+            </ul>
+            <Button variant="secondary" size="xs" class="btn-xs" onclick={copyReport}>{t('import_copy_report')}</Button>
           {/if}
         </div>
-      </footer>
+      {/if}
     </div>
-  </div>
+    {#snippet footer()}
+      <span class="wz-err">{error}</span>
+      <div class="wz-btns">
+        {#if step === 'format'}
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={close}>{t('cancel')}</Button>
+          <Button variant="primary" size="sm" class="btn-sm primary" onclick={goToSources}>{t('next')} ›</Button>
+        {:else if step === 'sources'}
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={() => (step = 'format')} disabled={busy}>‹ {t('back')}</Button>
+          <Button variant="primary" size="sm" class="btn-sm primary" onclick={loadPreview} disabled={busy || !sources.length}>{busy ? t('import_reading') : `${t('next')} ›`}</Button>
+        {:else if step === 'preview'}
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={() => (step = 'sources')} disabled={busy}>‹ {t('back')}</Button>
+          <Button variant="primary" size="sm" class="btn-sm primary" onclick={runImport} disabled={busy || !keptCount}>{t('import_go').replace('{n}', String(keptCount))}</Button>
+        {:else if step === 'done'}
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={reset}>{t('import_more')}</Button>
+          <Button variant="primary" size="sm" class="btn-sm primary" onclick={close}>{t('close')}</Button>
+        {/if}
+      </div>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .wz-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.72);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 86;
-    padding: 16px;
-  }
-  .wz-window {
-    width: min(900px, 100%);
-    height: min(640px, 94vh);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .wz-header {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line-strong);
-  }
   .wz-steps {
     display: flex;
     gap: 4px;
@@ -476,17 +439,11 @@
     background: var(--accent-tint);
     color: var(--text-1);
   }
-  .wz-close {
-    background: transparent;
-    border: none;
-    color: var(--text-2);
-    font-size: 1.2rem;
-  }
   .wz-body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 14px;
+    padding: var(--sp-4);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -757,51 +714,14 @@
     max-height: 260px;
     overflow-y: auto;
   }
-  .wz-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-top: 1px solid var(--line-strong);
-  }
   .wz-err {
+    margin-right: auto;
     font-size: var(--text-sm);
     color: #f87171;
   }
   .wz-btns {
     display: flex;
     gap: 6px;
-  }
-  .btn-sm,
-  .btn-xs {
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    color: var(--text-1);
-    border-radius: var(--r-sm);
-  }
-  .btn-sm {
-    padding: 6px 12px;
-    font-size: var(--text-sm);
-  }
-  .btn-xs {
-    padding: 2px 8px;
-    font-size: var(--text-xs);
-  }
-  .btn-sm.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
-  .btn-sm.primary-outline {
-    border-color: var(--accent);
-  }
-  .btn-sm:disabled,
-  .btn-xs:disabled {
-    opacity: 0.5;
-  }
-  .btn-xs.danger:hover {
-    background: var(--live-tint);
   }
   @media (max-width: 700px) {
     .format-list,

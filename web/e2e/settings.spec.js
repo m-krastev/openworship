@@ -25,7 +25,7 @@ test('settings: seven tabs, nothing cut off, screenshots', async ({ page, lang }
       return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
     });
     expect(fits, `tab ${tab}: dialog inside the window`).toBe(true);
-    await expect(page.locator(`${DLG} .dlg-footer .ow-btn`).last()).toBeInViewport();
+    await expect(page.locator(`${DLG} .ow-dialog-foot .ow-btn`).last()).toBeInViewport();
     await evidence(page, ti, `settings-${tab}`);
     // The computer's address, folders and the QR code differ per machine: masked.
     const mask = [page.locator(`${DLG} .url-item code, ${DLG} .out-url, ${DLG} .ow-kv-code, ${DLG} img.qr-small, ${DLG} [data-testid="backup-status"]`)];
@@ -41,7 +41,7 @@ test.describe('OpenLP parity settings', () => {
     await openSettings(page);
     await page.locator(`${DLG} label.ow-row`).filter({ hasText: t('settings_slide_num_footer') }).locator('input').check();
     await page.locator(`${DLG} input[placeholder="123456"]`).fill('765432');
-    await page.locator(`${DLG} .dlg-footer .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
     await expect(page.locator(DLG)).toBeHidden();
     const s = await api.settings();
     expect(s.include_slide_number_in_footer).toBe(true);
@@ -63,7 +63,7 @@ test.describe('OpenLP parity settings', () => {
     await sw('settings_unblank_on_live').check();
     await sw('settings_auto_preview_next').check();
     await page.locator(`${DLG} .ow-row`).filter({ hasText: t('settings_slide_wrap') }).locator('select').selectOption('wrap');
-    await page.locator(`${DLG} .dlg-footer .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
     await expect(page.locator(DLG)).toBeHidden();
     const s = await api.settings();
     expect([s.unblank_on_live, s.auto_preview_next, s.slide_wrap_mode]).toEqual([true, true, 'wrap']);
@@ -98,7 +98,7 @@ test.describe('OpenLP parity settings', () => {
         flipped++;
       }
     }
-    await page.locator(`${DLG} .dlg-footer .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
     await expect(page.locator(DLG)).toBeHidden();
     const after = await api.settings();
     const changed = Object.keys(after).filter((k) => typeof after[k] === 'boolean' && after[k] !== before[k]);
@@ -108,7 +108,7 @@ test.describe('OpenLP parity settings', () => {
     await openSettings(page);
     await page.locator(`${DLG} .dlg-nav button[data-tab="content"]`).click();
     for (let i = 0; i < n; i++) shown.push(await switches.nth(i).isChecked());
-    await page.locator(`${DLG} .dlg-footer .ow-btn`).first().click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).first().click();
     expect(shown.length).toBe(n);
   });
 
@@ -117,12 +117,12 @@ test.describe('OpenLP parity settings', () => {
     await openSettings(page);
     const caps = page.locator(`${DLG} label.ow-row`).filter({ hasText: t('settings_all_caps') }).locator('input');
     await caps.check();
-    await page.locator(`${DLG} .dlg-footer .ow-btn`).first().click(); // Cancel
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).first().click(); // Cancel
     await expect(page.locator(DLG)).toBeHidden();
     expect((await api.settings()).all_caps).toBe(false);
     await openSettings(page);
     await caps.check();
-    await page.locator(`${DLG} .dlg-footer .ow-btn`).nth(1).click(); // Apply
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).nth(1).click(); // Apply
     await expect(page.locator(DLG)).toBeVisible();
     await expect.poll(async () => (await api.settings()).all_caps).toBe(true);
   });

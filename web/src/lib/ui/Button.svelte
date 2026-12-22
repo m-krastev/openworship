@@ -4,6 +4,7 @@
 
   /**
    * Button — 4 variants: 'primary' | 'secondary' | 'ghost' | 'danger'
+   * Sizes: 'xs' (inside a list row) | 'sm' | 'md' | 'lg'.
    * Optional active/warn state for output controls (e.g. Black / Theme / Desktop).
    */
   let {
@@ -76,6 +77,11 @@
     margin-left: auto;
   }
 
+  .ow-btn.sz-xs {
+    height: 26px;
+    padding: 0 var(--sp-2);
+    font-size: var(--text-xs);
+  }
   .ow-btn.sz-sm {
     height: var(--h-sm);
     padding: 0 var(--sp-3);

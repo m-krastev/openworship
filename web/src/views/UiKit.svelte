@@ -21,6 +21,7 @@
     Field,
     Keycap,
     Menu,
+    MenuItem,
     Popover,
     Segmented,
     Switch,
@@ -64,7 +65,7 @@
   <header class="kit-header">
     <div>
       <h1>OpenWorship UI Kit</h1>
-      <p>Svelte 5 + bits-ui · Dim-room broadcast tokens · 1280×800 X200s floor</p>
+      <p>Svelte 5 · Dim-room broadcast tokens · 1280×800 X200s floor</p>
     </div>
     <div class="kit-status">
       <Chip tone="ok" dot label="Проектор" />
@@ -244,7 +245,7 @@
     <section class="kit-region">
       <div class="kit-region-head">
         <h2>Форми и наслагвания</h2>
-        <span class="kit-meta">bits-ui портали</span>
+        <span class="kit-meta">без външни библиотеки</span>
       </div>
 
       <Field
@@ -286,12 +287,19 @@
           Отвори диалог
         </Button>
 
-        <Menu bind:open={menuOpen} items={menuItems}>
+        <Menu bind:open={menuOpen} align="end">
           {#snippet trigger(props)}
             <Button {...props} variant="secondary" size="sm" icon={mdiDotsHorizontal}>
               Меню
             </Button>
           {/snippet}
+          {#each menuItems as item}
+            {#if item.separator}
+              <div class="ow-menu-sep"></div>
+            {:else}
+              <MenuItem icon={item.icon} keycap={item.keycap} danger={item.danger} disabled={item.disabled} onclick={() => { menuOpen = false; item.onSelect?.(); }}>{item.label}</MenuItem>
+            {/if}
+          {/each}
         </Menu>
 
         <Popover bind:open={popOpen} width="240px">

@@ -132,7 +132,7 @@ try {
     const rows = console_.locator('.slide-card:not(.live-slide-btn)');
     await rows.nth(target).click({ button: 'right' });
     await console_.locator('.ctx-menu button').last().click(); // "Note for the team…"
-    await console_.locator('.modal input.input').fill(NOTE);
+    await console_.locator('.ow-dialog input.input').fill(NOTE);
     await console_.keyboard.press('Enter');
     const st = await waitFor(async () => {
       const s = await state();

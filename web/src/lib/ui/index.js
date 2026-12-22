@@ -5,13 +5,15 @@ export { default as EmptyState } from './EmptyState.svelte';
 export { default as Field } from './Field.svelte';
 export { default as Keycap } from './Keycap.svelte';
 export { default as Menu } from './Menu.svelte';
+export { default as MenuItem } from './MenuItem.svelte';
 export { default as Popover } from './Popover.svelte';
 export { default as Segmented } from './Segmented.svelte';
+export { default as SubMenu } from './SubMenu.svelte';
 export { default as Switch } from './Switch.svelte';
 export { default as Toast } from './Toast.svelte';
 
 /**
- * Returns true whenever any portalled bits-ui overlay (Dialog, Menu, Popover) is mounted.
+ * Returns true whenever a Dialog, Menu or Popover is open.
  * Global console shortcuts should ignore single-key presses while this returns true.
  */
 export function hasOpenOverlay() {

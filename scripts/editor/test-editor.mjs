@@ -434,7 +434,8 @@ async function roundFourChecks(browser, pageErrors) {
   control.on('dialog', (d) => d.accept());
 
   // The editor: an Add button doesn't keep the keyboard; a click on the backdrop doesn't lose it.
-  await control.locator('.ov-panel .ov-tools .ov-icon').last().click().catch(() => {});
+  await control.locator('.ov-panel [data-new-overlay]').click().catch(() => {});
+  await control.locator('.ov-menu [data-template="blank"]').click().catch(() => {});
   const editor = control.locator('.le-window');
   await editor.waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
   await control.locator('.le-tool[data-add="text"]').click().catch(() => {});
@@ -456,7 +457,7 @@ async function roundFourChecks(browser, pageErrors) {
   await sleep(150);
   check('after the toolbar Delete, Ctrl/Cmd+Z still works (the editor kept the keyboard)', (await hits.count()) === 1, `items: ${await hits.count()}`);
   await shot(control, 'editor-after-backdrop-click');
-  await control.locator('.le-x').click().catch(() => {});
+  await control.locator('.ow-dialog-close').click().catch(() => {});
   await editor.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
 
   // A ticker resized in the editor keeps its node (no restart every frame).
@@ -495,7 +496,7 @@ async function roundFourChecks(browser, pageErrors) {
     JSON.stringify({ before, after })
   );
   await shot(control, 'editor-ticker-resized');
-  await control.locator('.le-x').click().catch(() => {});
+  await control.locator('.ow-dialog-close').click().catch(() => {});
   await editor.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
   await control.close();
 

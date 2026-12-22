@@ -5,6 +5,7 @@
   import { onDestroy } from 'svelte';
   import { backupApi, failureText, formatSize, nameDate, timeOf } from '../lib/backups.js';
   import { tr } from '../lib/i18n.js';
+  import Button from '../lib/ui/Button.svelte';
 
   let { lang = 'en', onManage = () => {} } = $props();
   const t = (k) => tr(lang, k);
@@ -138,9 +139,9 @@
       </div>
       <div class="ow-actions">
         {#if isLocal}
-          <button class="ow-btn primary" type="button" disabled={busy || !!status.running} onclick={backUpNow}>{busy ? t('bk_running') : t('bk_now')}</button>
+          <Button variant="primary" size="sm" class="primary" disabled={busy || !!status.running} onclick={backUpNow}>{busy ? t('bk_running') : t('bk_now')}</Button>
         {/if}
-        <button class="ow-btn" type="button" onclick={onManage}>{t('bk_manage')}</button>
+        <Button variant="secondary" size="sm" onclick={onManage}>{t('bk_manage')}</Button>
       </div>
     </div>
   </div>
@@ -153,18 +154,18 @@
     <div class="ow-kv">
       <span class="ow-kv-label">{t('bk_folder')}</span>
       <code class="ow-kv-code wrap" data-testid="backup-folder">{status.folder} {status.is_default ? t('bk_folder_default') : ''}</code>
-      <button class="ow-btn" type="button" onclick={() => copy(status.folder)}>{copied ? t('bk_copied') : t('bk_copy')}</button>
+      <Button variant="secondary" size="sm" onclick={() => copy(status.folder)}>{copied ? t('bk_copied') : t('bk_copy')}</Button>
     </div>
     {#if !status.folder_exists && !status.is_default}
       <p class="ow-banner err">{t('bk_folder_missing')}</p>
     {/if}
     {#if isLocal}
       <div class="ow-actions">
-        <button class="ow-btn" type="button" disabled={busy} onclick={() => folder('pick')}>{t('bk_folder_choose')}</button>
+        <Button variant="secondary" size="sm" disabled={busy} onclick={() => folder('pick')}>{t('bk_folder_choose')}</Button>
         {#if !status.is_default}
-          <button class="ow-btn" type="button" disabled={busy} onclick={() => folder('default')}>{t('bk_folder_reset')}</button>
+          <Button variant="secondary" size="sm" disabled={busy} onclick={() => folder('default')}>{t('bk_folder_reset')}</Button>
         {/if}
-        <button class="ow-btn" type="button" disabled={busy || (!status.folder_exists && !status.is_default)} onclick={() => act(() => backupApi.openFolder())}>{t('bk_open_folder')}</button>
+        <Button variant="secondary" size="sm" disabled={busy || (!status.folder_exists && !status.is_default)} onclick={() => act(() => backupApi.openFolder())}>{t('bk_open_folder')}</Button>
       </div>
     {:else}
       <p class="ow-note">{t('bk_folder_local_only')}</p>

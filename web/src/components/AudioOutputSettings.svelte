@@ -5,6 +5,7 @@
   // that is unplugged falls back to the system default, and this says so.
   import { AUTO_DEVICE, deviceOptions, isThisComputer, mediaApi, missingDeviceText } from '../lib/media.js';
   import { tr } from '../lib/i18n.js';
+  import Button from '../lib/ui/Button.svelte';
 
   let {
     lang = 'en',
@@ -90,10 +91,10 @@
               <option value={o.value} selected={o.value === selected}>{o.label}</option>
             {/each}
           </select>
-          <button class="ow-btn" type="button" disabled={loading || saving} onclick={load}>{t('audio_device_refresh')}</button>
+          <Button variant="secondary" size="sm" disabled={loading || saving} onclick={load}>{t('audio_device_refresh')}</Button>
         </div>
       {:else}
-        <button class="ow-btn" type="button" onclick={startChanging}>{t('audio_device_change')}</button>
+        <Button variant="secondary" size="sm" onclick={startChanging}>{t('audio_device_change')}</Button>
       {/if}
     {/if}
   </div>

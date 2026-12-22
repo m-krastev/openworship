@@ -1,6 +1,4 @@
 <script>
-  import { Switch as BitsSwitch } from 'bits-ui';
-
   let {
     id = undefined,
     checked = $bindable(false),
@@ -8,11 +6,17 @@
     description = '',
     disabled = false,
     onCheckedChange = undefined,
+    ariaLabel = undefined,
     class: className = '',
   } = $props();
 
-  const fallbackId = `ow-sw-${Math.random().toString(36).slice(2, 8)}`;
-  const switchId = $derived(id || fallbackId);
+  const uid = $props.id();
+  const switchId = $derived(id || `${uid}-sw`);
+
+  function toggle() {
+    checked = !checked;
+    onCheckedChange?.(checked);
+  }
 </script>
 
 <div class="ow-switch-row {disabled ? 'is-disabled' : ''} {className}">
@@ -26,15 +30,16 @@
       {/if}
     </div>
   {/if}
-  <BitsSwitch.Root
+  <button
+    type="button"
     id={switchId}
-    bind:checked
-    {disabled}
-    {onCheckedChange}
     class="ow-switch-track"
-  >
-    <BitsSwitch.Thumb class="ow-switch-thumb" />
-  </BitsSwitch.Root>
+    role="switch"
+    aria-checked={checked}
+    aria-label={label ? undefined : ariaLabel}
+    {disabled}
+    onclick={toggle}
+  ><span class="ow-switch-thumb"></span></button>
 </div>
 
 <style>
@@ -74,7 +79,7 @@
     color: var(--text-2);
   }
 
-  :global(.ow-switch-track) {
+  .ow-switch-track {
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -89,16 +94,16 @@
     transition: background var(--t-fast), border-color var(--t-fast);
   }
 
-  :global(.ow-switch-track[data-state='checked']) {
+  .ow-switch-track[aria-checked='true'] {
     background: var(--accent);
     border-color: var(--accent);
   }
 
-  :global(.ow-switch-track[data-disabled]) {
+  .ow-switch-track:disabled {
     cursor: not-allowed;
   }
 
-  :global(.ow-switch-thumb) {
+  .ow-switch-thumb {
     display: block;
     width: 16px;
     height: 16px;
@@ -108,7 +113,7 @@
     transform: translateX(0);
   }
 
-  :global(.ow-switch-thumb[data-state='checked']) {
+  .ow-switch-track[aria-checked='true'] .ow-switch-thumb {
     transform: translateX(16px);
     background: #0b1220;
   }

@@ -8,6 +8,8 @@
   import { api } from '../lib/api.js';
   import Icon from './Icon.svelte';
   import * as icons from '../lib/icons.js';
+  import Menu from '../lib/ui/Menu.svelte';
+  import MenuItem from '../lib/ui/MenuItem.svelte';
 
   let {
     kind = 'images', // 'images' | 'presentations'
@@ -304,8 +306,6 @@
   }
 </script>
 
-<svelte:window onclick={() => (menu = null)} />
-
 <div class="lib-toolbar">
   <button class="icon-btn" title={isImages ? t('pic_add_files') : t('pres_add_files')} onclick={addFiles}>
     <Icon path={isImages ? icons.mdiImagePlusOutline : icons.mdiFilePlusOutline} size={16} />
@@ -344,7 +344,7 @@
   ondrop={(e) => dropOnFolder(e, null)}
   oncontextmenu={(e) => {
     e.preventDefault();
-    menu = { x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 260) };
+    menu = { x: e.clientX, y: e.clientY };
   }}
 >
   {#each rows as row (row.key)}
@@ -406,28 +406,29 @@
 {#if status}<div class="lib-status">{status}</div>{/if}
 
 {#if menu}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="lib-menu" role="menu" tabindex="-1" style="left: {menu.x}px; top: {menu.y}px;" onclick={(e) => e.stopPropagation()}>
-    <button disabled={!selected.length} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</button>
-    <button disabled={!selected.length} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</button>
-    <button disabled={!selected.length} onclick={() => { menu = null; act('service', selItems, selFolders); }}>{t('add_to_service')}</button>
-    <div class="sep"></div>
-    <button onclick={addFiles}>{isImages ? t('pic_add_files') : t('pres_add_files')}…</button>
-    <button onclick={newFolder}>{t('pic_new_folder')}…</button>
+  {#key menu}
+  <Menu class="lib-menu" at={menu} onClose={() => (menu = null)}>
+    <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
+    <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</MenuItem>
+    <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('service', selItems, selFolders); }}>{t('add_to_service')}</MenuItem>
+    <div class="ow-menu-sep"></div>
+    <MenuItem onclick={addFiles}>{isImages ? t('pic_add_files') : t('pres_add_files')}…</MenuItem>
+    <MenuItem onclick={newFolder}>{t('pic_new_folder')}…</MenuItem>
     {#if selFolders.length === 1 && selItems.length === 0}
-      <button onclick={() => renameFolder(selFolders[0])}>{t('pic_rename_folder')}…</button>
+      <MenuItem onclick={() => renameFolder(selFolders[0])}>{t('pic_rename_folder')}…</MenuItem>
     {/if}
     {#if selItems.length && tree.folders.length}
-      <div class="sep"></div>
-      <div class="menu-label">{t('pic_move_to')}</div>
-      <button onclick={async () => { menu = null; await api.libMove(kind, selItems, null); await reload(); }}>— {t('pic_top_level')} —</button>
+      <div class="ow-menu-sep"></div>
+      <div class="ow-menu-label">{t('pic_move_to')}</div>
+      <MenuItem onclick={async () => { menu = null; await api.libMove(kind, selItems, null); await reload(); }}>— {t('pic_top_level')} —</MenuItem>
       {#each tree.folders as f (f.id)}
-        <button onclick={async () => { menu = null; await api.libMove(kind, selItems, f.id); expanded = { ...expanded, [f.id]: true }; await reload(); }}>{folderPath(f.id)}</button>
+        <MenuItem onclick={async () => { menu = null; await api.libMove(kind, selItems, f.id); expanded = { ...expanded, [f.id]: true }; await reload(); }}>{folderPath(f.id)}</MenuItem>
       {/each}
     {/if}
-    <div class="sep"></div>
-    <button class="danger" disabled={!selected.length} onclick={removeSelected}>{t('pic_remove')}</button>
-  </div>
+    <div class="ow-menu-sep"></div>
+    <MenuItem danger disabled={!selected.length} onclick={removeSelected}>{t('pic_remove')}</MenuItem>
+  </Menu>
+  {/key}
 {/if}
 
 <style>
@@ -579,47 +580,5 @@
     font-size: var(--text-xs);
     color: var(--muted);
     border-top: 1px solid var(--border);
-  }
-  .lib-menu {
-    position: fixed;
-    min-width: 200px;
-    max-height: 70vh;
-    overflow-y: auto;
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    padding: 4px;
-    box-shadow: var(--shadow-overlay);
-    display: flex;
-    flex-direction: column;
-    z-index: 95;
-  }
-  .lib-menu button {
-    background: transparent;
-    border: none;
-    text-align: left;
-    padding: 6px 10px;
-    border-radius: var(--r-xs);
-    font-size: var(--text-sm);
-    color: var(--text);
-  }
-  .lib-menu button:hover:not(:disabled) {
-    background: var(--surface-3);
-  }
-  .lib-menu button:disabled {
-    opacity: 0.4;
-  }
-  .lib-menu .danger {
-    color: #fca5a5;
-  }
-  .lib-menu .sep {
-    height: 1px;
-    background: var(--surface-3);
-    margin: 4px 2px;
-  }
-  .menu-label {
-    font-size: var(--text-xs);
-    color: var(--muted);
-    padding: 2px 10px;
   }
 </style>

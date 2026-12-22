@@ -102,7 +102,7 @@ for (const layout of Object.keys(LAYOUTS)) {
       await expect(win.locator('.le-hit')).toHaveCount(1);
       await pressAs(page, layout, 'KeyZ', ['ctrl']);
       await expect(win.locator('.le-hit')).toHaveCount(0);
-      await win.locator('.le-x').click();
+      await win.locator('.ow-dialog-close').click();
     });
 
     test('stage: C switches to chords, S to the whole song, +/- transpose', async ({ page, api }) => {
@@ -211,6 +211,6 @@ test.describe('layout editor focus', () => {
     await expect(win.locator('.le-hit')).toHaveCount(1);
     // The console's own keys don't fire behind the editor.
     await page.keyboard.press('Period');
-    await win.locator('.le-x').click();
+    await win.locator('.ow-dialog-close').click();
   });
 });

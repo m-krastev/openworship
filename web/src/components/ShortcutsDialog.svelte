@@ -18,6 +18,8 @@
   } from '../lib/shortcuts.js';
   import Icon from './Icon.svelte';
   import * as icons from '../lib/icons.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   let { open = false, currentSettings = null, lang = 'en', onClose = () => {} } = $props();
 
@@ -170,135 +172,87 @@
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <!-- Clicking outside doesn't close: changes would be lost. Use Cancel / ×. -->
-  <div class="dlg-backdrop">
-    <div class="dlg-window" role="dialog" aria-modal="true" aria-labelledby="sc-title">
-      <header class="dlg-header">
-        <strong id="sc-title">{t('sc_title')}</strong>
-        <button class="dlg-close" onclick={onClose} aria-label={t('cancel')}>×</button>
-      </header>
+  <Dialog
+    open flush
+    class="dlg-window" title={t('sc_title')} width="720px" height="640px"
+    closeLabel={t('cancel')} {onClose}
+  >
+    <p class="sc-hint">{t('sc_hint')}</p>
 
-      <p class="sc-hint">{t('sc_hint')}</p>
-
-      <div class="sc-table" role="table">
-        <div class="sc-row sc-head" role="row">
-          <span role="columnheader">{t('sc_action')}</span>
-          <span role="columnheader">{t('sc_shortcut')}</span>
-          <span role="columnheader">{t('sc_alternate')}</span>
-          <span></span>
-        </div>
-        {#each groups as g (g.id)}
-          <div class="sc-cat" role="row">{t(g.label)}</div>
-          {#each g.actions as a (a.id)}
-            <div class="sc-row" class:custom={!isDefault(a)} role="row" data-action={a.id}>
-              <span class="sc-name" role="cell">
-                {actionLabel(a)}
-                {#if !isDefault(a)}<small class="sc-default">{t('sc_default')}: {defaultText(a)}</small>{/if}
-              </span>
-              {#each [0, 1] as slot}
-                <span class="sc-cell" role="cell">
-                  <button
-                    class="sc-key"
-                    class:capturing={isCapturing(a.id, slot)}
-                    class:empty={!keyAt(a.id, slot)}
-                    data-slot={slot}
-                    title={t('sc_capture_hint')}
-                    onclick={(e) => startCapture(e, a.id, slot)}
-                    onkeydown={(e) => onCaptureKey(e, a.id, slot)}
-                    onblur={() => { if (isCapturing(a.id, slot)) capturing = null; }}
-                  >
-                    {#if isCapturing(a.id, slot)}{t('sc_press_key')}{:else}{keyAt(a.id, slot) ? formatCombo(keyAt(a.id, slot)) : '—'}{/if}
-                  </button>
-                  <!-- Always there (hidden when unused) so every key box has the same width. -->
-                  <button
-                    class="sc-clear"
-                    class:unused={!keyAt(a.id, slot) || isCapturing(a.id, slot)}
-                    tabindex={keyAt(a.id, slot) ? 0 : -1}
-                    title={t('sc_clear')}
-                    aria-label={t('sc_clear')}
-                    onclick={() => clearKey(a.id, slot)}>×</button>
-                </span>
-              {/each}
-              <span class="sc-reset-cell" role="cell">
-                {#if !isDefault(a)}
-                  <button class="sc-reset" title={`${t('sc_restore_one')} (${defaultText(a)})`} aria-label={t('sc_restore_one')} onclick={() => resetAction(a)}>
-                    <Icon path={icons.mdiUndo} size={15} />
-                  </button>
-                {/if}
-              </span>
-            </div>
-          {/each}
-        {/each}
+    <div class="sc-table" role="table">
+      <div class="sc-row sc-head" role="row">
+        <span role="columnheader">{t('sc_action')}</span>
+        <span role="columnheader">{t('sc_shortcut')}</span>
+        <span role="columnheader">{t('sc_alternate')}</span>
+        <span></span>
       </div>
-
-      {#if warning}
-        <div class="sc-warning" role="alert">
-          <span>{warning}</span>
-          {#if pending}
-            <button class="btn-sm" onclick={assignAnyway}>{t('sc_assign_anyway')}</button>
-          {/if}
-          <button class="btn-sm" onclick={() => { warning = ''; pending = null; }}>{t('ok')}</button>
-        </div>
-      {/if}
-
-      <footer class="dlg-footer">
-        <button class="btn-sm" onclick={resetAll}>{t('sc_restore_all')}</button>
-        <div class="dlg-btns">
-          <button class="btn-sm" onclick={onClose}>{t('cancel')}</button>
-          <button class="btn-sm primary" disabled={saving} onclick={save}>{t('ok')}</button>
-        </div>
-      </footer>
+      {#each groups as g (g.id)}
+        <div class="sc-cat" role="row">{t(g.label)}</div>
+        {#each g.actions as a (a.id)}
+          <div class="sc-row" class:custom={!isDefault(a)} role="row" data-action={a.id}>
+            <span class="sc-name" role="cell">
+              {actionLabel(a)}
+              {#if !isDefault(a)}<small class="sc-default">{t('sc_default')}: {defaultText(a)}</small>{/if}
+            </span>
+            {#each [0, 1] as slot}
+              <span class="sc-cell" role="cell">
+                <button
+                  class="sc-key"
+                  class:capturing={isCapturing(a.id, slot)}
+                  class:empty={!keyAt(a.id, slot)}
+                  data-slot={slot}
+                  title={t('sc_capture_hint')}
+                  onclick={(e) => startCapture(e, a.id, slot)}
+                  onkeydown={(e) => onCaptureKey(e, a.id, slot)}
+                  onblur={() => { if (isCapturing(a.id, slot)) capturing = null; }}
+                >
+                  {#if isCapturing(a.id, slot)}{t('sc_press_key')}{:else}{keyAt(a.id, slot) ? formatCombo(keyAt(a.id, slot)) : '—'}{/if}
+                </button>
+                <!-- Always there (hidden when unused) so every key box has the same width. -->
+                <button
+                  class="sc-clear"
+                  class:unused={!keyAt(a.id, slot) || isCapturing(a.id, slot)}
+                  tabindex={keyAt(a.id, slot) ? 0 : -1}
+                  title={t('sc_clear')}
+                  aria-label={t('sc_clear')}
+                  onclick={() => clearKey(a.id, slot)}>×</button>
+              </span>
+            {/each}
+            <span class="sc-reset-cell" role="cell">
+              {#if !isDefault(a)}
+                <button class="sc-reset" title={`${t('sc_restore_one')} (${defaultText(a)})`} aria-label={t('sc_restore_one')} onclick={() => resetAction(a)}>
+                  <Icon path={icons.mdiUndo} size={15} />
+                </button>
+              {/if}
+            </span>
+          </div>
+        {/each}
+      {/each}
     </div>
-  </div>
+
+    {#if warning}
+      <div class="sc-warning" role="alert">
+        <span>{warning}</span>
+        {#if pending}
+          <Button variant="secondary" size="sm" class="btn-sm" onclick={assignAnyway}>{t('sc_assign_anyway')}</Button>
+        {/if}
+        <Button variant="secondary" size="sm" class="btn-sm" onclick={() => { warning = ''; pending = null; }}>{t('ok')}</Button>
+      </div>
+    {/if}
+    {#snippet footer()}
+      <Button variant="secondary" size="sm" class="foot-left" onclick={resetAll}>{t('sc_restore_all')}</Button>
+      <div class="dlg-btns">
+        <Button variant="secondary" size="sm" class="btn-sm" onclick={onClose}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn-sm primary" disabled={saving} onclick={save}>{t('ok')}</Button>
+      </div>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .dlg-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.68);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 80;
-    padding: 16px;
-  }
-
-  .dlg-window {
-    width: min(720px, 100%);
-    height: min(640px, 92vh);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-md);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    box-shadow: var(--shadow-overlay);
-  }
-
-  .dlg-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line-strong);
-    font-size: var(--text-md);
-  }
-
-  .dlg-close {
-    background: transparent;
-    border: none;
-    color: var(--text-2);
-    font-size: 1.2rem;
-    padding: 0 6px;
-  }
-  .dlg-close:hover {
-    color: var(--text-1);
-  }
-
   .sc-hint {
     margin: 0;
-    padding: 8px 14px;
+    padding: 8px var(--sp-4);
     font-size: var(--text-sm);
     color: var(--text-2);
     border-bottom: 1px solid var(--line);
@@ -415,7 +369,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 14px;
+    padding: 8px var(--sp-4);
     background: var(--warn-tint);
     border-top: 1px solid var(--warn-line);
     color: #fde68a;
@@ -425,35 +379,9 @@
     flex: 1;
   }
 
-  .dlg-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border-top: 1px solid var(--line-strong);
-  }
-
   .dlg-btns {
     display: flex;
     gap: 6px;
   }
 
-  .btn-sm {
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-sm);
-    padding: 5px 12px;
-    font-size: var(--text-sm);
-    font-weight: 600;
-    color: var(--text-1);
-  }
-  .btn-sm:hover {
-    background: var(--surface-3);
-  }
-  .btn-sm.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
 </style>

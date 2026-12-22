@@ -11,7 +11,6 @@
     mdiArrangeBringForward,
     mdiArrangeSendBackward,
     mdiClockOutline,
-    mdiClose,
     mdiDeleteOutline,
     mdiFolderOpenOutline,
     mdiFormatAlignCenter,
@@ -32,6 +31,8 @@
   import { comboFromEvent } from '../lib/shortcuts.js';
   import { MAX_ITEMS, MAX_NAME, newItem, normalizeItem, normalizeItems, normalizeOverlay, slideRefFor, validColor } from '../lib/layoutItems.js';
   import { HANDLES, createHistory, moveRect, nudgeRect, resizeRect, snapMove, snapResize, toPercent } from '../lib/layoutGeometry.js';
+  import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
 
   let {
     /** 'slide': items on item.slides[index]; 'overlay': the items of `overlay`. */
@@ -266,11 +267,6 @@
     fn();
     refocus();
   };
-  function onBackdropDown(e) {
-    if (e.target !== e.currentTarget) return;
-    e.preventDefault();
-    refocus();
-  }
   function onWindowKey(e) {
     // Keys that reach the window from inside the editor were handled there already.
     if (e.target === document.body || e.target === document.documentElement) onKey(e);
@@ -300,11 +296,11 @@
       e.preventDefault();
       e.stopPropagation();
       removeSelected();
-    } else if (e.key === 'Escape') {
-      e.stopPropagation();
-      if (imgPicker) imgPicker = null;
-      else selectedId = null;
     }
+  }
+  // Escape lets go of the item; it never closes the editor (Cancel and × do, and ask first).
+  function onEscape() {
+    selectedId = null;
   }
 
   // --- Pictures ---
@@ -385,340 +381,324 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="le-backdrop" role="presentation" onpointerdown={onBackdropDown}>
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    class="le-window"
-    role="dialog"
-    aria-modal="true"
-    aria-label={title}
-    tabindex="-1"
-    bind:this={rootEl}
-    onkeydown={onKey}
-  >
-    <header class="le-head">
-      <strong class="le-title" title={title}>{title}</strong>
-      <button type="button" class="le-x" title={t('cancel')} aria-label={t('cancel')} onclick={close}><Icon path={mdiClose} size={18} /></button>
-    </header>
+<Dialog
+  open flush
+  class="le-window" {title} width="1220px"
+  closeLabel={t('cancel')} onClose={close} {onEscape} onBackdrop={refocus}
+  bind:panel={rootEl}
+  onkeydown={onKey}
+>
 
-    <div class="le-toolbar" role="toolbar" aria-label={t('le_add')}>
-      <span class="le-tool-label">{t('le_add')}</span>
-      {#each TYPES as ty (ty.type)}
-        <button type="button" class="le-tool" data-add={ty.type} disabled={!loaded || (mode === 'slide' && !ref)} onclick={tool(() => addItem(ty.type))}>
-          <Icon path={ty.icon} size={16} /><span>{t(ty.label)}</span>
-        </button>
-      {/each}
-      <span class="le-sep" aria-hidden="true"></span>
-      <button type="button" class="le-tool icon" title={t('le_undo')} aria-label={t('le_undo')} disabled={!canUndo} onclick={tool(undo)}><Icon path={mdiUndo} size={16} /></button>
-      <button type="button" class="le-tool icon" title={t('le_backward')} aria-label={t('le_backward')} disabled={!selected} onclick={tool(() => reorder(-1))}><Icon path={mdiArrangeSendBackward} size={16} /></button>
-      <button type="button" class="le-tool icon" title={t('le_forward')} aria-label={t('le_forward')} disabled={!selected} onclick={tool(() => reorder(1))}><Icon path={mdiArrangeBringForward} size={16} /></button>
-      <button type="button" class="le-tool icon danger" title={t('le_delete_item')} aria-label={t('le_delete_item')} disabled={!selected} onclick={tool(removeSelected)}><Icon path={mdiDeleteOutline} size={16} /></button>
-    </div>
-
-    <div class="le-body">
-      <div class="le-stage-col">
-        <div class="le-canvas">
-          <SlideCanvas
-            slide={underSlide}
-            {theme}
-            {media}
-            propsLayer={null}
-            mask="normal"
-            {allCaps}
-            {customFormatTags}
-            animate={false}
-            showProps={false}
-            {imageBackground}
-            slideItems={editingSlideItems}
-            overlays={editingOverlay}
-          />
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            class="le-layer"
-            bind:this={layerEl}
-            bind:clientWidth={layerW}
-            bind:clientHeight={layerH}
-            onpointerdown={onLayerDown}
-            onpointermove={onMove}
-            onpointerup={endDrag}
-            onpointercancel={endDrag}
-            onlostpointercapture={endDrag}
-          >
-            {#each items as it (it.id)}
-              <div
-                class="le-hit"
-                class:sel={it.id === selectedId}
-                data-item={it.id}
-                data-type={it.type}
-                style="left: {it.x}%; top: {it.y}%; width: {it.w}%; height: {it.h}%;"
-                onpointerdown={(e) => startDrag(e, it)}
-              >
-                {#if it.type === 'image' && !it.image?.path}
-                  <span class="le-empty-pic">{t('le_image_none')}</span>
-                {/if}
-                {#if it.id === selectedId}
-                  {#each HANDLES as h (h)}
-                    <span class="le-handle h-{h}" data-handle={h} onpointerdown={(e) => startDrag(e, it, h)}></span>
-                  {/each}
-                {/if}
-              </div>
-            {/each}
-            {#each guides as g, gi (gi)}
-              <span class="le-guide {g.axis}" style="{g.axis === 'x' ? 'left' : 'top'}: {g.pos}%;"></span>
-            {/each}
-          </div>
-        </div>
-        <p class="le-hint">{mode === 'slide' && loaded && !ref ? t('le_slide_no_items') : t('le_hint_keys')}</p>
-      </div>
-
-      <aside class="le-props" bind:this={propsEl}>
-        {#if mode === 'overlay'}
-          <section class="le-group">
-            <label class="le-field">
-              <span>{t('le_overlay_name')}</span>
-              <input class="le-input" type="text" maxlength={MAX_NAME} bind:value={name} oninput={() => (dirty = true)} />
-            </label>
-            <label class="le-check">
-              <input type="checkbox" bind:checked={obs} onchange={() => (dirty = true)} />
-              <span>{t('le_overlay_obs')}</span>
-            </label>
-            <label class="le-check">
-              <input type="checkbox" bind:checked={hideWhenDone} onchange={() => (dirty = true)} />
-              <span>{t('le_overlay_hide_done')}</span>
-            </label>
-          </section>
-        {/if}
-
-        {#if !selected}
-          <p class="le-note">{t('le_no_selection')}</p>
-        {:else}
-          {@const it = selected}
-          <section class="le-group">
-            <h4>{typeLabel(it.type)}</h4>
-
-            {#if it.type !== 'image'}
-              <label class="le-field">
-                <span>{t('le_text')}</span>
-                <textarea
-                  class="le-input"
-                  rows={it.type === 'text' ? 3 : 2}
-                  value={it.text}
-                  oninput={(e) => { const v = e.currentTarget.value; update('text', (c) => (c.text = v)); }}
-                ></textarea>
-              </label>
-              {#if it.type === 'countdown' || it.type === 'clock'}
-                <p class="le-note small">{t('le_text_time_hint')}</p>
-              {/if}
-            {/if}
-
-            {#if it.type === 'countdown'}
-              {@const cd = it.countdown}
-              <fieldset class="le-radio">
-                <legend>{t('le_cd_mode')}</legend>
-                <label><input type="radio" name="cd-mode" checked={cd.mode === 'time'} onchange={() => update(null, (c) => (c.countdown.mode = 'time'))} /> {t('le_cd_to_time')}</label>
-                <label><input type="radio" name="cd-mode" checked={cd.mode === 'duration'} onchange={() => update(null, (c) => (c.countdown.mode = 'duration'))} /> {t('le_cd_duration')}</label>
-              </fieldset>
-              {#if cd.mode === 'time'}
-                <label class="le-field">
-                  <span>{t('le_cd_time')}</span>
-                  <input
-                    class="le-input"
-                    type="time"
-                    step={timeValue(cd.time).length > 5 ? 1 : 60}
-                    value={timeValue(cd.time)}
-                    onchange={(e) => { const v = e.currentTarget.value; if (v) update(null, (c) => (c.countdown.time = v)); }}
-                  />
-                </label>
-              {:else}
-                <div class="le-pair">
-                  <label class="le-field">
-                    <span>{t('le_cd_minutes')}</span>
-                    <input class="le-input" type="number" min="0" max="1440" value={Math.floor(cd.duration / 60)}
-                      onchange={(e) => { const m = Math.max(0, num(e) || 0); update(null, (c) => (c.countdown.duration = Math.max(1, m * 60 + (c.countdown.duration % 60)))); }} />
-                  </label>
-                  <label class="le-field">
-                    <span>{t('le_cd_seconds')}</span>
-                    <input class="le-input" type="number" min="0" max="59" value={cd.duration % 60}
-                      onchange={(e) => { const s = Math.min(59, Math.max(0, num(e) || 0)); update(null, (c) => (c.countdown.duration = Math.max(1, Math.floor(c.countdown.duration / 60) * 60 + s))); }} />
-                  </label>
-                </div>
-              {/if}
-              <label class="le-field">
-                <span>{t('le_cd_format')}</span>
-                <select class="le-input" value={cd.format} onchange={(e) => { const v = e.currentTarget.value; update(null, (c) => (c.countdown.format = v)); }}>
-                  <option value="mm:ss">mm:ss</option>
-                  <option value="h:mm:ss">h:mm:ss</option>
-                </select>
-              </label>
-              <label class="le-field">
-                <span>{t('le_cd_at_zero')}</span>
-                <select class="le-input" value={cd.at_zero} onchange={(e) => { const v = e.currentTarget.value; update(null, (c) => (c.countdown.at_zero = v)); }}>
-                  <option value="zero">{t('le_cd_zero_zero')}</option>
-                  <option value="hide">{t('le_cd_zero_hide')}</option>
-                  <option value="text">{t('le_cd_zero_text')}</option>
-                </select>
-              </label>
-              {#if cd.at_zero === 'text'}
-                <label class="le-field">
-                  <span>{t('le_cd_zero_text_label')}</span>
-                  <input class="le-input" type="text" value={cd.zero_text}
-                    oninput={(e) => { const v = e.currentTarget.value; update('zero_text', (c) => (c.countdown.zero_text = v)); }} />
-                </label>
-              {/if}
-            {:else if it.type === 'clock'}
-              <label class="le-check">
-                <input type="checkbox" checked={it.clock?.seconds} onchange={(e) => { const v = e.currentTarget.checked; update(null, (c) => (c.clock = { seconds: v })); }} />
-                <span>{t('le_clock_seconds')}</span>
-              </label>
-            {:else if it.type === 'image'}
-              <p class="le-note pic-name" title={it.image?.path || ''}>{it.image?.path ? baseName(it.image.path) : t('le_image_none')}</p>
-              <div class="le-row">
-                <button type="button" class="le-btn" onclick={openImageLibrary}><Icon path={mdiImageMultipleOutline} size={15} />{t('le_image_library')}</button>
-                {#if isLocal}
-                  <button type="button" class="le-btn" onclick={pickFile}><Icon path={mdiFolderOpenOutline} size={15} />{t('le_image_file')}</button>
-                {/if}
-              </div>
-              <label class="le-field">
-                <span>{t('le_image_fit')}</span>
-                <select class="le-input" value={it.image?.fit || 'contain'} onchange={(e) => { const v = e.currentTarget.value; update(null, (c) => (c.image = { ...(c.image || {}), fit: v })); }}>
-                  <option value="contain">{t('le_fit_contain')}</option>
-                  <option value="cover">{t('le_fit_cover')}</option>
-                </select>
-              </label>
-            {:else if it.type === 'ticker'}
-              <label class="le-field">
-                <span>{t('le_ticker_speed')} ({it.ticker?.speed ?? 8})</span>
-                <input type="range" min="1" max="30" step="1" value={it.ticker?.speed ?? 8}
-                  oninput={(e) => { const v = num(e); update('speed', (c) => (c.ticker = { ...(c.ticker || {}), speed: v })); }} />
-              </label>
-              <label class="le-check">
-                <input type="checkbox" checked={it.ticker?.loop !== false} onchange={(e) => { const v = e.currentTarget.checked; update(null, (c) => (c.ticker = { ...(c.ticker || {}), loop: v })); }} />
-                <span>{t('le_ticker_loop')}</span>
-              </label>
-            {/if}
-          </section>
-
-          <section class="le-group">
-            <h4>{t('le_style')}</h4>
-            {#if it.type !== 'image'}
-              <div class="le-pair">
-                <label class="le-field">
-                  <span>{t('le_font_size')}</span>
-                  <input class="le-input" type="number" min="0.5" max="50" step="0.5" value={it.style.font_size}
-                    onchange={(e) => { const v = num(e); update(null, (c) => (c.style.font_size = v)); }} />
-                </label>
-                <label class="le-field">
-                  <span>{t('le_color')}</span>
-                  <input class="le-color" type="color" value={hex6(it.style.color)}
-                    oninput={(e) => { const v = e.currentTarget.value; update('color', (c) => (c.style.color = v)); }} />
-                </label>
-              </div>
-              <div class="le-pair">
-                <label class="le-field">
-                  <span>{t('le_weight')}</span>
-                  <select class="le-input" value={String(it.style.weight)} onchange={(e) => { const v = num(e); update(null, (c) => (c.style.weight = v)); }}>
-                    <option value="400">{t('le_weight_400')}</option>
-                    <option value="600">{t('le_weight_600')}</option>
-                    <option value="700">{t('le_weight_700')}</option>
-                    <option value="800">{t('le_weight_800')}</option>
-                  </select>
-                </label>
-                <div class="le-field">
-                  <span>{t('le_align')}</span>
-                  <div class="le-seg" role="group" aria-label={t('le_align')}>
-                    {#each [['left', mdiFormatAlignLeft], ['center', mdiFormatAlignCenter], ['right', mdiFormatAlignRight]] as [a, icon] (a)}
-                      <button type="button" class:on={it.style.align === a} aria-pressed={it.style.align === a} title={t(`le_align_${a}`)}
-                        onclick={() => update(null, (c) => (c.style.align = a))}><Icon path={icon} size={15} /></button>
-                    {/each}
-                  </div>
-                </div>
-              </div>
-            {/if}
-            <div class="le-pair">
-              <label class="le-field">
-                <span>{t('le_background')}</span>
-                <input class="le-color" type="color" value={hex6(it.style.background)}
-                  oninput={(e) => { const v = e.currentTarget.value; update('bg', (c) => { c.style.background = v; if (!c.style.background_opacity) c.style.background_opacity = 0.6; }); }} />
-              </label>
-              <label class="le-field">
-                <span>{t('le_bg_opacity')} ({Math.round(it.style.background_opacity * 100)}%)</span>
-                <input type="range" min="0" max="1" step="0.05" value={it.style.background_opacity}
-                  oninput={(e) => { const v = num(e); update('bg_opacity', (c) => (c.style.background_opacity = v)); }} />
-              </label>
-            </div>
-            <div class="le-pair">
-              <label class="le-field">
-                <span>{t('le_padding')}</span>
-                <input class="le-input" type="number" min="0" max="20" step="0.5" value={it.style.padding}
-                  onchange={(e) => { const v = num(e); update(null, (c) => (c.style.padding = v)); }} />
-              </label>
-              <label class="le-field">
-                <span>{t('le_radius')}</span>
-                <input class="le-input" type="number" min="0" max="50" step="0.5" value={it.style.radius}
-                  onchange={(e) => { const v = num(e); update(null, (c) => (c.style.radius = v)); }} />
-              </label>
-            </div>
-            <label class="le-field">
-              <span>{t('le_opacity')} ({Math.round(it.style.opacity * 100)}%)</span>
-              <input type="range" min="0.05" max="1" step="0.05" value={it.style.opacity}
-                oninput={(e) => { const v = num(e); update('opacity', (c) => (c.style.opacity = v)); }} />
-            </label>
-          </section>
-
-          <section class="le-group">
-            <h4>{t('le_position')}</h4>
-            <div class="le-quad">
-              {#each [['x', 'le_x'], ['y', 'le_y'], ['w', 'le_w'], ['h', 'le_h']] as [k, label] (k)}
-                <label class="le-field">
-                  <span>{t(label)}</span>
-                  <input class="le-input" type="number" min="0" max="100" step="0.5" value={it[k]}
-                    onchange={(e) => { const v = num(e); update(null, (c) => (c[k] = v)); }} />
-                </label>
-              {/each}
-            </div>
-          </section>
-        {/if}
-      </aside>
-    </div>
-
-    <footer class="le-foot">
-      {#if error}<span class="le-error" role="alert">{error}</span>{/if}
-      <span class="le-spacer"></span>
-      <button type="button" class="le-btn" onclick={close}>{t('cancel')}</button>
-      <button type="button" class="le-btn primary" data-save disabled={saving || !loaded || (mode === 'slide' && !ref)} onclick={save}>
-        {saving ? t('le_saving') : t('save')}
+  <div class="le-toolbar" role="toolbar" aria-label={t('le_add')}>
+    <span class="le-tool-label">{t('le_add')}</span>
+    {#each TYPES as ty (ty.type)}
+      <button type="button" class="le-tool" data-add={ty.type} disabled={!loaded || (mode === 'slide' && !ref)} onclick={tool(() => addItem(ty.type))}>
+        <Icon path={ty.icon} size={16} /><span>{t(ty.label)}</span>
       </button>
-    </footer>
+    {/each}
+    <span class="le-sep" aria-hidden="true"></span>
+    <button type="button" class="le-tool icon" title={t('le_undo')} aria-label={t('le_undo')} disabled={!canUndo} onclick={tool(undo)}><Icon path={mdiUndo} size={16} /></button>
+    <button type="button" class="le-tool icon" title={t('le_backward')} aria-label={t('le_backward')} disabled={!selected} onclick={tool(() => reorder(-1))}><Icon path={mdiArrangeSendBackward} size={16} /></button>
+    <button type="button" class="le-tool icon" title={t('le_forward')} aria-label={t('le_forward')} disabled={!selected} onclick={tool(() => reorder(1))}><Icon path={mdiArrangeBringForward} size={16} /></button>
+    <button type="button" class="le-tool icon danger" title={t('le_delete_item')} aria-label={t('le_delete_item')} disabled={!selected} onclick={tool(removeSelected)}><Icon path={mdiDeleteOutline} size={16} /></button>
+  </div>
 
-    {#if imgPicker}
-      <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-      <div class="le-picker-back" onclick={() => (imgPicker = null)}>
-        <div class="le-picker" role="dialog" tabindex="-1" aria-label={t('le_image_pick_title')} onclick={(e) => e.stopPropagation()}>
-          <header class="le-head">
-            <strong>{t('le_image_pick_title')}</strong>
-            <button type="button" class="le-x" aria-label={t('close')} onclick={() => (imgPicker = null)}><Icon path={mdiClose} size={18} /></button>
-          </header>
-          <div class="le-pics">
-            {#if imgPicker.loading}
-              <p class="le-note">…</p>
-            {:else if imgPicker.error}
-              <p class="le-error">{imgPicker.error}</p>
-            {:else if !imgPicker.items.length}
-              <p class="le-note">{t('le_image_empty')}</p>
-            {:else}
-              {#each imgPicker.items as pic (pic.id)}
-                <button type="button" class="le-pic" title={pic.path} onclick={() => choosePicture(pic.path)}>
-                  <img src={`/api/images/${pic.id}/thumb?w=160`} alt="" loading="lazy" decoding="async" draggable="false" />
-                  <span>{pic.name}</span>
-                </button>
-              {/each}
-            {/if}
-          </div>
+  <div class="le-body">
+    <div class="le-stage-col">
+      <div class="le-canvas">
+        <SlideCanvas
+          slide={underSlide}
+          {theme}
+          {media}
+          propsLayer={null}
+          mask="normal"
+          {allCaps}
+          {customFormatTags}
+          animate={false}
+          showProps={false}
+          {imageBackground}
+          slideItems={editingSlideItems}
+          overlays={editingOverlay}
+        />
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="le-layer"
+          bind:this={layerEl}
+          bind:clientWidth={layerW}
+          bind:clientHeight={layerH}
+          onpointerdown={onLayerDown}
+          onpointermove={onMove}
+          onpointerup={endDrag}
+          onpointercancel={endDrag}
+          onlostpointercapture={endDrag}
+        >
+          {#each items as it (it.id)}
+            <div
+              class="le-hit"
+              class:sel={it.id === selectedId}
+              data-item={it.id}
+              data-type={it.type}
+              style="left: {it.x}%; top: {it.y}%; width: {it.w}%; height: {it.h}%;"
+              onpointerdown={(e) => startDrag(e, it)}
+            >
+              {#if it.type === 'image' && !it.image?.path}
+                <span class="le-empty-pic">{t('le_image_none')}</span>
+              {/if}
+              {#if it.id === selectedId}
+                {#each HANDLES as h (h)}
+                  <span class="le-handle h-{h}" data-handle={h} onpointerdown={(e) => startDrag(e, it, h)}></span>
+                {/each}
+              {/if}
+            </div>
+          {/each}
+          {#each guides as g, gi (gi)}
+            <span class="le-guide {g.axis}" style="{g.axis === 'x' ? 'left' : 'top'}: {g.pos}%;"></span>
+          {/each}
         </div>
       </div>
-    {/if}
+      <p class="le-hint">{mode === 'slide' && loaded && !ref ? t('le_slide_no_items') : t('le_hint_keys')}</p>
+    </div>
+
+    <aside class="le-props" bind:this={propsEl}>
+      {#if mode === 'overlay'}
+        <section class="le-group">
+          <label class="le-field">
+            <span>{t('le_overlay_name')}</span>
+            <input class="le-input" type="text" maxlength={MAX_NAME} bind:value={name} oninput={() => (dirty = true)} />
+          </label>
+          <label class="le-check">
+            <input type="checkbox" bind:checked={obs} onchange={() => (dirty = true)} />
+            <span>{t('le_overlay_obs')}</span>
+          </label>
+          <label class="le-check">
+            <input type="checkbox" bind:checked={hideWhenDone} onchange={() => (dirty = true)} />
+            <span>{t('le_overlay_hide_done')}</span>
+          </label>
+        </section>
+      {/if}
+
+      {#if !selected}
+        <p class="le-note">{t('le_no_selection')}</p>
+      {:else}
+        {@const it = selected}
+        <section class="le-group">
+          <h4>{typeLabel(it.type)}</h4>
+
+          {#if it.type !== 'image'}
+            <label class="le-field">
+              <span>{t('le_text')}</span>
+              <textarea
+                class="le-input"
+                rows={it.type === 'text' ? 3 : 2}
+                value={it.text}
+                oninput={(e) => { const v = e.currentTarget.value; update('text', (c) => (c.text = v)); }}
+              ></textarea>
+            </label>
+            {#if it.type === 'countdown' || it.type === 'clock'}
+              <p class="le-note small">{t('le_text_time_hint')}</p>
+            {/if}
+          {/if}
+
+          {#if it.type === 'countdown'}
+            {@const cd = it.countdown}
+            <fieldset class="le-radio">
+              <legend>{t('le_cd_mode')}</legend>
+              <label><input type="radio" name="cd-mode" checked={cd.mode === 'time'} onchange={() => update(null, (c) => (c.countdown.mode = 'time'))} /> {t('le_cd_to_time')}</label>
+              <label><input type="radio" name="cd-mode" checked={cd.mode === 'duration'} onchange={() => update(null, (c) => (c.countdown.mode = 'duration'))} /> {t('le_cd_duration')}</label>
+            </fieldset>
+            {#if cd.mode === 'time'}
+              <label class="le-field">
+                <span>{t('le_cd_time')}</span>
+                <input
+                  class="le-input"
+                  type="time"
+                  step={timeValue(cd.time).length > 5 ? 1 : 60}
+                  value={timeValue(cd.time)}
+                  onchange={(e) => { const v = e.currentTarget.value; if (v) update(null, (c) => (c.countdown.time = v)); }}
+                />
+              </label>
+            {:else}
+              <div class="le-pair">
+                <label class="le-field">
+                  <span>{t('le_cd_minutes')}</span>
+                  <input class="le-input" type="number" min="0" max="1440" value={Math.floor(cd.duration / 60)}
+                    onchange={(e) => { const m = Math.max(0, num(e) || 0); update(null, (c) => (c.countdown.duration = Math.max(1, m * 60 + (c.countdown.duration % 60)))); }} />
+                </label>
+                <label class="le-field">
+                  <span>{t('le_cd_seconds')}</span>
+                  <input class="le-input" type="number" min="0" max="59" value={cd.duration % 60}
+                    onchange={(e) => { const s = Math.min(59, Math.max(0, num(e) || 0)); update(null, (c) => (c.countdown.duration = Math.max(1, Math.floor(c.countdown.duration / 60) * 60 + s))); }} />
+                </label>
+              </div>
+            {/if}
+            <label class="le-field">
+              <span>{t('le_cd_format')}</span>
+              <select class="le-input" value={cd.format} onchange={(e) => { const v = e.currentTarget.value; update(null, (c) => (c.countdown.format = v)); }}>
+                <option value="mm:ss">mm:ss</option>
+                <option value="h:mm:ss">h:mm:ss</option>
+              </select>
+            </label>
+            <label class="le-field">
+              <span>{t('le_cd_at_zero')}</span>
+              <select class="le-input" value={cd.at_zero} onchange={(e) => { const v = e.currentTarget.value; update(null, (c) => (c.countdown.at_zero = v)); }}>
+                <option value="zero">{t('le_cd_zero_zero')}</option>
+                <option value="hide">{t('le_cd_zero_hide')}</option>
+                <option value="text">{t('le_cd_zero_text')}</option>
+              </select>
+            </label>
+            {#if cd.at_zero === 'text'}
+              <label class="le-field">
+                <span>{t('le_cd_zero_text_label')}</span>
+                <input class="le-input" type="text" value={cd.zero_text}
+                  oninput={(e) => { const v = e.currentTarget.value; update('zero_text', (c) => (c.countdown.zero_text = v)); }} />
+              </label>
+            {/if}
+          {:else if it.type === 'clock'}
+            <label class="le-check">
+              <input type="checkbox" checked={it.clock?.seconds} onchange={(e) => { const v = e.currentTarget.checked; update(null, (c) => (c.clock = { seconds: v })); }} />
+              <span>{t('le_clock_seconds')}</span>
+            </label>
+          {:else if it.type === 'image'}
+            <p class="le-note pic-name" title={it.image?.path || ''}>{it.image?.path ? baseName(it.image.path) : t('le_image_none')}</p>
+            <div class="le-row">
+              <Button icon={mdiImageMultipleOutline} variant="secondary" size="sm" class="le-btn" onclick={openImageLibrary}>{t('le_image_library')}</Button>
+              {#if isLocal}
+                <Button icon={mdiFolderOpenOutline} variant="secondary" size="sm" class="le-btn" onclick={pickFile}>{t('le_image_file')}</Button>
+              {/if}
+            </div>
+            <label class="le-field">
+              <span>{t('le_image_fit')}</span>
+              <select class="le-input" value={it.image?.fit || 'contain'} onchange={(e) => { const v = e.currentTarget.value; update(null, (c) => (c.image = { ...(c.image || {}), fit: v })); }}>
+                <option value="contain">{t('le_fit_contain')}</option>
+                <option value="cover">{t('le_fit_cover')}</option>
+              </select>
+            </label>
+          {:else if it.type === 'ticker'}
+            <label class="le-field">
+              <span>{t('le_ticker_speed')} ({it.ticker?.speed ?? 8})</span>
+              <input type="range" min="1" max="30" step="1" value={it.ticker?.speed ?? 8}
+                oninput={(e) => { const v = num(e); update('speed', (c) => (c.ticker = { ...(c.ticker || {}), speed: v })); }} />
+            </label>
+            <label class="le-check">
+              <input type="checkbox" checked={it.ticker?.loop !== false} onchange={(e) => { const v = e.currentTarget.checked; update(null, (c) => (c.ticker = { ...(c.ticker || {}), loop: v })); }} />
+              <span>{t('le_ticker_loop')}</span>
+            </label>
+          {/if}
+        </section>
+
+        <section class="le-group">
+          <h4>{t('le_style')}</h4>
+          {#if it.type !== 'image'}
+            <div class="le-pair">
+              <label class="le-field">
+                <span>{t('le_font_size')}</span>
+                <input class="le-input" type="number" min="0.5" max="50" step="0.5" value={it.style.font_size}
+                  onchange={(e) => { const v = num(e); update(null, (c) => (c.style.font_size = v)); }} />
+              </label>
+              <label class="le-field">
+                <span>{t('le_color')}</span>
+                <input class="le-color" type="color" value={hex6(it.style.color)}
+                  oninput={(e) => { const v = e.currentTarget.value; update('color', (c) => (c.style.color = v)); }} />
+              </label>
+            </div>
+            <div class="le-pair">
+              <label class="le-field">
+                <span>{t('le_weight')}</span>
+                <select class="le-input" value={String(it.style.weight)} onchange={(e) => { const v = num(e); update(null, (c) => (c.style.weight = v)); }}>
+                  <option value="400">{t('le_weight_400')}</option>
+                  <option value="600">{t('le_weight_600')}</option>
+                  <option value="700">{t('le_weight_700')}</option>
+                  <option value="800">{t('le_weight_800')}</option>
+                </select>
+              </label>
+              <div class="le-field">
+                <span>{t('le_align')}</span>
+                <div class="le-seg" role="group" aria-label={t('le_align')}>
+                  {#each [['left', mdiFormatAlignLeft], ['center', mdiFormatAlignCenter], ['right', mdiFormatAlignRight]] as [a, icon] (a)}
+                    <button type="button" class:on={it.style.align === a} aria-pressed={it.style.align === a} title={t(`le_align_${a}`)}
+                      onclick={() => update(null, (c) => (c.style.align = a))}><Icon path={icon} size={15} /></button>
+                  {/each}
+                </div>
+              </div>
+            </div>
+          {/if}
+          <div class="le-pair">
+            <label class="le-field">
+              <span>{t('le_background')}</span>
+              <input class="le-color" type="color" value={hex6(it.style.background)}
+                oninput={(e) => { const v = e.currentTarget.value; update('bg', (c) => { c.style.background = v; if (!c.style.background_opacity) c.style.background_opacity = 0.6; }); }} />
+            </label>
+            <label class="le-field">
+              <span>{t('le_bg_opacity')} ({Math.round(it.style.background_opacity * 100)}%)</span>
+              <input type="range" min="0" max="1" step="0.05" value={it.style.background_opacity}
+                oninput={(e) => { const v = num(e); update('bg_opacity', (c) => (c.style.background_opacity = v)); }} />
+            </label>
+          </div>
+          <div class="le-pair">
+            <label class="le-field">
+              <span>{t('le_padding')}</span>
+              <input class="le-input" type="number" min="0" max="20" step="0.5" value={it.style.padding}
+                onchange={(e) => { const v = num(e); update(null, (c) => (c.style.padding = v)); }} />
+            </label>
+            <label class="le-field">
+              <span>{t('le_radius')}</span>
+              <input class="le-input" type="number" min="0" max="50" step="0.5" value={it.style.radius}
+                onchange={(e) => { const v = num(e); update(null, (c) => (c.style.radius = v)); }} />
+            </label>
+          </div>
+          <label class="le-field">
+            <span>{t('le_opacity')} ({Math.round(it.style.opacity * 100)}%)</span>
+            <input type="range" min="0.05" max="1" step="0.05" value={it.style.opacity}
+              oninput={(e) => { const v = num(e); update('opacity', (c) => (c.style.opacity = v)); }} />
+          </label>
+        </section>
+
+        <section class="le-group">
+          <h4>{t('le_position')}</h4>
+          <div class="le-quad">
+            {#each [['x', 'le_x'], ['y', 'le_y'], ['w', 'le_w'], ['h', 'le_h']] as [k, label] (k)}
+              <label class="le-field">
+                <span>{t(label)}</span>
+                <input class="le-input" type="number" min="0" max="100" step="0.5" value={it[k]}
+                  onchange={(e) => { const v = num(e); update(null, (c) => (c[k] = v)); }} />
+              </label>
+            {/each}
+          </div>
+        </section>
+      {/if}
+    </aside>
   </div>
-</div>
+
+  {#snippet footer()}
+    {#if error}<span class="le-error" role="alert">{error}</span>{/if}
+    <span class="le-spacer"></span>
+    <Button variant="secondary" size="sm" class="le-btn" onclick={close}>{t('cancel')}</Button>
+    <Button variant="primary" size="sm" class="le-btn primary" data-save disabled={saving || !loaded || (mode === 'slide' && !ref)} onclick={save}>
+      {saving ? t('le_saving') : t('save')}
+    </Button>
+  {/snippet}
+</Dialog>
+
+{#if imgPicker}
+  <Dialog open title={t('le_image_pick_title')} width="640px" closeLabel={t('close')} closeOnOutsideClick onClose={() => (imgPicker = null)}>
+    <div class="le-pics">
+      {#if imgPicker.loading}
+        <p class="le-note">…</p>
+      {:else if imgPicker.error}
+        <p class="le-error">{imgPicker.error}</p>
+      {:else if !imgPicker.items.length}
+        <p class="le-note">{t('le_image_empty')}</p>
+      {:else}
+        {#each imgPicker.items as pic (pic.id)}
+          <button type="button" class="le-pic" title={pic.path} onclick={() => choosePicture(pic.path)}>
+            <img src={`/api/images/${pic.id}/thumb?w=160`} alt="" loading="lazy" decoding="async" draggable="false" />
+            <span>{pic.name}</span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+  </Dialog>
+{/if}
 
 <style>
   .le-backdrop {
@@ -1058,33 +1038,6 @@
   .pic-name {
     word-break: break-all;
   }
-  .le-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    padding: 5px 12px;
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-  .le-btn:hover:not(:disabled) {
-    background: var(--surface-3);
-    border-color: var(--line-strong);
-  }
-  .le-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  .le-btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
-  .le-btn.primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
   .le-foot {
     display: flex;
     align-items: center;
@@ -1100,32 +1053,14 @@
     color: #f87171;
     font-size: var(--text-sm);
   }
-  .le-picker-back {
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    background: rgba(0, 0, 0, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-  }
-  .le-picker {
-    width: min(720px, 100%);
-    max-height: 100%;
-    display: flex;
-    flex-direction: column;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    overflow: hidden;
-  }
   .le-pics {
-    overflow-y: auto;
-    padding: 10px;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
     gap: 8px;
+  }
+  .le-pics > p {
+    grid-column: 1 / -1;
+    margin: 0;
   }
   .le-pic {
     display: flex;

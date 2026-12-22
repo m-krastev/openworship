@@ -17,13 +17,13 @@ test('connect, browse plans, add a plan to the service', async ({ page, api, lan
   await page.locator(`.dlg-pane input[placeholder="${t('pco_application_id')}"]`).fill('mock-app');
   await page.locator(`.dlg-pane input[placeholder="${t('pco_secret')}"]`).fill('wrong');
   await page.locator('.dlg-pane .col-fields .ow-btn.primary').click();
-  await expect(page.locator('.dlg-footer .dlg-msg')).toBeVisible();
+  await expect(page.locator('.ow-dialog-foot .dlg-msg')).toBeVisible();
   expect((await api.get('/api/pco/status')).configured).toBe(false);
   await page.locator(`.dlg-pane input[placeholder="${t('pco_secret')}"]`).fill('mock-secret');
   await page.locator('.dlg-pane .col-fields .ow-btn.primary').click();
   await expect(page.locator('.dlg-pane .pco-connected')).toBeVisible();
   expect(await clippedIn(page, '.dlg-window')).toEqual([]);
-  await page.locator('.dlg-footer .ow-btn').last().click();
+  await page.locator('.ow-dialog-foot .ow-btn').last().click();
 
   // The library gets a Planning Center tab with the plans.
   await page.reload();

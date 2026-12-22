@@ -4,6 +4,7 @@
   // the computer running OpenWorship: the server refuses it from anywhere else).
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
+  import Button from '../lib/ui/Button.svelte';
 
   // enabled: the dialog's draft; saved: what the server has (it changes after Apply / OK).
   let { enabled = $bindable(false), saved = false, info = null, lang = 'en' } = $props();
@@ -67,11 +68,11 @@
   <div class="ow-kv">
     <span class="ow-kv-label">{t('obs_url_this_pc')}</span>
     <code class="ow-kv-code">{localUrl}</code>
-    <button class="ow-btn" type="button" onclick={() => copy(localUrl, 'local')}>{copied === 'local' ? t('obs_copied') : t('obs_copy')}</button>
+    <Button variant="secondary" size="sm" onclick={() => copy(localUrl, 'local')}>{copied === 'local' ? t('obs_copied') : t('obs_copy')}</Button>
     {#if lanUrl && lanUrl !== localUrl}
       <span class="ow-kv-label">{t('obs_url_other_pc')}</span>
       <code class="ow-kv-code">{lanUrl}</code>
-      <button class="ow-btn" type="button" onclick={() => copy(lanUrl, 'lan')}>{copied === 'lan' ? t('obs_copied') : t('obs_copy')}</button>
+      <Button variant="secondary" size="sm" onclick={() => copy(lanUrl, 'lan')}>{copied === 'lan' ? t('obs_copied') : t('obs_copy')}</Button>
     {/if}
   </div>
   <details class="ow-details" style="margin-top: 10px;">
@@ -102,13 +103,13 @@
       <div class="ow-kv" style="width: 100%;">
         <span class="ow-kv-label">{t('obs_folder')}</span>
         <code class="ow-kv-code wrap">{status.folder} {status.is_default ? t('obs_folder_default') : ''}</code>
-        <button class="ow-btn" type="button" onclick={() => copy(status.folder, 'folder')}>{copied === 'folder' ? t('obs_copied') : t('obs_copy')}</button>
+        <Button variant="secondary" size="sm" onclick={() => copy(status.folder, 'folder')}>{copied === 'folder' ? t('obs_copied') : t('obs_copy')}</Button>
       </div>
       {#if isLocal}
         <div class="ow-actions">
-          <button class="ow-btn" type="button" disabled={busy} onclick={() => folder('pick')}>{t('obs_folder_choose')}</button>
+          <Button variant="secondary" size="sm" disabled={busy} onclick={() => folder('pick')}>{t('obs_folder_choose')}</Button>
           {#if !status.is_default}
-            <button class="ow-btn" type="button" disabled={busy} onclick={() => folder('default')}>{t('obs_folder_reset')}</button>
+            <Button variant="secondary" size="sm" disabled={busy} onclick={() => folder('default')}>{t('obs_folder_reset')}</Button>
           {/if}
         </div>
       {:else}
