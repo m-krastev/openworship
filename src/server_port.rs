@@ -48,6 +48,29 @@ pub fn saved() -> Option<u16> {
     v.get("port")?.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|&p| allowed(p).is_ok())
 }
 
+/// The port OpenWorship runs on now is noted here (without `--port` only: a trial run beside the
+/// real one is nobody's "already running"), so a second start and `--quit` find it after the port
+/// was changed in Settings. After a crash the note is stale: whoever reads it checks the port.
+fn running_file() -> Option<PathBuf> {
+    crate::auth::app_data_dir().map(|d| d.join("running-port"))
+}
+
+pub fn running() -> Option<u16> {
+    std::fs::read_to_string(running_file()?).ok()?.trim().parse().ok()
+}
+
+/// `None` when OpenWorship ends.
+pub fn set_running(port: Option<u16>) {
+    let Some(path) = running_file() else { return };
+    let done = match port {
+        Some(p) => path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, p.to_string())),
+        None => std::fs::remove_file(&path),
+    };
+    if let Err(e) = done {
+        tracing::warn!("{}: {e}", path.display());
+    }
+}
+
 fn save(port: Option<u16>) -> std::io::Result<()> {
     let path = file().ok_or_else(|| std::io::Error::other("no folder for the app's own settings"))?;
     if let Some(dir) = path.parent() {

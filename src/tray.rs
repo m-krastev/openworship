@@ -1,0 +1,428 @@
+//! The icon in Windows' notification area (next to the clock): shows that OpenWorship is running
+//! when no browser window is open, opens the console and quits.
+//!
+//! One thread with a hidden window that sleeps until Windows sends it something. An ordinary
+//! hidden window, not a message-only one: those don't get "TaskbarCreated", which Explorer sends
+//! after it restarts and the icons have to be added again. Nothing on other systems.
+
+use crate::model::LayersState;
+use crate::state::AppState;
+use std::sync::Arc;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, PartialEq, Eq)]
+struct Texts {
+    open: &'static str,
+    quit: &'static str,
+    /// The console's own question (`quit_confirm` in web/src/lib/i18n.js).
+    confirm: &'static str,
+}
+
+/// The console's language (Settings): English when it is English, else Bulgarian.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn texts(language: &str) -> &'static Texts {
+    if language == "en" {
+        &Texts {
+            open: "Open OpenWorship",
+            quit: "Quit OpenWorship",
+            confirm: "Quit OpenWorship? The projector screen and any playing video will stop.",
+        }
+    } else {
+        &Texts {
+            open: "Отвори OpenWorship",
+            quit: "Изход от OpenWorship",
+            confirm: "Да се спре ли OpenWorship? Прожекцията и пуснатото видео ще спрат.",
+        }
+    }
+}
+
+/// Would quitting now be noticed in the hall? Then the tray asks first. The last slide is kept
+/// from one run to the next, so it only counts while a projector window is open. Black, theme
+/// only and desktop count too: they hide a slide in the middle of a service.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn something_live(layers: &LayersState, overlay_on: bool, projector_open: bool, media_playing: bool) -> bool {
+    let props = &layers.props;
+    let shown = layers.slide.item.is_some()
+        || props.logo_visible
+        || props.countdown_target.is_some()
+        || props.alert_text.is_some()
+        || overlay_on;
+    media_playing || (projector_open && shown)
+}
+
+/// The icon as an icon resource holds it (a 32-bit bitmap, bottom row first, then an empty mask):
+/// the cross on dark red of the download page (site/index.html), drawn for this very size with
+/// its lines on whole pixels, so it is sharp at any scaling.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn icon_image(size: u32) -> Vec<u8> {
+    const RED: [u8; 3] = [0x7a, 0x2b, 0x24];
+    const CREAM: [u8; 3] = [0xf4, 0xed, 0xe1];
+    let s = size as i32;
+    // Positions in the logo's 32 units.
+    let at = |units: f32| (units * s as f32 / 32.0).round() as i32;
+    let mut line = at(2.6).max(2);
+    // As even or odd as the size: the upright line is then exactly in the middle.
+    line += (s - line) % 2;
+    let left = (s - line) / 2;
+    let (top, arm, bar) = (at(6.0), at(9.0), at(13.0) - line / 2);
+    let in_cross = |x: i32, y: i32| {
+        ((left..left + line).contains(&x) && (top..s - top).contains(&y)) || ((arm..s - arm).contains(&x) && (bar..bar + line).contains(&y))
+    };
+    // How much of a pixel the rounded square covers, from 4 x 4 points in it.
+    let radius = 7.0 * s as f32 / 32.0;
+    let alpha = |x: i32, y: i32| {
+        let from_corner = |p: f32| (radius - p).max(p - (s as f32 - radius)).max(0.0);
+        let point = |i: i32| ((i % 4) as f32 + 0.5) / 4.0;
+        let inside = (0..16).filter(|i| from_corner(x as f32 + point(*i)).hypot(from_corner(y as f32 + point(i / 4))) <= radius).count();
+        (inside * 255 / 16) as u8
+    };
+
+    let mask_row = size.div_ceil(32) * 4;
+    let mut out = Vec::with_capacity((40 + size * size * 4 + mask_row * size) as usize);
+    // BITMAPINFOHEADER: the height counts the picture and the mask.
+    out.extend(40u32.to_le_bytes());
+    out.extend(size.to_le_bytes());
+    out.extend((size * 2).to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(32u16.to_le_bytes());
+    out.resize(40, 0);
+    for y in (0..s).rev() {
+        for x in 0..s {
+            let [r, g, b] = if in_cross(x, y) { CREAM } else { RED };
+            out.extend([b, g, r, alpha(x, y)]);
+        }
+    }
+    out.resize(out.len() + (mask_row * size) as usize, 0);
+    out
+}
+
+/// The icon, for as long as this lives.
+#[must_use]
+pub struct Tray(());
+
+/// Show the icon.
+pub fn start(state: Arc<AppState>) -> Tray {
+    #[cfg(windows)]
+    win::start(state);
+    #[cfg(not(windows))]
+    drop(state);
+    Tray(())
+}
+
+impl Drop for Tray {
+    /// Windows would leave the icon of a program that is gone there until the mouse passes over it.
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        win::remove();
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use super::{icon_image, something_live, texts};
+    use crate::state::AppState;
+    use crate::sync::Mutex;
+    use std::cell::{Cell, OnceCell};
+    use std::ptr::{null, null_mut};
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, GetSystemMetricsForDpi, SetThreadDpiAwarenessContext,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NINF_KEY,
+        NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW,
+        GetLastActivePopup, GetMessageW, IDYES, KillTimer, LR_DEFAULTCOLOR, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST,
+        MB_YESNO, MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+        SetForegroundWindow, SetMenuDefaultItem, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+        WM_APP, WM_CONTEXTMENU, WM_DPICHANGED, WM_NULL, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    };
+
+    /// From the icon: the mouse or the keyboard on it.
+    const WM_ICON: u32 = WM_APP + 1;
+    /// To ourselves: add the icon, or draw it again.
+    const WM_ADD: u32 = WM_APP + 2;
+    const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
+    const MENU_OPEN: usize = 1;
+    const MENU_QUIT: usize = 2;
+    /// While Windows starts, the taskbar may not be ready: try again this often, for a minute.
+    /// (If it comes later still, "TaskbarCreated" tells us.)
+    const RETRY_MS: u32 = 2000;
+    const RETRIES: u32 = 30;
+    /// The second half of a double click, or an impatient click while the browser starts.
+    const SAME_CLICK: Duration = Duration::from_millis(1500);
+
+    /// The window the icon belongs to (0: none yet). `None` once the icon was removed for good.
+    /// Held while the icon is added or removed, so it can't come back after it was removed.
+    static WINDOW: Mutex<Option<usize>> = Mutex::new(Some(0));
+
+    struct Ctx {
+        state: Arc<AppState>,
+        taskbar_created: u32,
+        retries: Cell<u32>,
+        opened: Cell<Option<Instant>>,
+        /// The menu or the question is open: Windows still sends us clicks meanwhile.
+        busy: Cell<bool>,
+    }
+
+    thread_local! {
+        static CTX: OnceCell<Ctx> = const { OnceCell::new() };
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn start(state: Arc<AppState>) {
+        let spawned = std::thread::Builder::new().name("tray".into()).spawn(move || unsafe { run(state) });
+        if let Err(e) = spawned {
+            tracing::warn!("No icon next to the clock: {e}");
+        }
+    }
+
+    pub fn remove() {
+        // The thread itself ends with the program.
+        if let Some(w) = WINDOW.lock().unwrap().take().filter(|w| *w != 0) {
+            unsafe { Shell_NotifyIconW(NIM_DELETE, &data(w as HWND)) };
+        }
+    }
+
+    unsafe fn run(state: Arc<AppState>) {
+        unsafe {
+            // Menu, question and icon in real pixels, not enlarged by Windows (this thread only).
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+            CTX.with(|c| {
+                let _ = c.set(Ctx { state, taskbar_created, retries: Cell::new(0), opened: Cell::new(None), busy: Cell::new(false) });
+            });
+            let class = wide("OpenWorshipTray");
+            let module = GetModuleHandleW(null());
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.lpfnWndProc = Some(on_message);
+            wc.hInstance = module;
+            wc.lpszClassName = class.as_ptr();
+            RegisterClassW(&wc);
+            let title = wide("OpenWorship");
+            let hwnd =
+                CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), module, null());
+            if hwnd.is_null() {
+                tracing::warn!("No icon next to the clock: {}", std::io::Error::last_os_error());
+                return;
+            }
+            PostMessageW(hwnd, WM_ADD, 0, 0);
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        CTX.with(|c| unsafe {
+            let Some(ctx) = c.get() else {
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            };
+            match msg {
+                WM_ICON => match lparam as u32 & 0xffff {
+                    NIN_SELECT | NIN_KEYSELECT => ctx.open(hwnd),
+                    // Where the click was, or the icon itself when it came from the keyboard.
+                    WM_CONTEXTMENU => ctx.menu(hwnd, wparam as i16 as i32, (wparam >> 16) as i16 as i32),
+                    _ => {}
+                },
+                WM_ADD => ctx.add(hwnd),
+                WM_TIMER => {
+                    KillTimer(hwnd, wparam);
+                    ctx.add(hwnd);
+                }
+                // Posted, not done here: these can arrive in the middle of adding the icon.
+                WM_DPICHANGED => {
+                    PostMessageW(hwnd, WM_ADD, 0, 0);
+                }
+                m if m == ctx.taskbar_created && m != 0 => {
+                    ctx.retries.set(0);
+                    PostMessageW(hwnd, WM_ADD, 0, 0);
+                }
+                _ => return DefWindowProcW(hwnd, msg, wparam, lparam),
+            }
+            0
+        })
+    }
+
+    fn data(hwnd: HWND) -> NOTIFYICONDATAW {
+        let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+        d.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+        d.hWnd = hwnd;
+        d.uID = 1;
+        d
+    }
+
+    impl Ctx {
+        /// Add the icon; if it is there already, draw it again (the scaling changed).
+        unsafe fn add(&self, hwnd: HWND) {
+            let mut window = WINDOW.lock().unwrap();
+            if window.is_none() {
+                return; // quitting
+            }
+            unsafe {
+                let size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(hwnd)).clamp(16, 256);
+                let image = icon_image(size as u32);
+                let icon = CreateIconFromResourceEx(image.as_ptr(), image.len() as u32, 1, 0x0003_0000, size, size, LR_DEFAULTCOLOR);
+                let mut d = data(hwnd);
+                d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+                d.uCallbackMessage = WM_ICON;
+                d.hIcon = icon;
+                for (to, from) in d.szTip.iter_mut().zip(wide("OpenWorship")) {
+                    *to = from;
+                }
+                // A slow Explorer can add it and still answer too late: then it can be changed.
+                let mut ok = Shell_NotifyIconW(NIM_ADD, &d) != 0 || Shell_NotifyIconW(NIM_MODIFY, &d) != 0;
+                if ok {
+                    d.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+                    ok = Shell_NotifyIconW(NIM_SETVERSION, &d) != 0;
+                }
+                // The taskbar has its own copy.
+                DestroyIcon(icon);
+                *window = Some(hwnd as usize);
+                if !ok && self.retries.get() < RETRIES {
+                    self.retries.set(self.retries.get() + 1);
+                    SetTimer(hwnd, 1, RETRY_MS, None);
+                } else if !ok {
+                    tracing::warn!("Windows didn't take the icon next to the clock");
+                }
+            }
+        }
+
+        /// The console in the browser: one tab for a double click.
+        unsafe fn open(&self, hwnd: HWND) {
+            if self.opened.get().is_some_and(|t| t.elapsed() < SAME_CLICK) {
+                return;
+            }
+            self.opened.set(Some(Instant::now()));
+            // Windows lets the browser come to the front only when we are there ourselves.
+            unsafe { SetForegroundWindow(hwnd) };
+            let base = crate::server_port::base_url("127.0.0.1", self.state.port);
+            crate::display_launch::open_url(&format!("{base}/control"));
+        }
+
+        unsafe fn menu(&self, hwnd: HWND, x: i32, y: i32) {
+            unsafe {
+                if self.busy.get() {
+                    // The question may be behind another window.
+                    SetForegroundWindow(GetLastActivePopup(hwnd));
+                    return;
+                }
+                self.busy.set(true);
+                let t = texts(&self.state.get_settings().language);
+                let menu = CreatePopupMenu();
+                AppendMenuW(menu, MF_STRING, MENU_OPEN, wide(t.open).as_ptr());
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
+                AppendMenuW(menu, MF_STRING, MENU_QUIT, wide(t.quit).as_ptr());
+                SetMenuDefaultItem(menu, MENU_OPEN as u32, 0);
+                // Without these two the menu stays open when the user clicks somewhere else
+                // (Microsoft's notes on TrackPopupMenu).
+                SetForegroundWindow(hwnd);
+                let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, x, y, 0, hwnd, null());
+                PostMessageW(hwnd, WM_NULL, 0, 0);
+                DestroyMenu(menu);
+                match chosen as usize {
+                    MENU_OPEN => self.open(hwnd),
+                    MENU_QUIT if !self.live() || ask(hwnd, t.confirm) => {
+                        tracing::info!("Quit from the icon next to the clock");
+                        // As the console's Quit does (/api/quit).
+                        self.state.quit.notify_one();
+                    }
+                    _ => {}
+                }
+                self.busy.set(false);
+            }
+        }
+
+        fn live(&self) -> bool {
+            let snap = self.state.snapshot();
+            let projector_open = self.state.display_clients.load(Ordering::SeqCst) > 0;
+            something_live(&snap.layers, !snap.overlays.active.is_empty(), projector_open, snap.mpv.playing)
+        }
+    }
+
+    /// Yes or No, with No for a hasty Enter.
+    unsafe fn ask(hwnd: HWND, question: &str) -> bool {
+        let style = MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST;
+        unsafe { MessageBoxW(hwnd, wide(question).as_ptr(), wide("OpenWorship").as_ptr(), style) == IDYES }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_speaks_the_console_language() {
+        assert_eq!(texts("en").quit, "Quit OpenWorship");
+        assert_eq!(texts("bg").quit, "Изход от OpenWorship");
+        assert_eq!(texts("bg").open, "Отвори OpenWorship");
+        // Anything unknown: Bulgarian.
+        assert_eq!(texts(""), texts("bg"));
+    }
+
+    #[test]
+    fn the_wording_is_the_consoles() {
+        let i18n = include_str!("../web/src/lib/i18n.js");
+        for t in [texts("en"), texts("bg")] {
+            assert!(i18n.contains(&format!("quit_app: '{}'", t.quit)));
+            assert!(i18n.contains(&format!("quit_confirm: '{}'", t.confirm)));
+        }
+    }
+
+    #[test]
+    fn asks_only_when_the_hall_would_notice() {
+        let mut l = LayersState::default();
+        assert!(!something_live(&l, false, true, false), "an empty projector");
+        assert!(something_live(&l, false, false, true), "a video or song audio");
+        assert!(something_live(&l, true, true, false), "an overlay");
+
+        l.props.logo_visible = true;
+        assert!(something_live(&l, false, true, false), "the logo");
+        l.props.logo_visible = false;
+        l.props.alert_text = Some("Кола с номер…".into());
+        assert!(something_live(&l, false, true, false), "an alert");
+        l.props.alert_text = None;
+
+        l.slide.item = serde_json::from_value(serde_json::json!({
+            "id": "1", "kind": "custom", "title": "x", "slides": []
+        }))
+        .unwrap();
+        assert!(l.slide.item.is_some());
+        assert!(something_live(&l, false, true, false), "a slide");
+        l.mask = crate::model::MaskMode::Black;
+        assert!(something_live(&l, false, true, false), "a slide behind black");
+        assert!(!something_live(&l, true, false, false), "last week's slide, no projector window");
+    }
+
+    #[test]
+    fn the_icon_is_sharp_at_every_scaling() {
+        for size in [16u32, 20, 24, 28, 32, 40, 48, 64] {
+            let img = icon_image(size);
+            assert_eq!(img.len() as u32, 40 + size * size * 4 + size.div_ceil(32) * 4 * size);
+            let px = |x: u32, y: u32| {
+                let i = (40 + ((size - 1 - y) * size + x) * 4) as usize;
+                [img[i + 2], img[i + 1], img[i], img[i + 3]]
+            };
+            let mid = size / 2;
+            assert_eq!(px(0, 0)[3], 0, "round corner at {size}");
+            assert_eq!(px(1, mid), [0x7a, 0x2b, 0x24, 255]);
+            assert_eq!(px(mid, mid), [0xf4, 0xed, 0xe1, 255]);
+            for y in 0..size {
+                for x in 0..size {
+                    assert_eq!(px(x, y), px(size - 1 - x, y), "the same on both sides at {size}");
+                }
+            }
+        }
+    }
+}

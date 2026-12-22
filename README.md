@@ -20,11 +20,14 @@ cargo run --release -- --data-dir "/path/to/openlp/Data" --port 4317
 If `--data-dir` is omitted, OpenWorship auto-detects your local OpenLP `Data` folder.
 
 ### Starting like OpenLP
-On start, OpenWorship opens its console in the default browser. Choose **View → Show display on screen** once;
-from then on the projector window opens on that monitor by itself whenever it is connected (Chrome or Edge; the
-browser asks once for permission to see the screens). Videos follow the same screen unless Settings → General →
+On start, OpenWorship opens its console in the default browser. On Windows the slides fill the second screen by
+themselves (in Edge or Chrome), at start or as soon as a projector is connected; **View → Show display on screen**
+chooses another one. On macOS and Linux choose the screen there once; from then on the projector window opens on it
+by itself whenever it is connected (the browser asks once for permission to see the screens). Videos follow the same screen unless Settings → General →
 Video screen says otherwise. Starting OpenWorship a second time just reopens its console. **File → Quit
-OpenWorship** stops it and closes the projector window and mpv.
+OpenWorship** stops it and closes the projector window and mpv. On Windows an icon next to the clock shows that
+OpenWorship is running: a click opens the console, a right click also offers to quit (it asks first when something is
+on the projector or playing).
 
 - `--no-open` (or `OPENWORSHIP_NO_OPEN=1`): don't open the browser at start.
 - `OPENWORSHIP_DISPLAY_BROWSER=<path>`: the browser for the projector window (e.g. Edge when Chrome is also installed).

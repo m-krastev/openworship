@@ -8,9 +8,11 @@ Starting
    double-click openworship.exe. The console opens in the browser (Chrome or Edge).
    - If Windows says "Windows protected your PC", choose More info, then Run anyway.
    - If Windows Firewall asks, allow private networks, so phones can use the remote.
-3. View > Show display on screen opens the projector window. After that it opens there by
-   itself whenever that screen is connected.
-To stop OpenWorship: File > Quit OpenWorship.
+3. The slides fill the second screen by themselves, at start or when a projector is connected.
+   View > Show display on screen chooses another screen or opens them again.
+While OpenWorship runs, its icon is next to the clock (perhaps under the ^ arrow there). Click
+it to open the console.
+To stop OpenWorship: File > Quit OpenWorship, or right-click the icon next to the clock.
 
 What is in the folder
   openworship.exe        OpenWorship
@@ -39,9 +41,11 @@ OpenWorship за Windows (64-битов Windows 10)
    - Ако Windows каже „Windows protected your PC“, изберете More info, после Run anyway.
    - Ако защитната стена на Windows попита, разрешете частните мрежи, за да работи
      дистанционното от телефон.
-3. Изглед > Покажи прожекцията на екран отваря прозореца за прожекция. След това той се
-   отваря там сам, когато този екран е свързан.
-Спиране на OpenWorship: Файл > Изход от OpenWorship.
+3. Слайдовете сами запълват втория екран: при пускане или щом се включи проектор.
+   Изглед > Покажи прожекцията на екран избира друг екран или ги отваря отново.
+Докато OpenWorship работи, иконата му е до часовника (може да е скрита под стрелката ^ там).
+Щракнете върху нея, за да отворите пулта.
+Спиране на OpenWorship: Файл > Изход от OpenWorship или десен бутон върху иконата до часовника.
 
 Какво има в папката
   openworship.exe        OpenWorship

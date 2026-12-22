@@ -1,6 +1,6 @@
 #![recursion_limit = "256"]
 // Release builds on Windows run without a console window: OpenWorship opens its console in the
-// browser, logs to a file, and quits from the console's menu.
+// browser, logs to a file, and quits from the console's menu or the icon next to the clock.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
@@ -57,6 +57,7 @@ mod state;
 mod server_port;
 mod streaming;
 mod sync;
+mod tray;
 mod web;
 mod webbible;
 mod xml;
@@ -146,8 +147,8 @@ fn init_logging() {
 /// `--quit`: ask the OpenWorship on this computer to close (its Quit menu, which stops mpv too),
 /// then wait up to 10 s for it to be gone. Nothing running: nothing to do.
 async fn quit_running(port: Option<u16>) {
-    let port = port.or_else(server_port::saved).unwrap_or(server_port::DEFAULT_PORT);
-    if !already_running(port).await {
+    let port = port.or_else(server_port::running).or_else(server_port::saved).unwrap_or(server_port::DEFAULT_PORT);
+    if !already_running(port, ANSWER).await {
         return;
     }
     let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)).build() else {
@@ -156,7 +157,7 @@ async fn quit_running(port: Option<u16>) {
     let _ = client.post(format!("http://127.0.0.1:{port}/api/quit")).send().await;
     for _ in 0..40 {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        if !already_running(port).await {
+        if !already_running(port, ANSWER).await {
             // The port closes a moment before the process (and its file locks) is gone.
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             return;
@@ -164,10 +165,17 @@ async fn quit_running(port: Option<u16>) {
     }
 }
 
+/// How long a running OpenWorship may take to answer.
+const ANSWER: std::time::Duration = std::time::Duration::from_secs(2);
+/// The same for one that may be starting: it has its port at once, but answers only when the
+/// songs and Bibles are open, which takes an old laptop a while.
+const STARTING: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Is an OpenWorship already answering on this port?
-async fn already_running(port: u16) -> bool {
+async fn already_running(port: u16, wait: std::time::Duration) -> bool {
     let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(2))
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .timeout(wait)
         .build()
     else {
         return false;
@@ -179,6 +187,20 @@ async fn already_running(port: u16) -> bool {
             .is_ok_and(|v| v.get("name").and_then(|n| n.as_str()) == Some("OpenWorship")),
         Err(_) => false,
     }
+}
+
+/// Started a second time (a volunteer double-clicked again): show the running one's console.
+fn show_running(args: &Args, port: u16) {
+    tracing::info!("OpenWorship is already running; opening its console");
+    if !args.no_open {
+        display_launch::open_url(&console_url(port));
+    }
+}
+
+/// The console URL the browser opens. 127.0.0.1 (not "localhost") so the browser always
+/// reaches us over IPv4 and keeps its screen permission for one origin.
+fn console_url(port: u16) -> String {
+    format!("{}/control", server_port::base_url("127.0.0.1", port))
 }
 
 /// Start listening: on `--port` if given, else on the port saved in Settings, else on 4317.
@@ -193,23 +215,27 @@ async fn listen(args: &Args) -> anyhow::Result<Option<(tokio::net::TcpListener, 
     if saved.is_some() && wanted != server_port::DEFAULT_PORT {
         tries.push(server_port::DEFAULT_PORT);
     }
+    // The port was changed in Settings while OpenWorship runs: it is still on the old one.
+    if args.port.is_none()
+        && let Some(port) = server_port::running().filter(|p| *p != wanted)
+        && already_running(port, STARTING).await
+    {
+        show_running(args, port);
+        return Ok(None);
+    }
     let mut last_err = None;
     for port in tries {
-        // The console URL the browser opens. 127.0.0.1 (not "localhost") so the browser always
-        // reaches us over IPv4 and keeps its screen permission for one origin.
-        let console_url = format!("{}/control", server_port::base_url("127.0.0.1", port));
         let addr: SocketAddr = format!("{}:{}", args.host, port).parse()?;
         match tokio::net::TcpListener::bind(addr).await {
             Ok(l) => {
                 server_port::set_startup(startup);
+                if args.port.is_none() {
+                    server_port::set_running(Some(port));
+                }
                 return Ok(Some((l, port)));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && already_running(port).await => {
-                // Started a second time (a volunteer double-clicked again): show the running one.
-                tracing::info!("OpenWorship is already running; opening its console");
-                if !args.no_open {
-                    display_launch::open_url(&console_url);
-                }
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && already_running(port, STARTING).await => {
+                show_running(args, port);
                 return Ok(None);
             }
             Err(e) => {
@@ -232,6 +258,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         Some(l) => l,
         None => return Ok(()),
     };
+    let own_port = args.port.is_none();
 
     display_launch::set_native_projector(args.native_projector);
     let data_dir = args.data_dir.unwrap_or_else(db::detect_openlp_data_dir);
@@ -256,6 +283,8 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // Companion's OpenLP API, OBS scenes, MIDI, OSC: only what Settings switched on.
     integrations::start(&app_state, &args.host);
     let integrations_state = Arc::clone(&app_state);
+    // Windows: the icon next to the clock, until this function returns.
+    let _tray = tray::start(Arc::clone(&app_state));
     let app = api::router(app_state);
 
     let ip = local_ip_address::local_ip()
@@ -291,6 +320,9 @@ async fn run(args: Args) -> anyhow::Result<()> {
             }
         })
         .await?;
+    if own_port {
+        server_port::set_running(None);
+    }
     integrations::stop(&integrations_state);
     // Don't leave the mpv player running (and a video on the projector) after OpenWorship exits.
     mpv_for_shutdown.shutdown().await;
