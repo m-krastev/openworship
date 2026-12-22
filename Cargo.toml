@@ -34,9 +34,6 @@ urlencoding = "2"
 sha2 = "0.10"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
-# PDFium (PDF pages to pictures) is loaded at run time from the package (next to the program),
-# so OpenWorship still runs without it.
-libloading = "0.8"
 # Network access password (src/auth.rs): Argon2id, pure Rust (blake2 + base64ct come along).
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 # Salts, device tokens and pairing codes from the system's random source (already used by uuid).
@@ -78,6 +75,16 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std", "block2", "objc2-core-foundation", "NSAlert", "NSApplication", "NSBezierPath", "NSButton", "NSCell", "NSColor", "NSControl", "NSGraphics",
     "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton",
     "NSStatusItem", "NSView",
+] }
+# Built-in Windows 10+ PDF renderer (src/pdf.rs): no bundled PDF DLL or third-party notice.
+windows = { version = "0.61", features = [
+    "Data_Pdf",
+    "Foundation",
+    "Graphics_Imaging",
+    "Storage",
+    "Storage_Streams",
+    "UI",
+    "Win32_System_WinRT",
 ] }
 
 [dev-dependencies]

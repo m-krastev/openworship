@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Build the 64-bit Windows package on a Mac (or Linux): OpenWorship cross-compiled with
-# mingw-w64, with the official mpv build and PDFium next to it, ready to unzip on the church PC.
+# mingw-w64, with the official mpv build next to it, ready to unzip on the church PC.
 #
 #   scripts/package-windows.sh
-#   -> dist/openworship-windows-x86_64/  (openworship.exe, mpv.exe, vulkan-1.dll, pdfium.dll,
-#                                         MPV-LICENSE.txt, PDFIUM-LICENSE.txt, README-WINDOWS.txt)
+#   -> dist/openworship-windows-x86_64/  (openworship.exe, mpv.exe, vulkan-1.dll,
+#                                         MPV-LICENSE.txt, README-WINDOWS.txt)
 #   -> dist/openworship-windows-x86_64.zip
 #
 # Needs Node.js, Rust with the Windows target (rustup target add x86_64-pc-windows-gnu) and
 # mingw-w64 (brew install mingw-w64: its gcc links the program, its objdump checks which DLLs
-# the program needs), plus curl, unzip, zip and tar.
+# the program needs), plus curl, unzip and zip.
 #
-# mpv and PDFium are downloaded once into vendor-cache/ (not in git) and checked against the
-# SHA-256 in scripts/deps.env on every run, cached or not. On Windows itself, scripts/package.ps1
+# mpv is downloaded once into vendor-cache/ (not in git) and checked against the SHA-256 in
+# scripts/deps.env on every run, cached or not. On Windows itself, scripts/package.ps1
 # builds the same package with the MSVC toolchain.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -36,7 +36,6 @@ need x86_64-w64-mingw32-gcc 'Install mingw-w64 (brew install mingw-w64).'
 need curl ''
 need unzip ''
 need zip ''
-need tar ''
 if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed | grep -qx "$target"; then
   die "Rust has no $target target yet: rustup target add $target"
 fi
@@ -125,11 +124,9 @@ exe=target/$target/release/openworship.exe
 [ -f "$exe" ] || die "$exe was not built"
 "$objdump" -f "$exe" | grep -qi 'x86-64' || die "$exe is not a 64-bit Windows program"
 
-# 3. mpv and PDFium, from the cache (downloaded the first time).
+# 3. mpv, from the cache (downloaded the first time).
 fetch "https://github.com/mpv-player/mpv/releases/download/$MPV_VERSION/$MPV_WIN_X64_ASSET" \
   "$MPV_WIN_X64_ASSET" "$MPV_WIN_X64_SHA256"
-fetch "https://github.com/bblanchon/pdfium-binaries/releases/download/$PDFIUM_RELEASE/$PDFIUM_WIN_X64_ASSET" \
-  "$PDFIUM_WIN_X64_ASSET" "$PDFIUM_WIN_X64_SHA256"
 
 # 4. The package folder.
 rm -rf "$out" "dist/$name.zip"
@@ -144,22 +141,6 @@ unzip -q "$cache/$MPV_WIN_X64_ASSET" -d "$work/mpv"
 cp "$work/mpv/mpv.exe" "$out/"
 # vulkan-1.dll, and any other DLL a later mpv release puts next to mpv.exe.
 find "$work/mpv" -maxdepth 1 -iname '*.dll' -exec cp {} "$out/" \;
-
-mkdir -p "$work/pdfium"
-tar -xzf "$cache/$PDFIUM_WIN_X64_ASSET" -C "$work/pdfium"
-[ -f "$work/pdfium/bin/pdfium.dll" ] || die "$PDFIUM_WIN_X64_ASSET has no bin/pdfium.dll"
-cp "$work/pdfium/bin/pdfium.dll" "$out/"
-{
-  cat "$work/pdfium/LICENSE"
-  # pdfium-binaries also lists the licences of the libraries built into pdfium.dll.
-  if [ -d "$work/pdfium/licenses" ]; then
-    for f in "$work/pdfium/licenses"/*; do
-      [ -f "$f" ] || continue
-      printf '\n\n==== %s ====\n\n' "$(basename "$f")"
-      cat "$f"
-    done
-  fi
-} >"$out/PDFIUM-LICENSE.txt"
 
 # Text files for Notepad: UTF-8 with a byte order mark, Windows line endings.
 crlf() {
@@ -179,7 +160,6 @@ crlf <scripts/README-WINDOWS.txt >"$out/README-WINDOWS.txt"
 # 5. Nothing the package doesn't have: the MinGW runtime must be linked in, not a DLL.
 check_dlls "$out/openworship.exe"
 check_dlls "$out/mpv.exe"
-check_dlls "$out/pdfium.dll"
 
 # 6. The zip, with the folder inside it.
 (cd dist && zip -qrX "$name.zip" "$name")

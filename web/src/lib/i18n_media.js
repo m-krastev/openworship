@@ -1,11 +1,11 @@
-// Strings for mpv and PDFium (shipped in the OpenWorship package) and the audio output choice in
-// Settings → General, merged into the main dictionaries by i18n.js.
+// Strings for mpv (shipped in the OpenWorship package), PDF support (Linux pdftoppm), and the audio
+// output choice in Settings → General, merged into the main dictionaries by i18n.js.
 export const MEDIA_STRINGS = {
   en: {
     mpv_missing_help:
       'Videos and song audio cannot play: mpv was not found. The OpenWorship package includes it next to openworship.exe ({files}). Reinstall OpenWorship, or unpack the whole package again, so those files are in the same folder as openworship.exe.',
     pres_pdf_missing_help:
-      'PDF presentations cannot be shown: PDF support (PDFium, which draws their pages) was not found. The OpenWorship package includes it next to openworship.exe ({files}). Reinstall OpenWorship, or unpack the whole package again, so that file is in the same folder as openworship.exe.',
+      'PDF presentations cannot be shown: {files} was not found. Install it with your system package manager.',
     settings_audio_output: 'Audio output',
     audio_device_hint:
       'Where videos and song audio are heard. Choose the sound card or USB audio interface that goes to the sound desk. The system default follows the Windows sound settings.',
@@ -24,7 +24,7 @@ export const MEDIA_STRINGS = {
     mpv_missing_help:
       'Видеата и аудиото към песните не могат да се пускат: mpv не е намерен. Пакетът на OpenWorship го съдържа до openworship.exe ({files}). Инсталирайте OpenWorship отново или разархивирайте целия пакет пак, така че тези файлове да са в една папка с openworship.exe.',
     pres_pdf_missing_help:
-      'PDF презентациите не могат да се показват: поддръжката на PDF (PDFium, която изчертава страниците) не е намерена. Пакетът на OpenWorship я съдържа до openworship.exe ({files}). Инсталирайте OpenWorship отново или разархивирайте целия пакет пак, така че този файл да е в една папка с openworship.exe.',
+      'PDF презентациите не могат да се показват: {files} не е намерен. Инсталирайте го чрез пакетния мениджър на системата.',
     settings_audio_output: 'Аудио изход',
     audio_device_hint:
       'Къде се чуват видеата и аудиото към песните. Изберете звуковата карта или USB аудио интерфейса, който отива към пулта. Системният изход следва звуковите настройки на Windows.',

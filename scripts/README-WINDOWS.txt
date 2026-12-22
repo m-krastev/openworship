@@ -17,10 +17,9 @@ To stop OpenWorship: File > Quit OpenWorship, or right-click the icon next to th
 What is in the folder
   openworship.exe        OpenWorship
   mpv.exe, vulkan-1.dll  mpv, which plays videos and song audio
-  pdfium.dll             PDFium, which draws the pages of PDF presentations
-  MPV-LICENSE.txt, PDFIUM-LICENSE.txt   their licences
-If videos, song audio or PDF presentations say something is missing, unzip the whole package
-again into the same folder as openworship.exe.
+  MPV-LICENSE.txt        mpv's licence
+If videos or song audio say something is missing, unzip the whole package again into the same
+folder as openworship.exe.
 If the Media tab says mpv needs the Microsoft Visual C++ Redistributable: install
 vc_redist.x64.exe from Microsoft once (https://aka.ms/vs/17/release/vc_redist.x64.exe),
 then start OpenWorship again. A new Windows 10 often doesn't have it yet.
@@ -50,10 +49,9 @@ OpenWorship за Windows (64-битов Windows 10)
 Какво има в папката
   openworship.exe        OpenWorship
   mpv.exe, vulkan-1.dll  mpv, който пуска видеата и аудиото към песните
-  pdfium.dll             PDFium, който изчертава страниците на PDF презентациите
-  MPV-LICENSE.txt, PDFIUM-LICENSE.txt   техните лицензи
-Ако видеата, аудиото към песните или PDF презентациите съобщават, че нещо липсва,
-разархивирайте целия пакет отново в същата папка като openworship.exe.
+  MPV-LICENSE.txt        лицензът на mpv
+Ако видеата или аудиото към песните съобщават, че нещо липсва, разархивирайте целия пакет
+отново в същата папка като openworship.exe.
 Ако разделът Медия съобщава, че mpv има нужда от Microsoft Visual C++ Redistributable:
 инсталирайте веднъж vc_redist.x64.exe от Microsoft
 (https://aka.ms/vs/17/release/vc_redist.x64.exe), после пуснете OpenWorship отново.

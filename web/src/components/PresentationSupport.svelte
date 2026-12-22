@@ -1,10 +1,9 @@
 <script>
-  // What this computer can show in the Presentations tab: PDF support (PDFium, which comes in
-  // the OpenWorship package next to the program) and which office program converts PowerPoint /
-  // Impress files.
+  // What this computer can show in the Presentations tab: PDF support (OS built-in on Windows/macOS,
+  // pdftoppm on Linux) and which office program converts PowerPoint / Impress files.
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
-  import { bundledMissingText, PDFIUM_FILES } from '../lib/media.js';
+  import { bundledMissingText } from '../lib/media.js';
 
   let { t = (k) => k } = $props();
 
@@ -31,10 +30,10 @@
 
 {#if caps}
   <div class="pres-support">
-    {#if !caps.pdfium.available}
-      <div class="line warn">{bundledMissingText(t, 'pres_pdf_missing_help', caps.pdfium.expected_files, PDFIUM_FILES)}</div>
+    {#if caps.pdf && !caps.pdf.available}
+      <div class="line warn">{bundledMissingText(t, 'pres_pdf_missing_help', caps.pdf.expected_files, 'pdftoppm (poppler-utils)')}</div>
     {/if}
-    {#if caps.pdfium.error}<div class="line err">{caps.pdfium.error}</div>{/if}
+    {#if caps.pdf?.error}<div class="line err">{caps.pdf.error}</div>{/if}
     <div class="line" title={caps.libreoffice || ''}>
       {office ? t('pres_office_found').replace('{names}', office) : t('pres_office_missing')}
     </div>
