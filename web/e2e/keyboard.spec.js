@@ -94,7 +94,8 @@ for (const layout of Object.keys(LAYOUTS)) {
 
     test('Ctrl+Z undoes in the layout editor', async ({ page, lang }) => {
       await openConsole(page, lang);
-      await page.locator('.ov-panel .ov-head .ov-icon').click(); // new overlay
+      await page.locator('.ov-panel .ov-head [data-new-overlay]').click(); // new overlay: template menu
+      await page.locator('.ov-menu [data-template="blank"]').click();
       const win = page.locator('.le-window');
       await expect(win).toBeVisible();
       await win.locator('.le-tool[data-add="text"]').click();
@@ -189,7 +190,8 @@ test.describe('Show layout keyboard traps', () => {
 test.describe('layout editor focus', () => {
   test('after Add, Space and Enter add nothing; after a backdrop click the arrows still move the item', async ({ page, lang }) => {
     await openConsole(page, lang);
-    await page.locator('.ov-panel .ov-head .ov-icon').click();
+    await page.locator('.ov-panel .ov-head [data-new-overlay]').click(); // template menu
+    await page.locator('.ov-menu [data-template="blank"]').click();
     const win = page.locator('.le-window');
     await win.locator('.le-tool[data-add="text"]').click();
     await expect(win.locator('.le-hit')).toHaveCount(1);

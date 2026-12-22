@@ -1,8 +1,8 @@
-// Settings: all six tabs in both languages and sizes (nothing cut off, screenshots), and the
+// Settings: all seven tabs in both languages and sizes (nothing cut off, screenshots), and the
 // OpenLP parity settings doing what they say on the projector and in Live.
 import { test, expect, openConsole, clippedIn, evidence } from './helpers.js';
 
-const TABS = ['general', 'content', 'appearance', 'network', 'integrations', 'backups'];
+const TABS = ['general', 'outputs', 'content', 'appearance', 'network', 'integrations', 'backups'];
 const DLG = '.dlg-window';
 
 async function openSettings(page) {
@@ -10,10 +10,10 @@ async function openSettings(page) {
   await expect(page.locator(DLG)).toBeVisible();
 }
 
-test('settings: six tabs, nothing cut off, screenshots', async ({ page, lang }, ti) => {
+test('settings: seven tabs, nothing cut off, screenshots', async ({ page, lang }, ti) => {
   await openConsole(page, lang);
   await openSettings(page);
-  await expect(page.locator(`${DLG} .dlg-nav button`)).toHaveCount(6);
+  await expect(page.locator(`${DLG} .dlg-nav button`)).toHaveCount(7);
   for (const tab of TABS) {
     await page.locator(`${DLG} .dlg-nav button[data-tab="${tab}"]`).click();
     await expect(page.locator(`${DLG} .dlg-nav button[data-tab="${tab}"]`)).toHaveClass(/active/);
@@ -28,7 +28,7 @@ test('settings: six tabs, nothing cut off, screenshots', async ({ page, lang }, 
     await expect(page.locator(`${DLG} .dlg-footer .ow-btn`).last()).toBeInViewport();
     await evidence(page, ti, `settings-${tab}`);
     // The computer's address, folders and the QR code differ per machine: masked.
-    const mask = [page.locator(`${DLG} .url-item code, ${DLG} .ow-kv-code, ${DLG} img.qr-small, ${DLG} [data-testid="backup-status"]`)];
+    const mask = [page.locator(`${DLG} .url-item code, ${DLG} .out-url, ${DLG} .ow-kv-code, ${DLG} img.qr-small, ${DLG} [data-testid="backup-status"]`)];
     if (ti.project.name.endsWith('1280')) await expect(page.locator(DLG)).toHaveScreenshot(`settings-${tab}.png`, { mask });
   }
 });
