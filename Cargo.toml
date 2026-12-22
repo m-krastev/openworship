@@ -1,6 +1,6 @@
 [package]
 name = "openworship"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Fast, lightweight Rust + Svelte church presentation engine with zero-migration OpenLP SQLite compatibility"
 
