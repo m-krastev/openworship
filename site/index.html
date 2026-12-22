@@ -3,314 +3,571 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenWorship: прожекция за богослужение върху данните на OpenLP</title>
-<meta name="description" content="OpenWorship работи директно с песните, Библиите, темите и службите на OpenLP. Безплатен, за Windows 10 и по-нов.">
-<meta name="theme-color" content="#f4ede1">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237a2b24'/%3E%3Cpath d='M16 7v18M10 13h12' stroke='%23f4ede1' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>OpenWorship: прожекция за църкви</title>
+<meta name="description" content="Песни, Библии, акорди за сцената, дистанционно от телефона и надписи за OBS в една безплатна програма за църкви.">
+<meta name="theme-color" content="#0e0e11">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23202026'/%3E%3Cpath d='M32 14v36M20 26h24' stroke='%234f8cff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='48' cy='16' r='4' fill='%23ef4444'/%3E%3C/svg%3E">
 <script>
-  // Language before first paint: ?lang=, then the saved choice, then the browser.
-  (function () {
-    var q = new URLSearchParams(location.search).get('lang');
-    var s = null; try { s = localStorage.getItem('ow-site-lang'); } catch (e) {}
-    var l = q || s || 'bg';
-    if (l !== 'en') l = 'bg';
-    document.documentElement.lang = l;
-    document.documentElement.setAttribute('data-lang', l);
-  })();
+  // Before first paint: ?lang=, then the saved choice, then Bulgarian.
+  (function (d) {
+    var l = new URLSearchParams(location.search).get('lang');
+    if (!l) try { l = localStorage.getItem('ow-site-lang'); } catch (e) {}
+    d.lang = d.dataset.lang = l === 'en' ? 'en' : 'bg';
+    d.classList.add('js');
+  })(document.documentElement);
 </script>
 <style>
   :root {
-    --paper: #f4ede1;
-    --paper-2: #ebe2d2;
-    --ink: #2a211b;
-    --ink-2: #5c4f44;
-    --rule: #d4c5ad;
-    --wine: #7a2b24;
-    --wine-dark: #5f1f19;
-    --gold: #a8833f;
-    --serif: "PT Serif", "Charter", Georgia, Cambria, "Times New Roman", serif;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --bg: #0e0e11; --s1: #16161a; --s2: #202026; --s3: #2a2a32;
+    --line: #2a2a32; --line2: #3a3a44;
+    --t1: #f0f0f3; --t2: #a9a9b3; --t3: #8d8d98;
+    --accent: #4f8cff; --accent-h: #76a5ff; --ink: #071226;
+    --live: #ef4444; --warn: #f59e0b;
+    --v: #6b9bff; --c: #f0a83c; --b: #b18cff; --p: #3cc6b4;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font: 18px/1.65 var(--serif);
-    font-kerning: normal;
-  }
-  [data-lang="bg"] [lang="en"], [data-lang="en"] [lang="bg"] { display: none !important; }
-  a { color: var(--wine); text-underline-offset: 3px; text-decoration-thickness: 1px; }
-  a:hover { color: var(--wine-dark); }
-  :focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; border-radius: 3px; }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: 72px; scrollbar-color: var(--line2) var(--bg); }
+  body { margin: 0; background: var(--bg); color: var(--t2); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  ::selection { background: var(--accent); color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [data-lang="bg"] [lang="en"], [data-lang="en"] [lang="bg"], [hidden] { display: none !important; }
+  h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  h1, h2, h3, b, strong { color: var(--t1); }
+  h1, h2 { text-wrap: balance; }
+  h2 { font-size: clamp(24px, 2.8vw, 32px); font-weight: 650; line-height: 1.18; letter-spacing: -.015em; }
+  h3 { font-size: 18px; font-weight: 650; line-height: 1.35; }
+  a { color: var(--accent-h); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  a:hover { color: var(--t1); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button, .btn, nav a { transition: background-color .14s ease-out, border-color .14s ease-out, color .14s ease-out; }
+  code { font: .88em var(--mono); color: var(--t1); overflow-wrap: anywhere; }
+  img { display: block; max-width: 100%; height: auto; }
+  svg { flex: none; }
+  .wrap { max-width: 1188px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+  section.wrap { padding-top: 88px; }
+  .sub { max-width: 62ch; margin-top: 12px; font-size: 17px; }
 
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
-  .text { max-width: 660px; margin: 0 auto; padding: 0 28px; }
+  .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .bar .wrap { display: flex; align-items: center; gap: 24px; height: 56px; }
+  .mark { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--t1); font-weight: 650; text-decoration: none; }
+  nav { display: flex; gap: 24px; font-size: 14px; }
+  nav a { color: var(--t2); text-decoration: none; }
+  .seg { display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--s1); }
+  .seg button { min-width: 40px; height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--t2); font-size: 13px; font-weight: 600; }
+  .seg button:hover { color: var(--t1); }
+  .seg [aria-pressed="true"], .seg [aria-selected="true"] { background: var(--s3); color: var(--t1); }
 
-  /* Top bar */
-  .top { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; }
-  .mark { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; }
-  .mark svg { width: 26px; height: 26px; }
-  .lang { display: inline-flex; font: 600 13px/1 var(--sans); letter-spacing: .04em; }
-  .lang button {
-    font: inherit; color: var(--ink-2); background: none; border: 0; cursor: pointer;
-    padding: 10px 10px; min-height: 40px;
-  }
-  .lang button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-decoration-color: var(--wine); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+  section.hero { padding-top: 48px; }
+  .hero { display: grid; grid-template-columns: 5fr 6.2fr; gap: 56px; align-items: center; }
+  .eyebrow { color: var(--accent-h); font-size: 14px; font-weight: 600; }
+  h1 { margin: 10px 0 18px; font-size: clamp(34px, 4vw, 52px); font-weight: 700; line-height: 1.08; letter-spacing: -.025em; }
+  .lead { font-size: 17px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 22px; border-radius: 10px; background: var(--accent); color: var(--ink); font-size: 16px; font-weight: 650; text-decoration: none; }
+  .btn:hover { background: var(--accent-h); color: var(--ink); }
+  .get { margin-top: 28px; }
+  .meta { margin-top: 12px; font-size: 14px; color: var(--t3); font-variant-numeric: tabular-nums; }
+  .note { margin-top: 14px; padding: 10px 14px; border: 1px solid var(--line2); border-radius: 8px; font-size: 14px; }
 
-  /* Title page */
-  .title { text-align: center; padding-top: 64px; padding-bottom: 40px; }
-  .eyebrow {
-    font: 600 13px/1 var(--sans); letter-spacing: .16em; text-transform: uppercase;
-    color: var(--wine); margin: 0 0 22px;
-  }
-  h1 {
-    font-family: var(--serif); font-weight: 700; color: var(--ink);
-    font-size: clamp(44px, 7vw, 76px); line-height: 1.02; letter-spacing: -0.015em;
-    margin: 0;
-  }
-  .ornament { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 26px auto; color: var(--gold); }
-  .ornament::before, .ornament::after { content: ""; width: 56px; height: 1px; background: var(--rule); }
-  .ornament svg { width: 14px; height: 14px; }
-  .lede { font-size: 21px; line-height: 1.55; color: var(--ink-2); margin: 0 auto; max-width: 600px; }
-  .lede em { color: var(--ink); font-style: italic; }
+  /* The console in the hero */
+  .con { border: 1px solid var(--line2); border-radius: 12px; overflow: hidden; background: var(--s1); color: var(--t1); box-shadow: 0 24px 60px -20px #000; }
+  .con.off { border-color: var(--warn); }
+  .con-top { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; font-size: 14px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--live); }
+  .off .dot { background: var(--warn); }
+  .state { color: #ff8080; font-size: 13px; font-weight: 600; }
+  .off .state { color: var(--warn); }
+  .con-top b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+  .count { margin-left: auto; color: var(--t2); font-variant-numeric: tabular-nums; }
+  .slide { position: relative; display: grid; place-items: center; aspect-ratio: 16/9; padding: 0 5% 9%; background: #0b1a33 url(img/dawn.webp) center/cover; text-align: center; container-type: inline-size; }
+  .slide p { font-size: clamp(15px, 4.7cqw, 30px); font-weight: 700; line-height: 1.32; color: #fff; white-space: pre-line; text-shadow: 0 2px 5px #0b1a33cc; }
+  .slide small { position: absolute; bottom: 4%; left: 0; right: 0; color: #dfe3ee; font-size: 11px; }
+  .off .slide { background: #000; }
+  .off .slide > * { visibility: hidden; }
+  .run { display: flex; gap: 2px; height: 3px; background: var(--s1); }
+  .run i { flex: 1; background: var(--k); opacity: .35; }
+  .run i.on { opacity: 1; }
+  .next { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--t2); font-size: 14px; text-align: left; }
+  .next:hover { background: var(--s2); }
+  .next:disabled { cursor: default; background: none; }
+  .next b { color: var(--k); font-weight: 650; }
+  .next span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .keys { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px 0 12px; border: 1px solid color-mix(in srgb, var(--k) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--k) 16%, transparent); color: var(--t1); font-size: 14px; font-weight: 650; }
+  button.chip:hover { background: color-mix(in srgb, var(--k) 30%, transparent); }
+  .chip[aria-pressed="true"] { background: var(--k); border-color: var(--k); color: var(--ink); }
+  kbd { min-width: 20px; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font: 600 12px/18px var(--mono); text-align: center; opacity: .8; }
+  .black { --k: #a9a9b3; margin-left: auto; }
+  .black[aria-pressed="true"] { --k: var(--warn); }
+  .order { display: flex; border-top: 1px solid var(--line); font-size: 14px; }
+  .order button { flex: 1; min-width: 0; height: 42px; padding: 0 14px; border: 0; background: none; color: var(--t2); text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .order button + button { border-left: 1px solid var(--line); }
+  .order button:hover { background: var(--s2); }
+  .order [aria-pressed="true"] { background: #ef444426; color: var(--t1); }
+  .hint { margin-top: 12px; font-size: 14px; color: var(--t3); }
 
-  .get { margin-top: 34px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 12px;
-    background: var(--wine); color: #fbf6ee; text-decoration: none;
-    font: 600 18px/1.2 var(--sans); padding: 16px 28px; border-radius: 6px;
-    box-shadow: 0 1px 0 rgba(0,0,0,.08);
-  }
-  .btn:hover { background: var(--wine-dark); color: #fbf6ee; }
-  .btn svg { width: 20px; height: 20px; flex: none; }
-  .meta { font: 14px/1.5 var(--sans); color: var(--ink-2); margin: 0; text-align: center; }
-  .meta > span:not([hidden]) ~ span::before { content: "·"; margin: 0 8px; color: var(--rule); }
+  .tabs { width: max-content; max-width: 100%; margin-top: 28px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: none; height: 44px; padding: 0 18px; font-size: 15px; white-space: nowrap; }
+  .screen { margin-top: 24px; }
+  .shot { border: 1px solid var(--line2); border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 24px 60px -24px #000; }
+  .shot img { width: 100%; }
+  .url { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--line2); background: var(--s2); color: var(--t2); font: 13px var(--mono); white-space: nowrap; }
+  .url svg { color: var(--t3); }
+  .duo { display: grid; grid-template-columns: 1fr 296px; gap: 28px; align-items: center; }
+  .stream { position: relative; aspect-ratio: 16/9; background:
+    linear-gradient(#0000 45%, #0b0910 88%),
+    radial-gradient(38% 80% at 24% -8%, #ffd9a0cc, #e08a4a55 45%, #0000 75%),
+    radial-gradient(34% 85% at 74% -10%, #9db8ffb0, #4a63c455 45%, #0000 75%),
+    linear-gradient(#17131f, #2c2130 62%); }
+  .stream img { position: absolute; bottom: 0; }
+  .stream span { position: absolute; top: 14px; left: 16px; padding: 3px 10px; border-radius: 6px; background: #0e0e11c0; color: var(--t1); font-size: 13px; }
+  .points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 24px; list-style: none; }
 
-  /* The picture */
-  .shot { margin: 30px auto 0; padding: 0 28px; max-width: 1080px; }
-  .frame { position: relative; }
-  .console {
-    display: block; width: 100%; height: auto; border-radius: 8px;
-    box-shadow: 0 0 0 1px rgba(42,33,27,.12), 0 18px 40px -18px rgba(42,33,27,.45);
-    background: #1a1a1d;
-  }
-  .phone {
-    position: absolute; right: -14px; bottom: -40px; width: 21%; max-width: 210px; height: auto;
-    border-radius: 18px; border: 6px solid #1c1714; background: #1c1714;
-    box-shadow: 0 16px 34px -14px rgba(42,33,27,.6);
-  }
-  .shot figcaption {
-    margin: 58px auto 0; max-width: 660px; text-align: center;
-    font-style: italic; font-size: 16px; color: var(--ink-2);
-  }
+  .proof { display: grid; grid-template-columns: 1fr 1fr; margin-top: 36px; border-top: 1px solid var(--line); }
+  .proof > div { padding: 32px 40px 36px 0; border-bottom: 1px solid var(--line); }
+  .proof > div:nth-child(even) { padding: 32px 0 36px 40px; border-left: 1px solid var(--line); }
+  .proof p { max-width: 50ch; margin-top: 8px; }
+  .spec { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; margin-bottom: 20px; color: var(--t1); font-size: 14px; }
+  .field { padding: 7px 14px; border: 1px solid var(--line2); border-radius: 8px; background: var(--s1); }
+  .field.team { border-color: #f59e0b80; background: #f59e0b1f; color: #ffcf7d; }
 
-  /* Sections */
-  section.part { padding: 72px 0 8px; }
-  h2 {
-    font-family: var(--serif); font-weight: 700; font-size: 34px; line-height: 1.15;
-    margin: 0 0 8px; text-align: center;
-  }
-  h2 + .sub { text-align: center; color: var(--ink-2); margin: 0 0 34px; font-style: italic; }
+  .band { margin-top: 88px; border-block: 1px solid var(--line); background: var(--s1); }
+  .move { display: grid; grid-template-columns: 5fr 6.2fr; gap: 56px; padding-top: 64px; padding-bottom: 64px; }
+  .tree { margin-top: 24px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font: 14px/1.9 var(--mono); color: var(--t1); }
+  .tree div { display: flex; justify-content: space-between; padding-left: 20px; }
+  .tree span { color: var(--t3); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .from > div { display: grid; grid-template-columns: 190px 1fr; gap: 16px; padding: 13px 0; border-top: 1px solid var(--line); }
+  .from > div:first-child { border: 0; padding-top: 4px; }
+  dt { color: var(--t1); font-weight: 600; }
 
-  /* What it does: like an index of a hymnal */
-  .does { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
-  .does li { display: grid; grid-template-columns: 190px 1fr; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
-  .does b { font-weight: 700; }
-  .does span.d { color: var(--ink-2); }
+  .os { display: grid; grid-template-columns: 5fr 6.2fr; gap: 56px; margin-top: 20px; padding: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); }
+  .os p + p { margin-top: 12px; }
+  .small { font-size: 14px; }
+  .steps { padding-left: 22px; }
+  .steps li { padding: 0 0 12px 6px; }
+  .steps li::marker { color: var(--t1); font-weight: 650; }
+  details { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 14px; }
+  summary { display: flex; align-items: center; justify-content: space-between; color: var(--t1); font-weight: 600; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; width: 8px; height: 8px; margin-right: 4px; border: solid var(--t2); border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate .14s ease-out; }
+  [open] > summary::after { rotate: 225deg; }
+  details p { margin-top: 10px; }
+  .after { margin-top: 20px; font-size: 14px; }
 
-  /* Steps: numbered like the verses of a hymn */
-  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
-  .steps li { counter-increment: s; position: relative; padding-left: 52px; margin: 0 0 26px; }
-  .steps li::before {
-    content: counter(s) "."; position: absolute; left: 0; top: -2px;
-    font: 700 28px/1 var(--serif); color: var(--wine);
-  }
-  .steps h3 { font-size: 19px; margin: 0 0 4px; }
-  .steps p { margin: 0; color: var(--ink-2); }
-  .ui {
-    font: 600 14px/1 var(--sans); color: var(--ink); background: var(--paper-2);
-    border: 1px solid var(--rule); border-radius: 4px; padding: 2px 6px; white-space: nowrap;
-  }
-  .note {
-    margin: 34px 0 0; padding: 18px 22px; background: var(--paper-2);
-    border-left: 3px solid var(--gold); border-radius: 0 6px 6px 0; color: var(--ink-2); font-size: 17px;
-  }
-  .note strong { color: var(--ink); }
+  footer { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 88px; padding-top: 24px; padding-bottom: 32px; font-size: 14px; color: var(--t3); }
+  footer span:last-child { margin-left: auto; }
 
-  .needs { text-align: center; color: var(--ink-2); margin: 0; }
-  .needs strong { color: var(--ink); }
-
-  footer.wrap {
-    margin-top: 80px; padding: 28px 0 40px; border-top: 1px solid var(--rule);
-    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px;
-    font: 14px/1.5 var(--sans); color: var(--ink-2);
+  @media (hover: none) { .con kbd { display: none; } .con .chip { padding: 0 13px; } }
+  @media (max-width: 960px) {
+    nav { display: none; }
+    .hero, .move, .os { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+    section.wrap { padding-top: 64px; }
+    section.hero { padding-top: 32px; }
+    .band, footer { margin-top: 64px; }
   }
-
-  @media (max-width: 720px) {
-    body { font-size: 17px; }
-    .wrap, .text, .shot { padding: 0 20px; }
-    .title { padding-top: 40px; padding-bottom: 28px; }
-    .lede { font-size: 19px; }
+  @media (max-width: 640px) {
+    .wrap { padding-left: 18px; padding-right: 18px; }
+    .seg button, .chip, .next { min-height: 44px; }
+    .bar .seg button { min-width: 44px; }
     .btn { width: 100%; justify-content: center; }
-    .meta .zip { display: block; }
-    .meta .zip::before { content: none !important; }
-    .phone { right: 6px; bottom: -28px; width: 30%; border-width: 4px; border-radius: 12px; }
-    .shot figcaption { margin-top: 44px; }
-    section.part { padding-top: 56px; }
-    h2 { font-size: 28px; }
-    .does li { grid-template-columns: 1fr; gap: 2px; }
+    .chip { padding: 0 11px; }
+    .meta a { display: block; padding: 11px 0; }
+    .state, .off .con-top b { display: none; }
+    .off .state { display: inline; }
+    .order button { flex: 1 1 auto; height: 44px; padding: 0 10px; font-size: 13px; }
+    .sep { display: none; }
+    .proof { grid-template-columns: 1fr; }
+    .proof > div, .proof > div:nth-child(even) { padding: 24px 0 28px; border-left: 0; }
+    .points { grid-template-columns: 1fr; gap: 12px; }
+    .duo { grid-template-columns: minmax(0, 1fr); }
+    .url { height: 34px; font-size: 12px; }
+    .duo .shot:last-child { width: 62%; margin: 0 auto; }
+    .from > div { grid-template-columns: 1fr; gap: 2px; }
+    .os { padding: 20px; }
+    summary { padding: 10px 0; }
+    footer span:last-child { margin-left: 0; }
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .btn { transition: background-color .15s ease; }
-  }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-
-<header class="wrap top">
-  <a class="mark" href="./">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#7a2b24"/><path d="M16 7v18M10 13h12" stroke="#f4ede1" stroke-width="2.6" stroke-linecap="round"/></svg>
-    OpenWorship
-  </a>
-  <div class="lang" role="group" aria-label="Език / Language">
-    <button type="button" data-set="bg" aria-pressed="true">БГ</button>
-    <button type="button" data-set="en" aria-pressed="false">EN</button>
+<header class="bar">
+  <div class="wrap">
+    <a class="mark" href="#top">
+      <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#202026"/><path d="M32 14v36M20 26h24" stroke="#4f8cff" stroke-width="5" stroke-linecap="round"/><circle cx="48" cy="16" r="4" fill="#ef4444"/></svg>
+      OpenWorship
+    </a>
+    <nav>
+      <a href="#screens"><span lang="bg">Екрани</span><span lang="en">Screens</span></a>
+      <a href="#features"><span lang="bg">Възможности</span><span lang="en">Features</span></a>
+      <a href="#move"><span lang="bg">Прехвърляне</span><span lang="en">Switching</span></a>
+      <a href="#install"><span lang="bg">Инсталиране</span><span lang="en">Install</span></a>
+      <a href="https://github.com/m-krastev/openworship">GitHub</a>
+    </nav>
+    <div class="seg" id="lang" role="group" aria-label="Език / Language">
+      <button type="button" data-l="bg">БГ</button><button type="button" data-l="en">EN</button>
+    </div>
   </div>
 </header>
 
-<main>
-  <section class="text title">
-    <p class="eyebrow"><span lang="bg">За църкви, които ползват OpenLP</span><span lang="en">For churches that use OpenLP</span></p>
-    <h1>OpenWorship</h1>
-    <div class="ornament" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M7 0 14 7 7 14 0 7z" fill="currentColor"/></svg></div>
-    <p class="lede">
-      <span lang="bg">Прожекция за богослужение, която работи директно с <em>песните, Библиите, темите и службите на OpenLP</em>. OpenLP продължава да ги отваря, а старият лаптоп в църквата е достатъчен.</span>
-      <span lang="en">Worship projection that works directly on <em>your OpenLP songs, Bibles, themes and services</em>. OpenLP still opens them, and the old laptop at church is enough.</span>
-    </p>
-    <div class="get">
-      <a class="btn" id="download" href="https://github.com/m-krastev/openworship/releases/latest/download/OpenWorship-Setup.exe">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
-        <span lang="bg">Изтегли за Windows</span><span lang="en">Download for Windows</span>
-      </a>
-      <p class="meta">
-        <span id="version" hidden></span>
-        <span><span lang="bg">Безплатно, Windows 10 или по-нов</span><span lang="en">Free, Windows 10 or later</span></span>
-        <span class="zip"><a href="https://github.com/m-krastev/openworship/releases/latest/download/OpenWorship-windows-x64.zip"><span lang="bg">или ZIP без инсталиране</span><span lang="en">or a zip, no install</span></a></span>
+<main id="top">
+  <section class="wrap hero">
+    <div>
+      <p class="eyebrow"><span lang="bg">Безплатна прожекция за църкви</span><span lang="en">Free worship projection</span></p>
+      <h1><span lang="bg">Бърза, лека и ясна прожекция за неделя.</span><span lang="en">Fast, light, clear worship projection for Sunday.</span></h1>
+      <p class="lead">
+        <span lang="bg">Песни, Библии, акорди за сцената, дистанционно от телефона и надписи за OBS в една програма. Направена е за лаптопа, който църквата вече има, и за доброволеца, който сяда пред него.</span>
+        <span lang="en">Songs, Bibles, chords for the stage, a phone remote and captions for OBS in one program. It’s made for the laptop your church already has, and the volunteer who sits down at it.</span>
       </p>
+      <div class="get">
+        <a class="btn" id="dl" href="https://github.com/m-krastev/openworship/releases/latest/download/OpenWorship-Setup.exe">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>
+          <span id="dl-t"><span lang="bg">Изтегли за Windows</span><span lang="en">Download for Windows</span></span>
+        </a>
+        <p class="meta"><span id="ver"></span><span lang="bg">Безплатно</span><span lang="en">Free</span><span id="size"></span><span class="sep"> · </span><a href="#install"><span lang="bg">Всички платформи</span><span lang="en">All platforms</span></a></p>
+        <p class="note" id="note" hidden></p>
+      </div>
+    </div>
+    <div>
+      <div class="con" id="con" role="group" aria-label="OpenWorship">
+        <div class="con-top"><span class="dot"></span><span class="state" id="state"></span><b id="song"></b><span class="count" id="count"></span></div>
+        <div class="slide" aria-live="polite"><p id="words"></p><small id="credit"></small></div>
+        <div class="run" id="run" aria-hidden="true"></div>
+        <button class="next" type="button" id="next"></button>
+        <div class="keys" id="keys"></div>
+        <div class="order" id="order"></div>
+      </div>
+      <p class="hint" id="hint"></p>
     </div>
   </section>
 
-  <figure class="shot">
-    <div class="frame">
-      <img class="console" data-src="img/console-{l}.webp" src="img/console-bg.webp" width="1600" height="1323"
-        alt="" decoding="async">
-      <img class="phone" data-src="img/stage-{l}.webp" src="img/stage-bg.webp" width="520" height="1013"
-        alt="" loading="lazy" decoding="async">
+  <section class="wrap" id="screens">
+    <h2><span lang="bg">Една програма. Всеки екран в църквата.</span><span lang="en">One program. Every screen in the church.</span></h2>
+    <p class="sub"><span lang="bg">Сменяте слайда на едно място и всички го следват. Екраните се отварят в браузъра на всяко устройство в мрежата на църквата.</span><span lang="en">Change the slide in one place and every screen follows. Each one opens in the browser of any device on the church network.</span></p>
+    <div class="seg tabs" role="tablist" data-tabs="s">
+      <button type="button" role="tab" id="t-s-console"><span lang="bg">Конзола</span><span lang="en">Console</span></button>
+      <button type="button" role="tab" id="t-s-display"><span lang="bg">Проектор</span><span lang="en">Projector</span></button>
+      <button type="button" role="tab" id="t-s-stage"><span lang="bg">Сцена и акорди</span><span lang="en">Stage and chords</span></button>
+      <button type="button" role="tab" id="t-s-phone"><span lang="bg">Телефон и OBS</span><span lang="en">Phone and OBS</span></button>
     </div>
-    <figcaption>
-      <span lang="bg">Конзолата в църквата и сценичният монитор на телефон. Песните са примерни.</span>
-      <span lang="en">The console at church, and the stage monitor on a phone. The songs are examples.</span>
-    </figcaption>
-  </figure>
 
-  <section class="part" id="does">
-    <div class="text">
-      <h2><span lang="bg">Какво прави</span><span lang="en">What it does</span></h2>
-      <p class="sub"><span lang="bg">Всичко, което имате в OpenLP, остава там.</span><span lang="en">Everything you have in OpenLP stays there.</span></p>
-      <ul class="does">
-        <li><b><span lang="bg">Песни</span><span lang="en">Songs</span></b><span class="d"><span lang="bg">С подредбата на куплетите и акордите. Всяка част на песента има бутон и клавиш.</span><span lang="en">With their verse order and chords. Every part of a song has a button and a key.</span></span></li>
-        <li><b><span lang="bg">Библии</span><span lang="en">Bibles</span></b><span class="d"><span lang="bg">Търсене по препратка, и два превода един до друг.</span><span lang="en">Look up by reference, with two translations side by side.</span></span></li>
-        <li><b><span lang="bg">Службата</span><span lang="en">The service</span></b><span class="d"><span lang="bg">Както в OpenLP, или като слайдовете на цялата служба на един екран. Файловете <span class="ui">.osz</span> и плановете от Planning Center се отварят.</span><span lang="en">As in OpenLP, or as the slides of the whole service on one screen. Opens <span class="ui">.osz</span> files and Planning Center plans.</span></span></li>
-        <li><b><span lang="bg">Всеки екран</span><span lang="en">Every screen</span></b><span class="d"><span lang="bg">Проекторът, сценичният монитор с акорди, телефонът като дистанционно и надписът за OBS се отварят в браузър в мрежата на църквата.</span><span lang="en">The projector, the stage monitor with chords, a phone as a remote and the OBS caption open in a browser on the church network.</span></span></li>
-        <li><b><span lang="bg">Сигурност</span><span lang="en">Safety</span></b><span class="d"><span lang="bg">Резервни копия на данните, и бележки за екипа, които вижда само сцената.</span><span lang="en">Backups of your data, and notes for the team that only the stage sees.</span></span></li>
+    <div class="screen" id="p-s-console">
+      <div class="shot"><div class="url"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z"/></svg>localhost:4317/control</div><img data-src="console" width="1576" height="886" loading="lazy" data-bg="Конзолата: слайдовете на цялата служба, а вдясно това, което е на екрана" data-en="The console: the slides of the whole service, with what is on screen at the right"></div>
+      <ul class="points">
+        <li><span lang="bg">Слайдовете на цялата служба на един екран. Ако сте свикнали с OpenLP, има и такава подредба.</span><span lang="en">The slides of the whole service on one screen. If you’re used to OpenLP, there’s a layout like it too.</span></li>
+        <li><span lang="bg">Всеки куплет и припев има бутон и клавиш.</span><span lang="en">Every verse and chorus has a button and a key.</span></li>
+        <li><span lang="bg">Черен екран, само фонът или работният плот с едно натискане.</span><span lang="en">Black screen, background only or the desktop in one press.</span></li>
+      </ul>
+    </div>
+    <div class="screen" id="p-s-display">
+      <div class="shot"><div class="url"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z"/></svg>192.168.1.20:4317/display</div><img data-src="display" width="1440" height="810" loading="lazy" data-bg="Проекторът: куплет от песен върху картина с планини" data-en="The projector: a verse over a picture of mountains"></div>
+      <ul class="points">
+        <li><span lang="bg">Теми с картина или цвят. Темите от OpenLP работят направо.</span><span lang="en">Themes with a picture or a colour. OpenLP themes work as they are.</span></li>
+        <li><span lang="bg">Два превода на Библията един до друг.</span><span lang="en">Two Bible translations side by side.</span></li>
+        <li><span lang="bg">Видео, снимки и PDF. Също PowerPoint, ако на компютъра има PowerPoint или LibreOffice.</span><span lang="en">Video, pictures and PDF. PowerPoint files too, if the computer has PowerPoint or LibreOffice.</span></li>
+      </ul>
+    </div>
+    <div class="screen" id="p-s-stage">
+      <div class="shot"><div class="url"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z"/></svg>192.168.1.20:4317/stage</div><img data-src="stage" width="1440" height="666" loading="lazy" data-bg="Сценичният монитор: цялата песен с акорди над думите" data-en="The stage monitor: the whole song with chords above the words"></div>
+      <ul class="points">
+        <li><span lang="bg">Цялата песен с акорди, или само текущият и следващият слайд.</span><span lang="en">The whole song with chords, or just the current and next slide.</span></li>
+        <li><span lang="bg">Всеки музикант транспонира на своето устройство, без да променя останалите.</span><span lang="en">Each musician transposes on their own device without changing anyone else’s.</span></li>
+        <li><span lang="bg">Английско, немско или неолатинско означение на акордите.</span><span lang="en">English, German or Neo-Latin chord names.</span></li>
+      </ul>
+    </div>
+    <div class="screen" id="p-s-phone">
+      <div class="duo">
+        <div class="shot"><div class="url"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z"/></svg>192.168.1.20:4317/obs</div><div class="stream"><span lang="bg">Видеото от вашата камера</span><span lang="en">Your camera’s video</span><img data-src="obs" width="1000" height="206" loading="lazy" data-bg="Надписът за OBS: думите с тъмен контур в долния край" data-en="The OBS caption: outlined words along the bottom"></div></div>
+        <div class="shot"><div class="url"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z"/></svg>192.168.1.20:4317/remote</div><img data-src="remote" width="640" height="1385" loading="lazy" data-bg="Дистанционното на телефон: слайдовете и бутоните за екрана" data-en="The phone remote: the slides and the screen buttons"></div>
+      </div>
+      <ul class="points">
+        <li><span lang="bg">Телефонът сменя слайдове и търси песни. Не се инсталира нищо.</span><span lang="en">The phone changes slides and finds songs. There’s nothing to install.</span></li>
+        <li><span lang="bg">Прозрачен надпис за OBS, който следва проектора.</span><span lang="en">A transparent caption for OBS that follows the projector.</span></li>
+        <li><span lang="bg">Може да изисквате парола от другите устройства.</span><span lang="en">You can ask other devices for a password.</span></li>
       </ul>
     </div>
   </section>
 
-  <section class="part" id="install">
-    <div class="text">
-      <h2><span lang="bg">Инсталиране</span><span lang="en">Installing</span></h2>
-      <p class="sub"><span lang="bg">Без парола на администратор: програмата се слага само за вашия потребител.</span><span lang="en">No administrator password: it installs for your own Windows account only.</span></p>
-      <ol class="steps">
-        <li>
-          <h3><span lang="bg">Изтеглете инсталатора</span><span lang="en">Download the installer</span></h3>
-          <p><span lang="bg">Ако Edge каже, че файлът не се изтегля често, отворете менюто <span class="ui">…</span> до него и изберете да го запазите (на английски Edge: <span class="ui">Keep</span>, после <span class="ui">Keep anyway</span>).</span><span lang="en">If Edge says the file isn't commonly downloaded, open the <span class="ui">…</span> menu next to it and choose <span class="ui">Keep</span>, then <span class="ui">Keep anyway</span>.</span></p>
-        </li>
-        <li>
-          <h3><span lang="bg">Минете през синия прозорец</span><span lang="en">Get past the blue window</span></h3>
-          <p><span lang="bg">Windows може да каже, че е защитил компютъра. Натиснете връзката под текста, после бутона долу (на английски Windows: <span class="ui">More info</span>, после <span class="ui">Run anyway</span>). Програмата още не е подписана.</span><span lang="en">Windows may say it protected your PC. Click <span class="ui">More info</span>, then <span class="ui">Run anyway</span>. The program isn't signed yet.</span></p>
-        </li>
-        <li>
-          <h3><span lang="bg">Изберете и готово</span><span lang="en">Choose and finish</span></h3>
-          <p><span lang="bg">Отметнете икона на работния плот и дали да тръгва с Windows. Ако на компютъра има OpenLP, данните му се намират сами.</span><span lang="en">Tick a desktop shortcut, and whether it starts with Windows. If OpenLP is on the computer, its data is found automatically.</span></p>
-        </li>
-      </ol>
-      <p class="note">
-        <span lang="bg"><strong>Нова версия?</strong> Изтеглете я и пуснете инсталатора отново. Настройките и данните остават. Премахване: Настройки на Windows → Приложения.</span>
-        <span lang="en"><strong>A new version?</strong> Download it and run the installer again. Your settings and data stay. To remove it: Windows Settings → Apps.</span>
-      </p>
+  <section class="wrap" id="features">
+    <h2><span lang="bg">Създадена за реална неделя</span><span lang="en">Built for a real Sunday</span></h2>
+    <div class="proof">
+      <div>
+        <div class="spec" aria-hidden="true"><span class="chip" style="--k:var(--v)">V1 <kbd>1</kbd></span><span class="chip" style="--k:var(--c)">C1 <kbd>C</kbd></span><span class="chip" style="--k:var(--v)">V2 <kbd>2</kbd></span><span class="chip" style="--k:var(--b)">B1 <kbd>B</kbd></span></div>
+        <h3><span lang="bg">Групата повтаря припева? Натиснете C.</span><span lang="en">The band repeats the chorus? Press C.</span></h3>
+        <p><span lang="bg">Клавишите са изписани върху бутоните, така че няма какво да се учи наизуст. Работят и с кирилска клавиатура.</span><span lang="en">The keys are written on the buttons, so there’s nothing to memorise. They work with a Cyrillic keyboard layout too.</span></p>
+      </div>
+      <div>
+        <div class="spec" aria-hidden="true"><span class="field">Core 2 Duo</span><span class="field">4 GB</span><span class="field">1280 × 800</span></div>
+        <h3><span lang="bg">Мисли за стария лаптоп</span><span lang="en">The old laptop comes first</span></h3>
+        <p><span lang="bg">Правим я за ThinkPad X200s, лаптоп отпреди повече от 15 години. Написана е на Rust, без Electron, Python или Qt.</span><span lang="en">We build it for a ThinkPad X200s, a laptop more than 15 years old. It’s written in Rust, without Electron, Python or Qt.</span></p>
+      </div>
+      <div>
+        <div class="spec" aria-hidden="true"><span class="field"><span lang="bg">Йоан 3:16-18</span><span lang="en">John 3:16-18</span></span></div>
+        <h3><span lang="bg">Пастирът споменава друг стих</span><span lang="en">The pastor mentions another verse</span></h3>
+        <p><span lang="bg">Напишете препратката и стихът е готов за екрана. Търси се и по дума, а преводите се показват един до друг.</span><span lang="en">Type the reference and the verse is ready for the screen. You can also search by word, and show two translations together.</span></p>
+      </div>
+      <div>
+        <div class="spec" aria-hidden="true"><span class="field team"><span lang="bg">Повторете припева два пъти</span><span lang="en">Repeat the chorus twice</span></span></div>
+        <h3><span lang="bg">Бележки, които вижда само сцената</span><span lang="en">Notes only the stage can see</span></h3>
+        <p><span lang="bg">Пишете на музикантите, без нищо да излиза на проектора. А резервните копия на песните се правят сами.</span><span lang="en">Write to the musicians without anything reaching the projector. And your songs are backed up automatically.</span></p>
+      </div>
     </div>
   </section>
 
-  <section class="part" id="needs">
-    <div class="text">
-      <h2><span lang="bg">Какво е нужно</span><span lang="en">What you need</span></h2>
-      <p class="needs">
-        <span lang="bg"><strong>64-битов Windows 10 или по-нов</strong> и браузъра Edge, който идва с него. Стар лаптоп е достатъчен: OpenWorship е правен за такъв.</span>
-        <span lang="en"><strong>64-bit Windows 10 or later</strong>, and the Edge browser that comes with it. An old laptop is enough: OpenWorship is built for one.</span>
-      </p>
+  <div class="band" id="move">
+    <div class="wrap move">
+      <div>
+        <h2><span lang="bg">С OpenLP? Песните ви вече са тук.</span><span lang="en">On OpenLP? Your songs are already here.</span></h2>
+        <p class="sub"><span lang="bg">OpenWorship отваря папката на OpenLP на място, без прехвърляне. OpenLP продължава да я чете, така че може да се върнете по всяко време.</span><span lang="en">OpenWorship opens the OpenLP folder in place, with nothing to migrate. OpenLP can still read it, so you can go back at any time.</span></p>
+        <div class="tree">openlp/data/<div>songs/<span><span lang="bg">песни</span><span lang="en">songs</span></span></div><div>bibles/<span><span lang="bg">Библии</span><span lang="en">Bibles</span></span></div><div>themes/<span><span lang="bg">теми</span><span lang="en">themes</span></span></div><div>*.osz<span><span lang="bg">служби</span><span lang="en">services</span></span></div></div>
+      </div>
+      <div>
+        <h3><span lang="bg">От друга програма</span><span lang="en">From another program</span></h3>
+        <dl class="from" style="margin-top:20px">
+          <div><dt>Planning Center</dt><dd><span lang="bg">цели планове и отделни песни</span><span lang="en">whole plans and single songs</span></dd></div>
+          <div><dt>EasyWorship 6/7</dt><dd><span lang="bg">песни и програми <code>.ewsx</code></span><span lang="en">songs and <code>.ewsx</code> schedules</span></dd></div>
+          <div><dt>ProPresenter 4–6</dt><dd><span lang="bg">песни</span><span lang="en">songs</span></dd></div>
+          <div><dt>SongSelect</dt><dd><span lang="bg">изтеглени файлове <code>.usr</code> и <code>.txt</code></span><span lang="en">downloaded <code>.usr</code> and <code>.txt</code> files</span></dd></div>
+          <div><dt>OpenLyrics, OpenSong, ChordPro</dt><dd><span lang="bg">песни, при ChordPro и с акордите</span><span lang="en">songs, with their chords from ChordPro</span></dd></div>
+          <div><dt>Word, LibreOffice</dt><dd><span lang="bg">текстове на песни от <code>.docx</code> и <code>.odt</code></span><span lang="en">lyrics from <code>.docx</code> and <code>.odt</code></span></dd></div>
+        </dl>
+      </div>
     </div>
+  </div>
+
+  <section class="wrap" id="install">
+    <h2><span lang="bg">Изтегляне и инсталиране</span><span lang="en">Download and install</span></h2>
+    <div class="seg tabs" role="tablist" data-tabs="o">
+      <button type="button" role="tab" id="t-o-win">Windows</button>
+      <button type="button" role="tab" id="t-o-mac">macOS</button>
+      <button type="button" role="tab" id="t-o-linux">Linux</button>
+    </div>
+
+    <div class="os" id="p-o-win">
+      <div>
+        <p><a class="btn" data-a="OpenWorship-Setup.exe" href="https://github.com/m-krastev/openworship/releases/latest/download/OpenWorship-Setup.exe"><span lang="bg">Изтегли инсталатора</span><span lang="en">Download the installer</span></a></p>
+        <p class="small"><a data-a="OpenWorship-windows-x64.zip"><span lang="bg">ZIP без инсталиране</span><span lang="en">Portable ZIP</span></a></p>
+        <p class="small"><span lang="bg">64-битов Windows 10 или 11. Не иска парола на администратор.</span><span lang="en">64-bit Windows 10 or 11. No administrator password needed.</span></p>
+      </div>
+      <div>
+        <ol class="steps">
+          <li><span lang="bg">Изтеглете инсталатора и го отворете.</span><span lang="en">Download the installer and open it.</span></li>
+          <li><span lang="bg">Изберете дали да има икона на работния плот и дали да тръгва с Windows.</span><span lang="en">Choose whether you want a desktop shortcut and whether it starts with Windows.</span></li>
+          <li><span lang="bg">Конзолата се отваря в браузъра. Ако имате OpenLP, данните му се намират сами.</span><span lang="en">The console opens in your browser. If you have OpenLP, its data is found automatically.</span></li>
+        </ol>
+        <details>
+          <summary><span lang="bg">Windows или Edge спря файла?</span><span lang="en">Did Windows or Edge stop the file?</span></summary>
+          <p><span lang="bg">Програмата още не е подписана, затова Windows пита. В Edge отворете менюто <b>…</b> до файла и го запазете (на английски: <b>Keep</b>, после <b>Keep anyway</b>).</span><span lang="en">The program isn’t signed yet, so Windows asks. In Edge, open the <b>…</b> menu next to the file and choose <b>Keep</b>, then <b>Keep anyway</b>.</span></p>
+          <p><span lang="bg">На синия прозорец натиснете връзката под текста, после бутона долу (на английски: <b>More info</b>, после <b>Run anyway</b>).</span><span lang="en">On the blue window, click <b>More info</b>, then <b>Run anyway</b>.</span></p>
+        </details>
+      </div>
+    </div>
+
+    <div class="os" id="p-o-mac">
+      <div>
+        <div data-have="macos">
+          <p><a class="btn" data-a="OpenWorship-macos-arm64.dmg"><span lang="bg">За Apple Silicon</span><span lang="en">For Apple Silicon</span></a></p>
+          <p class="small"><a data-a="OpenWorship-macos-x64.dmg"><span lang="bg">За Mac с Intel</span><span lang="en">For Intel Macs</span></a></p>
+          <p class="small"><span lang="bg">macOS 12 или по-нов.</span><span lang="en">macOS 12 or later.</span></p>
+        </div>
+        <p data-wait="macos"><span lang="bg">Пакетът за macOS още се подготвя.</span><span lang="en">The macOS package is still being prepared.</span></p>
+      </div>
+      <div>
+        <div data-have="macos">
+          <ol class="steps">
+            <li><span lang="bg">Отворете файла <code>.dmg</code>.</span><span lang="en">Open the <code>.dmg</code> file.</span></li>
+            <li><span lang="bg">Плъзнете OpenWorship в Applications.</span><span lang="en">Drag OpenWorship to Applications.</span></li>
+            <li><span lang="bg">Стартирайте го. Конзолата се отваря в браузъра.</span><span lang="en">Start it. The console opens in your browser.</span></li>
+          </ol>
+          <details>
+            <summary><span lang="bg">macOS не го отваря?</span><span lang="en">macOS won’t open it?</span></summary>
+            <p><span lang="bg">Програмата още не е подписана. Отворете <b>System Settings → Privacy &amp; Security</b> и натиснете <b>Open Anyway</b>.</span><span lang="en">The program isn’t signed yet. Open <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</span></p>
+          </details>
+        </div>
+        <p data-wait="macos"><span lang="bg">Дотогава може да го компилирате сами: <a href="https://github.com/m-krastev/openworship#build--run">указания в GitHub</a>.</span><span lang="en">Until then you can build it yourself: <a href="https://github.com/m-krastev/openworship#build--run">instructions on GitHub</a>.</span></p>
+      </div>
+    </div>
+
+    <div class="os" id="p-o-linux">
+      <div>
+        <div data-have="linux">
+          <p><a class="btn" data-a="OpenWorship-linux-x86_64.AppImage"><span lang="bg">Изтегли AppImage</span><span lang="en">Download the AppImage</span></a></p>
+          <p class="small"><span lang="bg">64-битов Linux (x86_64). За видео и звук: <code>mpv</code>.</span><span lang="en">64-bit Linux (x86_64). For video and audio: <code>mpv</code>.</span></p>
+        </div>
+        <p data-wait="linux"><span lang="bg">Пакетът за Linux още се подготвя.</span><span lang="en">The Linux package is still being prepared.</span></p>
+      </div>
+      <div>
+        <ol class="steps" data-have="linux">
+          <li><span lang="bg">Направете файла изпълним: <code>chmod +x OpenWorship-linux-x86_64.AppImage</code></span><span lang="en">Make the file executable: <code>chmod +x OpenWorship-linux-x86_64.AppImage</code></span></li>
+          <li><span lang="bg">Стартирайте го. Конзолата се отваря в браузъра.</span><span lang="en">Start it. The console opens in your browser.</span></li>
+          <li><span lang="bg">За видео инсталирайте mpv: <code>sudo apt install mpv</code></span><span lang="en">For video, install mpv: <code>sudo apt install mpv</code></span></li>
+        </ol>
+        <p data-wait="linux"><span lang="bg">Дотогава може да го компилирате сами: <a href="https://github.com/m-krastev/openworship#build--run">указания в GitHub</a>.</span><span lang="en">Until then you can build it yourself: <a href="https://github.com/m-krastev/openworship#build--run">instructions on GitHub</a>.</span></p>
+      </div>
+    </div>
+    <p class="after"><span lang="bg">За нова версия просто инсталирайте отново. Настройките и песните остават.</span><span lang="en">To update, just install again. Your settings and songs stay.</span> <a data-a="SHA256SUMS.txt">SHA-256</a></p>
   </section>
 </main>
 
 <footer class="wrap">
-  <a href="https://github.com/m-krastev/openworship"><span lang="bg">Изходен код и всички версии в GitHub</span><span lang="en">Source code and every version on GitHub</span></a>
+  <a href="https://github.com/m-krastev/openworship"><span lang="bg">Изходен код</span><span lang="en">Source code</span></a>
+  <a href="https://github.com/m-krastev/openworship/releases"><span lang="bg">Всички версии</span><span lang="en">All versions</span></a>
   <span><span lang="bg">Включва mpv и PDFium под техните лицензи.</span><span lang="en">Includes mpv and PDFium under their own licences.</span></span>
 </footer>
 
 <script>
-  (function () {
-    var root = document.documentElement;
-    var TITLES = {
-      bg: 'OpenWorship: прожекция за богослужение върху данните на OpenLP',
-      en: 'OpenWorship: worship projection on your OpenLP data'
-    };
-    var ALTS = {
-      bg: ['Конзолата на OpenWorship: песни, преглед, на живо и службата', 'Сценичният монитор на телефон: текущият и следващият слайд'],
-      en: ['The OpenWorship console: songs, preview, live and the service', 'The stage monitor on a phone: the current and the next slide']
-    };
-    function setLang(l) {
-      root.lang = l;
-      root.setAttribute('data-lang', l);
-      document.title = TITLES[l];
-      document.querySelectorAll('.lang button').forEach(function (b) {
-        b.setAttribute('aria-pressed', b.getAttribute('data-set') === l ? 'true' : 'false');
-      });
-      document.querySelectorAll('img[data-src]').forEach(function (img, i) {
-        var src = img.getAttribute('data-src').replace('{l}', l);
-        if (img.getAttribute('src') !== src) img.setAttribute('src', src);
-        img.alt = ALTS[l][i];
-      });
-      try { localStorage.setItem('ow-site-lang', l); } catch (e) {}
-    }
-    document.querySelectorAll('.lang button').forEach(function (b) {
-      b.addEventListener('click', function () { setLang(b.getAttribute('data-set')); });
-    });
-    setLang(root.getAttribute('data-lang') === 'en' ? 'en' : 'bg');
+(function () {
+  var root = document.documentElement, $ = function (i) { return document.getElementById(i); };
+  var all = function (s, f) { Array.prototype.forEach.call(document.querySelectorAll(s), f); };
+  var L = root.dataset.lang;
+  var T = {
+    bg: { title: 'OpenWorship: прожекция за църкви', live: 'На екрана', off: 'Екранът е черен', next: 'Следва', end: 'Край на песента', black: 'Черно', dl: 'Изтегли за ', ver: 'Версия ',
+      hint: 'Опитайте: натиснете част от песента, или клавиш 1, 2, 3 и точка за черен екран.', touch: 'Опитайте: натиснете част от песента или „Черно“.',
+      wait: 'Пакетът за {os} още се подготвя. Дотогава има версия за Windows.',
+      phone: 'На телефона OpenWorship се отваря в браузъра. Програмата се инсталира на компютъра в църквата.' },
+    en: { title: 'OpenWorship: worship projection for churches', live: 'On screen', off: 'Screen is black', next: 'Next', end: 'End of the song', black: 'Black', dl: 'Download for ', ver: 'Version ',
+      hint: 'Try it: press a part of the song, or the keys 1, 2, C and full stop for a black screen.', touch: 'Try it: press a part of the song, or Black.',
+      wait: 'The {os} package is still being prepared. Until then there’s a Windows version.',
+      phone: 'On a phone, OpenWorship opens in the browser. The program goes on the computer at church.' }
+  };
 
-    // The latest version, from GitHub; without it the line simply leaves it out.
-    fetch('https://api.github.com/repos/m-krastev/openworship/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (rel) {
-        if (!rel || !rel.tag_name) return;
-        var v = document.getElementById('version');
-        v.innerHTML = '<span lang="bg">Версия </span><span lang="en">Version </span>' + rel.tag_name.replace(/^v/, '').replace(/[^0-9A-Za-z.\-]/g, '');
-        v.hidden = false;
-      })
-      .catch(function () {});
-  })();
+  // The console: two old hymns.
+  var SONGS = {
+    bg: [['Колко чудна благодат', 'John Newton', 'V1 V2 V3', {
+      V1: 'О, колко чудна благодат\nмен, грешника, спаси.\nИзгубен бях – намерен съм!\nБях сляп, но виждам днес!',
+      V2: 'Повярвах в чудна благодат,\nчрез нея аз разбрах\nот Господа да се боя,\nот зло да нямам страх.',
+      V3: 'Преминах трудност и беди\nчрез тази благодат.\nЕдин ден ще ме отведе\nв небесния ми дом!' }],
+    ['Свят, Свят, Свят си', 'Reginald Heber', 'V1 V2 V3 V4', {
+      V1: 'Свят, Свят, Свят си,\nГосподи, Боже всемогъщий!\nСутрина ще пеем на Теб хваления;\nСвят, Свят, Свят си Ти,\nмилостивий и мощний,\nБог в три лица, пресвята Троица!',
+      V2: 'Свят, Свят, Свят си, Господи!\nТебе се кланят всичките светии\nс най-славни почести;\nСерафими с херувими долу коленичат\nпред Тебе, който бе, си и ще си.',
+      V3: 'Свят, Свят, Свят си Ти!\nАко и да мрак Те скрива,\nщото ний не виждаме славата Твоя;\nСамо Ти си свят; друг никой не бива\nв власт съвършен, в любов и в чистота.',
+      V4: 'Свят, Свят, Свят си,\nГосподи, Боже всемогъщий,\nТебе хвалят всички Твои създания:\nСвят, Свят, Свят си Ти,\nмилостивий и мощний,\nБог в три лица, пресвята Троица!' }]],
+    en: [['Amazing Grace', 'John Newton', 'V1 V2 V3 V4', {
+      V1: 'Amazing grace! How sweet the sound\nThat saved a wretch like me!\nI once was lost, but now am found;\nWas blind, but now I see.',
+      V2: '’Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed!',
+      V3: 'Through many dangers, toils and snares,\nI have already come;\n’Tis grace hath brought me safe thus far,\nAnd grace will lead me home.',
+      V4: 'When we’ve been there ten thousand years,\nBright shining as the sun,\nWe’ve no less days to sing God’s praise\nThan when we’d first begun.' }],
+    ['It Is Well with My Soul', 'Horatio Spafford', 'V1 C1 V2 C1', {
+      V1: 'When peace like a river attendeth my way,\nWhen sorrows like sea billows roll;\nWhatever my lot, Thou hast taught me to say,\nIt is well, it is well with my soul.',
+      C1: 'It is well with my soul,\nIt is well, it is well with my soul.',
+      V2: 'Though Satan should buffet, though trials should come,\nLet this blest assurance control,\nThat Christ has regarded my helpless estate,\nAnd hath shed His own blood for my soul.' }]]
+  };
+  var item = 0, at = 0, off = false;
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; }
+  function colour(e, tag) { e.style.setProperty('--k', 'var(--' + tag[0].toLowerCase() + ')'); return e; }
+  // The app's rule: the closest place at or before the live slide, unless the next slide starts that part.
+  function jump(tag) {
+    var o = SONGS[L][item][2].split(' ');
+    if (o.indexOf(tag) < 0) return;
+    if (o[at] !== tag) at = o[at + 1] === tag ? at + 1 : o.lastIndexOf(tag, at) >= 0 ? o.lastIndexOf(tag, at) : o.indexOf(tag);
+    draw();
+  }
+  function build() {
+    var s = SONGS[L][item], keys = $('keys'), order = $('order');
+    keys.textContent = order.textContent = '';
+    s[2].split(' ').filter(function (t, i, a) { return a.indexOf(t) === i; }).forEach(function (t) {
+      var b = colour(el('button', 'chip', t), t);
+      b.dataset.t = t; b.appendChild(el('kbd', '', t[0] === 'V' ? t[1] : 'C')); b.onclick = function () { jump(t); }; keys.appendChild(b);
+    });
+    var k = el('button', 'chip black', T[L].black); k.id = 'black'; k.appendChild(el('kbd', '', '.')); k.onclick = blank; keys.appendChild(k);
+    SONGS[L].forEach(function (x, i) { var b = el('button', '', x[0]); b.setAttribute('aria-pressed', i === item); b.onclick = function () { item = i; at = 0; build(); $('order').children[i].focus(); }; order.appendChild(b); });
+    draw();
+  }
+  function draw() {
+    var s = SONGS[L][item], o = s[2].split(' '), n = o[at + 1], t = T[L];
+    $('con').classList.toggle('off', off);
+    $('state').textContent = off ? t.off : t.live;
+    $('song').textContent = s[0];
+    $('count').textContent = (at + 1) + ' / ' + o.length;
+    $('words').textContent = s[3][o[at]];
+    $('credit').textContent = s[1];
+    $('run').textContent = '';
+    o.forEach(function (x, i) { $('run').appendChild(colour(el('i', i === at ? 'on' : ''), x)); });
+    var nx = $('next'); nx.textContent = ''; nx.disabled = !n;
+    nx.appendChild(el('span', '', n ? t.next : t.end));
+    if (n) { nx.appendChild(colour(el('b', '', n), n)); nx.appendChild(el('span', '', s[3][n].split('\n')[0])); }
+    all('#keys [data-t]', function (b) { b.setAttribute('aria-pressed', b.dataset.t === o[at]); });
+    $('black').setAttribute('aria-pressed', off);
+  }
+  function blank() { off = !off; draw(); }
+  $('next').onclick = function () { at++; draw(); };
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (/^[1-9]$/.test(e.key)) jump('V' + e.key);
+    else if (e.code === 'KeyC') jump('C1');
+    else if (e.key === '.') blank();
+  });
+
+  // Tabs: click, or the arrow keys.
+  function pick(set, name) {
+    all('[data-tabs="' + set + '"] button', function (b) {
+      var on = b.id === 't-' + set + '-' + name, p = $(b.id.replace('t-', 'p-'));
+      b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; p.hidden = !on;
+    });
+  }
+  all('[data-tabs]', function (bar) {
+    var set = bar.dataset.tabs, bs = [].slice.call(bar.children);
+    bs.forEach(function (b, i) {
+      var p = $(b.id.replace('t-', 'p-'));
+      b.setAttribute('aria-controls', p.id); p.setAttribute('role', 'tabpanel'); p.setAttribute('aria-labelledby', b.id);
+      b.onclick = function () { pick(set, b.id.slice(4)); };
+      b.onkeydown = function (e) {
+        var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return;
+        var n = bs[(i + d + bs.length) % bs.length]; n.focus(); n.click(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      };
+    });
+  });
+
+  // Downloads. Only files the latest release really has get a button.
+  var BASE = 'https://github.com/m-krastev/openworship/releases/latest/download/';
+  var rel = { v: '', a: { 'OpenWorship-Setup.exe': 0, 'OpenWorship-windows-x64.zip': 0 } };
+  var OS = { win: ['Windows', 'OpenWorship-Setup.exe', 'win'], 'mac-arm64': ['macOS (Apple Silicon)', 'OpenWorship-macos-arm64.dmg', 'mac'], 'mac-x64': ['macOS (Intel)', 'OpenWorship-macos-x64.dmg', 'mac'], linux: ['Linux', 'OpenWorship-linux-x86_64.AppImage', 'linux'], mobile: ['Windows', 'OpenWorship-Setup.exe', 'win'] };
+  var ua = navigator.userAgent, pf = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  var os = new URLSearchParams(location.search).get('os'), forced = !!OS[os];
+  if (!forced) os = /Android|iPhone|iPad|iPod/.test(ua) || (/Mac/.test(pf) && navigator.maxTouchPoints > 1) ? 'mobile' : /mac/i.test(pf) ? 'mac-arm64' : /linux/i.test(pf) ? 'linux' : 'win';
+  function downloads() {
+    var t = T[L], o = OS[os], have = o[1] in rel.a, use = have ? o : OS.win, mb = rel.a[use[1]];
+    $('dl').href = BASE + use[1];
+    $('dl-t').textContent = t.dl + use[0];
+    $('ver').textContent = rel.v ? t.ver + rel.v + ' · ' : '';
+    $('size').textContent = mb ? ' · ' + Math.round(mb / 1e6) + ' MB' : '';
+    var note = os === 'mobile' ? t.phone : have ? '' : t.wait.replace('{os}', o[0].split(' ')[0]);
+    $('note').textContent = note; $('note').hidden = !note;
+    all('[data-a]', function (a) { a.href = BASE + a.dataset.a; a.hidden = !(a.dataset.a in rel.a); });
+    var got = function (k) { return Object.keys(rel.a).some(function (n) { return n.indexOf(k) > 0; }); };
+    all('[data-have]', function (e) { e.hidden = !got(e.dataset.have); });
+    all('[data-wait]', function (e) { e.hidden = got(e.dataset.wait); });
+  }
+  function released(r) {
+    if (!r || !r.v) return;
+    rel = r; downloads();
+  }
+  function load() {
+    try { var c = JSON.parse(sessionStorage.getItem('ow-rel')); if (c && Date.now() - c.at < 6e5) return released(c); } catch (e) {}
+    fetch('https://api.github.com/repos/m-krastev/openworship/releases/latest').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.assets) return;
+      var r = { at: Date.now(), v: String(j.tag_name).replace(/^v/, ''), a: {} };
+      j.assets.forEach(function (x) { r.a[x.name] = x.size; });
+      try { sessionStorage.setItem('ow-rel', JSON.stringify(r)); } catch (e) {}
+      released(r);
+    }).catch(function () {});
+  }
+
+  function setLang(l) {
+    L = l; root.lang = root.dataset.lang = l; document.title = T[l].title;
+    all('#lang button', function (b) { b.setAttribute('aria-pressed', b.dataset.l === l); });
+    all('img[data-src]', function (i) { i.alt = i.dataset[l]; i.src = 'img/' + i.dataset.src + '-' + l + '.webp'; });
+    $('hint').textContent = matchMedia('(hover: none)').matches ? T[l].touch : T[l].hint;
+    build(); downloads();
+  }
+  all('#lang button', function (b) { b.onclick = function () { setLang(b.dataset.l); try { localStorage.setItem('ow-site-lang', L); } catch (e) {} }; });
+  document.querySelector('[data-tabs=s]').addEventListener('pointerenter', function () { all('.screen img', function (i) { i.loading = 'eager'; }); });
+  pick('s', 'console'); pick('o', OS[os][2]); setLang(L); load();
+  if (!forced && os === 'mac-arm64' && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
+    navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (h) { if (h.architecture === 'x86') { os = 'mac-x64'; downloads(); } }).catch(function () {});
+})();
 </script>
 </body>
 </html>
