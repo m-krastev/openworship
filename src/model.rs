@@ -604,6 +604,9 @@ pub struct AppSettings {
     /// The monitor the projector window was last opened on, so it can open there by itself.
     #[serde(default)]
     pub display_screen: Option<SavedScreen>,
+    /// More screens with the slides, besides that one (a TV in the foyer). Windows only.
+    #[serde(default)]
+    pub display_extra: Vec<SavedScreen>,
     /// When OpenWorship starts: open the console in the browser, and the projector window on
     /// the remembered monitor (if it is connected).
     #[serde(default = "default_true")]
@@ -800,6 +803,16 @@ pub struct SavedScreen {
     pub top: i32,
     pub width: u32,
     pub height: u32,
+    /// What it shows: the slides (empty), "stage", "chords", or an output's id (src/outputs.rs).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub view: String,
+}
+
+impl SavedScreen {
+    /// For the team, not the hall: it stays on when the hall sees the desktop.
+    pub fn is_stage(view: &str) -> bool {
+        matches!(view, "stage" | "chords")
+    }
 }
 
 impl AppSettings {
@@ -833,6 +846,7 @@ impl Default for AppSettings {
             web_bible_mode: WebBibleMode::Keep,
             video_screen: 0,
             display_screen: None,
+            display_extra: Vec::new(),
             open_on_start: true,
             background_audio_paused: false,
             song_usage_tracking: true,
@@ -1032,7 +1046,7 @@ mod tests {
     fn videos_follow_the_projector_screen() {
         let mut s = AppSettings::default();
         assert_eq!(s.effective_video_screen(), 2, "no projector chosen yet: screen 2");
-        s.display_screen = Some(SavedScreen { index: 2, label: "Epson".into(), device: String::new(), left: 1280, top: 0, width: 1024, height: 768 });
+        s.display_screen = Some(SavedScreen { index: 2, label: "Epson".into(), device: String::new(), left: 1280, top: 0, width: 1024, height: 768, view: String::new() });
         assert_eq!(s.effective_video_screen(), 3);
         s.video_screen = 1;
         assert_eq!(s.effective_video_screen(), 1, "an explicit choice wins");

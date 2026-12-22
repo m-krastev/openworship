@@ -305,6 +305,7 @@ impl AppState {
 
     fn commit(&self, st: &mut InnerState) -> AppSnapshot {
         st.version += 1;
+        crate::screens::show_desktop(st.layers.mask == MaskMode::Desktop);
         let snap = self.build_snapshot(st);
         let persisted = PersistedState {
             layers: st.layers.clone(),

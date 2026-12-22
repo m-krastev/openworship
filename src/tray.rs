@@ -17,6 +17,14 @@ pub(crate) struct Texts {
     pub open: &'static str,
     /// What the projector shows, in the order of [`SCREEN`].
     pub screen: [&'static str; 4],
+    /// What a screen can show (Windows, where the program itself keeps the windows on them):
+    /// nothing, the slides, the stage view, chords.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub views: [&'static str; 4],
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub screen_no: &'static str,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub main_screen: &'static str,
     pub quit: &'static str,
     /// The console's own question (`quit_confirm` in web/src/lib/i18n.js).
     pub confirm: &'static str,
@@ -36,6 +44,9 @@ pub(crate) fn texts(language: &str) -> &'static Texts {
         &Texts {
             open: "Open OpenWorship",
             screen: ["Show slides", "Black screen", "Theme only", "Desktop"],
+            views: ["Nothing", "Slides", "Stage view", "Chords"],
+            screen_no: "Screen",
+            main_screen: "main",
             quit: "Quit OpenWorship",
             confirm: "Quit OpenWorship? The projector screen and any playing video will stop.",
             cancel: "Cancel",
@@ -44,11 +55,42 @@ pub(crate) fn texts(language: &str) -> &'static Texts {
         &Texts {
             open: "Отвори OpenWorship",
             screen: ["Покажи слайда", "Черен екран", "Само тема", "Работен плот"],
+            views: ["Нищо", "Слайдове", "Сцена", "Акорди"],
+            screen_no: "Екран",
+            main_screen: "основен",
             quit: "Изход от OpenWorship",
             confirm: "Да се спре ли OpenWorship? Прожекцията и пуснатото видео ще спрат.",
             cancel: "Отказ",
         }
     }
+}
+
+/// A screen's line in the menu: "Screen 2 · BenQ GL2460: Slides".
+#[cfg_attr(not(windows), allow(dead_code))]
+fn screen_line(t: &Texts, s: &crate::screens::Screen, shows: &str) -> String {
+    let main = if s.primary { format!(" ({})", t.main_screen) } else { String::new() };
+    // "Generic PnP Monitor" is Windows' word for one it knows nothing about.
+    let name = if s.label.is_empty() || s.label.starts_with("Generic") { format!("{}×{}", s.width, s.height) } else { s.label.clone() };
+    no_shortcut(&format!("{} {}{main} · {name}: {shows}", t.screen_no, s.index + 1))
+}
+
+/// In a menu an & would underline the next letter.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn no_shortcut(s: &str) -> String {
+    s.replace('&', "&&")
+}
+
+/// What a screen can show, by `SavedScreen::view`: `None` nothing, then the slides, the stage
+/// view, chords and the outputs made in the console.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn choices(t: &Texts, outputs: &[crate::outputs::Output]) -> Vec<(Option<String>, String)> {
+    let own = [None, Some(""), Some("stage"), Some("chords")];
+    let mut all: Vec<_> = own.iter().zip(t.views).map(|(v, name)| (v.map(String::from), name.to_string())).collect();
+    all.extend(outputs.iter().filter(|o| o.id != crate::outputs::MAIN).map(|o| {
+        let name = if o.name.trim().is_empty() { &o.id } else { &o.name };
+        (Some(o.id.clone()), name.clone())
+    }));
+    all
 }
 
 /// Would quitting now be noticed in the hall? Then the tray asks first. The last slide is kept
@@ -149,7 +191,7 @@ impl Drop for Tray {
 
 #[cfg(windows)]
 mod win {
-    use super::{SCREEN, icon_image, texts};
+    use super::{SCREEN, choices, icon_image, no_shortcut, screen_line, texts};
     use crate::state::AppState;
     use crate::sync::Mutex;
     use std::cell::{Cell, OnceCell};
@@ -167,8 +209,8 @@ mod win {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CheckMenuRadioItem, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW,
-        GetLastActivePopup, GetMessageW, IDYES, KillTimer, LR_DEFAULTCOLOR, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST,
-        MB_YESNO, MF_BYCOMMAND, MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+        GetForegroundWindow, GetLastActivePopup, GetMessageW, IDYES, KillTimer, LR_DEFAULTCOLOR, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST,
+        MB_YESNO, MF_BYCOMMAND, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
         SetForegroundWindow, SetMenuDefaultItem, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
         WM_APP, WM_CONTEXTMENU, WM_DPICHANGED, WM_NULL, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
     };
@@ -182,6 +224,9 @@ mod win {
     const MENU_QUIT: usize = 2;
     /// And the next ones, in the order of SCREEN.
     const MENU_SCREEN: usize = 10;
+    /// What each monitor shows: this + the monitor's number * VIEWS + the choice's.
+    const MENU_ON: usize = 100;
+    const VIEWS: usize = crate::outputs::MAX_OUTPUTS + 4;
     /// While Windows starts, the taskbar may not be ready: try again this often, for a minute.
     /// (If it comes later still, "TaskbarCreated" tells us.)
     const RETRY_MS: u32 = 2000;
@@ -362,6 +407,22 @@ mod win {
                     CheckMenuRadioItem(menu, first, first + SCREEN.len() as u32 - 1, first + i as u32, MF_BYCOMMAND);
                 }
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
+                let screens = crate::screens::shown(&self.state);
+                let choices = choices(t, &self.state.outputs.list());
+                for (i, (s, view)) in screens.iter().enumerate() {
+                    // (Gone with its parent.)
+                    let sub = CreatePopupMenu();
+                    let first = MENU_ON + i * VIEWS;
+                    for (j, (_, name)) in choices.iter().enumerate().take(VIEWS) {
+                        AppendMenuW(sub, MF_STRING, first + j, wide(&no_shortcut(name)).as_ptr());
+                    }
+                    let now = choices.iter().position(|(v, _)| v == view).unwrap_or(0);
+                    CheckMenuRadioItem(sub, first as u32, (first + VIEWS - 1) as u32, (first + now) as u32, MF_BYCOMMAND);
+                    // The only screen: it has the console.
+                    let only = if screens.len() < 2 && view.is_none() { MF_GRAYED } else { 0 };
+                    AppendMenuW(menu, MF_POPUP | only, sub as usize, wide(&screen_line(t, s, &choices[now].1)).as_ptr());
+                }
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
                 AppendMenuW(menu, MF_STRING, MENU_QUIT, wide(t.quit).as_ptr());
                 SetMenuDefaultItem(menu, MENU_OPEN as u32, 0);
                 // Without these two the menu stays open when the user clicks somewhere else
@@ -370,8 +431,18 @@ mod win {
                 let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, x, y, 0, hwnd, null());
                 PostMessageW(hwnd, WM_NULL, 0, 0);
                 DestroyMenu(menu);
+                // (Unless the menu was left by a click into another window.)
+                if !matches!(chosen as usize, MENU_OPEN | MENU_QUIT) && GetForegroundWindow() == hwnd {
+                    crate::screens::back_to_work();
+                }
                 match chosen as usize {
                     MENU_OPEN => self.open(hwnd),
+                    i if i >= MENU_ON => {
+                        let (screen, choice) = ((i - MENU_ON) / VIEWS, (i - MENU_ON) % VIEWS);
+                        if let (Some((s, _)), Some((view, _))) = (screens.get(screen), choices.get(choice)) {
+                            crate::screens::show(&self.state, s, view.as_deref());
+                        }
+                    }
                     i if (MENU_SCREEN..MENU_SCREEN + SCREEN.len()).contains(&i) => {
                         self.state.set_mask(SCREEN[i - MENU_SCREEN]);
                     }
@@ -418,6 +489,28 @@ mod tests {
         for (key, name) in ["show_slide", "blank_screen", "blank_theme", "show_desktop"].iter().zip(texts("bg").screen) {
             assert!(i18n.contains(&format!("{key}: '{name}'")), "{name}");
         }
+    }
+
+    #[test]
+    fn the_screens_are_named_so_people_know_them() {
+        let mut s = crate::screens::Screen {
+            index: 1, device: "x".into(), label: "BenQ GL2460".into(), left: 1280, top: 0, width: 1920, height: 1080, primary: false,
+        };
+        assert_eq!(screen_line(texts("en"), &s, "Slides"), "Screen 2 · BenQ GL2460: Slides");
+        s.label = "Generic PnP Monitor".into();
+        s.primary = true;
+        assert_eq!(screen_line(texts("bg"), &s, "Нищо"), "Екран 2 (основен) · 1920×1080: Нищо");
+    }
+
+    #[test]
+    fn a_screen_can_show_any_output() {
+        use crate::outputs::Output;
+        let lobby = Output { id: "lobby".into(), name: "Фоайе".into(), ..Output::default() };
+        let all = choices(texts("bg"), &[Output::main(), lobby]);
+        assert_eq!(all[0], (None, "Нищо".into()));
+        assert_eq!(all[1], (Some(String::new()), "Слайдове".into()));
+        assert_eq!(all[4], (Some("lobby".into()), "Фоайе".into()));
+        assert_eq!(all.len(), 5, "the projector's own output is the slides");
     }
 
     #[test]

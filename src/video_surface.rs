@@ -4,6 +4,7 @@
 //! only while a video plays (sound alone shows nothing); src/screens.rs says where it goes.
 
 use crate::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -38,6 +39,14 @@ pub fn handle() -> Option<usize> {
         }
     }
     s.window
+}
+
+/// "Desktop" is on: a video that is playing doesn't cover it (its sound goes on). One started
+/// afterwards does show: somebody just asked for it.
+static ASIDE: AtomicBool = AtomicBool::new(false);
+
+pub fn step_aside(on: bool) {
+    ASIDE.store(on, SeqCst);
 }
 
 /// Move it (the projector was chosen, connected or changed its resolution).
@@ -101,10 +110,14 @@ unsafe extern "system" fn on_message(window: HWND, msg: u32, w: WPARAM, l: LPARA
             WM_TIMER => {
                 let playing = !GetWindow(window, GW_CHILD).is_null();
                 let shown = IsWindowVisible(window) != 0;
-                if playing && !shown {
+                if !playing {
+                    ASIDE.store(false, SeqCst);
+                }
+                let show = playing && !ASIDE.load(SeqCst);
+                if show && !shown {
                     use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOMOVE, SWP_NOSIZE};
                     SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                } else if !playing && shown {
+                } else if !show && shown {
                     ShowWindow(window, SW_HIDE);
                 }
                 0

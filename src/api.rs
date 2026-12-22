@@ -458,7 +458,7 @@ async fn display_launch_info(State(state): State<Arc<AppState>>) -> Json<Value> 
 /// can list them.
 async fn display_screens(axum::extract::ConnectInfo(addr): Peer) -> Result<Json<Vec<crate::screens::Screen>>, (StatusCode, String)> {
     local_only(&addr)?;
-    Ok(Json(crate::screens::list()))
+    Ok(Json(crate::screens::list_named()))
 }
 
 /// Windows+P, "Extend": the projector shows the slides instead of a copy of the console.
@@ -496,16 +496,19 @@ async fn display_launch(
     };
     // A monitor Windows knows: its place now, not the one the page saw, and it is kept there.
     let known = crate::screens::list().into_iter().find(|s| !use_custom && !req.device.is_empty() && s.device == req.device);
-    let launched = match &known {
-        #[cfg(windows)]
-        Some(s) => {
-            // One projector window at a time: the old one would stay on the other screen.
-            crate::display_launch::close_launched();
-            crate::display_launch::launch_on(state.port, s)
+    #[cfg(windows)]
+    if let Some(s) = &known {
+        if !crate::display_launch::browser_available() {
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, "No Chrome, Edge or Chromium found to open the display window".into()));
         }
-        _ => crate::display_launch::launch(state.port, left, top, width, height, !use_custom),
-    };
-    launched.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        *state.display_launched_at.lock().unwrap() = Some(std::time::Instant::now());
+        crate::screens::open(&state, s);
+        return Ok(Json(json!({ "launched": true })));
+    }
+    #[cfg(not(windows))]
+    drop(known);
+    crate::display_launch::launch(state.port, left, top, width, height, !use_custom)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     *state.display_launched_at.lock().unwrap() = Some(std::time::Instant::now());
     if let (false, Some(index)) = (req.auto, req.index) {
         let screen = SavedScreen {
@@ -516,6 +519,7 @@ async fn display_launch(
             top: req.top,
             width: req.width,
             height: req.height,
+            view: String::new(),
         };
         let mut settings = state.get_settings();
         if settings.display_screen.as_ref() != Some(&screen) {

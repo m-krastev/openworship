@@ -71,7 +71,7 @@ fn native_projector() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-fn launch_native(exe: &std::path::Path, port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
+fn launch_native(exe: &std::path::Path, on: &str, port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
     let mut cmd = Command::new(exe);
     cmd.arg("--port").arg(port.to_string());
     cmd.args(["--x", &left.to_string(), "--y", &top.to_string()]);
@@ -80,24 +80,62 @@ fn launch_native(exe: &std::path::Path, port: u16, left: i32, top: i32, width: u
         cmd.arg("--windowed");
     }
     let child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    keep(child);
+    keep(on, child);
     Ok(())
 }
 
-/// Fill a monitor found by src/screens.rs, which then keeps the window on it.
+/// Fill a monitor found by src/screens.rs, which then keeps the window on it. The process id.
 #[cfg(windows)]
-pub fn launch_on(port: u16, s: &crate::screens::Screen) -> Result<()> {
-    launch(port, s.left, s.top, s.width, s.height, true)?;
-    let pid = LAUNCHED.lock().unwrap().last().map_or(0, |c| c.id());
-    crate::screens::set_target(pid, &s.device);
-    Ok(())
+pub fn launch_on(port: u16, s: &crate::screens::Screen, view: &str) -> Result<u32> {
+    launch_for(&s.device, &page(view), port, s.left, s.top, s.width, s.height, true)?;
+    Ok(LAUNCHED.lock().unwrap().last().map_or(0, |(_, c)| c.id()))
+}
+
+/// The page for what a screen shows (`SavedScreen::view`).
+#[cfg(windows)]
+fn page(view: &str) -> String {
+    match view {
+        "" => "/display".into(),
+        v if crate::model::SavedScreen::is_stage(v) => format!("/{v}"),
+        output => format!("/display/{output}"),
+    }
+}
+
+/// Is the program started last for the monitor `on` still running?
+#[cfg(windows)]
+pub fn is_running(on: &str) -> bool {
+    LAUNCHED.lock().unwrap().iter_mut().any(|(d, c)| d == on && matches!(c.try_wait(), Ok(None)))
+}
+
+/// Did we start the process `pid`?
+#[cfg(windows)]
+pub fn started(pid: u32) -> bool {
+    LAUNCHED.lock().unwrap().iter().any(|(_, c)| c.id() == pid)
+}
+
+/// A browser of its own for each monitor: with a shared one the second start would only hand its
+/// window to the first, which doesn't fill the screen.
+fn profile_name(on: &str) -> String {
+    if on.is_empty() {
+        return "openworship-display-profile".into();
+    }
+    // FNV-1a: short (Windows' paths are limited) and the same every time.
+    let id = on.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    format!("openworship-display-profile-{id:08x}")
 }
 
 /// Launch `/display` fullscreen (or at a custom rectangle when `kiosk == false`) at the given
 /// monitor coordinates (CSS pixels from the browser's Window Management API).
 pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
-    if let Some(exe) = native_projector() {
-        match launch_native(&exe, port, left, top, width, height, kiosk) {
+    launch_for("", "/display", port, left, top, width, height, kiosk)
+}
+
+/// `on`: the monitor's id where Windows gave one, else empty.
+#[allow(clippy::too_many_arguments)]
+fn launch_for(on: &str, page: &str, port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
+    // The native window draws only the slides.
+    if let Some(exe) = native_projector().filter(|_| page == "/display") {
+        match launch_native(&exe, on, port, left, top, width, height, kiosk) {
             Ok(()) => return Ok(()),
             Err(e) => tracing::warn!("Could not start {}: {e}; opening the browser display instead", exe.display()),
         }
@@ -106,8 +144,8 @@ pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bo
         bail!("No Chrome, Edge or Chromium found to open the display window");
     };
     // A separate profile makes the browser honour the window flags even if it's already open.
-    let profile = std::env::temp_dir().join("openworship-display-profile");
-    let url = format!("http://127.0.0.1:{}/display", port);
+    let profile = std::env::temp_dir().join(profile_name(on));
+    let url = format!("http://127.0.0.1:{port}{page}");
     let edge = exe.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("msedge"));
     let mut cmd = Command::new(exe);
     cmd.arg(format!("--app={}", url));
@@ -144,29 +182,37 @@ pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bo
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    keep(child);
+    keep(on, child);
     Ok(())
 }
 
-/// Projector windows this OpenWorship opened, closed again when it quits.
-static LAUNCHED: crate::sync::Mutex<Vec<std::process::Child>> = crate::sync::Mutex::new(Vec::new());
+/// Projector windows this OpenWorship opened (and on which monitor), closed again when it quits.
+static LAUNCHED: crate::sync::Mutex<Vec<(String, std::process::Child)>> = crate::sync::Mutex::new(Vec::new());
 
-fn keep(child: std::process::Child) {
+fn keep(on: &str, child: std::process::Child) {
     let mut all = LAUNCHED.lock().unwrap();
     // Those that ended meanwhile.
-    all.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
-    all.push(child);
+    all.retain_mut(|(_, c)| matches!(c.try_wait(), Ok(None)));
+    all.push((on.to_string(), child));
+}
+
+fn close(mut child: std::process::Child) {
+    // Still running means it is the browser itself (not a hand-off to one already open).
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 /// Close the projector windows we opened (on quit), so no frozen slide stays on the projector.
 pub fn close_launched() {
-    for mut child in LAUNCHED.lock().unwrap().drain(..) {
-        // Still running means it is the browser itself (not a hand-off to one already open).
-        if matches!(child.try_wait(), Ok(None)) {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
+    LAUNCHED.lock().unwrap().drain(..).for_each(|(_, c)| close(c));
+}
+
+/// Close the one on the monitor `on`.
+#[cfg(windows)]
+pub fn close_on(on: &str) {
+    LAUNCHED.lock().unwrap().extract_if(.., |(d, _)| d == on).for_each(|(_, c)| close(c));
 }
 
 /// Open a web address in the user's default browser (the console at startup).

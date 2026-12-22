@@ -346,6 +346,8 @@ async fn run(args: Args) -> anyhow::Result<()> {
     mpv_for_shutdown.shutdown().await;
     // OBS text files: don't leave the last slide on the stream.
     let _ = tokio::task::spawn_blocking(move || obs_state.obs_text.blank_and_flush()).await;
+    #[cfg(windows)]
+    screens::stop();
     display_launch::close_launched();
     Ok(())
 }

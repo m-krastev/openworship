@@ -23,6 +23,11 @@
   const TWO_COLS = '(min-width: 1100px) and (orientation: landscape)';
   let twoCols = $state(typeof matchMedia === 'function' && matchMedia(TWO_COLS).matches);
 
+  // How src/screens.rs tells its window from the console's.
+  $effect(() => {
+    document.title = 'OpenWorship Stage';
+  });
+
   onMount(() => {
     const mq = matchMedia(TWO_COLS);
     const onMq = () => (twoCols = mq.matches);
