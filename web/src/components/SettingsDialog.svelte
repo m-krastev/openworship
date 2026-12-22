@@ -1056,11 +1056,11 @@
     height: min(620px, 88vh);
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r-lg);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    box-shadow: var(--shadow-overlay);
     color: var(--text);
   }
 
@@ -1069,13 +1069,13 @@
     justify-content: space-between;
     align-items: center;
     padding: 12px 16px 12px 18px;
-    background: #18181b;
+    background: var(--surface-1);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     flex-shrink: 0;
   }
 
   .dlg-title {
-    font-size: 0.94rem;
+    font-size: var(--text-lyric);
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--text);
@@ -1089,7 +1089,7 @@
     justify-content: center;
     background: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     color: var(--muted);
     padding: 0;
   }
@@ -1111,7 +1111,7 @@
   }
 
   .dlg-nav {
-    background: #151518;
+    background: var(--bg);
     border-right: 1px solid rgba(255, 255, 255, 0.08);
     padding: 10px 8px;
     display: flex;
@@ -1127,9 +1127,9 @@
     text-align: left;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 9px 11px;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     font-weight: 500;
     color: var(--muted);
     transition: background 100ms ease, color 100ms ease;
@@ -1139,8 +1139,8 @@
     color: var(--text);
   }
   .dlg-nav button.active {
-    background: rgba(59, 130, 246, 0.16);
-    border-color: rgba(59, 130, 246, 0.32);
+    background: var(--accent-tint);
+    border-color: var(--accent-line);
     color: var(--text);
     font-weight: 600;
   }
@@ -1171,20 +1171,20 @@
   /* Shared Settings Design System (inherited by sub-components inside .dlg-pane) */
   .dlg-pane :global(.ow-sec) {
     margin: 14px 0 2px;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #9e9ea9;
+    color: var(--text-2);
   }
   .dlg-pane :global(.ow-sec:first-child) {
     margin-top: 0;
   }
 
   .dlg-pane :global(.ow-card) {
-    background: #151518;
+    background: var(--bg);
     border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 10px;
+    border-radius: var(--r-md);
     overflow: hidden;
   }
   .dlg-pane :global(.ow-card-pad) {
@@ -1214,7 +1214,7 @@
     background: rgba(255, 255, 255, 0.025);
   }
   .dlg-pane :global(.ow-selected) {
-    background: rgba(59, 130, 246, 0.08);
+    background: var(--accent-tint);
   }
 
   .dlg-pane :global(.ow-row-text) {
@@ -1225,25 +1225,25 @@
     flex: 1;
   }
   .dlg-pane :global(.ow-row-title) {
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
     color: var(--text);
     line-height: 1.35;
   }
   .dlg-pane :global(.ow-row-title code) {
-    font-size: 0.79rem;
+    font-size: var(--text-xs);
     color: var(--accent-2);
     background: rgba(255, 255, 255, 0.06);
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--r-xs);
   }
   .dlg-pane :global(.ow-row-hint) {
-    font-size: 0.77rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     line-height: 1.4;
   }
 
   .dlg-pane :global(.ow-note) {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin: 2px 2px 0;
     line-height: 1.45;
@@ -1264,7 +1264,7 @@
     width: 36px;
     height: 20px;
     border-radius: 999px;
-    background: #33333b;
+    background: var(--surface-3);
     border: 1px solid rgba(255, 255, 255, 0.14);
     position: relative;
     flex-shrink: 0;
@@ -1307,7 +1307,7 @@
     width: 17px;
     height: 17px;
     border-radius: 50%;
-    border: 1.5px solid #5a5a66;
+    border: 1.5px solid var(--text-3);
     background: transparent;
     flex-shrink: 0;
     cursor: pointer;
@@ -1331,11 +1331,11 @@
 
   .dlg-pane :global(.ow-input) {
     width: 100%;
-    background: #101013;
-    border: 1px solid #35353f;
-    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 6px 9px;
-    font-size: 0.83rem;
+    font-size: var(--text-sm);
     color: var(--text);
   }
   .dlg-pane :global(.ow-input:focus) {
@@ -1360,10 +1360,10 @@
   .dlg-pane :global(.ow-btn),
   .ow-btn {
     background: var(--panel-2);
-    border: 1px solid #3f3f4a;
-    border-radius: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 6px 12px;
-    font-size: 0.81rem;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--text);
     white-space: nowrap;
@@ -1371,8 +1371,8 @@
   }
   .dlg-pane :global(.ow-btn:hover:not(:disabled)),
   .ow-btn:hover:not(:disabled) {
-    background: #34343c;
-    border-color: #52525f;
+    background: var(--surface-3);
+    border-color: var(--text-3);
   }
   .dlg-pane :global(.ow-btn:disabled),
   .ow-btn:disabled {
@@ -1383,43 +1383,43 @@
   .ow-btn.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .dlg-pane :global(.ow-btn.primary:hover:not(:disabled)),
   .ow-btn.primary:hover:not(:disabled) {
-    background: #2563eb;
-    border-color: #2563eb;
+    background: var(--accent-hover);
+    border-color: var(--accent);
   }
   .dlg-pane :global(.ow-btn.danger) {
     color: #fca5a5;
-    border-color: rgba(239, 68, 68, 0.35);
-    background: rgba(239, 68, 68, 0.08);
+    border-color: var(--live-line);
+    background: var(--live-tint);
   }
   .dlg-pane :global(.ow-btn.danger:hover:not(:disabled)) {
-    background: rgba(239, 68, 68, 0.16);
-    border-color: rgba(239, 68, 68, 0.55);
+    background: var(--live-tint);
+    border-color: var(--live-line);
   }
 
   .dlg-pane :global(.ow-banner) {
     margin: 0;
     padding: 9px 12px;
-    border-radius: 8px;
-    font-size: 0.82rem;
+    border-radius: var(--r-md);
+    font-size: var(--text-sm);
     line-height: 1.4;
   }
   .dlg-pane :global(.ow-banner.warn) {
-    background: rgba(245, 158, 11, 0.11);
-    border: 1px solid rgba(245, 158, 11, 0.38);
+    background: var(--warn-tint);
+    border: 1px solid var(--warn-line);
     color: #fcd34d;
   }
   .dlg-pane :global(.ow-banner.ok) {
-    background: rgba(16, 185, 129, 0.1);
-    border: 1px solid rgba(16, 185, 129, 0.35);
+    background: var(--ok-tint);
+    border: 1px solid var(--ok-line);
     color: #6ee7b7;
   }
   .dlg-pane :global(.ow-banner.err) {
-    background: rgba(239, 68, 68, 0.11);
-    border: 1px solid rgba(239, 68, 68, 0.38);
+    background: var(--live-tint);
+    border: 1px solid var(--live-line);
     color: #fca5a5;
   }
 
@@ -1428,7 +1428,7 @@
     grid-template-columns: 118px minmax(0, 1fr) auto;
     gap: 8px 10px;
     align-items: center;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
   }
   .dlg-pane :global(.ow-kv-label) {
     color: var(--muted);
@@ -1439,7 +1439,7 @@
   }
   .dlg-pane :global(.ow-kv-code) {
     color: var(--accent-2);
-    font-size: 0.79rem;
+    font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1458,22 +1458,22 @@
   }
 
   .dlg-pane :global(.ow-details) {
-    font-size: 0.77rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin-top: 2px;
   }
   .dlg-pane :global(.ow-details summary) {
     cursor: pointer;
     user-select: none;
-    color: #9e9ea9;
+    color: var(--text-2);
   }
   .dlg-pane :global(.ow-details code) {
     display: block;
     margin-top: 4px;
     padding: 6px 8px;
-    background: #121215;
+    background: var(--bg);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     color: var(--accent-2);
     word-break: break-all;
     user-select: all;
@@ -1490,7 +1490,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 0.83rem;
+    font-size: var(--text-sm);
     color: var(--text);
     cursor: pointer;
   }
@@ -1506,9 +1506,9 @@
     width: 32px;
     height: 24px;
     padding: 1px;
-    background: #101013;
-    border: 1px solid #35353f;
-    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     cursor: pointer;
   }
   .ow-color:disabled {
@@ -1517,7 +1517,7 @@
   }
 
   .sub-label {
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--muted);
     margin-bottom: 6px;
@@ -1527,16 +1527,16 @@
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 5px 10px;
-    font-size: 0.79rem;
+    font-size: var(--text-xs);
   }
   .tag-row {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 4px 8px;
-    background: #1c1c21;
+    background: var(--surface-1);
     border: 1px solid rgba(255, 255, 255, 0.05);
-    border-radius: 5px;
+    border-radius: var(--r-sm);
   }
   .tag-row.custom {
     grid-column: 1 / -1;
@@ -1545,7 +1545,7 @@
     color: var(--accent-2);
   }
   .tag-row code.small {
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin-left: auto;
   }
@@ -1567,7 +1567,7 @@
     display: flex;
     flex-direction: column;
     gap: 7px;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     min-width: 0;
     flex: 1;
   }
@@ -1592,7 +1592,7 @@
     height: 116px;
     background: #fff;
     padding: 5px;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     flex-shrink: 0;
   }
 
@@ -1614,7 +1614,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 10px 16px;
-    background: #18181b;
+    background: var(--surface-1);
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     flex-shrink: 0;
   }
@@ -1625,18 +1625,18 @@
     min-width: 0;
   }
   .dlg-msg {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--accent-2);
   }
   .dlg-auto {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .dlg-dirty {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: #fcd34d;
   }
   .dirty-dot {
@@ -1673,16 +1673,16 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .logo-thumb {
     width: 34px;
     height: 34px;
     object-fit: contain;
-    background: #09090b;
+    background: var(--bg);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 2px;
   }
 </style>

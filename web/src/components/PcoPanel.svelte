@@ -21,6 +21,7 @@
     planNameParts
   } from '../lib/pcoBrowse.js';
   import Icon from './Icon.svelte';
+  import Button from '../lib/ui/Button.svelte';
   import PcoLinkBox from './PcoLinkBox.svelte';
   import {
     mdiMagnify,
@@ -849,7 +850,7 @@
           title={t('pcob_go_date_hint')}
           aria-label={t('pcob_go_date')}
         />
-        <button class="btn latest" class:on={browse === 'latest'} onclick={goLatest} title={t('pcob_latest_hint')}>{t('pcob_latest')}</button>
+        <Button variant="secondary" size="sm" active={browse === 'latest'} class="btn latest" onclick={goLatest} title={t('pcob_latest_hint')}>{t('pcob_latest')}</Button>
       </div>
       <input
         class="input"
@@ -880,11 +881,11 @@
         <div class="err">
           <div>{listErr.text}</div>
           {#if listErr.kind === 'auth' || listErr.kind === 'not_configured' || listErr.kind === 'forbidden'}
-            <button class="btn" onclick={openSettings}>{t('pco_check_settings')}</button>
+            <Button variant="secondary" size="sm" class="btn" onclick={openSettings}>{t('pco_check_settings')}</Button>
           {:else}
-            <button class="btn" disabled={waitSecs > 0} onclick={() => (types.length ? loadList(true) : loadTypes(true))}>
+            <Button variant="secondary" size="sm" class="btn" disabled={waitSecs > 0} onclick={() => (types.length ? loadList(true) : loadTypes(true))}>
               {waitSecs > 0 ? t('pco_retry_in').replace('{s}', String(waitSecs)) : t('pco_retry')}
-            </button>
+            </Button>
           {/if}
         </div>
       {:else if (loadingList || loadingTypes) && listPlans.length === 0}
@@ -949,20 +950,20 @@
       {/each}
       {#if loadingList && listPlans.length > 0}<div class="loading-bar">{t('pco_loading')}</div>{/if}
       {#if browse === 'latest' && pastNext != null && !listErr}
-        <button class="btn more" disabled={loadingOlder} onclick={loadOlder}>
+        <Button variant="secondary" size="sm" class="btn more" disabled={loadingOlder} onclick={loadOlder}>
           {loadingOlder
             ? t('pco_loading')
             : pastTotal != null
               ? t('pcob_load_older').replace('{n}', String(pastPlans.length)).replace('{total}', String(pastTotal))
               : t('pcob_load_older_short')}
-        </button>
+        </Button>
       {:else if browse === 'latest' && pastPlans.length > 0 && !loadingList && !listErr}
         <div class="loading-bar">{t('pcob_no_older')}</div>
       {/if}
     </div>
   {:else if mode === 'plans'}
     <div class="planbar">
-      <button class="btn back" onclick={backToList} title={t('pcob_back_hint')}><Icon path={mdiArrowLeft} size={14} />{t('pcob_back')}</button>
+      <Button variant="secondary" size="sm" icon={mdiArrowLeft} class="btn back" onclick={backToList} title={t('pcob_back_hint')}>{t('pcob_back')}</Button>
       <span class="ptitle" title={openPlan ? `${planFullLabel(openPlan)}\n${openPlan.dates}` : ''}>
         <span class="pdate">{openPlan ? planDateLabel(openPlan, locale) : ''}</span>
         {#if openPlan && planName(openPlan)}<span class="pname">{planName(openPlan)}</span>{/if}
@@ -975,11 +976,11 @@
         <div class="err">
           <div>{planErr.text}</div>
           {#if planErr.kind === 'auth' || planErr.kind === 'not_configured' || planErr.kind === 'forbidden'}
-            <button class="btn" onclick={openSettings}>{t('pco_check_settings')}</button>
+            <Button variant="secondary" size="sm" class="btn" onclick={openSettings}>{t('pco_check_settings')}</Button>
           {:else}
-            <button class="btn" disabled={waitSecs > 0} onclick={() => (types.length ? loadItems(true) : loadTypes(true))}>
+            <Button variant="secondary" size="sm" class="btn" disabled={waitSecs > 0} onclick={() => (types.length ? loadItems(true) : loadTypes(true))}>
               {waitSecs > 0 ? t('pco_retry_in').replace('{s}', String(waitSecs)) : t('pco_retry')}
-            </button>
+            </Button>
           {/if}
         </div>
       {:else if (loadingItems || loadingTypes) && items.length === 0}
@@ -1052,14 +1053,13 @@
     {/if}
 
     <div class="pad row foot">
-      <button class="btn" disabled={!openPlan || !!busy || items.length === 0} onclick={() => addAll(false)} title={t('pco_add_all_hint')}>
+      <Button variant="secondary" size="sm" class="btn" disabled={!openPlan || !!busy || items.length === 0} onclick={() => addAll(false)} title={t('pco_add_all_hint')}>
         {busy === 'all' ? t('pco_working') : t('pco_add_all')}
-      </button>
-      <button class="btn subtle" disabled={!openPlan || !!busy || items.length === 0} onclick={() => addAll(true)}>{t('pco_replace_service')}</button>
+      </Button>
+      <Button variant="ghost" size="sm" class="btn subtle" disabled={!openPlan || !!busy || items.length === 0} onclick={() => addAll(true)}>{t('pco_replace_service')}</Button>
       {#if planBulk.length}
-        <button class="btn" disabled={!!busy} onclick={() => linkAll(planBulk)} title={t('pcol_link_all_hint')}>
-          <Icon path={mdiLinkPlus} size={14} />{t('pcol_link_all').replace('{n}', String(planBulk.length))}
-        </button>
+        <Button variant="secondary" size="sm" icon={mdiLinkPlus} class="btn" disabled={!!busy} onclick={() => linkAll(planBulk)} title={t('pcol_link_all_hint')}>{t('pcol_link_all').replace('{n}', String(planBulk.length))}
+        </Button>
       {/if}
     </div>
   {:else}
@@ -1090,11 +1090,11 @@
         <div class="err">
           <div>{songErr.text}</div>
           {#if songErr.kind === 'auth' || songErr.kind === 'not_configured' || songErr.kind === 'forbidden'}
-            <button class="btn" onclick={openSettings}>{t('pco_check_settings')}</button>
+            <Button variant="secondary" size="sm" class="btn" onclick={openSettings}>{t('pco_check_settings')}</Button>
           {:else}
-            <button class="btn" disabled={waitSecs > 0} onclick={() => searchSongs(false, true)}>
+            <Button variant="secondary" size="sm" class="btn" disabled={waitSecs > 0} onclick={() => searchSongs(false, true)}>
               {waitSecs > 0 ? t('pco_retry_in').replace('{s}', String(waitSecs)) : t('pco_retry')}
-            </button>
+            </Button>
           {/if}
         </div>
       {:else if loadingSongs && songs.length === 0}
@@ -1130,9 +1130,9 @@
         </button>
       {/each}
       {#if songsNext != null}
-        <button class="btn more" disabled={loadingSongs} onclick={() => searchSongs(true)}>
+        <Button variant="secondary" size="sm" class="btn more" disabled={loadingSongs} onclick={() => searchSongs(true)}>
           {loadingSongs ? t('pco_loading') : t('pco_load_more').replace('{n}', String(songs.length)).replace('{total}', String(songsTotal ?? '?'))}
-        </button>
+        </Button>
       {/if}
     </div>
 
@@ -1158,17 +1158,16 @@
             <span>{t(selSong.local_match.by === 'ccli' ? 'pco_match_ccli' : 'pco_match_title').replace('{title}', selSong.local_match.title)}</span>
           </label>
         {:else if linkState(selSong) !== 'linked' && !selSong.suggestions?.length}
-          <button class="btn" disabled={!!busy || loadingArr} onclick={importToLibrary}>
+          <Button variant="secondary" size="sm" class="btn" disabled={!!busy || loadingArr} onclick={importToLibrary}>
             {busy === 'import' ? t('pco_working') : t('pco_import_song')}
-          </button>
+          </Button>
         {/if}
       </div>
     {/if}
     {#if songsBulk.length}
       <div class="pad row foot">
-        <button class="btn" disabled={!!busy} onclick={() => linkAll(songsBulk)} title={t('pcol_link_all_hint')}>
-          <Icon path={mdiLinkPlus} size={14} />{t('pcol_link_all').replace('{n}', String(songsBulk.length))}
-        </button>
+        <Button variant="secondary" size="sm" icon={mdiLinkPlus} class="btn" disabled={!!busy} onclick={() => linkAll(songsBulk)} title={t('pcol_link_all_hint')}>{t('pcol_link_all').replace('{n}', String(songsBulk.length))}
+        </Button>
       </div>
     {/if}
   {/if}
@@ -1222,7 +1221,7 @@
   .icon-btn {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     width: 28px;
     height: 28px;
     color: var(--muted);
@@ -1235,7 +1234,7 @@
   .icon-btn:hover:not(:disabled) {
     background: var(--bg);
     border-color: var(--border);
-    color: #fff;
+    color: var(--text-1);
   }
   .icon-btn:disabled {
     opacity: 0.35;
@@ -1245,7 +1244,7 @@
     display: flex;
     margin: 6px 8px 0;
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     overflow: hidden;
   }
   .seg button {
@@ -1253,13 +1252,12 @@
     background: transparent;
     border: none;
     padding: 4px 6px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
   .seg button.on {
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
+    background: var(--surface-3);
+    color: var(--text-1);
   }
   .pad {
     padding: 6px 8px;
@@ -1279,9 +1277,9 @@
     min-width: 0;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 6px 8px;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     outline: none;
   }
   .input:focus {
@@ -1292,26 +1290,7 @@
     max-width: 96px;
     flex-shrink: 0;
   }
-  .btn {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    padding: 5px 10px;
-    border-radius: 7px;
-    font-size: 0.8rem;
-    font-weight: 600;
-  }
-  .btn:hover:not(:disabled) {
-    background: #232d42;
-    border-color: #3a4a6b;
-  }
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  .btn.subtle {
-    color: var(--muted);
-  }
-  .btn.more {
+  .pco-panel :global(.btn.more) {
     margin: 6px 10px;
     width: calc(100% - 20px);
   }
@@ -1331,10 +1310,10 @@
     gap: 7px;
     background: transparent;
     border: none;
-    border-bottom: 1px solid #161c29;
+    border-bottom: 1px solid var(--line);
     padding: 4px 10px;
     text-align: left;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     color: var(--text);
   }
   .rows > .row:where(:nth-of-type(even)) {
@@ -1344,8 +1323,8 @@
     background: rgba(255, 255, 255, 0.07);
   }
   .rows > .row.selected {
-    background: #2563eb;
-    color: #fff;
+    background: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
   }
   .rows > .row.dim:not(.selected) .ttl {
     color: var(--muted);
@@ -1357,7 +1336,7 @@
   .row.selected .ico,
   .row.selected .line2,
   .row.selected .len {
-    color: #dbe6ff;
+    color: var(--text-1);
   }
   .txt {
     display: flex;
@@ -1379,7 +1358,6 @@
     text-overflow: ellipsis;
   }
   .row.selected .ttl {
-    font-weight: 600;
   }
   .lib {
     color: var(--ok);
@@ -1390,20 +1368,20 @@
   }
   .len {
     color: var(--muted);
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
   .line2 {
     color: var(--muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .hdr {
     padding: 7px 10px 3px;
-    font-size: 0.7rem;
-    font-weight: 700;
+    font-size: var(--text-xs);
+    font-weight: 600;
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--muted);
@@ -1413,20 +1391,20 @@
     padding: 18px;
     text-align: center;
     color: var(--muted);
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
   }
   .loading-bar {
     padding: 4px 10px;
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .err {
     margin: 10px;
     padding: 8px 10px;
-    border: 1px solid #7f1d1d;
-    background: rgba(239, 68, 68, 0.1);
-    border-radius: 7px;
-    font-size: 0.82rem;
+    border: 1px solid var(--live-line);
+    background: var(--live-tint);
+    border-radius: var(--r-sm);
+    font-size: var(--text-sm);
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -1438,7 +1416,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     max-height: 40%;
     overflow-y: auto;
   }
@@ -1448,7 +1426,7 @@
     flex-wrap: wrap;
   }
   .seqline {
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
   }
   .note {
     display: block;
@@ -1462,9 +1440,9 @@
     gap: 6px;
     cursor: pointer;
     padding: 5px 7px;
-    border: 1px solid #065f46;
-    background: rgba(16, 185, 129, 0.08);
-    border-radius: 6px;
+    border: 1px solid var(--ok-line);
+    background: var(--ok-tint);
+    border-radius: var(--r-sm);
   }
   .arr-row {
     display: grid;
@@ -1476,7 +1454,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
   .foot {
@@ -1490,7 +1468,7 @@
     gap: 3px;
   }
   .hint {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .hint.error {
@@ -1513,24 +1491,15 @@
   .row.selected .linkline.st-linked {
     color: #a7f3d0;
   }
-  .foot .btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
   /* --- List of services --- */
   .input.date {
     flex: 1;
     padding: 4px 6px;
     color-scheme: dark;
   }
-  .btn.latest {
+  .pco-panel :global(.btn.latest) {
     flex-shrink: 0;
     color: var(--muted);
-  }
-  .btn.latest.on {
-    color: var(--text);
-    border-color: #3a4a6b;
   }
   .monthbar {
     display: flex;
@@ -1541,16 +1510,16 @@
   .mname {
     flex: 1;
     text-align: center;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .notice {
     margin: 6px 8px;
     padding: 6px 8px;
-    border: 1px solid #3a4a6b;
-    background: rgba(59, 130, 246, 0.1);
-    border-radius: 6px;
-    font-size: 0.78rem;
+    border: 1px solid var(--line-strong);
+    background: var(--accent-tint);
+    border-radius: var(--r-sm);
+    font-size: var(--text-xs);
   }
   .rows > .prow {
     cursor: pointer;
@@ -1561,21 +1530,21 @@
     align-self: flex-start;
   }
   .prow.opened:not(.selected) .ttl {
-    color: #93c5fd;
+    color: var(--accent-hover);
   }
   .tag {
     flex-shrink: 0;
-    font-size: 0.66rem;
+    font-size: var(--text-xs);
     line-height: 1.3;
     margin-right: 5px;
     padding: 0 5px;
-    border-radius: 8px;
-    border: 1px solid #3a4a6b;
-    color: #93c5fd;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line-strong);
+    color: var(--accent-hover);
   }
   .row.selected .tag {
-    border-color: #bfdbfe;
-    color: #fff;
+    border-color: var(--accent);
+    color: var(--text-1);
   }
   .pline {
     display: flex;
@@ -1605,13 +1574,13 @@
     align-items: center;
   }
   .row.selected .pname {
-    color: #fff;
+    color: var(--text-1);
   }
   .row-act {
     flex-shrink: 0;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     width: 26px;
     height: 26px;
     padding: 0;
@@ -1623,10 +1592,10 @@
   .row-act:hover:not(:disabled) {
     background: var(--bg);
     border-color: var(--border);
-    color: #fff;
+    color: var(--text-1);
   }
   .row.selected .row-act {
-    color: #dbe6ff;
+    color: var(--text-1);
   }
   .row.selected .row-act:hover:not(:disabled) {
     background: rgba(0, 0, 0, 0.25);
@@ -1644,7 +1613,7 @@
     padding: 6px 8px;
     border-bottom: 1px solid var(--border);
   }
-  .btn.back {
+  .pco-panel :global(.btn.back) {
     display: inline-flex;
     align-items: center;
     gap: 3px;
@@ -1663,31 +1632,31 @@
     text-overflow: ellipsis;
   }
   .pdate {
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .ptitle .pname {
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .pco-menu {
     position: fixed;
     z-index: 95;
     width: 186px;
-    background: #1a2130;
-    border: 1px solid #334155;
-    border-radius: 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--shadow-overlay);
     display: flex;
     flex-direction: column;
     outline: none;
   }
   .pco-menu .mhead {
     padding: 4px 10px 5px;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     color: var(--muted);
-    border-bottom: 1px solid #2b364d;
+    border-bottom: 1px solid var(--line-strong);
     margin-bottom: 3px;
     white-space: nowrap;
     overflow: hidden;
@@ -1699,13 +1668,13 @@
     border: none;
     color: var(--text);
     padding: 6px 10px;
-    border-radius: 4px;
-    font-size: 0.82rem;
+    border-radius: var(--r-xs);
+    font-size: var(--text-sm);
   }
   .pco-menu button:hover:not(:disabled),
   .pco-menu button:focus-visible {
-    background: #2563eb;
-    color: #fff;
+    background: var(--surface-3);
+    color: var(--text-1);
     outline: none;
   }
   .pco-menu button:disabled {

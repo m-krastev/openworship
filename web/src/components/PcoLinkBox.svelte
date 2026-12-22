@@ -196,12 +196,12 @@
     gap: 6px;
     padding: 5px 7px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     background: var(--panel-2);
   }
   .state.linked {
-    border-color: #065f46;
-    background: rgba(16, 185, 129, 0.08);
+    border-color: var(--ok-line);
+    background: var(--ok-tint);
     color: var(--text);
   }
   .state.linked :global(svg) {
@@ -209,8 +209,8 @@
     flex-shrink: 0;
   }
   .state.broken {
-    border-color: #7c2d12;
-    background: rgba(245, 158, 11, 0.08);
+    border-color: var(--warn-line);
+    background: var(--warn-tint);
   }
   .state.broken :global(svg) {
     color: var(--preview);
@@ -234,7 +234,7 @@
   }
   .why {
     color: var(--muted);
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
   }
   .acts {
     display: flex;
@@ -251,18 +251,18 @@
     background: var(--panel-2);
     border: 1px solid var(--border);
     padding: 5px 10px;
-    border-radius: 7px;
-    font-size: 0.8rem;
+    border-radius: var(--r-sm);
+    font-size: var(--text-sm);
     font-weight: 600;
     flex-shrink: 0;
   }
   .btn.small {
     padding: 3px 9px;
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
   }
   .btn:hover:not(:disabled) {
-    background: #232d42;
-    border-color: #3a4a6b;
+    background: var(--surface-3);
+    border-color: var(--line-strong);
   }
   .btn:disabled {
     opacity: 0.45;
@@ -273,7 +273,7 @@
   }
   .picker {
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     overflow: hidden;
   }
   .pick-search {
@@ -290,9 +290,9 @@
     min-width: 0;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 4px 7px;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     outline: none;
     color: var(--text);
   }
@@ -310,17 +310,17 @@
     align-items: baseline;
     background: transparent;
     border: none;
-    border-bottom: 1px solid #161c29;
+    border-bottom: 1px solid var(--line);
     padding: 4px 8px;
     text-align: left;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--text);
   }
   .pick-row:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.07);
   }
   .pick-row.current {
-    background: rgba(16, 185, 129, 0.1);
+    background: var(--ok-tint);
   }
   .pt {
     flex: 1;
@@ -331,7 +331,7 @@
   }
   .pb {
     color: var(--muted);
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     white-space: nowrap;
   }
 </style>

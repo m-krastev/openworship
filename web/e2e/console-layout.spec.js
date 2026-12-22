@@ -40,6 +40,16 @@ test.describe('console layout', () => {
     await openConsole(page, lang);
     await chooseLayout(page, 'show');
     await expect(page.locator('.show-block.live-block .sg-card.selected')).toHaveCount(1);
+    // The service is above the library, and the bar between them follows the arrow keys.
+    const box = (sel) => page.locator(sel).boundingBox();
+    const svc = await box('.show-left .service-panel');
+    expect(svc.y + svc.height).toBeLessThanOrEqual((await box('.show-left .library-panel')).y);
+    const bar = page.locator('.show-left .split-bar');
+    await bar.press('ArrowDown');
+    await expect.poll(async () => (await box('.show-left .service-panel')).height).toBeGreaterThan(svc.height + 10);
+    await bar.press('ArrowUp');
+    await expect.poll(async () => Math.round((await box('.show-left .service-panel')).height)).toBe(Math.round(svc.height));
+    await bar.evaluate((el) => el.blur());
     expect(await clippedIn(page, PANELS)).toEqual([]);
     // The mask buttons and the Next card are whole at this size.
     for (const sel of ['.show-side .mask-black', '.show-side .mask-theme', '.show-side .mask-show', '.show-next .sg-card']) {

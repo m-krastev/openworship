@@ -1,0 +1,156 @@
+/* OpenWorship Design Tokens — single source of truth for Operate surfaces.
+ * See DESIGN.md and docs/ui-spec.md §4.
+ */
+
+:root {
+  /* ── Surfaces ─────────────────────────────────────────────────────── */
+  --bg: #111113;
+  --surface-1: #18181b;
+  --surface-2: #212125;
+  --surface-3: #2a2a30;
+
+  /* ── Lines ────────────────────────────────────────────────────────── */
+  /* Tuned for dim rooms and TN laptop panels viewed slightly off-axis. */
+  --line: #2c2c32;
+  --line-strong: #42424d;
+
+  /* ── Text ─────────────────────────────────────────────────────────── */
+  --text-1: #ececee;
+  --text-2: #a1a1aa;
+  --text-3: #7b7b86;
+
+  /* ── Semantic accents ─────────────────────────────────────────────── */
+  --accent: #4f8cff;
+  --accent-hover: #639bff;
+  --accent-tint: rgba(79, 140, 255, 0.14);
+  --accent-line: rgba(79, 140, 255, 0.45);
+  /* Text on a filled accent button. */
+  --on-accent: #0b1220;
+
+  --live: #ef4444;
+  --live-hover: #f87171;
+  --live-tint: rgba(239, 68, 68, 0.13);
+  --live-line: rgba(239, 68, 68, 0.55);
+
+  --warn: #f59e0b;
+  --warn-tint: rgba(245, 158, 11, 0.14);
+  --warn-line: rgba(245, 158, 11, 0.5);
+
+  --ok: #22c55e;
+  --ok-tint: rgba(34, 197, 94, 0.14);
+  --ok-line: rgba(34, 197, 94, 0.45);
+
+  /* ── Song section tints (16% fill + full-colour label) ────────────── */
+  --sec-verse: #6b9bff;
+  --sec-verse-tint: rgba(107, 155, 255, 0.16);
+  --sec-chorus: #f0a83c;
+  --sec-chorus-tint: rgba(240, 168, 60, 0.16);
+  --sec-bridge: #b18cff;
+  --sec-bridge-tint: rgba(177, 140, 255, 0.16);
+  --sec-pre: #3cc6b4;
+  --sec-pre-tint: rgba(60, 198, 180, 0.16);
+  --sec-other: #a1a1aa;
+  --sec-other-tint: rgba(161, 161, 170, 0.16);
+
+  /* ── Typography (fixed px scale, zero web fonts) ──────────────────── */
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-xs: 12px;
+  --lh-xs: 16px;
+  --text-sm: 13px;
+  --lh-sm: 18px;
+  --text-md: 14px;
+  --lh-md: 20px;
+  --text-lyric: 15px;
+  --lh-lyric: 21px;
+  --text-lg: 16px;
+  --lh-lg: 22px;
+  --text-xl: 20px;
+  --lh-xl: 26px;
+
+  /* ── Spacing ──────────────────────────────────────────────────────── */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* ── Control heights ──────────────────────────────────────────────── */
+  --h-sm: 32px;
+  --h-md: 38px;
+  --h-lg: 44px;
+
+  /* ── Radii ────────────────────────────────────────────────────────── */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+
+  /* ── Elevation & motion ───────────────────────────────────────────── */
+  --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --t-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* ── Z-index layers ───────────────────────────────────────────────── */
+  --z-overlay: 1000;
+  --z-dialog: 1100;
+  --z-popover: 1200;
+  --z-toast: 1300;
+
+  /* ── Legacy aliases (keep existing views working until migrated) ──── */
+  --panel: var(--surface-1);
+  --panel-2: var(--surface-3);
+  --border: var(--line-strong);
+  --text: var(--text-1);
+  --muted: var(--text-2);
+  --accent-2: var(--accent-hover);
+  --preview: var(--warn);
+  --verse: var(--sec-verse);
+  --chorus: var(--sec-chorus);
+  --bridge: var(--sec-bridge);
+  --other: var(--sec-other);
+
+  color-scheme: dark;
+  /* No font-size or line-height here: :root's size is what every rem on every page is counted
+     from (14px would shrink the console, the stage and the phone by an eighth), and a line height
+     in px would be inherited by the slide text on the projector. */
+  font-family: var(--font-ui);
+  /* The page is lang="bg": without this, Chrome draws Bulgarian letter shapes (д, и, т like g, u, m),
+     which Windows and OpenLP don't show. Keep the shapes the church already sees. */
+  font-feature-settings: "locl" 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms;
+  }
+}
+
+/* ── Browser surface defaults (selection, caret, focus, scrollbars) ─── */
+::selection {
+  background: rgba(79, 140, 255, 0.32);
+  color: var(--text-1);
+}
+
+input,
+textarea {
+  caret-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+.ow-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.ow-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

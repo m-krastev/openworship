@@ -739,7 +739,7 @@
     flex-direction: column;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r-md);
     overflow: hidden;
     outline: none;
     color: var(--text);
@@ -752,7 +752,7 @@
     padding: 8px 12px;
     background: var(--panel-2);
     border-bottom: 1px solid var(--border);
-    font-size: 0.9rem;
+    font-size: var(--text-md);
   }
   .le-title {
     min-width: 0;
@@ -766,10 +766,10 @@
     color: var(--muted);
     display: inline-flex;
     padding: 2px;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
   }
   .le-x:hover {
-    color: #fff;
+    color: var(--text-1);
     background: var(--bg);
   }
   .le-toolbar {
@@ -781,8 +781,8 @@
     border-bottom: 1px solid var(--border);
   }
   .le-tool-label {
-    font-size: 0.72rem;
-    font-weight: 800;
+    font-size: var(--text-xs);
+    font-weight: 600;
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--muted);
@@ -794,17 +794,17 @@
     gap: 5px;
     background: var(--panel-2);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 4px 9px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .le-tool.icon {
     padding: 4px 6px;
   }
   .le-tool:hover:not(:disabled) {
-    background: #232d42;
-    border-color: #3a4a6b;
+    background: var(--surface-3);
+    border-color: var(--line-strong);
   }
   .le-tool.danger:hover:not(:disabled) {
     background: var(--live);
@@ -830,7 +830,7 @@
   .le-stage-col {
     min-width: 0;
     padding: 10px;
-    background: #080b10;
+    background: var(--bg);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -841,7 +841,7 @@
     width: min(100%, calc((100vh - 230px) * 16 / 9));
     aspect-ratio: 16 / 9;
     margin: 0 auto;
-    border-radius: 4px;
+    border-radius: var(--r-xs);
     overflow: hidden;
     border: 1px solid var(--border);
   }
@@ -874,8 +874,8 @@
     align-items: center;
     justify-content: center;
     text-align: center;
-    font-size: 0.72rem;
-    color: #e2e8f0;
+    font-size: var(--text-xs);
+    color: var(--text-1);
     background: rgba(15, 23, 42, 0.6);
     pointer-events: none;
   }
@@ -922,7 +922,7 @@
   }
   .le-hint {
     margin: 0;
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     text-align: center;
   }
@@ -935,7 +935,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
   }
   .le-group {
     display: flex;
@@ -949,8 +949,8 @@
   }
   .le-group h4 {
     margin: 0;
-    font-size: 0.72rem;
-    font-weight: 800;
+    font-size: var(--text-xs);
+    font-weight: 600;
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--muted);
@@ -962,16 +962,16 @@
     min-width: 0;
   }
   .le-field > span {
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .le-input {
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 5px 7px;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     outline: none;
   }
   .le-input:focus {
@@ -987,7 +987,7 @@
     padding: 1px 2px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
   }
   .le-pair {
     display: grid;
@@ -1014,7 +1014,7 @@
     gap: 4px;
   }
   .le-radio legend {
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin-bottom: 2px;
     padding: 0;
@@ -1022,7 +1022,7 @@
   .le-seg {
     display: flex;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     overflow: hidden;
   }
   .le-seg button {
@@ -1038,8 +1038,8 @@
     border-left: 1px solid var(--border);
   }
   .le-seg button.on {
-    background: rgba(59, 130, 246, 0.25);
-    color: #93c5fd;
+    background: var(--accent-tint);
+    color: var(--accent-hover);
   }
   .le-row {
     display: flex;
@@ -1052,7 +1052,7 @@
     line-height: 1.4;
   }
   .le-note.small {
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     margin-top: -3px;
   }
   .pic-name {
@@ -1064,14 +1064,14 @@
     gap: 5px;
     background: var(--panel-2);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 5px 12px;
-    font-size: 0.83rem;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .le-btn:hover:not(:disabled) {
-    background: #232d42;
-    border-color: #3a4a6b;
+    background: var(--surface-3);
+    border-color: var(--line-strong);
   }
   .le-btn:disabled {
     opacity: 0.45;
@@ -1080,10 +1080,10 @@
   .le-btn.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .le-btn.primary:hover:not(:disabled) {
-    background: #2563eb;
+    background: var(--accent-hover);
   }
   .le-foot {
     display: flex;
@@ -1098,7 +1098,7 @@
   }
   .le-error {
     color: #f87171;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
   }
   .le-picker-back {
     position: absolute;
@@ -1117,7 +1117,7 @@
     flex-direction: column;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r-md);
     overflow: hidden;
   }
   .le-pics {
@@ -1133,9 +1133,9 @@
     gap: 4px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 4px;
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     text-align: left;
   }
@@ -1148,7 +1148,7 @@
     aspect-ratio: 16 / 9;
     object-fit: contain;
     background: #000;
-    border-radius: 4px;
+    border-radius: var(--r-xs);
   }
   .le-pic span {
     white-space: nowrap;

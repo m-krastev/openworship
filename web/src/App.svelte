@@ -14,6 +14,7 @@
   function normalizePath(p) {
     const clean = (p || '/').replace(/\/+$/, '') || '/';
     if (clean === '/display' || /^\/display\/[a-z0-9][a-z0-9-]*$/.test(clean)) return 'display';
+    if (clean === '/__ui') return 'uikit';
     if (clean === '/stage') return 'stage';
     if (clean === '/chords') return 'chords';
     if (clean === '/obs') return 'obs';
@@ -26,8 +27,8 @@
   $effect(() => applyLowPower($snapshot?.settings));
 
   onMount(() => {
-    // The login page has no access to the live state yet.
-    if (route !== 'login') connectWs();
+    // The login page has no access to the live state yet; the UI kit page doesn't need it.
+    if (route !== 'login' && route !== 'uikit') connectWs();
     const onPop = () => {
       route = normalizePath(location.pathname);
     };
@@ -36,7 +37,9 @@
   });
 </script>
 
-{#if route === 'login'}
+{#if route === 'uikit'}
+  {#await import('./views/UiKit.svelte') then { default: UiKit }}<UiKit />{/await}
+{:else if route === 'login'}
   <Login />
 {:else if route === 'display'}
   <Display />

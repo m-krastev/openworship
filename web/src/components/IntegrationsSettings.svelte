@@ -371,18 +371,18 @@
     gap: 6px 12px;
     align-items: center;
     width: 100%;
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
   }
   .lbl {
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
   }
   .map {
     width: 100%;
     font-family: ui-monospace, Consolas, monospace;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
   }
   .key {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     word-break: break-all;
     user-select: all;
   }
@@ -390,7 +390,7 @@
     display: inline-flex;
     gap: 4px;
     align-items: center;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     white-space: nowrap;
   }
   .ok {

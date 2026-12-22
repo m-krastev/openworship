@@ -297,7 +297,7 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     color: var(--text);
     cursor: pointer;
   }

@@ -240,7 +240,7 @@
     width: 76px;
   }
   .bk-unit {
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     color: var(--muted);
     white-space: nowrap;
   }

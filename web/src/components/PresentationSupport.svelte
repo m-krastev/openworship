@@ -49,7 +49,7 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     line-height: 1.35;
   }

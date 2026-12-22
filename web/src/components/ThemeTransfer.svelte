@@ -258,7 +258,7 @@
   .otz-modal {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r-lg);
     padding: 18px;
     width: min(480px, 100%);
     display: flex;
@@ -277,16 +277,16 @@
     margin: 0 0 4px;
   }
   .otz-label {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
   .otz-input {
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 7px 9px;
-    font-size: 0.86rem;
+    font-size: var(--text-md);
     outline: none;
   }
   .otz-input:focus {
@@ -294,7 +294,7 @@
   }
   .otz-err {
     color: #fca5a5;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
   }
   .otz-row {
     display: flex;
@@ -306,18 +306,18 @@
     background: var(--panel-2);
     border: 1px solid var(--border);
     padding: 5px 10px;
-    border-radius: 7px;
-    font-size: 0.83rem;
+    border-radius: var(--r-sm);
+    font-size: var(--text-sm);
     font-weight: 600;
   }
   .otz-btn:hover {
-    background: #232d42;
-    border-color: #3a4a6b;
+    background: var(--surface-3);
+    border-color: var(--line-strong);
   }
   .otz-btn.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .otz-toasts {
     position: fixed;
@@ -336,9 +336,9 @@
     padding: 10px 12px;
     background: color-mix(in srgb, var(--ok) 10%, var(--panel));
     border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--border));
-    border-radius: 10px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-    font-size: 0.85rem;
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-overlay);
+    font-size: var(--text-sm);
     line-height: 1.35;
   }
   .otz-toast.error {

@@ -4,7 +4,7 @@
   import { api, onPreviewSet, pictureUrl } from '../lib/api.js';
   import { authApi } from '../lib/auth.js';
   import { mediaItem } from '../lib/items.js';
-  import { sectionColor } from '../lib/chords.js';
+  import { sectionColor, sectionTone } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
@@ -38,7 +38,7 @@
   import BackupsDialog from '../components/BackupsDialog.svelte';
   import { backupApi, failureText } from '../lib/backups.js';
   import { mdiWrenchOutline } from '@mdi/js';
-  import { mdiStar, mdiStarOutline } from '@mdi/js';
+  import { mdiNoteTextOutline, mdiStar, mdiStarOutline } from '@mdi/js';
   import { favouriteSet, filterFavourites, loadFavouritesOnly, saveFavouritesOnly, toggledValue } from '../lib/favourites.js';
   import { customSlidesToText, customTextToSlides } from '../lib/customText.js';
   import { MAX_NOTE_CHARS, noteOf, noteScope, notesAt } from '../lib/slideNotes.js';
@@ -54,6 +54,12 @@
   import { indexKeys, slideRefFor, slideRefKey } from '../lib/layoutItems.js';
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
   import Icon from '../components/Icon.svelte';
+  import Button from '../lib/ui/Button.svelte';
+  import Chip from '../lib/ui/Chip.svelte';
+  import EmptyState from '../lib/ui/EmptyState.svelte';
+  import Field from '../lib/ui/Field.svelte';
+  import Keycap from '../lib/ui/Keycap.svelte';
+  import Segmented from '../lib/ui/Segmented.svelte';
   import * as icons from '../lib/icons.js';
   import { mdiFileDocumentEditOutline } from '@mdi/js';
 
@@ -1359,8 +1365,8 @@
     if (document.activeElement.closest?.('.show-preview')) document.activeElement.blur();
   }
 
-  /** Dragging a Show split bar. `pane` is the pane above the bar ('library') or below it
-      ('preview'); its share follows the pointer and is remembered on release. */
+  /** Dragging a Show split bar. `pane` ('library' or 'preview') is the pane below the bar; its
+      share follows the pointer and is remembered on release. */
   function startSplit(e, pane) {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -1372,7 +1378,7 @@
     const apply = () => {
       frame = 0;
       const f = (y - box.top) / box.height;
-      const v = clampSplit(pane === 'preview' ? 1 - f : f);
+      const v = clampSplit(1 - f);
       if (v != null && v !== showSplit[pane]) showSplit = { ...showSplit, [pane]: v };
     };
     const move = (ev) => {
@@ -1398,8 +1404,7 @@
     if (step == null) return;
     e.preventDefault();
     e.stopPropagation();
-    const sign = pane === 'preview' ? -1 : 1;
-    const v = clampSplit(showSplit[pane] + sign * step);
+    const v = clampSplit(showSplit[pane] - step);
     showSplit = { ...showSplit, [pane]: v };
     saveSplit(pane, v);
   }
@@ -1840,8 +1845,8 @@
         {#if openMenu === 'file'}
           <div class="dropdown">
             <button onclick={newService}>{t('new_service')}</button>
-            <button onclick={triggerImportService}>{t('open_service')} <span class="kbd">{keysOf('open_service')}</span></button>
-            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <span class="kbd">{keysOf('save_service')}</span></button>
+            <button onclick={triggerImportService}>{t('open_service')} <Keycap class="kbd" key={keysOf('open_service')} /></button>
+            <button onclick={saveServiceOsz}>{t('save_service')} (.osz) <Keycap class="kbd" key={keysOf('save_service')} /></button>
             <button onclick={exportServiceJson}>{t('save_service_json')}</button>
             <div class="sep"></div>
             <div class="sub-host">
@@ -1855,7 +1860,7 @@
             <button onclick={() => exportSelectedThemes()}>{t('export_theme')}</button>
             <a href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</a>
             <div class="sep"></div>
-            <button onclick={openPrint}>{t('print_service')} {#if keysOf('print_service')}<span class="kbd">{keysOf('print_service')}</span>{/if}</button>
+            <button onclick={openPrint}>{t('print_service')} {#if keysOf('print_service')}<Keycap class="kbd" key={keysOf('print_service')} />{/if}</button>
             {#if isLocalConsole}
               <div class="sep"></div>
               <button onclick={quitApp}>{t('quit_app')}</button>
@@ -1893,9 +1898,9 @@
         <button class="menu-trigger" class:open={openMenu === 'tools'} onclick={() => (openMenu = openMenu === 'tools' ? null : 'tools')}>{t('menu_tools')}</button>
         {#if openMenu === 'tools'}
           <div class="dropdown">
-            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <span class="kbd">{keysOf('quick_search')}</span></button>
+            <button onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')} <Keycap class="kbd" key={keysOf('quick_search')} /></button>
             <button onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</button>
-            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <span class="kbd">{keysOf('alerts')}</span></button>
+            <button onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}… <Keycap class="kbd" key={keysOf('alerts')} /></button>
             <button onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</button>
             <button onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</button>
             <div class="sep"></div>
@@ -1912,7 +1917,7 @@
         <button class="menu-trigger" class:open={openMenu === 'settings'} onclick={() => (openMenu = openMenu === 'settings' ? null : 'settings')}>{t('menu_settings')}</button>
         {#if openMenu === 'settings'}
           <div class="dropdown">
-            <button onclick={() => openSettings('general')}>{t('configure_app')} <span class="kbd">{keysOf('configure')}</span></button>
+            <button onclick={() => openSettings('general')}>{t('configure_app')} <Keycap class="kbd" key={keysOf('configure')} /></button>
             <button onclick={() => openSettings('tags')}>{t('configure_tags')}</button>
             <button onclick={() => { openMenu = null; shortcutsOpen = true; }}>{t('sc_menu')}</button>
             <button onclick={() => openSettings('themes')}>{t('theme_settings')}</button>
@@ -2027,7 +2032,7 @@
               onclick={() => api.liveSelectSlide(idx)}
               oncontextmenu={(e) => liveSlideMenu(e, sl, idx)}
             >
-              <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              <Chip tone={sectionTone(sl.section_type)} class="tag-pill">{sl.tag}</Chip>
               {#if slideHasLayout(live.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if liveNotes[idx]}<span class="team-note" title={t('team_note')}>{liveNotes[idx]}</span>{/if}</span>
@@ -2134,8 +2139,9 @@
           </div>
         </div>
         <div class="panel-pad" style="padding-bottom: 4px;">
-          <input
-            class="input"
+          <Field
+            size="sm"
+            icon={icons.mdiMagnify}
             type="search"
             placeholder={t('filter_themes')}
             bind:value={themeQuery}
@@ -2243,8 +2249,9 @@
               <option value={m}>{t(`song_search_${m}`)}</option>
             {/each}
           </select>
-          <input
-            class="input"
+          <Field
+            class="lib-search"
+            size="sm"
             type="search"
             placeholder={t('search') + '…'}
             bind:value={songQuery}
@@ -2327,8 +2334,8 @@
               </select>
             </label>
           {/if}
-          <input
-            class="input"
+          <Field
+            size="sm"
             type="search"
             placeholder={t('bible_placeholder')}
             bind:value={bibleInput}
@@ -2337,12 +2344,12 @@
             }}
           />
           <div class="row-gap">
-            <button class="btn primary" onclick={() => lookupBible(false)}>{t('search')}</button>
+            <Button variant="primary" size="sm" class="btn primary" onclick={() => lookupBible(false)}>{t('search')}</Button>
             <label class="check" title={t('bible_keep_hint')}>
               <input type="checkbox" bind:checked={bibleKeepResults} /> {t('bible_keep')}
             </label>
             {#if bibleTextResults.length > 0}
-              <button class="btn subtle" style="margin-left: auto;" onclick={clearBibleResults}>{t('clear')}</button>
+              <Button variant="ghost" size="sm" class="btn subtle" style="margin-left: auto;" onclick={clearBibleResults}>{t('clear')}</Button>
             {/if}
           </div>
           {#if bibleTextResults.length > 0}
@@ -2418,9 +2425,9 @@
         {/if}
       {:else if tab === 'custom'}
         <div class="panel-pad row-gap">
-          <button class="btn primary full" onclick={() => (customDraft ? (customDraft = null) : newCustom())}>
+          <Button variant="primary" size="sm" class="btn primary full" style="width: 100%;" onclick={() => (customDraft ? (customDraft = null) : newCustom())}>
             {customDraft ? t('close') : t('new_custom')}
-          </button>
+          </Button>
         </div>
         {#if customDraft}
           <div class="panel-pad col-gap">
@@ -2441,8 +2448,8 @@
               {/each}
             </select>
             <div class="row-gap end">
-              <button class="btn subtle" onclick={() => (customDraft = null)}>{t('cancel')}</button>
-              <button class="btn primary" onclick={saveCustomDraft} disabled={!customDraft.title.trim() || !customDraft.text.trim()}>{t('save')}</button>
+              <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (customDraft = null)}>{t('cancel')}</Button>
+              <Button variant="primary" size="sm" class="btn primary" onclick={saveCustomDraft} disabled={!customDraft.title.trim() || !customDraft.text.trim()}>{t('save')}</Button>
             </div>
           </div>
         {/if}
@@ -2470,12 +2477,15 @@
         </div>
       {:else if tab === 'media'}
         <!-- One tab for everything that isn't text: videos and audio (mpv), pictures, presentations. -->
-        <div class="media-kinds" role="group" aria-label={t('media_tab')}>
-          {#each MEDIA_KINDS as k}
-            <button type="button" class:on={mediaKind === k.id} aria-pressed={mediaKind === k.id} onclick={() => setMediaKind(k.id)}>
-              <span>{t(k.label)}</span>
-            </button>
-          {/each}
+        <div class="media-kinds">
+          <Segmented
+            fullWidth
+            class="tight"
+            ariaLabel={t('media_tab')}
+            value={mediaKind}
+            items={MEDIA_KINDS.map((k) => ({ value: k.id, label: t(k.label) }))}
+            onValueChange={setMediaKind}
+          />
         </div>
         {#if mediaKind === 'images'}
           <FolderLibrary kind="images" {t} {startDrag} {endDrag} {addToService} />
@@ -2497,9 +2507,9 @@
           {#if mpv?.audio_device_missing}
             <div class="hint error-text">{missingDeviceText(t, mpv.audio_device_missing)}</div>
           {/if}
-          <button class="btn" onclick={pickMediaFiles}>{t('media_add_files')}</button>
+          <Button variant="secondary" size="sm" class="btn" onclick={pickMediaFiles}>{t('media_add_files')}</Button>
           {#if mediaStatus}<div class="hint">{mediaStatus}</div>{/if}
-          <input class="input" type="search" placeholder={t('media_filter')} bind:value={mediaQuery} />
+          <Field size="sm" icon={icons.mdiMagnify} type="search" placeholder={t('media_filter')} bind:value={mediaQuery} />
         </div>
         <div class="list compact-list media-list">
           {#each filteredMedia as m (m.id)}
@@ -2523,7 +2533,7 @@
         <div class="panel-pad col-gap">
           <div class="row-gap">
             <input class="input" placeholder={t('media_path')} bind:value={mpvPath} />
-            <button
+            <Button variant="secondary" size="sm"
               class="btn"
               title={t('media_add_to_library')}
               disabled={!mpvPath.trim() || mediaLibrary.some((m) => m.path === mpvPath.trim())}
@@ -2534,20 +2544,20 @@
                   mediaStatus = r.added ? t('media_added').replace('{n}', String(r.added)) : t('media_not_added');
                 } catch (e) { mediaStatus = e.message; }
               }}
-            >+</button>
+            >+</Button>
           </div>
           <div class="row-gap">
             <label class="check"><input type="checkbox" bind:checked={mpvAudioOnly} /> {t('media_audio_only')}</label>
             <label class="check"><input type="checkbox" bind:checked={mpvLoop} /> {t('media_loop')}</label>
           </div>
           <div class="row-gap wrap">
-            <button class="btn primary" disabled={!mpvPath.trim()} onclick={() => playMedia(mpvPath)}>▶ {t('media_play')}</button>
-            <button class="btn" onclick={() => api.mpvTogglePause()}>⏯ {t('mpv_pause')}</button>
-            <button class="btn" onclick={() => api.mpvSeek(-10)}>-10s</button>
-            <button class="btn" onclick={() => api.mpvSeek(10)}>+10s</button>
-            <button class="btn" onclick={() => api.mpvFadeOut(1500)}>{t('media_fade_out')}</button>
-            <button class="btn danger" onclick={() => api.mpvStop()}>■ {t('media_stop')}</button>
-            <button class="btn" disabled={!mpvPath.trim()} onclick={() => addToService(mediaItem(mpvPath))}>+ {t('add_to_service')}</button>
+            <Button variant="primary" size="sm" class="btn primary" disabled={!mpvPath.trim()} onclick={() => playMedia(mpvPath)}>▶ {t('media_play')}</Button>
+            <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvTogglePause()}>⏯ {t('mpv_pause')}</Button>
+            <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(-10)}>-10s</Button>
+            <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(10)}>+10s</Button>
+            <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvFadeOut(1500)}>{t('media_fade_out')}</Button>
+            <Button variant="danger" size="sm" class="btn danger" onclick={() => api.mpvStop()}>■ {t('media_stop')}</Button>
+            <Button variant="secondary" size="sm" class="btn" disabled={!mpvPath.trim()} onclick={() => addToService(mediaItem(mpvPath))}>+ {t('add_to_service')}</Button>
           </div>
           <label class="col-gap">
             <span class="sub-label">{t('media_volume')}: {Math.round(mpv?.volume ?? 100)}%</span>
@@ -2627,7 +2637,7 @@
               oncontextmenu={(e) => previewSlideMenu(e, sl, idx)}
               title={t('slide_row_hint_layout')}
             >
-              <span class="tag-pill" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+              <Chip tone={sectionTone(sl.section_type)} class="tag-pill">{sl.tag}</Chip>
               {#if slideHasLayout(preview.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
               {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if previewNotes[idx]}<span class="team-note" title={t('team_note')}>{previewNotes[idx]}</span>{/if}</span>
@@ -2805,7 +2815,7 @@
                 <span class="row-muted svc-theme">{item.theme_name}</span>
               {/if}
               {#if item.notes}
-                <span class="note-badge" title={item.notes}>📝</span>
+                <span class="note-badge" title={item.notes}><Icon path={mdiNoteTextOutline} size={14} /></span>
               {/if}
             </button>
             {#if expandedService[item.id]}
@@ -2817,7 +2827,7 @@
                     onclick={() => openServiceSlide(idx, si, false)}
                     ondblclick={() => openServiceSlide(idx, si, true)}
                   >
-                    <span class="tag-pill small" style="background: {sectionColor(sl.section_type)};">{sl.tag}</span>
+                    <Chip tone={sectionTone(sl.section_type)} class="tag-pill small">{sl.tag}</Chip>
                     <span class="svc-child-text">{stripOpenLpTags(sl.text).split('\n')[0]}</span>
                   </button>
                 {/each}
@@ -2825,7 +2835,7 @@
             {/if}
           {/each}
           {#if service.length === 0}
-            <div class="empty-hint">{t('empty_service')}</div>
+            <EmptyState icon={icons.mdiPlaylistPlay} message={t('empty_service')} />
           {/if}
         </div>
         <!-- OpenLP-style bottom Service Manager action toolbar -->
@@ -2872,7 +2882,7 @@
               title={t('edit_note')}
               disabled={selectedServiceIdx == null}
               onclick={() => { const it = service[selectedServiceIdx]; noteModal = { index: selectedServiceIdx, title: it.title, notes: it.notes || '' }; }}
-            >📝</button>
+            ><Icon path={mdiNoteTextOutline} size={15} /></button>
             <button
               class="icon-btn"
               title={t('change_item_theme')}
@@ -2998,11 +3008,11 @@
 <!-- Show layout: service plan | the whole service as slides | live output and controls -->
 {#snippet showWorkspace()}
   <div class="workspace show-workspace">
-    <!-- Left: the library on top, the service under it, with a bar between them to drag. -->
-    <div class="show-left show-split" style="grid-template-rows: minmax(0, {showSplit.library * 100}fr) 8px minmax(0, {(1 - showSplit.library) * 100}fr);">
-      {@render libraryPanel()}
-      {@render splitBar('library', t('show_split_library'))}
+    <!-- Left: the service on top, the library under it, with a bar between them to drag. -->
+    <div class="show-left show-split" style="grid-template-rows: minmax(0, {(1 - showSplit.library) * 100}fr) 8px minmax(0, {showSplit.library * 100}fr);">
       {@render servicePanel()}
+      {@render splitBar('library', t('show_split_library'))}
+      {@render libraryPanel()}
     </div>
 
     <!-- Middle: the whole service as slides, and under it the preview area for what was picked. -->
@@ -3017,29 +3027,22 @@
           <strong>{t('show_service_slides')}</strong>
         </div>
         <div class="row-gap">
-          <div class="show-sizes" role="group" aria-label={t('slides_card_size')}>
-            {#each GRID_SIZES as sz}
-              <button
-                type="button"
-                class:on={showCardSize === sz}
-                aria-pressed={showCardSize === sz}
-                title={t(`slides_size_${sz}`)}
-                onclick={() => setShowCardSize(sz)}
-              >{t(`slides_size_${sz}_short`)}</button>
-            {/each}
-          </div>
+          <Segmented
+            class="show-sizes"
+            ariaLabel={t('slides_card_size')}
+            value={showCardSize}
+            items={GRID_SIZES.map((sz) => ({ value: sz, label: t(`slides_size_${sz}_word`), title: t(`slides_size_${sz}`) }))}
+            onValueChange={setShowCardSize}
+          />
           {#if preview?.item}
-            <button
-              type="button"
+            <Button variant="secondary" size="sm" icon={icons.mdiMagnify} active={showPreviewOpen} aria-pressed={undefined}
+             
               class="btn show-preview-btn"
-              class:primary={showPreviewOpen}
+             
               aria-expanded={showPreviewOpen}
               title={showPreviewOpen ? t('show_preview_close') : t('show_preview_open')}
               onclick={() => (showPreviewOpen ? closeShowPreview() : (showPreviewOpen = true))}
-            >
-              <Icon path={icons.mdiMagnify} size={15} />
-              {t('preview')}
-            </button>
+            >{t('preview')}</Button>
           {/if}
         </div>
       </div>
@@ -3052,7 +3055,7 @@
               <span class="kind-dot {live.item.kind}"></span>
               <span class="show-item-title" title={live.item.title}>{live.item.title}</span>
               <span class="show-item-meta">{t('show_not_in_service')}</span>
-              <span class="deck-badge {offAir ? 'amber' : 'red'}">{t(offAir ? `mask_${mask}` : 'show_item_live')}</span>
+              <Chip tone={offAir ? 'warn' : 'live'} dot class="deck-badge {offAir ? 'amber' : 'red'}">{t(offAir ? `mask_${mask}` : 'show_item_live')}</Chip>
             </div>
             <SlideGrid
               item={live.item}
@@ -3088,7 +3091,7 @@
               <span class="show-item-meta">
                 {t(`print_kind_${item.kind}`)} · {item.slides?.length ?? 0} {t((item.slides?.length ?? 0) === 1 ? 'slide_one' : 'slide_many')}
               </span>
-              {#if row === liveRow}<span class="deck-badge {offAir ? 'amber' : 'red'}">{t(offAir ? `mask_${mask}` : 'show_item_live')}</span>{/if}
+              {#if row === liveRow}<Chip tone={offAir ? 'warn' : 'live'} dot class="deck-badge {offAir ? 'amber' : 'red'}">{t(offAir ? `mask_${mask}` : 'show_item_live')}</Chip>{/if}
               <button
                 type="button"
                 class="icon-btn"
@@ -3126,7 +3129,7 @@
           </div>
         {/each}
         {#if service.length === 0 && !live?.item}
-          <div class="empty-hint show-empty">{t('show_empty_service')}</div>
+          <EmptyState class="show-empty" icon={icons.mdiPlaylistPlay} message={t('show_empty_service')} />
         {/if}
       </div>
 
@@ -3339,8 +3342,8 @@
       <p class="hint">{t('quick_edit_hint')}</p>
       <textarea class="input" rows="7" bind:value={editModal.rawText}></textarea>
       <div class="row-gap end">
-        <button class="btn subtle" onclick={() => (editModal = null)}>{t('cancel')}</button>
-        <button class="btn primary" onclick={saveQuickEdit}>{t('save')}</button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (editModal = null)}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn primary" onclick={saveQuickEdit}>{t('save')}</Button>
       </div>
     </div>
   </div>
@@ -3362,9 +3365,9 @@
         <p class="dlg-hint">{t('qr_pair_hint')}</p>
       {:else if qrAuth}
         <p class="qr-warn">{t('qr_open_warning')}</p>
-        <button class="btn" onclick={() => { qrOpen = false; openSettings('network'); }}>{t('qr_set_password')}</button>
+        <Button variant="secondary" size="sm" class="btn" onclick={() => { qrOpen = false; openSettings('network'); }}>{t('qr_set_password')}</Button>
       {/if}
-      <button class="btn" onclick={() => (qrOpen = false)}>{t('close')}</button>
+      <Button variant="secondary" size="sm" class="btn" onclick={() => (qrOpen = false)}>{t('close')}</Button>
     </div>
   </div>
 {/if}
@@ -3376,7 +3379,7 @@
     <div class="modal" onclick={(e) => e.stopPropagation()}>
       <div class="row-gap" style="justify-content: space-between;">
         <h3>{t('stage_modal_title')}</h3>
-        <button class="btn subtle" title={t('close')} aria-label={t('close')} onclick={() => (stageModalOpen = false)}>×</button>
+        <Button variant="ghost" size="sm" class="btn subtle" title={t('close')} ariaLabel={t('close')} onclick={() => (stageModalOpen = false)}>×</Button>
       </div>
 
       <div class="sub-label">{t('macros_label')}</div>
@@ -3390,9 +3393,9 @@
 
       <div class="sub-label">{t('clear_layers_label')}</div>
       <div class="row-gap wrap">
-        <button class="btn subtle" onclick={() => api.clearLayer('text')}>{t('clear_text')}</button>
-        <button class="btn subtle" onclick={() => api.clearLayer('props')}>{t('clear_props')}</button>
-        <button class="btn danger" onclick={() => api.clearLayer('all')}>{t('clear_all')}</button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.clearLayer('text')}>{t('clear_text')}</Button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.clearLayer('props')}>{t('clear_props')}</Button>
+        <Button variant="danger" size="sm" class="btn danger" onclick={() => api.clearLayer('all')}>{t('clear_all')}</Button>
       </div>
 
       <div class="sub-label">{t('stage_label')} (/stage)</div>
@@ -3403,12 +3406,12 @@
           bind:value={stageMsg}
           onkeydown={(e) => e.key === 'Enter' && sendStageMessage()}
         />
-        <button class="btn" onclick={sendStageMessage}>{t('send')}</button>
-        <button class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</button>
+        <Button variant="secondary" size="sm" class="btn" onclick={sendStageMessage}>{t('send')}</Button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</Button>
       </div>
 
       <div class="row-gap wrap">
-        <button class="btn" class:active={stage?.show_chords} onclick={toggleStageChords}>{t('chords')}</button>
+        <Button variant="secondary" size="sm" active={stage?.show_chords} class="btn" onclick={toggleStageChords}>{t('chords')}</Button>
       </div>
 
       <!-- Stage timer (countdown, until a time, elapsed) and the projector's countdown -->
@@ -3423,8 +3426,8 @@
           bind:value={alertInput}
           onkeydown={(e) => e.key === 'Enter' && setAlert()}
         />
-        <button class="btn" onclick={setAlert}>{t('alert_display')}</button>
-        <button class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</button>
+        <Button variant="secondary" size="sm" class="btn" onclick={setAlert}>{t('alert_display')}</Button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { alertInput = ''; setAlert(); }}>×</Button>
       </div>
 
       <div class="sub-label">{t('default_bg_label')}</div>
@@ -3455,7 +3458,7 @@
       <div class="row-gap" style="justify-content: space-between;">
         <h3>Planning Center Services</h3>
         {#if pcoStatus?.configured}
-          <button class="btn subtle" onclick={disconnectPco}>{t('disconnect')}</button>
+          <Button variant="ghost" size="sm" class="btn subtle" onclick={disconnectPco}>{t('disconnect')}</Button>
         {/if}
       </div>
 
@@ -3473,10 +3476,10 @@
         <input class="input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
         <input class="input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
         <div class="row-gap end">
-          <button class="btn subtle" onclick={() => (pcoOpen = false)}>{t('cancel')}</button>
-          <button class="btn primary" disabled={pcoBusy} onclick={savePcoConfig}>
+          <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (pcoOpen = false)}>{t('cancel')}</Button>
+          <Button variant="primary" size="sm" class="btn primary" disabled={pcoBusy} onclick={savePcoConfig}>
             {pcoBusy ? t('connecting') : t('connect')}
-          </button>
+          </Button>
         </div>
       {:else}
         <div class="hint">
@@ -3484,7 +3487,7 @@
           {#if pcoStatus.linked_plan}
             · {t('pco_last_plan')}: <strong>{pcoStatus.linked_plan.title}</strong> ({pcoStatus.linked_plan.last_synced})
           {/if}
-          · <button class="btn subtle" onclick={() => { pcoOpen = false; if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</button>
+          · <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { pcoOpen = false; if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; }}>{t('pco_browse_in_library')}</Button>
         </div>
 
         <div class="row-gap">
@@ -3497,7 +3500,7 @@
               <option value={st.id}>{st.name}</option>
             {/each}
           </select>
-          <button class="btn" disabled={pcoBusy} onclick={loadPcoTypes}>↻</button>
+          <Button variant="secondary" size="sm" class="btn" disabled={pcoBusy} onclick={loadPcoTypes}>↻</Button>
         </div>
 
         <div class="pco-plans">
@@ -3508,12 +3511,12 @@
                 <span>{plan.title} · {t('items_count').replace('{n}', String(plan.items_count))}</span>
               </div>
               <div class="row-gap">
-                <button class="btn primary" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, true)}>
+                <Button variant="primary" size="sm" class="btn primary" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, true)}>
                   {t('sync')}
-                </button>
-                <button class="btn subtle" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, false)}>
+                </Button>
+                <Button variant="ghost" size="sm" class="btn subtle" disabled={pcoBusy} onclick={() => syncPcoPlan(plan, false)}>
                   {t('append')}
-                </button>
+                </Button>
               </div>
             </div>
           {/each}
@@ -3523,12 +3526,12 @@
         </div>
 
         <div class="row-gap end">
-          <button class="btn" onclick={() => (pcoOpen = false)}>{t('close')}</button>
+          <Button variant="secondary" size="sm" class="btn" onclick={() => (pcoOpen = false)}>{t('close')}</Button>
         </div>
       {/if}
 
       {#if pcoMsg}
-        <div class="hint" style="color: #93c5fd;">{pcoMsg}</div>
+        <div class="hint" style="color: var(--accent-hover);">{pcoMsg}</div>
       {/if}
     </div>
   </div>
@@ -3700,19 +3703,19 @@
   <div class="display-notice" role="status">
     <span>{displayNotice.text}</span>
     {#if displayNotice.open}
-      <button class="btn primary" onclick={() => openRememberedDisplay(displayNotice.open)}>{t('display_open_now')}</button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={() => openRememberedDisplay(displayNotice.open)}>{t('display_open_now')}</Button>
     {:else if displayNotice.pick}
-      <button class="btn primary" onclick={() => { displayNotice = null; openScreenPicker(); }}>{t('show_display_on')}…</button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={() => { displayNotice = null; openScreenPicker(); }}>{t('show_display_on')}…</Button>
     {/if}
-    <button class="btn subtle" onclick={() => (displayNotice = null)} aria-label={t('close')}>×</button>
+    <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (displayNotice = null)} ariaLabel={t('close')}>×</Button>
   </div>
 {/if}
 
 {#if backupNotice && !anyModalOpen() && !openMenu && !ctxMenu}
   <div class="backup-notice" role="status">
     <span title={backupNotice.error || ''}>{t('bk_notice_failed').replace('{msg}', failureText(t, backupNotice))}</span>
-    <button class="btn subtle" onclick={() => { backupNoticeDismissed = backupNotice.at; backupNotice = null; openSettings('backups'); }}>{t('bk_notice_settings')}</button>
-    <button class="btn subtle" onclick={() => { backupNoticeDismissed = backupNotice.at; backupNotice = null; }} aria-label={t('close')}>×</button>
+    <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { backupNoticeDismissed = backupNotice.at; backupNotice = null; openSettings('backups'); }}>{t('bk_notice_settings')}</Button>
+    <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { backupNoticeDismissed = backupNotice.at; backupNotice = null; }} ariaLabel={t('close')}>×</Button>
   </div>
 {/if}
 
@@ -3740,8 +3743,8 @@
         {#if screenPicker.error}<div class="hint" style="color: #f87171;">{screenPicker.error}</div>{/if}
       </div>
       <div class="row-gap end" style="margin-top: 10px;">
-        <button class="btn subtle" onclick={() => (screenPicker = null)}>{t('cancel')}</button>
-        <button class="btn primary" onclick={() => launchDisplayOn(screenPicker.screens[screenPicker.chosen])}>{t('screen_open_fullscreen')}</button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (screenPicker = null)}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn primary" onclick={() => launchDisplayOn(screenPicker.screens[screenPicker.chosen])}>{t('screen_open_fullscreen')}</Button>
       </div>
     </div>
   </div>
@@ -3777,8 +3780,8 @@
           </label>
         {/if}
         <div class="row-gap wrap">
-          <button class="btn" onclick={() => (alertDraft = { id: null, text: '' })}>{t('new')}</button>
-          <button class="btn" onclick={saveAlertDraft} disabled={!alertDraft.text.trim()}>{t('save')}</button>
+          <Button variant="secondary" size="sm" class="btn" onclick={() => (alertDraft = { id: null, text: '' })}>{t('new')}</Button>
+          <Button variant="secondary" size="sm" class="btn" onclick={saveAlertDraft} disabled={!alertDraft.text.trim()}>{t('save')}</Button>
           {#if alertActive}
             <span class="hint" style="margin-left: auto;">{t('alert_showing')}: “{alertActive}”</span>
           {/if}
@@ -3803,10 +3806,10 @@
         </div>
       </div>
       <div class="row-gap end" style="margin-top: 10px;">
-        <button class="btn subtle" onclick={() => api.showAlert(null)} disabled={!alertActive}>{t('alert_clear')}</button>
-        <button class="btn subtle" onclick={() => (alertsOpen = false)}>{t('close')}</button>
-        <button class="btn" onclick={() => displayAlert(false)} disabled={!alertDraft.text.trim()}>{t('alert_display')}</button>
-        <button class="btn primary" onclick={() => displayAlert(true)} disabled={!alertDraft.text.trim()}>{t('alert_display_close')}</button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => api.showAlert(null)} disabled={!alertActive}>{t('alert_clear')}</Button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (alertsOpen = false)}>{t('close')}</Button>
+        <Button variant="secondary" size="sm" class="btn" onclick={() => displayAlert(false)} disabled={!alertDraft.text.trim()}>{t('alert_display')}</Button>
+        <Button variant="primary" size="sm" class="btn primary" onclick={() => displayAlert(true)} disabled={!alertDraft.text.trim()}>{t('alert_display_close')}</Button>
       </div>
     </div>
   </div>
@@ -3824,8 +3827,8 @@
         {/each}
       </select>
       <div class="row-gap end" style="margin-top: 10px;">
-        <button class="btn subtle" onclick={() => (itemThemeModal = null)}>{t('cancel')}</button>
-        <button class="btn primary" onclick={async () => { const m = itemThemeModal; itemThemeModal = null; await api.applyItemTheme('service', m.theme || null, m.idx); }}>{t('apply')}</button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (itemThemeModal = null)}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn primary" onclick={async () => { const m = itemThemeModal; itemThemeModal = null; await api.applyItemTheme('service', m.theme || null, m.idx); }}>{t('apply')}</Button>
       </div>
     </div>
   </div>
@@ -3839,8 +3842,8 @@
       <h3>{t('edit_note')} — {noteModal.title}</h3>
       <textarea class="input" rows="4" placeholder={t('note_placeholder')} bind:value={noteModal.notes}></textarea>
       <div class="row-gap end">
-        <button class="btn subtle" onclick={() => (noteModal = null)}>{t('cancel')}</button>
-        <button class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (noteModal = null)}>{t('cancel')}</Button>
+        <Button variant="primary" size="sm" class="btn primary" onclick={saveServiceNoteModal}>{t('save')}</Button>
       </div>
     </div>
   </div>
@@ -3868,9 +3871,9 @@
       />
       <p class="hint">{t(`team_note_scope_${slideNoteModal.scope || 'item'}`)}</p>
       <div class="row-gap end">
-        <button class="btn subtle" onclick={() => (slideNoteModal = null)}>{t('cancel')}</button>
-        <button class="btn" disabled={!slideNoteModal.had} onclick={() => saveSlideNote('')}>{t('team_note_remove')}</button>
-        <button class="btn primary" onclick={() => saveSlideNote()}>{t('save')}</button>
+        <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (slideNoteModal = null)}>{t('cancel')}</Button>
+        <Button variant="secondary" size="sm" class="btn" disabled={!slideNoteModal.had} onclick={() => saveSlideNote('')}>{t('team_note_remove')}</Button>
+        <Button variant="primary" size="sm" class="btn primary" onclick={() => saveSlideNote()}>{t('save')}</Button>
       </div>
     </div>
   </div>
@@ -3888,7 +3891,7 @@
         {t('loaded')}: {t('about_counts').replace('{songs}', String(info?.song_count)).replace('{bibles}', String(info?.bible_count)).replace('{themes}', String(info?.theme_count ?? themes.length))}
       </p>
       <div class="row-gap end">
-        <button class="btn primary" onclick={() => (aboutOpen = false)}>{t('ok')}</button>
+        <Button variant="primary" size="sm" class="btn primary" onclick={() => (aboutOpen = false)}>{t('ok')}</Button>
       </div>
     </div>
   </div>
@@ -3908,9 +3911,9 @@
     justify-content: space-between;
     padding: 0 8px;
     height: 30px;
-    background: #222226;
+    background: var(--surface-1);
     border-bottom: 1px solid var(--border);
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     user-select: none;
     z-index: 40;
   }
@@ -3931,12 +3934,12 @@
     border: none;
     color: var(--text);
     padding: 4px 10px;
-    border-radius: 4px;
-    font-size: 0.82rem;
+    border-radius: var(--r-xs);
+    font-size: var(--text-sm);
   }
   .menu-trigger:hover,
   .menu-trigger.open {
-    background: #253047;
+    background: var(--surface-3);
   }
 
   .dropdown {
@@ -3944,11 +3947,11 @@
     top: 100%;
     left: 0;
     min-width: 225px;
-    background: #1a2130;
-    border: 1px solid #334155;
-    border-radius: 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    box-shadow: var(--shadow-overlay);
     display: flex;
     flex-direction: column;
     z-index: 60;
@@ -3962,14 +3965,25 @@
     color: var(--text);
     text-decoration: none;
     padding: 6px 10px;
-    border-radius: 4px;
-    font-size: 0.82rem;
+    border-radius: var(--r-xs);
+    font-size: var(--text-sm);
     white-space: pre;
+    display: flex;
+    align-items: center;
+  }
+  .dropdown .kbd,
+  .dropdown :global(.ow-keycap) {
+    margin-left: auto;
+  }
+  .dropdown :global(.ow-keycap) {
+    position: relative;
+    left: 4px;
+    margin-block: -2px;
   }
   .dropdown button:hover,
   .dropdown a:hover {
-    background: #2563eb;
-    color: #fff;
+    background: var(--surface-3);
+    color: var(--text-1);
   }
   .sub-host {
     position: relative;
@@ -3988,12 +4002,12 @@
   }
   .dropdown .sep {
     height: 1px;
-    background: #2b364d;
+    background: var(--surface-3);
     margin: 4px 2px;
   }
 
   .menu-meta {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin-left: 4px;
   }
@@ -4009,7 +4023,7 @@
   }
 
   .meta-badge {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     background: var(--panel-2);
     padding: 2px 8px;
@@ -4028,52 +4042,6 @@
     gap: 2px;
   }
 
-  .btn {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    padding: 5px 10px;
-    border-radius: 7px;
-    font-size: 0.83rem;
-    font-weight: 600;
-    transition: background 120ms, border-color 120ms;
-  }
-  .btn:hover:not(:disabled) {
-    background: #232d42;
-    border-color: #3a4a6b;
-  }
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  .btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-  }
-  .btn.primary:hover {
-    background: #2563eb;
-  }
-  .btn.danger.active,
-  .btn.danger:hover {
-    background: var(--live);
-    border-color: var(--live);
-    color: #fff;
-  }
-  .btn.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-  }
-  .btn.ok-active {
-    border-color: var(--ok);
-    color: #34d399;
-  }
-  .btn.subtle {
-    color: var(--muted);
-  }
-  .btn.full {
-    width: 100%;
-  }
   .link-btn {
     text-decoration: none;
     display: inline-flex;
@@ -4089,9 +4057,9 @@
   .omni-btn kbd {
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r-xs);
     padding: 1px 5px;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
   }
 
   .output-links {
@@ -4102,14 +4070,14 @@
   .output-links a {
     color: var(--accent-2);
     text-decoration: none;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     font-weight: 600;
     padding: 4px 7px;
-    border-radius: 6px;
-    background: rgba(59, 130, 246, 0.12);
+    border-radius: var(--r-sm);
+    background: var(--accent-tint);
   }
   .output-links a:hover {
-    background: rgba(59, 130, 246, 0.24);
+    background: var(--accent-tint);
   }
 
   .macro-bar {
@@ -4117,23 +4085,23 @@
     align-items: center;
     gap: 8px;
     padding: 6px 14px;
-    background: #0e131d;
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
     overflow-x: auto;
   }
   .bar-label {
-    font-size: 0.7rem;
-    font-weight: 700;
+    font-size: var(--text-xs);
+    font-weight: 600;
     letter-spacing: 0.1em;
     color: var(--muted);
   }
   .macro-btn {
     background: color-mix(in srgb, var(--mc) 20%, var(--panel-2));
     border: 1px solid color-mix(in srgb, var(--mc) 55%, var(--border));
-    color: #fff;
+    color: var(--text-1);
     padding: 4px 11px;
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -4154,6 +4122,7 @@
   }
 
   .display-notice {
+    font-size: var(--text-md);
     position: fixed;
     right: 16px;
     bottom: 16px;
@@ -4165,8 +4134,8 @@
     padding: 10px 12px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-overlay);
   }
   .display-notice span {
     flex: 1;
@@ -4182,11 +4151,11 @@
     gap: 8px;
     max-width: 520px;
     padding: 8px 10px;
-    font-size: 0.84rem;
-    background: linear-gradient(rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.12)), var(--panel);
-    border: 1px solid #d97706;
-    border-radius: 8px;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+    font-size: var(--text-sm);
+    background: linear-gradient(var(--warn-tint), var(--warn-tint)), var(--panel);
+    border: 1px solid var(--warn-line);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-overlay);
   }
   .backup-notice span {
     flex: 1;
@@ -4216,7 +4185,7 @@
   .panel {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r-md);
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -4234,8 +4203,8 @@
     background: transparent;
     border: none;
     padding: 9px 4px;
-    font-size: 0.82rem;
-    font-weight: 700;
+    font-size: var(--text-sm);
+    font-weight: 600;
     color: var(--muted);
     border-bottom: 2px solid transparent;
   }
@@ -4246,9 +4215,9 @@
     grid-auto-columns: 1fr;
   }
   .tabs button.active {
-    color: #fff;
+    color: var(--text-1);
     border-bottom-color: var(--accent);
-    background: rgba(59, 130, 246, 0.08);
+    background: var(--accent-tint);
   }
 
   .panel-pad {
@@ -4275,9 +4244,9 @@
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 7px 9px;
-    font-size: 0.86rem;
+    font-size: var(--text-md);
     outline: none;
   }
   .input:focus {
@@ -4297,7 +4266,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
   }
   .list-row:where(:nth-of-type(even)) {
     background: rgba(255, 255, 255, 0.035);
@@ -4315,7 +4284,7 @@
     min-width: 0;
   }
   .row-title {
-    font-size: 0.88rem;
+    font-size: var(--text-md);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -4325,7 +4294,7 @@
     gap: 6px;
   }
   .row-sub {
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -4341,7 +4310,7 @@
     width: auto;
     padding: 0 8px;
     white-space: nowrap;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
   }
   .text-btn .tb-icon {
     display: none;
@@ -4377,11 +4346,11 @@
   .icon-btn {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     width: 28px;
     height: 28px;
     color: var(--muted);
-    font-weight: 700;
+    font-weight: 600;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
@@ -4391,7 +4360,7 @@
   .icon-btn:hover:not(:disabled) {
     background: var(--bg);
     border-color: var(--border);
-    color: #fff;
+    color: var(--text-1);
   }
   .icon-btn:disabled {
     opacity: 0.35;
@@ -4415,20 +4384,20 @@
     height: 24px;
   }
   .icon-btn.active-ico {
-    background: rgba(59, 130, 246, 0.25);
+    background: var(--accent-tint);
     border-color: var(--accent);
-    color: #93c5fd;
+    color: var(--accent-hover);
   }
   .icon-btn.danger-ico {
-    background: rgba(239, 68, 68, 0.25);
-    border-color: var(--live);
-    color: #fca5a5;
+    background: var(--warn-tint);
+    border-color: var(--warn);
+    color: #fde68a;
   }
   .loop-sel {
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 5px;
-    font-size: 0.75rem;
+    border-radius: var(--r-sm);
+    font-size: var(--text-xs);
     padding: 2px 4px;
     color: var(--muted);
   }
@@ -4458,7 +4427,7 @@
 
   .monitor-wrap {
     padding: 8px;
-    background: #080b10;
+    background: var(--bg);
     display: flex;
     justify-content: center;
     align-items: center;
@@ -4467,7 +4436,7 @@
   .monitor-box {
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: 4px;
+    border-radius: var(--r-xs);
     overflow: hidden;
     border: 1px solid var(--border);
     background: #000;
@@ -4475,11 +4444,11 @@
 
 
   .theme-chip {
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     background: var(--bg);
     padding: 2px 7px;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     max-width: 160px;
     white-space: nowrap;
     overflow: hidden;
@@ -4493,7 +4462,7 @@
     gap: 8px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 4px 6px;
     text-align: left;
   }
@@ -4501,11 +4470,11 @@
     background: var(--panel-2);
   }
   .theme-row.selected {
-    background: rgba(59, 130, 246, 0.16);
+    background: var(--accent-tint);
     border-color: var(--accent);
   }
   .theme-row.is-default .theme-name {
-    font-weight: 700;
+    font-weight: 600;
   }
   .compact-row.missing {
     opacity: 0.5;
@@ -4525,17 +4494,17 @@
     max-height: 200px;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
   }
   .list-row.selected {
-    background: rgba(59, 130, 246, 0.16);
+    background: var(--accent-tint);
   }
   .alert-settings {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px 12px;
-    font-size: 0.8rem;
-    color: var(--muted, #9aa3b2);
+    font-size: var(--text-sm);
+    color: var(--muted);
   }
   .alert-settings label {
     display: flex;
@@ -4546,7 +4515,7 @@
   .svc-caret {
     width: 14px;
     flex-shrink: 0;
-    color: var(--muted, #9aa3b2);
+    color: var(--muted);
     cursor: pointer;
   }
   .svc-theme {
@@ -4569,57 +4538,56 @@
     border: none;
     padding: 2px 6px;
     text-align: left;
-    color: var(--muted, #9aa3b2);
-    font-size: 0.8rem;
-    border-radius: 4px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    border-radius: var(--r-xs);
   }
   .svc-child:hover {
     background: var(--panel-2);
   }
   .svc-child.active-service {
-    color: #fff;
+    color: var(--text-1);
   }
   .svc-child-text {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tag-pill.small {
-    font-size: 0.65rem;
-    padding: 0 4px;
-  }
   .kbd {
-    float: right;
-    margin-left: 16px;
-    color: var(--muted, #9aa3b2);
-    font-size: 0.75em;
+    padding-left: 16px;
+    color: var(--text-2);
+    font-size: var(--text-xs);
   }
   .field-row {
     display: grid;
     grid-template-columns: 64px 1fr;
     align-items: center;
     gap: 6px;
-    font-size: 0.8rem;
-    color: var(--muted, #9aa3b2);
+    font-size: var(--text-sm);
+    color: var(--muted);
   }
   /* Wide enough for the longest mode ("Авторски права"): Chrome cuts a select's text without
      an ellipsis. The search box beside it repeats the mode only as its placeholder. */
   .search-mode {
+    font-size: var(--text-sm);
+    height: var(--h-sm);
+    padding-top: 0;
+    padding-bottom: 0;
     width: auto;
-    max-width: 138px;
+    max-width: 132px;
     padding-left: 6px;
     padding-right: 4px;
     flex-shrink: 0;
   }
   .row-muted {
-    color: var(--muted, #9aa3b2);
+    color: var(--muted);
     font-size: 0.92em;
   }
   .default-tag {
     margin-left: 0.3em;
     font-style: normal;
     font-weight: 400;
-    color: var(--muted, #9aa3b2);
+    color: var(--muted);
   }
   .theme-thumb {
     width: 56px;
@@ -4630,7 +4598,7 @@
     flex-shrink: 0;
   }
   .theme-name {
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -4643,10 +4611,11 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 12px;
+    min-height: 44px;
+    padding: 5px 12px;
     background: var(--panel-2);
     border-bottom: 1px solid var(--border);
-    font-size: 0.88rem;
+    font-size: var(--text-md);
   }
 
   /* A long item title is cut short (full title on hover): the List/Grid switch stays visible. */
@@ -4664,32 +4633,30 @@
     white-space: nowrap;
   }
 
-  .deck-badge {
-    font-size: 0.68rem;
-    font-weight: 800;
-    padding: 2px 7px;
-    border-radius: 5px;
-    margin-right: 6px;
-    letter-spacing: 0.06em;
-  }
-  .deck-badge.amber {
-    background: rgba(245, 158, 11, 0.2);
-    color: #fbbf24;
-  }
-  .deck-badge.red {
-    background: rgba(239, 68, 68, 0.22);
-    color: #f87171;
-  }
   /* Black, theme only or desktop: nothing is marked as on the projector (red means it is). */
   .off-air .live-dot,
   .off-air .show-scroll :global(.sg-card.selected)::after {
-    background: var(--preview);
+    background: var(--warn);
   }
-  .off-air .show-block.live-block .show-item-head {
-    background: rgba(245, 158, 11, 0.12);
+  .control-shell.off-air .show-block.live-block .show-item-head,
+  .control-shell.off-air .service-item-row.active-service,
+  .control-shell.off-air .slide-card.live-slide-btn.selected {
+    background: var(--warn-tint);
   }
-  .off-air .service-item-row.active-service:not(.selected) {
-    background: rgba(245, 158, 11, 0.16);
+  .control-shell.off-air .service-item-row.active-service:not(.selected),
+  .control-shell.off-air .slide-card.live-slide-btn.selected {
+    box-shadow: inset 0 0 0 1px var(--warn-line);
+  }
+  .control-shell.off-air .slide-card.live-slide-btn.selected {
+    border-left-color: var(--warn);
+  }
+  .control-shell.off-air :global(.sg.live .sg-card.selected) {
+    background: var(--warn-tint);
+    border-color: var(--warn);
+    box-shadow: 0 0 0 1px var(--warn);
+  }
+  .off-air .live-monitor {
+    border-color: var(--warn);
   }
 
   .bg-audio-bar {
@@ -4699,7 +4666,7 @@
     padding: 4px 8px;
     margin: 0 0 6px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     font-size: 13px;
   }
   .bg-audio-name {
@@ -4724,20 +4691,21 @@
     gap: 5px;
     padding: 6px 8px;
     border-bottom: 1px solid var(--border);
-    background: #1a1a1e;
+    background: var(--surface-1);
   }
   .hotkey-pill {
-    background: color-mix(in srgb, var(--pc) 28%, var(--panel-2));
-    border: 1px solid color-mix(in srgb, var(--pc) 60%, var(--border));
-    color: #fff;
-    font-size: 0.76rem;
-    font-weight: 700;
+    background: color-mix(in srgb, var(--pc) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--pc) 45%, transparent);
+    color: var(--pc);
+    font-size: var(--text-xs);
+    font-weight: 600;
     padding: 3px 9px;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
   }
   .hotkey-pill.active {
     background: var(--pc);
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+    border-color: var(--pc);
+    color: var(--on-accent);
   }
 
   .slides-grid {
@@ -4754,14 +4722,14 @@
     align-items: flex-start;
     gap: 10px;
     text-align: left;
-    background: #1a1a1d;
+    background: var(--surface-1);
     border: none;
     border-left: 3px solid transparent;
-    border-bottom: 1px solid #2b2b31;
+    border-bottom: 1px solid var(--line);
     border-radius: 0;
     padding: 7px 10px;
     width: 100%;
-    color: #e4e4e7;
+    color: var(--text-1);
   }
   /* Zebra stripes like OpenLP's lists. :where() keeps them at the base class's specificity,
      so the hover/selected/live rules below still win. */
@@ -4778,30 +4746,19 @@
     background: #14b8a6;
   }
   .slide-card:where(:nth-of-type(even)) {
-    background: #212125;
+    background: var(--surface-2);
   }
   .slide-card:hover {
-    background: #242429;
+    background: var(--surface-2);
   }
   .slide-card.selected {
-    background: #2a3a52;
-    border-left-color: #60a5fa;
-    color: #ffffff;
-  }
-  .slide-card.selected .slide-preview-text {
-    color: #ffffff;
+    background: var(--accent-tint);
+    border-left-color: var(--accent);
   }
   .slide-card.live-slide-btn.selected {
-    background: #1d4ed8;
-    border-left-color: #93c5fd;
-    color: #ffffff;
-  }
-  .slide-card.live-slide-btn.selected .slide-preview-text {
-    color: #ffffff;
-    font-weight: 600;
-  }
-  .slide-card.selected .tag-pill {
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+    background: var(--live-tint);
+    border-left-color: var(--live);
+    box-shadow: inset 0 0 0 1px var(--live-line);
   }
 
   .pco-host {
@@ -4838,10 +4795,10 @@
     gap: 7px;
     background: transparent;
     border: none;
-    border-bottom: 1px solid #161c29;
+    border-bottom: 1px solid var(--line);
     padding: 5px 10px;
     text-align: left;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -4854,13 +4811,8 @@
     background: rgba(255, 255, 255, 0.07);
   }
   .compact-row.selected {
-    background: #2563eb;
-    color: #ffffff;
-    font-weight: 600;
-  }
-  /* The blue song dot on the blue selected row. */
-  .compact-row.selected .kind-dot {
-    box-shadow: 0 0 0 1.5px #fff;
+    background: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
   }
   .song-text {
     flex: 1;
@@ -4879,7 +4831,7 @@
     width: 15px;
     height: 15px;
     margin-left: -3px;
-    color: var(--muted, #9aa3b2);
+    color: var(--muted);
     opacity: 0;
     cursor: pointer;
   }
@@ -4895,11 +4847,19 @@
     opacity: 1;
     color: #fbbf24;
   }
+  .panel-pad :global(.lib-search) {
+    flex: 1;
+  }
   .fav-filter {
     flex-shrink: 0;
   }
   .service-item-row.active-service:not(.selected) {
-    background: rgba(239, 68, 68, 0.16);
+    background: var(--live-tint);
+    box-shadow: inset 0 0 0 1px var(--live-line);
+  }
+  /* On the projector and selected: the live wash stays, the outline says it is selected. */
+  .service-item-row.active-service.selected {
+    background: var(--live-tint);
   }
   .svc-title {
     flex: 1;
@@ -4907,18 +4867,19 @@
     text-overflow: ellipsis;
   }
   .note-badge {
-    font-size: 0.72rem;
-    opacity: 0.85;
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--warn);
   }
 
   .ctx-menu {
     position: fixed;
     min-width: 190px;
-    background: #1a2130;
-    border: 1px solid #334155;
-    border-radius: 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--shadow-overlay);
     display: flex;
     flex-direction: column;
     z-index: 95;
@@ -4929,24 +4890,24 @@
     border: none;
     color: var(--text);
     padding: 6px 10px;
-    border-radius: 4px;
-    font-size: 0.82rem;
+    border-radius: var(--r-xs);
+    font-size: var(--text-sm);
   }
   .ctx-menu button:hover:not(:disabled) {
-    background: #2563eb;
-    color: #fff;
+    background: var(--surface-3);
+    color: var(--text-1);
   }
   .ctx-menu button:disabled {
     opacity: 0.4;
     cursor: not-allowed;
   }
   .ctx-menu button.danger-item:hover {
-    background: #dc2626;
-    color: #fff;
+    background: var(--live-tint);
+    color: var(--text-1);
   }
   .ctx-menu .sep {
     height: 1px;
-    background: #2b364d;
+    background: var(--surface-3);
     margin: 4px 2px;
   }
   .slide-card-btn {
@@ -4962,34 +4923,26 @@
   .edit-mini {
     background: var(--panel-2);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     width: 26px;
     height: 26px;
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
   }
   .edit-mini:hover {
-    color: #fff;
+    color: var(--text-1);
     border-color: var(--accent);
   }
 
-  .tag-pill {
-    font-size: 0.72rem;
-    font-weight: 800;
-    color: #fff;
-    padding: 2px 7px;
-    border-radius: 5px;
-    flex-shrink: 0;
-  }
   .layout-mark {
     display: inline-flex;
     align-self: center;
     flex-shrink: 0;
-    color: #93c5fd;
+    color: var(--accent-hover);
   }
   .slide-preview-text {
     white-space: pre-wrap;
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
     line-height: 1.35;
     color: var(--text);
   }
@@ -5000,20 +4953,20 @@
     max-width: 100%;
     margin-top: 4px;
     padding: 1px 6px;
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     line-height: 1.35;
     white-space: normal;
     color: #fcd34d;
-    background: rgba(251, 191, 36, 0.1);
-    border: 1px solid rgba(251, 191, 36, 0.35);
-    border-radius: 4px;
+    background: var(--warn-tint);
+    border: 1px solid var(--warn-line);
+    border-radius: var(--r-xs);
   }
 
   .service-row {
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     padding: 4px 6px 6px;
     margin-bottom: 6px;
   }
@@ -5021,14 +4974,14 @@
     border-color: var(--live);
   }
   .service-row.selected-service {
-    background: rgba(59, 130, 246, 0.14);
+    background: var(--accent-tint);
     border-color: var(--accent);
   }
   .service-row.drop-row {
-    border-top: 2px solid #60a5fa;
+    border-top: 2px solid var(--accent);
   }
   .panel.drop-active {
-    box-shadow: inset 0 0 0 2px #3b82f6;
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
   .service-top {
     display: flex;
@@ -5042,9 +4995,9 @@
     width: 100%;
     background: transparent;
     border: none;
-    border-top: 1px dashed #222c40;
+    border-top: 1px dashed var(--line);
     padding: 4px 8px 0;
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     color: #fbbf24;
     outline: none;
   }
@@ -5066,8 +5019,8 @@
   }
 
   .sub-label {
-    font-size: 0.72rem;
-    font-weight: 700;
+    font-size: var(--text-xs);
+    font-weight: 600;
     letter-spacing: 0.06em;
     color: var(--muted);
   }
@@ -5082,27 +5035,27 @@
     border: 1px solid var(--border);
     padding: 3px 9px;
     border-radius: 999px;
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
   }
   .chip:hover {
     border-color: var(--accent);
   }
 
   .hint {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
   .empty-hint {
     padding: 18px;
     text-align: center;
     color: var(--muted);
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
   }
   .check {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
 
@@ -5119,7 +5072,7 @@
   .modal {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--r-lg);
     padding: 18px;
     width: min(560px, 100%);
     display: flex;
@@ -5134,7 +5087,7 @@
     margin-top: 10vh;
   }
   .omni-input {
-    font-size: 1rem;
+    font-size: var(--text-lg);
     padding: 10px 12px;
   }
   .omni-list {
@@ -5148,7 +5101,7 @@
     text-align: left;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     padding: 8px 10px;
     display: flex;
     flex-direction: column;
@@ -5158,7 +5111,7 @@
     border-color: var(--accent);
   }
   .omni-item span {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
 
@@ -5170,21 +5123,21 @@
   .qr-img {
     width: 210px;
     height: 210px;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: #fff;
     padding: 6px;
   }
   .qr-warn {
     margin: 0;
     padding: 8px 10px;
-    border-radius: 6px;
-    font-size: 0.84rem;
-    background: rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: var(--r-sm);
+    font-size: var(--text-sm);
+    background: var(--warn-tint);
+    border: 1px solid var(--warn-line);
     color: #fcd34d;
   }
   .qr-url {
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     color: var(--accent-2);
     word-break: break-all;
   }
@@ -5206,7 +5159,7 @@
     gap: 10px;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     padding: 8px 10px;
   }
   .pco-plan-info {
@@ -5216,7 +5169,7 @@
     min-width: 0;
   }
   .pco-plan-info span {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
 
@@ -5232,7 +5185,7 @@
     background: transparent;
     border: 1px solid transparent;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    border-radius: 4px;
+    border-radius: var(--r-xs);
     padding: 6px 8px;
     color: var(--text);
     cursor: pointer;
@@ -5247,17 +5200,17 @@
     background: rgba(255, 255, 255, 0.06);
   }
   .verse-list-row.selected {
-    background: #2563eb;
-    border-color: #3b82f6;
-    color: #ffffff;
+    background: var(--accent-tint);
+    border-color: var(--accent);
+    color: var(--text-1);
   }
   .verse-ref-line {
-    font-size: 0.8rem;
-    font-weight: 700;
+    font-size: var(--text-sm);
+    font-weight: 600;
     line-height: 1.25;
   }
   .verse-preview-line {
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     line-height: 1.3;
     display: -webkit-box;
@@ -5271,10 +5224,8 @@
   /* View → Layout heading */
   .dropdown .menu-label {
     padding: 5px 12px 2px;
-    font-size: 0.68rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: var(--text-xs);
+    font-weight: 600;
     color: var(--muted);
   }
 
@@ -5291,19 +5242,19 @@
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
     border-bottom: 1px solid var(--border);
-    background: #1a1a1e;
+    background: var(--surface-1);
   }
   .section-btn {
     flex: 0 0 auto;
     min-width: 46px;
     min-height: 36px;
     padding: 4px 12px;
-    border-radius: 7px;
-    font-size: 0.86rem;
-    font-weight: 800;
-    color: #fff;
-    background: color-mix(in srgb, var(--pc) 24%, var(--panel-2));
-    border: 1px solid var(--pc);
+    border-radius: var(--r-sm);
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--pc);
+    background: color-mix(in srgb, var(--pc) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--pc) 45%, transparent);
     touch-action: manipulation;
   }
   .section-bar.at-bottom {
@@ -5317,22 +5268,22 @@
     display: inline-block;
     margin-left: 7px;
     padding: 0 4px;
-    border: 1px solid rgb(255 255 255 / 0.4);
-    border-radius: 4px;
+    border: 1px solid currentColor;
+    border-radius: var(--r-xs);
     font: inherit;
-    font-size: 0.7rem;
-    font-weight: 700;
+    font-size: var(--text-xs);
+    font-weight: 600;
     line-height: 1.35;
-    color: rgb(255 255 255 / 0.85);
+    opacity: 0.8;
     vertical-align: 1px;
   }
-  .section-btn:hover {
-    background: color-mix(in srgb, var(--pc) 40%, var(--panel-2));
+  .section-btn:not(.active):hover {
+    background: color-mix(in srgb, var(--pc) 26%, transparent);
   }
   .section-btn.active {
     background: var(--pc);
-    border-color: #fff;
-    box-shadow: 0 0 0 1px #fff;
+    border-color: var(--pc);
+    color: var(--on-accent);
   }
   @media (pointer: coarse) {
     .section-btn {
@@ -5341,7 +5292,7 @@
     }
   }
 
-  /* Show layout: library over the service | the whole service as slides over the preview |
+  /* Show layout: service over the library | the whole service as slides over the preview |
      live output and controls. */
   .show-workspace {
     grid-template-columns: 280px minmax(0, 1fr) 340px;
@@ -5370,7 +5321,7 @@
     position: relative;
     cursor: row-resize;
     touch-action: none;
-    border-radius: 4px;
+    border-radius: var(--r-xs);
     outline: none;
   }
   .split-bar::after {
@@ -5386,10 +5337,10 @@
   }
   .split-bar:hover::after,
   .split-bar:focus-visible::after {
-    background: var(--accent);
+    background: var(--accent-hover);
   }
   .split-bar:focus-visible {
-    background: rgba(59, 130, 246, 0.15);
+    background: var(--accent-tint);
   }
   .show-preview {
     min-width: 0;
@@ -5406,10 +5357,8 @@
   }
   .show-preview-label {
     flex-shrink: 0;
-    font-size: 0.7rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: var(--text-xs);
+    font-weight: 600;
     color: var(--muted);
   }
   .show-preview-bar .text-btn {
@@ -5420,76 +5369,18 @@
   }
   .show-preview-bar .pv-live {
     color: var(--text);
-    background: rgba(59, 130, 246, 0.22);
+    background: var(--accent-tint);
     border-color: var(--accent);
   }
   .show-panel {
     min-width: 0;
   }
-  .show-sizes {
-    display: inline-flex;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .show-sizes button {
-    min-width: 28px;
-    height: 26px;
-    padding: 0 7px;
-    background: transparent;
-    border: none;
-    font-size: 0.75rem;
-    font-weight: 700;
-    color: var(--muted);
-  }
-  .show-sizes button + button {
-    border-left: 1px solid var(--border);
-  }
-  .show-sizes button.on {
-    background: rgba(59, 130, 246, 0.25);
-    color: #fff;
-  }
   /* The Media tab's switch: videos and audio | images | presentations. */
   .media-kinds {
-    display: flex;
     margin: 8px 8px 0;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
     flex-shrink: 0;
   }
   /* Each as wide as its word (Видео is short, Презентации long), sharing what is left. */
-  .media-kinds button {
-    flex: 1 1 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    height: 30px;
-    padding: 0 5px;
-    background: transparent;
-    border: none;
-    font-size: 0.78rem;
-    font-weight: 700;
-    color: var(--muted);
-  }
-  .media-kinds button span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .media-kinds button + button {
-    border-left: 1px solid var(--border);
-  }
-  .media-kinds button.on {
-    background: rgba(59, 130, 246, 0.25);
-    color: #fff;
-  }
-  .show-preview-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
   .show-body {
     position: relative;
     flex: 1;
@@ -5517,33 +5408,30 @@
     padding: 0 6px 0 12px;
     background: var(--panel-2);
     border-bottom: 1px solid var(--border);
-    font-size: 0.86rem;
+    font-size: var(--text-md);
   }
   /* The live item: a faint tint and the LIVE badge, no outline. */
   .show-block.live-block .show-item-head {
-    background: rgba(239, 68, 68, 0.1);
+    background: var(--live-tint);
   }
   .show-item-title {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 700;
+    font-weight: 600;
   }
   .show-item-meta {
     margin-right: auto;
     white-space: nowrap;
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
     color: var(--muted);
-  }
-  .show-item-head .deck-badge {
-    margin-right: 0;
   }
   /* The grid follows the live slide with a little of what comes before and after in sight. */
   .show-scroll :global(.sg-card) {
     scroll-margin-block: 48px;
   }
-  /* The live slide: the grid's own blue plus a red live dot in its corner. */
+  /* The live slide: the grid's own red outline plus a red live dot in its corner. */
   .show-scroll :global(.sg-card.selected) {
     position: relative;
   }
@@ -5558,9 +5446,6 @@
     background: var(--live);
     box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
     pointer-events: none;
-  }
-  .show-empty {
-    padding: 32px 18px;
   }
   .show-side {
     min-width: 0;
@@ -5589,9 +5474,9 @@
     padding: 4px 1px;
     background: var(--panel-2);
     border: 1px solid var(--border);
-    border-radius: 7px;
-    font-size: 0.72rem;
-    font-weight: 700;
+    border-radius: var(--r-sm);
+    font-size: var(--text-xs);
+    font-weight: 600;
     color: var(--muted);
     touch-action: manipulation;
   }
@@ -5602,21 +5487,21 @@
     white-space: nowrap;
   }
   .mask-btn:hover {
-    color: #fff;
-    border-color: #4a4a55;
+    color: var(--text-1);
+    border-color: var(--text-3);
   }
   .mask-btn.on {
-    color: #fff;
-    background: rgba(59, 130, 246, 0.25);
+    color: var(--text-1);
+    background: var(--accent-tint);
     border-color: var(--accent);
   }
   .mask-btn.mask-black.on {
-    background: rgba(239, 68, 68, 0.32);
-    border-color: var(--live);
+    background: var(--warn-tint);
+    border-color: var(--warn);
   }
   .mask-btn.mask-theme.on,
   .mask-btn.mask-desktop.on {
-    background: rgba(245, 158, 11, 0.24);
+    background: var(--warn-tint);
     border-color: var(--preview);
   }
   .icon-btn.big {
@@ -5631,10 +5516,8 @@
   }
   .show-next-label {
     margin-bottom: 4px;
-    font-size: 0.7rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: var(--text-xs);
+    font-weight: 600;
     color: var(--muted);
   }
   .show-next-body {
@@ -5654,7 +5537,7 @@
     flex-direction: column;
     gap: 3px;
     min-width: 0;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
   .show-next-meta strong {
@@ -5664,7 +5547,7 @@
     color: var(--text);
   }
   .show-next-end {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
   @media (max-width: 1120px) {

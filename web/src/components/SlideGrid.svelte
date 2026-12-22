@@ -259,7 +259,7 @@
   .sg-mark {
     display: inline-flex;
     flex-shrink: 0;
-    color: #93c5fd;
+    color: var(--accent-hover);
   }
   /* Narrowest card per size. On a 1280x800 laptop the Preview and Live panels are ~300 px
      wide: 3 / 2 / 1 cards per row; at 1440 px wide, 3 / 2 / 2. */
@@ -300,9 +300,9 @@
     gap: 3px;
     min-width: 0;
     padding: 3px;
-    background: #1a1a1d;
+    background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     color: var(--text);
     text-align: left;
     /* A change inside one card (the selection moving) never re-lays-out the others.
@@ -314,18 +314,18 @@
     contain: layout paint style;
   }
   .sg-card:hover {
-    background: #242429;
-    border-color: #4a4a55;
+    background: var(--surface-2);
+    border-color: var(--text-3);
   }
   .sg-card.selected {
-    background: #2a3a52;
-    border-color: #60a5fa;
-    box-shadow: 0 0 0 1px #60a5fa;
+    background: var(--accent-tint);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
   }
   .live .sg-card.selected {
-    background: #1d4ed8;
-    border-color: #93c5fd;
-    box-shadow: 0 0 0 1px #93c5fd;
+    background: var(--live-tint);
+    border-color: var(--live);
+    box-shadow: 0 0 0 1px var(--live);
   }
   .sg-card:focus-visible {
     outline: 2px solid var(--text);
@@ -397,19 +397,18 @@
     min-width: 0;
     height: 18px;
     padding: 0 1px;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .sg-chip {
     flex-shrink: 0;
-    font-size: 0.68rem;
-    font-weight: 800;
+    font-size: var(--text-xs);
+    font-weight: 500;
     line-height: 1;
     padding: 2px 6px;
-    border-radius: 4px;
-    color: color-mix(in srgb, var(--chip) 28%, #ffffff);
-    background: color-mix(in srgb, var(--chip) 34%, #18181b);
-    border: 1px solid color-mix(in srgb, var(--chip) 60%, transparent);
+    border-radius: var(--r-xs);
+    color: var(--chip);
+    background: color-mix(in srgb, var(--chip) 16%, transparent);
   }
   .sg-name {
     flex: 1;
@@ -423,10 +422,10 @@
     font-variant-numeric: tabular-nums;
   }
   .sg-card.selected .sg-cap {
-    color: #e4e4e7;
+    color: var(--text-1);
   }
   .live .sg-card.selected .sg-cap {
-    color: #fff;
+    color: var(--text-1);
   }
 
   /* Team note (operator / band only): one line, the whole note in the tooltip. */
@@ -434,15 +433,15 @@
     display: block;
     min-width: 0;
     padding: 0 4px;
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     line-height: 1.4;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: #fcd34d;
-    background: rgba(251, 191, 36, 0.1);
-    border: 1px solid rgba(251, 191, 36, 0.3);
+    background: var(--warn-tint);
+    border: 1px solid var(--warn-line);
     border-radius: 3px;
   }
   .sg-empty {
@@ -450,6 +449,6 @@
     padding: 18px;
     text-align: center;
     color: var(--muted);
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
   }
 </style>

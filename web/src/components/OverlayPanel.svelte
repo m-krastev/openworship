@@ -327,7 +327,7 @@
   .ov-panel {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r-md);
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -353,15 +353,13 @@
     padding: 6px 8px 6px 12px;
     background: var(--panel-2);
     border-bottom: 1px solid var(--border);
-    font-size: 0.88rem;
+    font-size: var(--text-md);
   }
   .compact .ov-head {
     background: transparent;
     border-bottom: none;
     padding: 6px 8px 2px;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .ov-title {
@@ -373,9 +371,9 @@
   .ov-count {
     background: var(--live);
     color: #fff;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     padding: 0 6px;
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     line-height: 1.4;
   }
   .ov-tools {
@@ -399,14 +397,14 @@
     gap: 6px;
     padding: 3px 4px 3px 6px;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
   }
   .ov-row:hover {
     background: var(--panel-2);
   }
   .ov-row.on {
-    background: rgba(239, 68, 68, 0.12);
-    border-color: rgba(239, 68, 68, 0.45);
+    background: var(--live-tint);
+    border-color: var(--live-line);
   }
   .ov-switch {
     flex-shrink: 0;
@@ -450,7 +448,7 @@
     gap: 1px;
   }
   .ov-label {
-    font-size: 0.86rem;
+    font-size: var(--text-md);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -460,24 +458,24 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .ov-tag {
     display: inline-flex;
     align-items: center;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--r-xs);
     padding: 0 4px;
-    font-size: 0.66rem;
-    font-weight: 700;
+    font-size: var(--text-xs);
+    font-weight: 600;
     line-height: 1.4;
   }
   .ov-icon {
     flex-shrink: 0;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     width: 26px;
     height: 26px;
     color: var(--muted);
@@ -489,21 +487,21 @@
   .ov-icon:hover {
     background: var(--bg);
     border-color: var(--border);
-    color: #fff;
+    color: var(--text-1);
   }
   .ov-btn {
     background: var(--panel-2);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 2px 8px;
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
     color: var(--text);
   }
   .ov-btn:hover:not(:disabled) {
-    background: #232d42;
+    background: var(--surface-3);
   }
   .ov-menu {
     position: fixed;
@@ -511,11 +509,11 @@
     top: 0;
     z-index: 1000;
     min-width: 150px;
-    background: #1a2130;
-    border: 1px solid #334155;
-    border-radius: 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--shadow-overlay);
     display: flex;
     flex-direction: column;
   }
@@ -528,19 +526,19 @@
     border: none;
     color: var(--text);
     padding: 6px 10px;
-    border-radius: 4px;
-    font-size: 0.82rem;
+    border-radius: var(--r-xs);
+    font-size: var(--text-sm);
   }
   .ov-menu button:hover {
-    background: #2563eb;
-    color: #fff;
+    background: var(--surface-3);
+    color: var(--text-1);
   }
   .ov-menu button.danger:hover {
-    background: #dc2626;
+    background: var(--live-tint);
   }
   .ov-menu-title {
     padding: 4px 8px 6px;
-    font-size: 0.74rem;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .ov-check {
@@ -548,12 +546,12 @@
     align-items: center;
     gap: 8px;
     padding: 5px 10px;
-    font-size: 0.84rem;
-    border-radius: 4px;
+    font-size: var(--text-sm);
+    border-radius: var(--r-xs);
     cursor: pointer;
   }
   .ov-check:hover {
-    background: #243045;
+    background: var(--surface-3);
   }
   .ov-out-tag {
     gap: 3px;
@@ -565,13 +563,13 @@
   }
   .ov-empty {
     padding: 8px 6px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
     line-height: 1.4;
   }
   .ov-err {
     padding: 4px 10px 6px;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: #f87171;
   }
 </style>

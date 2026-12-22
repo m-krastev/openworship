@@ -279,7 +279,7 @@
     margin: 0 2px 10px;
   }
   .out-url {
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     color: var(--accent-2);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -287,10 +287,10 @@
   }
   .out-tag {
     margin-left: 6px;
-    font-size: 0.68rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 4px;
+    border-radius: var(--r-xs);
     padding: 0 5px;
   }
   .out-actions,
@@ -312,7 +312,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     cursor: pointer;
   }
   .out-color {
@@ -320,7 +320,7 @@
     height: 26px;
     padding: 0;
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     background: transparent;
   }
   .out-main-note {

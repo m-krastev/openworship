@@ -156,15 +156,15 @@
     width: min(380px, 100%);
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--r-md);
     padding: 22px 20px 16px;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
   .brand {
-    font-size: 0.8rem;
-    font-weight: 700;
+    font-size: var(--text-sm);
+    font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--accent-2);
@@ -177,17 +177,17 @@
   .hint {
     margin: 0;
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: var(--text-md);
     line-height: 1.4;
   }
   .hint {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
   }
   .field {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
     color: var(--muted);
   }
   .pw {
@@ -199,9 +199,9 @@
     min-width: 0;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 11px 12px;
-    font-size: 1rem; /* 16px: phones don't zoom in on focus */
+    font-size: var(--text-lg); /* 16px: phones don't zoom in on focus */
     color: var(--text);
   }
   .pw input:focus {
@@ -211,18 +211,18 @@
   .toggle {
     background: var(--panel-2);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 0 12px;
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
   }
   .primary {
     background: var(--accent);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 12px;
-    font-size: 1rem;
+    font-size: var(--text-lg);
     font-weight: 600;
-    color: #fff;
+    color: var(--on-accent);
   }
   .primary:disabled {
     opacity: 0.55;
@@ -231,11 +231,11 @@
   .error {
     margin: 0;
     padding: 8px 10px;
-    border-radius: 6px;
-    background: rgba(239, 68, 68, 0.12);
-    border: 1px solid rgba(239, 68, 68, 0.4);
+    border-radius: var(--r-sm);
+    background: var(--live-tint);
+    border: 1px solid var(--live-line);
     color: #fca5a5;
-    font-size: 0.88rem;
+    font-size: var(--text-md);
   }
   .langs {
     display: flex;
@@ -246,9 +246,9 @@
     background: transparent;
     border: none;
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     padding: 4px 8px;
-    border-radius: 4px;
+    border-radius: var(--r-xs);
   }
   .langs button.on {
     color: var(--text);

@@ -448,7 +448,7 @@
   .icon-btn {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     width: 28px;
     height: 28px;
     color: var(--muted);
@@ -461,7 +461,7 @@
   .icon-btn:hover:not(:disabled) {
     background: var(--bg);
     border-color: var(--border);
-    color: #fff;
+    color: var(--text-1);
   }
   .icon-btn:disabled {
     opacity: 0.35;
@@ -474,9 +474,9 @@
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     padding: 7px 9px;
-    font-size: 0.86rem;
+    font-size: var(--text-md);
     outline: none;
   }
   .lib-input:focus {
@@ -499,10 +499,10 @@
     gap: 7px;
     background: transparent;
     border: none;
-    border-bottom: 1px solid #161c29;
+    border-bottom: 1px solid var(--line);
     padding: 3px 10px;
     text-align: left;
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -515,9 +515,8 @@
     background: rgba(255, 255, 255, 0.07);
   }
   .lib-row.selected {
-    background: #2563eb;
-    color: #fff;
-    font-weight: 600;
+    background: var(--accent-tint);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
   }
   .lib-row.drop-into {
     box-shadow: inset 0 0 0 2px var(--accent);
@@ -526,7 +525,7 @@
     opacity: 0.5;
   }
   .folder-row {
-    color: #e4e4e7;
+    color: var(--text-1);
   }
   .caret {
     width: 12px;
@@ -560,24 +559,24 @@
     font-weight: 400;
   }
   .count {
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     background: rgba(255, 255, 255, 0.06);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     padding: 0 6px;
   }
   .lib-row.selected .count {
-    color: #dbeafe;
+    color: var(--text-1);
   }
   .empty {
     padding: 14px;
     color: var(--muted);
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
     line-height: 1.4;
   }
   .lib-status {
     padding: 6px 10px;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     border-top: 1px solid var(--border);
   }
@@ -586,11 +585,11 @@
     min-width: 200px;
     max-height: 70vh;
     overflow-y: auto;
-    background: #1a2130;
-    border: 1px solid #334155;
-    border-radius: 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 4px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--shadow-overlay);
     display: flex;
     flex-direction: column;
     z-index: 95;
@@ -600,12 +599,12 @@
     border: none;
     text-align: left;
     padding: 6px 10px;
-    border-radius: 4px;
-    font-size: 0.84rem;
+    border-radius: var(--r-xs);
+    font-size: var(--text-sm);
     color: var(--text);
   }
   .lib-menu button:hover:not(:disabled) {
-    background: #2563eb;
+    background: var(--surface-3);
   }
   .lib-menu button:disabled {
     opacity: 0.4;
@@ -615,11 +614,11 @@
   }
   .lib-menu .sep {
     height: 1px;
-    background: #334155;
+    background: var(--surface-3);
     margin: 4px 2px;
   }
   .menu-label {
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     padding: 2px 10px;
   }

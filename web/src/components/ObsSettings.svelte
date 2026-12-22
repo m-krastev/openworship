@@ -137,7 +137,7 @@
     display: grid;
     grid-template-columns: auto 1fr;
     gap: 4px 12px;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     color: var(--text);
   }
   .obs-files code {

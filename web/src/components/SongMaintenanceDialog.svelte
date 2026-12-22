@@ -413,9 +413,9 @@
   .sm-window {
     width: min(880px, 100%);
     height: min(600px, 92vh);
-    background: #141923;
-    border: 1px solid #2b364d;
-    border-radius: 8px;
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-md);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -427,18 +427,18 @@
     align-items: center;
     gap: 10px;
     padding: 10px 14px;
-    background: #1b2230;
+    background: var(--surface-2);
   }
   .sm-header {
-    border-bottom: 1px solid #2b364d;
+    border-bottom: 1px solid var(--line-strong);
   }
   .sm-footer {
-    border-top: 1px solid #2b364d;
+    border-top: 1px solid var(--line-strong);
   }
   .sm-close {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--text-2);
     font-size: 1.2rem;
   }
   .sm-body {
@@ -449,8 +449,8 @@
   .sm-types {
     width: 170px;
     flex-shrink: 0;
-    background: #10141d;
-    border-right: 1px solid #263044;
+    background: var(--bg);
+    border-right: 1px solid var(--line);
     padding: 8px;
     display: flex;
     flex-direction: column;
@@ -462,21 +462,21 @@
     align-items: center;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     padding: 8px 10px;
-    color: #cbd5e1;
-    font-size: 0.86rem;
+    color: var(--text-1);
+    font-size: var(--text-md);
     font-weight: 600;
     text-align: left;
   }
   .sm-types button.active {
-    background: #1e2a44;
-    border-color: #2f4a7a;
-    color: #fff;
+    background: var(--accent-tint);
+    border-color: var(--accent-line);
+    color: var(--text-1);
   }
   .sm-badge {
-    font-size: 0.74rem;
-    color: #94a3b8;
+    font-size: var(--text-xs);
+    color: var(--text-2);
     font-weight: 500;
   }
   .sm-main {
@@ -491,18 +491,18 @@
     gap: 8px;
     padding: 10px;
     min-width: 0;
-    border-right: 1px solid #263044;
+    border-right: 1px solid var(--line);
   }
   .sm-list {
     flex: 1;
     overflow-y: auto;
-    background: #0b0e14;
-    border: 1px solid #263044;
-    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     outline: none;
   }
   .sm-list:focus-visible {
-    border-color: #3b82f6;
+    border-color: var(--accent);
   }
   .sm-row {
     width: 100%;
@@ -512,18 +512,18 @@
     gap: 8px;
     background: transparent;
     border: none;
-    border-bottom: 1px solid #161c28;
+    border-bottom: 1px solid var(--line);
     padding: 6px 10px;
-    color: #e2e8f0;
-    font-size: 0.85rem;
+    color: var(--text-1);
+    font-size: var(--text-sm);
     text-align: left;
   }
   .sm-row:nth-child(even) {
-    background: #0f131b;
+    background: var(--bg);
   }
   .sm-row.selected {
-    background: #1d4ed8;
-    color: #fff;
+    background: var(--accent-tint);
+    color: var(--text-1);
   }
   .sm-name {
     overflow: hidden;
@@ -531,25 +531,25 @@
     white-space: nowrap;
   }
   .sm-muted {
-    color: #94a3b8;
+    color: var(--text-2);
   }
   .sm-row.selected .sm-muted,
   .sm-row.selected .sm-count {
-    color: #dbeafe;
+    color: var(--text-1);
   }
   .sm-count {
     flex-shrink: 0;
-    font-size: 0.76rem;
-    color: #94a3b8;
+    font-size: var(--text-xs);
+    color: var(--text-2);
   }
   .sm-count.zero {
-    color: #94a3b8;
+    color: var(--text-2);
     font-style: italic;
   }
   .sm-empty,
   .sm-hint {
-    color: #94a3b8;
-    font-size: 0.82rem;
+    color: var(--text-2);
+    font-size: var(--text-sm);
     padding: 10px;
     margin: 0;
   }
@@ -572,8 +572,8 @@
   }
   .sm-detail h3 {
     margin: 0;
-    font-size: 0.95rem;
-    color: #fff;
+    font-size: var(--text-lyric);
+    color: var(--text-1);
   }
   .sm-form,
   .sm-info {
@@ -585,92 +585,92 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 0.8rem;
-    color: #94a3b8;
+    font-size: var(--text-sm);
+    color: var(--text-2);
   }
   .sm-input {
-    background: #0b0e14;
-    border: 1px solid #2b364d;
-    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
     padding: 6px 8px;
-    color: #fff;
-    font-size: 0.85rem;
+    color: var(--text-1);
+    font-size: var(--text-sm);
   }
   dl {
     display: grid;
     grid-template-columns: auto 1fr;
     gap: 4px 12px;
     margin: 0;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
   }
   dt {
-    color: #94a3b8;
+    color: var(--text-2);
   }
   dd {
     margin: 0;
-    color: #e2e8f0;
+    color: var(--text-1);
   }
   .sm-usedby-head {
-    font-size: 0.8rem;
-    color: #94a3b8;
+    font-size: var(--text-sm);
+    color: var(--text-2);
     font-weight: 600;
   }
   .sm-usedby {
     margin: 0;
     padding: 0 0 0 18px;
-    font-size: 0.82rem;
-    color: #e2e8f0;
+    font-size: var(--text-sm);
+    color: var(--text-1);
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
   .sm-prompt {
-    background: #1e2a44;
-    border: 1px solid #2f4a7a;
-    border-radius: 6px;
+    background: var(--accent-tint);
+    border: 1px solid var(--accent-line);
+    border-radius: var(--r-sm);
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
   .sm-prompt.danger {
-    background: #2a1517;
-    border-color: #7f1d1d;
+    background: var(--live-tint);
+    border-color: var(--live-line);
   }
   .sm-prompt p {
     margin: 0;
-    font-size: 0.85rem;
-    color: #fff;
+    font-size: var(--text-sm);
+    color: var(--text-1);
     line-height: 1.4;
   }
   .sm-msg {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: #86efac;
   }
   .sm-msg.error {
     color: #f87171;
   }
   .btn-sm {
-    background: #232c40;
-    border: 1px solid #334155;
-    border-radius: 5px;
-    color: #e2e8f0;
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    color: var(--text-1);
     font-weight: 600;
     padding: 5px 12px;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
   }
   .btn-sm:disabled {
     opacity: 0.45;
   }
   .btn-sm.primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
   }
   .btn-sm.danger:not(:disabled):hover,
   .btn-sm.danger-solid {
-    background: #dc2626;
-    border-color: #dc2626;
+    background: var(--live);
+    border-color: var(--live);
     color: #fff;
   }
 </style>

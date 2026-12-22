@@ -51,23 +51,22 @@ export function parseChordLine(line) {
   return segments;
 }
 
-export function sectionColor(sectionType) {
+/** The UI kit's tone for a slide's section (Chip tones, --sec-* in tokens.css). */
+export function sectionTone(sectionType) {
   switch (sectionType) {
     case 'verse':
-      return '#2563eb';
     case 'chorus':
-      return '#d97706';
     case 'bridge':
-      return '#7c3aed';
+      return sectionType;
     case 'pre_chorus':
-      return '#0891b2';
-    case 'bible':
-      return '#059669';
-    case 'custom':
-      return '#4f46e5';
+      return 'pre';
     default:
-      return '#475569';
+      return 'other';
   }
+}
+
+export function sectionColor(sectionType) {
+  return `var(--sec-${sectionTone(sectionType)})`;
 }
 
 // ---------------------------------------------------------------------------
