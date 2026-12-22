@@ -59,6 +59,13 @@ OpenWorship targets 64-bit Windows 10. The Windows package holds `openworship.ex
 - `scripts/package.ps1` needs Windows 10, Rust (MSVC toolchain) and Node.js, and makes a 64-bit package.
 - The mpv version and checksums live in `scripts/deps.env`, read by all three scripts.
 
+### macOS and Linux packages
+- `scripts/build-macos-dmg.sh` (on a Mac) makes `dist/OpenWorship-macos-arm64.dmg`, or the Intel one with
+  `OPENWORSHIP_TARGET=x86_64-apple-darwin`: the app with mpv inside, signed ad hoc only, so macOS asks before the first
+  start. The app runs on macOS 12, the bundled mpv needs macOS 15.
+- `scripts/build-linux-appimage.sh` (on x86_64 Linux) makes `dist/OpenWorship-linux-x86_64.AppImage`. It uses the
+  system's mpv and `pdftoppm` (`apt install mpv poppler-utils`). appimagetool is pinned in `scripts/deps.env`.
+
 ### Windows installer and releases
 `scripts/build-installer.sh` builds the package above and then the installer, `dist/OpenWorship-Setup.exe`, with
 [NSIS](https://nsis.sourceforge.io) (`brew install makensis` or `apt-get install nsis`; `installer/openworship.nsi`).

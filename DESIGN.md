@@ -1,0 +1,107 @@
+# OpenWorship Design System
+
+<!-- impeccable:design-schema 1 -->
+
+## Surface & Mode
+
+- **Mode:** Operate (dim-room broadcast & worship console).
+- **Primary surfaces:** `/control` (operator console), `/stage` & `/chords` (stage monitor), `/remote` (phone remote), settings and modal editors. *(The public download page `site/index.html` is a separate Persuade surface with its own brief in `.impeccable/surfaces/site-index-html.md`.)*
+- **Hardware floor:** ThinkPad X200s (Core 2 Duo, 4 GB RAM, Intel GMA 4500MHD, 1280×800 TN panel viewed off-axis, Windows 10).
+- **Language:** Bulgarian first (labels run ~30% longer than English and set layout widths); English second.
+
+## Visual World
+
+A calm, dark-room broadcast desk where the live slide is the unmistakable focal point and the chrome recedes.
+
+- **No decoration:** zero `backdrop-filter: blur`, zero colored glows, zero gradients in the chrome, zero web fonts to download.
+- **Tally-red discipline:** `--live` (`#ef4444`) is reserved strictly for "currently on the projector" (live monitor frame, live slide outline, live service row, `НА ЕКРАНА` chip) and destructive confirmation buttons inside dialogs.
+- **No one-sided accent bars on rounded boxes:** use full borders, subtle tints, and leading tally dots or chips instead.
+- **No layout shift on state change:** selecting or going live never changes font weight (no bolding lyrics on active rows).
+- **Words before icons:** service-time controls carry visible text labels. Icon-only buttons are limited to universal glyphs (`×`, search, `⋯`) and always include `aria-label` and `title`.
+
+## Tokens (`web/src/lib/tokens.css`)
+
+### Colour
+
+| Token | Value | Role |
+|---|---|---|
+| `--bg` | `#111113` | App canvas and 8 px gaps between regions |
+| `--surface-1` | `#18181b` | Primary regions (Service, Library, Slides, Output) |
+| `--surface-2` | `#212125` | Inputs, raised secondary buttons, hovered rows |
+| `--surface-3` | `#2a2a30` | Pressed buttons, neutral active controls |
+| `--line` | `#2c2c32` | 1 px hairlines between rows, dividers, control borders |
+| `--line-strong` | `#3f3f48` | Input/button borders visible on off-axis TN panels |
+| `--text-1` | `#ececee` | Primary text, song lyrics, titles |
+| `--text-2` | `#a1a1aa` | Secondary text: authors, first lines, labels (≥ 4.5:1 on `--surface-1`) |
+| `--text-3` | `#7b7b86` | Placeholders, disabled text, slide numbers (non-essential metadata) |
+| `--accent` | `#4f8cff` | Keyboard focus ring, selection outline, single primary button per region |
+| `--accent-hover` | `#639bff` | Primary button hover |
+| `--accent-tint` | `rgba(79, 140, 255, 0.14)` | Selected row / preview tint |
+| `--live` | `#ef4444` | On the projector (tally red) |
+| `--live-tint` | `rgba(239, 68, 68, 0.13)` | Live row / live thumbnail wash |
+| `--warn` | `#f59e0b` | Non-normal output (Black / Theme only / Desktop) and team notes |
+| `--warn-tint` | `rgba(245, 158, 11, 0.14)` | Warning banner / active blank button wash |
+| `--ok` | `#22c55e` | Connected status (projector, stage, phones) |
+| `--ok-tint` | `rgba(34, 197, 94, 0.14)` | Positive confirmation wash |
+
+### Song Section Tints
+
+Used as a `16%` tint fill behind section chips (`V1`, `C1`, `B1`, `P1`) with full-colour text:
+
+- `--sec-verse`: `#6b9bff` (`--sec-verse-tint`: `rgba(107, 155, 255, 0.16)`)
+- `--sec-chorus`: `#f0a83c` (`--sec-chorus-tint`: `rgba(240, 168, 60, 0.16)`)
+- `--sec-bridge`: `#b18cff` (`--sec-bridge-tint`: `rgba(177, 140, 255, 0.16)`)
+- `--sec-pre`: `#3cc6b4` (`--sec-pre-tint`: `rgba(60, 198, 180, 0.16)`)
+- `--sec-other`: `#a1a1aa` (`--sec-other-tint`: `rgba(161, 161, 170, 0.16)`)
+
+### Typography
+
+- **Family:** `system-ui, -apple-system, "Segoe UI", sans-serif` with `font-feature-settings: "locl" 0` (keeps standard Cyrillic shapes matching Windows/OpenLP).
+- **Fixed scale** (never fluid `clamp()`):
+  - `--text-xs`: `12px / 16px` (`500`) — keycaps, slide numbers, status/section chips
+  - `--text-sm`: `13px / 18px` (`400`) — secondary metadata, menu items, compact labels
+  - `--text-md`: `14px / 20px` (`400`) — default UI text, buttons, inputs, list titles
+  - `--text-lyric`: `15px / 21px` (`400`) — lyrics in slide lists (never bolded for state)
+  - `--text-lg`: `16px / 22px` (`600`) — region titles (sentence case, never uppercase)
+  - `--text-xl`: `20px / 26px` (`600`) — dialog titles
+- **Numerals:** `font-variant-numeric: tabular-nums` on slide counts, timers, clocks, and shortcuts.
+
+### Spacing, Shape, Elevation, Motion
+
+- **Spacing scale:** `--sp-1: 4px`, `--sp-2: 8px`, `--sp-3: 12px`, `--sp-4: 16px`, `--sp-6: 24px`, `--sp-8: 32px`.
+- **Control heights:** `--h-sm: 32px` (compact toolbars/service rows), `--h-md: 38px` (default inputs/buttons), `--h-lg: 44px` (primary transport / touch targets).
+- **Radii:** `--r-xs: 4px` (keycaps, chips), `--r-sm: 6px` (buttons, inputs, rows), `--r-md: 8px` (thumbnails, menus, popovers), `--r-lg: 12px` (dialogs).
+- **Shadow:** `--shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.55)` — used **only** on floating menus, popovers, dialogs, and toasts.
+- **Motion:** `--t-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1)` for hover/state transitions. Zero motion on slide transitions inside the console. Disabled under `prefers-reduced-motion: reduce`.
+
+## State Language
+
+| State | Visual treatment |
+|---|---|
+| Hover | `--surface-2` background |
+| Focus (keyboard) | `2px solid var(--accent)`, `2px` offset |
+| Selected / Preview | `--accent-tint` background + `1px solid rgba(79, 140, 255, 0.45)` border |
+| **Live (on projector)** | `--live-tint` background + `2px solid var(--live)` outline (thumbnails) or `1px solid rgba(239, 68, 68, 0.55)` border + leading live dot / `НА ЕКРАНА` chip (rows). Font weight stays `400`. |
+| Next | `1px dashed var(--text-3)` border + `СЛЕДВА` chip |
+| Output blank / theme / desktop | `--warn` frame on output monitor + `--warn-tint` active button + explicit status label |
+| Disabled | `opacity: 0.48`, `--text-3`, `cursor: not-allowed` |
+
+## Shared Primitives (`web/src/lib/ui/`)
+
+Built with Svelte 5 runes and native elements: no component library and no Tailwind. `bits-ui` was tried and removed: it added about 160 kB to the console, and its menu takes Page Up / Page Down, the keys a presentation clicker sends.
+
+| Component | Backed by | Purpose |
+|---|---|---|
+| `Button.svelte` | Native `<button>` | 4 variants (`primary`, `secondary`, `ghost`, `danger`), 3 sizes (`sm`/`md`/`lg`), optional leading `Icon`, optional `Keycap`, loading/disabled states |
+| `Keycap.svelte` | Native `<kbd>` | Consistent `12px` tabular shortcut badge (`↵`, `.`, `D`, `1`, `C`) |
+| `Chip.svelte` | Native `<span>` | Section tags (`verse`, `chorus`, `bridge`, `pre`, `other`) and status chips (`live`, `next`, `warn`, `ok`, `neutral`) with optional tally dot |
+| `Field.svelte` | Native `<input>` / `<select>` | Standardised text/search/select input with label, hint, error state, leading icon, and trailing slot |
+| `Switch.svelte` | Native `<button role="switch">` | Toggle switch with label and optional description |
+| `Segmented.svelte` | Native `<button>`s | 2–4 word-labelled choices (never single letters); used for library filters and grid sizes. Doesn't take the arrow keys, so they keep moving the slides |
+| `Dialog.svelte` | Native `<div>` + `layer.js` | Modal with title and ×, body and footer. Tab stays inside, Escape closes only the newest dialog, a click outside closes it only with `closeOnOutsideClick` |
+| `Menu.svelte` | Native `<div role="menu">` | Action menu beside a button (`⋯`) or at the mouse (right-click), always drawn whole on screen. Filled with `MenuItem` (icon, keycap, tick, destructive) and `SubMenu`. Takes the arrow keys only while the focus is in it |
+| `Popover.svelte` | `Menu.svelte` | Non-blocking panel beside its button (e.g. per-item `Тема ▾` picker) |
+| `EmptyState.svelte` | Native `<div>` | Plain-language single sentence + recovery action slot (never raw file paths) |
+| `Toast.svelte` | Native `<div>` | Non-blocking bottom-center status/undo banner (`role="status"`) |
+
+Import from `web/src/lib/ui/index.js`. Overlays are drawn where they are used, not moved to `document.body`, and carry `data-ow-overlay="true"` so global console shortcuts can tell that a dialog or menu is open.
