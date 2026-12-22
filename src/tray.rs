@@ -3,35 +3,41 @@
 //!
 //! One thread with a hidden window that sleeps until Windows sends it something. An ordinary
 //! hidden window, not a message-only one: those don't get "TaskbarCreated", which Explorer sends
-//! after it restarts and the icons have to be added again. Nothing on other systems.
+//! after it restarts and the icons have to be added again. The Mac's is in src/tray_mac.rs;
+//! nothing on Linux.
 
 use crate::model::LayersState;
 use crate::state::AppState;
 use std::sync::Arc;
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
-struct Texts {
-    open: &'static str,
-    quit: &'static str,
+pub(crate) struct Texts {
+    pub open: &'static str,
+    pub quit: &'static str,
     /// The console's own question (`quit_confirm` in web/src/lib/i18n.js).
-    confirm: &'static str,
+    pub confirm: &'static str,
+    /// On the Mac's question; Windows writes its own Yes and No.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub cancel: &'static str,
 }
 
 /// The console's language (Settings): English when it is English, else Bulgarian.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn texts(language: &str) -> &'static Texts {
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn texts(language: &str) -> &'static Texts {
     if language == "en" {
         &Texts {
             open: "Open OpenWorship",
             quit: "Quit OpenWorship",
             confirm: "Quit OpenWorship? The projector screen and any playing video will stop.",
+            cancel: "Cancel",
         }
     } else {
         &Texts {
             open: "Отвори OpenWorship",
             quit: "Изход от OpenWorship",
             confirm: "Да се спре ли OpenWorship? Прожекцията и пуснатото видео ще спрат.",
+            cancel: "Отказ",
         }
     }
 }
@@ -39,7 +45,7 @@ fn texts(language: &str) -> &'static Texts {
 /// Would quitting now be noticed in the hall? Then the tray asks first. The last slide is kept
 /// from one run to the next, so it only counts while a projector window is open. Black, theme
 /// only and desktop count too: they hide a slide in the middle of a service.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 fn something_live(layers: &LayersState, overlay_on: bool, projector_open: bool, media_playing: bool) -> bool {
     let props = &layers.props;
     let shown = layers.slide.item.is_some()
@@ -48,6 +54,19 @@ fn something_live(layers: &LayersState, overlay_on: bool, projector_open: bool, 
         || props.alert_text.is_some()
         || overlay_on;
     media_playing || (projector_open && shown)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn live(state: &AppState) -> bool {
+    let snap = state.snapshot();
+    let projector_open = state.display_clients.load(std::sync::atomic::Ordering::SeqCst) > 0;
+    something_live(&snap.layers, !snap.overlays.active.is_empty(), projector_open, snap.mpv.playing)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn open_console(state: &AppState) {
+    let base = crate::server_port::base_url("127.0.0.1", state.port);
+    crate::display_launch::open_url(&format!("{base}/control"));
 }
 
 /// The icon as an icon resource holds it (a 32-bit bitmap, bottom row first, then an empty mask):
@@ -104,7 +123,9 @@ pub struct Tray(());
 pub fn start(state: Arc<AppState>) -> Tray {
     #[cfg(windows)]
     win::start(state);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    crate::tray_mac::start(state);
+    #[cfg(not(any(windows, target_os = "macos")))]
     drop(state);
     Tray(())
 }
@@ -119,13 +140,12 @@ impl Drop for Tray {
 
 #[cfg(windows)]
 mod win {
-    use super::{icon_image, something_live, texts};
+    use super::{icon_image, texts};
     use crate::state::AppState;
     use crate::sync::Mutex;
     use std::cell::{Cell, OnceCell};
     use std::ptr::{null, null_mut};
     use std::sync::Arc;
-    use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -307,8 +327,7 @@ mod win {
             self.opened.set(Some(Instant::now()));
             // Windows lets the browser come to the front only when we are there ourselves.
             unsafe { SetForegroundWindow(hwnd) };
-            let base = crate::server_port::base_url("127.0.0.1", self.state.port);
-            crate::display_launch::open_url(&format!("{base}/control"));
+            super::open_console(&self.state);
         }
 
         unsafe fn menu(&self, hwnd: HWND, x: i32, y: i32) {
@@ -333,7 +352,7 @@ mod win {
                 DestroyMenu(menu);
                 match chosen as usize {
                     MENU_OPEN => self.open(hwnd),
-                    MENU_QUIT if !self.live() || ask(hwnd, t.confirm) => {
+                    MENU_QUIT if !super::live(&self.state) || ask(hwnd, t.confirm) => {
                         tracing::info!("Quit from the icon next to the clock");
                         // As the console's Quit does (/api/quit).
                         self.state.quit.notify_one();
@@ -342,12 +361,6 @@ mod win {
                 }
                 self.busy.set(false);
             }
-        }
-
-        fn live(&self) -> bool {
-            let snap = self.state.snapshot();
-            let projector_open = self.state.display_clients.load(Ordering::SeqCst) > 0;
-            something_live(&snap.layers, !snap.overlays.active.is_empty(), projector_open, snap.mpv.playing)
         }
     }
 
@@ -377,6 +390,7 @@ mod tests {
         for t in [texts("en"), texts("bg")] {
             assert!(i18n.contains(&format!("quit_app: '{}'", t.quit)));
             assert!(i18n.contains(&format!("quit_confirm: '{}'", t.confirm)));
+            assert!(i18n.contains(&format!(" cancel: '{}'", t.cancel)));
         }
     }
 

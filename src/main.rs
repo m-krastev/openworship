@@ -58,12 +58,15 @@ mod server_port;
 mod streaming;
 mod sync;
 mod tray;
+#[cfg(target_os = "macos")]
+mod tray_mac;
 mod web;
 mod webbible;
 mod xml;
 mod zip_limits;
 
 use clap::Parser;
+use clap::builder::FalseyValueParser;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -89,8 +92,12 @@ struct Args {
     port: Option<u16>,
 
     /// Don't open the console (and projector window) in the browser at startup
-    #[arg(long, env = "OPENWORSHIP_NO_OPEN")]
+    #[arg(long, env = "OPENWORSHIP_NO_OPEN", value_parser = FalseyValueParser::new())]
     no_open: bool,
+
+    /// No icon next to the clock (Windows) or in the menu bar (Mac)
+    #[arg(long, env = "OPENWORSHIP_NO_TRAY", value_parser = FalseyValueParser::new())]
+    no_tray: bool,
 
     /// Close a running OpenWorship (as its Quit menu does) and exit. The installer runs this
     /// before it replaces or removes the program.
@@ -99,16 +106,27 @@ struct Args {
 
     /// Open the projector as a native window (openworship-projector next to this program)
     /// instead of a browser window; falls back to the browser when it isn't there
-    #[arg(long, env = "OPENWORSHIP_NATIVE_PROJECTOR")]
+    #[arg(long, env = "OPENWORSHIP_NATIVE_PROJECTOR", value_parser = FalseyValueParser::new())]
     native_projector: bool,
 }
 
 /// No console window to print to (Windows release builds).
 const NO_CONSOLE: bool = cfg!(all(windows, not(debug_assertions)));
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let args = Args::parse();
+    let server = move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("the async runtime");
+        runtime.block_on(start(args));
+    };
+    // The Mac's menu bar needs the first thread; the server gets another.
+    #[cfg(target_os = "macos")]
+    tray_mac::with_main_thread(server);
+    #[cfg(not(target_os = "macos"))]
+    server();
+}
+
+async fn start(args: Args) {
     if args.quit {
         // Before logging starts: the log file belongs to the running copy.
         quit_running(args.port).await;
@@ -283,8 +301,8 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // Companion's OpenLP API, OBS scenes, MIDI, OSC: only what Settings switched on.
     integrations::start(&app_state, &args.host);
     let integrations_state = Arc::clone(&app_state);
-    // Windows: the icon next to the clock, until this function returns.
-    let _tray = tray::start(Arc::clone(&app_state));
+    // The icon next to the clock (Windows) or in the menu bar (Mac), until this function returns.
+    let _tray = (!args.no_tray).then(|| tray::start(Arc::clone(&app_state)));
     let app = api::router(app_state);
 
     let ip = local_ip_address::local_ip()

@@ -27,9 +27,10 @@ by itself whenever it is connected (the browser asks once for permission to see 
 Video screen says otherwise. Starting OpenWorship a second time just reopens its console. **File → Quit
 OpenWorship** stops it and closes the projector window and mpv. On Windows an icon next to the clock shows that
 OpenWorship is running: a click opens the console, a right click also offers to quit (it asks first when something is
-on the projector or playing).
+on the projector or playing). On a Mac the same two commands are under its icon in the menu bar.
 
 - `--no-open` (or `OPENWORSHIP_NO_OPEN=1`): don't open the browser at start.
+- `--no-tray` (or `OPENWORSHIP_NO_TRAY=1`): no icon next to the clock (Windows) or in the menu bar (Mac).
 - `OPENWORSHIP_DISPLAY_BROWSER=<path>`: the browser for the projector window (e.g. Edge when Chrome is also installed).
 - Windows release builds run without a console window and log to `%LOCALAPPDATA%\OpenWorship\openworship.log`;
   a start-up error is shown in a message box.

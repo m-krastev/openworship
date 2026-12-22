@@ -60,7 +60,7 @@ const pco = spawn('python3', ['-I', path.join(repo, 'scripts', 'pco_mock.py'), p
 env.PCO_BASE_URL = `http://127.0.0.1:${pcoPort}/services/v2`;
 process.on('exit', () => pco.kill());
 
-const child = spawn(exe, ['--data-dir', data, '--port', port, '--host', '127.0.0.1', '--no-open'], { env, stdio: 'inherit' });
+const child = spawn(exe, ['--data-dir', data, '--port', port, '--host', '127.0.0.1', '--no-open', '--no-tray'], { env, stdio: 'inherit' });
 console.log(`[e2e] OpenWorship pid ${child.pid} on port ${port}, data ${data}`);
 
 let stopping = false;
