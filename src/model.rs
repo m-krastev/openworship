@@ -318,7 +318,13 @@ pub struct MpvStatus {
     pub playing: bool,
     pub paused: bool,
     pub file: Option<String>,
+    /// Seconds into the file at `position_at` (server clock, ms). While it plays, the time now is
+    /// `position` plus what has passed since: the consoles count on by themselves, and nothing is
+    /// sent every second.
     pub position: f64,
+    #[serde(default)]
+    pub position_at: i64,
+    /// The file's length in seconds; 0 = not known (yet), or a stream without one.
     pub duration: f64,
     pub volume: f64,
     pub loop_file: bool,
@@ -347,6 +353,27 @@ fn default_audio_device() -> String {
     crate::mpv::AUTO_DEVICE.to_string()
 }
 
+impl MpvStatus {
+    /// Seconds into the file at `now` (server clock, ms).
+    pub fn position_now(&self, now: i64) -> f64 {
+        let moved = if self.playing && !self.paused { (now - self.position_at).max(0) as f64 / 1000.0 } else { 0.0 };
+        let pos = (self.position + moved).max(0.0);
+        if self.duration > 0.0 { pos.min(self.duration) } else { pos }
+    }
+
+    pub fn set_position(&mut self, position: f64, now: i64) {
+        self.position = position.max(0.0);
+        self.position_at = now;
+    }
+
+    /// Pause or go on, keeping the place in the file.
+    pub fn set_paused(&mut self, paused: bool, now: i64) {
+        let pos = self.position_now(now);
+        self.set_position(pos, now);
+        self.paused = paused;
+    }
+}
+
 impl Default for MpvStatus {
     fn default() -> Self {
         Self {
@@ -355,6 +382,7 @@ impl Default for MpvStatus {
             paused: false,
             file: None,
             position: 0.0,
+            position_at: 0,
             duration: 0.0,
             volume: 100.0,
             loop_file: false,

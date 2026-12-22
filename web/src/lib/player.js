@@ -1,0 +1,44 @@
+// The player bar in the Live panel (components/PlayerBar.svelte): what mpv plays and where it is.
+// The server sends a time and the moment it was true (MpvStatus in src/model.rs); the console
+// counts on from there, so nothing is sent every second.
+import { formatSecs } from './timers.js';
+
+const AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i;
+
+export const isAudioFile = (path) => AUDIO.test(path || '');
+
+export const fileName = (path) => (path || '').split(/[\\/]/).pop();
+
+/** Seconds into the file at `nowMs` (the server's clock). */
+export function playerPosition(mpv, nowMs) {
+  if (!mpv?.playing) return 0;
+  const moved = mpv.paused || !mpv.position_at ? 0 : Math.max(0, nowMs - mpv.position_at) / 1000;
+  const pos = Math.max(0, (mpv.position || 0) + moved);
+  return mpv.duration > 0 ? Math.min(pos, mpv.duration) : pos;
+}
+
+/** "01:15 / 04:30", or only the time while the length isn't known. */
+export function playerTime(position, duration) {
+  return duration > 0 ? `${formatSecs(position)} / ${formatSecs(duration)}` : formatSecs(position);
+}
+
+/**
+ * What the bar is about, or null when there is nothing to show: whatever is playing, else the
+ * live item's own video or audio, which can be started (again).
+ *   { name, title, song, audio, replay: 'song' | path | null }
+ */
+export function playerSubject(mpv, liveItem) {
+  const tracks = liveItem?.background_audio || [];
+  const own = liveItem?.kind === 'media' ? liveItem.media_path : null;
+  const file = (mpv?.playing && mpv.file) || own || tracks[0];
+  if (!file) return null;
+  const song = tracks.length > 0 && (!mpv?.playing || tracks.includes(mpv.file));
+  return {
+    name: fileName(file),
+    title: song ? tracks.join('\n') : file,
+    more: song ? tracks.length - 1 : 0,
+    song,
+    audio: song || isAudioFile(file),
+    replay: song ? 'song' : own || null
+  };
+}

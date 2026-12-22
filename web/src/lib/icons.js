@@ -17,6 +17,7 @@ export {
   mdiPlay,
   mdiPause,
   mdiStop,
+  mdiVolumeHigh,
   mdiRepeat,
   mdiPaletteOutline,
   mdiBookOpenPageVariantOutline,

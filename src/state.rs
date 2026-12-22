@@ -63,7 +63,7 @@ pub struct AppState {
     pub quit: tokio::sync::Notify,
     /// This state itself, for background tasks that report back (e.g. mpv started playing).
     me: std::sync::Weak<AppState>,
-    /// The live item whose background audio mpv is playing, if any.
+    /// The live item whose video or background audio mpv is playing, if any.
     background_audio_for: Mutex<Option<String>>,
     /// Text files for OBS text sources, kept up to date from every state change.
     pub obs_text: crate::obs_text::ObsTextOutput,
@@ -182,7 +182,7 @@ impl AppState {
         }
         // The restored live slide, if the OBS text files are on.
         obs_text.update(&inner.layers, &inner.settings);
-        Arc::new_cyclic(|me| Self {
+        let state = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             background_audio_for: Mutex::new(None),
             obs_text,
@@ -203,7 +203,15 @@ impl AppState {
             display_launched_at: Mutex::new(None),
             quit: tokio::sync::Notify::new(),
             tx,
-        })
+        });
+        // A video that ended, its length, where a seek landed: mpv reports these by itself.
+        let me = Arc::downgrade(&state);
+        state.mpv.on_change(move || {
+            if let Some(state) = me.upgrade() {
+                state.broadcast_now();
+            }
+        });
+        state
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<AppSnapshot> {
@@ -788,18 +796,21 @@ impl AppState {
 
     /// A media item going Live starts playing in mpv (OpenLP's media items play when sent live).
     /// Like OpenLP: a song's linked audio starts when the song goes live and stops when another
-    /// item does. Going live again with the same item (a slide change) leaves it alone.
+    /// item does, and so does a media item's video. Going live again with the same item (a slide
+    /// change) leaves it alone, and so does anything started by hand from the Media tab.
     fn background_audio_on_live(&self, item: &ServiceItem, settings: &AppSettings) {
         let mut playing_for = self.background_audio_for.lock().unwrap();
         if playing_for.as_deref() == Some(item.id.as_str()) {
             return;
         }
         let was_playing = playing_for.take().is_some();
-        if !item.background_audio.is_empty() {
+        if item.kind == ServiceItemKind::Media {
+            // It replaces the playback itself (start_media_if_needed).
+            *playing_for = Some(item.id.clone());
+        } else if !item.background_audio.is_empty() {
             *playing_for = Some(item.id.clone());
             self.spawn_tracks(item.background_audio.clone(), settings.background_audio_paused, settings.effective_video_screen());
-        } else if was_playing && item.kind != ServiceItemKind::Media {
-            // A media item replaces the playback itself.
+        } else if was_playing {
             let mpv = Arc::clone(&self.mpv);
             let me = self.me.clone();
             tokio::spawn(async move {
@@ -809,6 +820,11 @@ impl AppState {
                 }
             });
         }
+    }
+
+    /// Something was started by hand (the Media tab): it plays on when the next item goes live.
+    pub fn media_started_by_hand(&self) {
+        self.background_audio_for.lock().unwrap().take();
     }
 
     fn spawn_tracks(&self, tracks: Vec<String>, paused: bool, screen: u32) {

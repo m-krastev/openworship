@@ -47,6 +47,20 @@ Object.assign(env, {
   RUST_LOG: env.RUST_LOG || 'warn'
 });
 
+// mpv without a picture or sound, so the tests never open a window over someone's screen:
+// OW_E2E_MPV, or the package's copy. Without either the player tests are skipped.
+const mpv = [
+  process.env.OW_E2E_MPV,
+  path.join(repo, 'dist', 'openworship-darwin-arm64', 'mpv.app', 'Contents', 'MacOS', 'mpv'),
+  '/usr/bin/mpv'
+].find((p) => p && fs.existsSync(p));
+env.OPENWORSHIP_MPV = path.join(root, 'mpv.sh');
+fs.writeFileSync(
+  env.OPENWORSHIP_MPV,
+  mpv ? `#!/bin/sh\nexec "${mpv}" "$@" --no-config --vo=null --ao=null\n` : '#!/bin/sh\nexit 1\n',
+  { mode: 0o755 }
+);
+
 // Planning Center: the mock (scripts/pco_mock.py, app id "mock-app", secret "mock-secret"), so
 // nothing the tests do can reach the real Planning Center.
 // A free port picked by the system: other test servers on this computer use the ports near 4404.

@@ -1413,6 +1413,7 @@ async fn mpv_play(
         .play(&req.path, req.loop_file, req.audio_only, state.get_settings().effective_video_screen())
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    state.media_started_by_hand();
     Ok(Json(state.broadcast_now()))
 }
 
@@ -1521,14 +1522,22 @@ async fn mpv_loop(
 
 #[derive(Deserialize)]
 struct SeekReq {
+    /// This far forward (or back, below 0) ...
+    #[serde(default)]
     seconds: f64,
+    /// ... or to this many seconds into the file (the timeline).
+    #[serde(default)]
+    position: Option<f64>,
 }
 
 async fn mpv_seek(
     State(state): State<Arc<AppState>>,
     Json(req): Json<SeekReq>,
 ) -> Json<AppSnapshot> {
-    let _ = state.mpv.seek(req.seconds).await;
+    let _ = match req.position {
+        Some(position) => state.mpv.seek_to(position).await,
+        None => state.mpv.seek(req.seconds).await,
+    };
     Json(state.broadcast_now())
 }
 

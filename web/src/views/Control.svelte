@@ -10,6 +10,7 @@
   import { tr } from '../lib/i18n.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import SlideGrid from '../components/SlideGrid.svelte';
+  import PlayerBar from '../components/PlayerBar.svelte';
   import SlideViewToggle from '../components/SlideViewToggle.svelte';
   import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref, saveSlidePref } from '../lib/slideGrid.js';
   import {
@@ -1988,8 +1989,6 @@
         <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
       </div>
 
-      {@render bgAudioBar()}
-
       <!-- Per-slide pills only where the section bar (at the bottom) isn't shown (Bible, custom slides,
            one-section songs): for songs the section bar does the same job in one row. -->
       {#if live?.item?.slides?.length && liveView !== 'grid' && !sections.length}
@@ -2080,6 +2079,7 @@
       </div>
 
       {@render liveMonitor()}
+      {@render playerBar()}
     </section>
     {/if}
 
@@ -2903,28 +2903,9 @@
       </div>
 {/snippet}
 
-{#snippet bgAudioBar()}
-      {#if live?.item?.background_audio?.length}
-        <div class="bg-audio-bar">
-          <Icon path={icons.mdiMusicNote} size={15} />
-          <span class="bg-audio-name" title={live.item.background_audio.join('\n')}>
-            {(mpv?.playing && mpv?.file ? mpv.file : live.item.background_audio[0]).split(/[\\/]/).pop()}
-            {#if live.item.background_audio.length > 1}<span class="muted"> (+{live.item.background_audio.length - 1})</span>{/if}
-          </span>
-          {#if mpv?.playing}
-            <button class="icon-btn" title={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => api.mpvTogglePause()}>
-              <Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={16} />
-            </button>
-            <button class="icon-btn" title={t('remote_stop')} onclick={() => api.mpvStop()}>
-              <Icon path={icons.mdiStop} size={16} />
-            </button>
-          {:else}
-            <button class="icon-btn" title={t('remote_play')} onclick={() => api.replayBackgroundAudio()}>
-              <Icon path={icons.mdiPlay} size={16} />
-            </button>
-          {/if}
-        </div>
-      {/if}
+{#snippet playerBar()}
+      <!-- A video, or the song's own audio: timeline, play/pause, stop, loop, volume. -->
+      <PlayerBar {mpv} item={live?.item} {clockOffset} {lang} />
 {/snippet}
 
 {#snippet loopControls()}
@@ -3161,6 +3142,7 @@
         </div>
       </div>
       {@render liveMonitor()}
+      {@render playerBar()}
 
       <!-- Blank / Black / Theme / Clear: always on screen in this layout. -->
       <div class="mask-row" role="group" aria-label={t('live')}>
@@ -3196,7 +3178,6 @@
       </div>
 
       {@render sectionBar()}
-      {@render bgAudioBar()}
 
       <div class="show-next">
         <div class="show-next-label">{t('show_next')}</div>
@@ -4552,23 +4533,6 @@
     border-color: var(--warn);
   }
 
-  .bg-audio-bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 8px;
-    margin: 0 0 6px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    font-size: 13px;
-  }
-  .bg-audio-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   /* Live is marked by a red dot by its title, not a red frame round the panel. */
   .live-dot {
     width: 9px;

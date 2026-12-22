@@ -14,12 +14,13 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use crate::sync::Mutex;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 
 use crate::model::MpvStatus;
+use crate::overlays::now_ms;
 
 /// mpv's own name for "the system's default output".
 pub const AUTO_DEVICE: &str = "auto";
@@ -58,6 +59,10 @@ pub struct MpvController {
     audio_applied: Mutex<Option<String>>,
     /// `request_id` for IPC questions, so the answer can be told from mpv's events.
     next_request: AtomicU64,
+    /// This controller itself, for the task that follows a running mpv.
+    me: Weak<MpvController>,
+    /// Called when mpv changed something by itself (a video ended, a new length or time).
+    on_change: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 /// Windows' "a DLL the program needs is missing" exit code (STATUS_DLL_NOT_FOUND).
@@ -142,15 +147,29 @@ impl MpvController {
             ),
         }
 
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
             ipc_path,
             binary,
             child: Mutex::new(None),
             status: Mutex::new(status),
             audio_wanted: Mutex::new(AudioChoice { name: AUTO_DEVICE.to_string(), description: String::new() }),
             audio_applied: Mutex::new(None),
-            next_request: AtomicU64::new(1),
+            next_request: AtomicU64::new(FIRST_REQUEST),
+            me: me.clone(),
+            on_change: Mutex::new(None),
         })
+    }
+
+    /// What to do when mpv changed something by itself: tell the consoles.
+    pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
+        *self.on_change.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    fn changed(&self) {
+        let f = self.on_change.lock().unwrap().clone();
+        if let Some(f) = f {
+            f();
+        }
     }
 
     pub fn status(&self) -> MpvStatus {
@@ -341,28 +360,50 @@ impl MpvController {
                 return Err(anyhow!(why));
             }
             self.status.lock().unwrap().error = None;
+            tokio::spawn(follow(self.me.clone(), self.ipc_path.clone()));
         }
         Ok(())
     }
 
-    async fn send_ipc(&self, payload: Value) -> Result<()> {
-        let mut line = serde_json::to_string(&payload)?;
-        line.push('\n');
+    /// Take in one line from mpv while following it. Returns what to ask mpv next.
+    fn take_line(&self, line: &str) -> Vec<Value> {
+        let Ok(msg) = serde_json::from_str::<Value>(line) else { return Vec::new() };
+        let (changed, ask) = apply_message(&mut self.status.lock().unwrap(), &msg, now_ms());
+        if changed {
+            self.changed();
+        }
+        ask
+    }
 
-        #[cfg(unix)]
-        {
-            use tokio::net::UnixStream;
-            let mut stream = UnixStream::connect(&self.ipc_path).await?;
-            stream.write_all(line.as_bytes()).await?;
-            stream.flush().await?;
+    /// mpv went away (closed, crashed): nothing plays any more.
+    fn gone(&self) {
+        let was = {
+            let mut st = self.status.lock().unwrap();
+            let was = st.playing;
+            ended(&mut st, now_ms());
+            was
+        };
+        if was {
+            self.changed();
         }
-        #[cfg(windows)]
-        {
-            let mut client = open_pipe(&self.ipc_path).await?;
-            client.write_all(line.as_bytes()).await?;
-            client.flush().await?;
+    }
+
+    /// Give mpv a command and wait until it has taken it. Every command has a connection of its
+    /// own, and mpv reads those side by side: without waiting, a song's second track could reach
+    /// it before the first, which then throws the second away. mpv's own "no" (nothing to seek
+    /// in, ...) isn't an error here.
+    async fn send_ipc(&self, mut payload: Value) -> Result<()> {
+        let id = self.next_request.fetch_add(1, Ordering::Relaxed);
+        payload["request_id"] = json!(id);
+        let line = format!("{payload}\n");
+        match tokio::time::timeout(Duration::from_secs(3), self.ask(&line, id)).await {
+            Ok(Err(e)) if e.downcast_ref::<Refused>().is_some() => {
+                tracing::debug!("mpv: {} -> {e}", payload["command"]);
+                Ok(())
+            }
+            Ok(r) => r.map(|_| ()),
+            Err(_) => Err(anyhow!("mpv did not answer")),
         }
-        Ok(())
     }
 
     /// Ask mpv something (`command`, e.g. `["get_property", "audio-device-list"]`) and return
@@ -417,18 +458,25 @@ impl MpvController {
         self.send_ipc(json!({ "command": ["set_property", "loop-file", if loop_file { "inf" } else { "no" }] }))
             .await
             .ok();
-        self.send_ipc(json!({ "command": ["loadfile", path, "replace"] }))
-            .await?;
+        // Before mpv gets the file: its own news about it (it can't be opened, its length) must
+        // come after this.
+        {
+            let mut st = self.status.lock().unwrap();
+            st.playing = true;
+            st.paused = false;
+            st.file = Some(path.to_string());
+            st.loop_file = loop_file;
+            st.duration = 0.0;
+            st.set_position(0.0, now_ms());
+        }
+        if let Err(e) = self.send_ipc(json!({ "command": ["loadfile", path, "replace"] })).await {
+            ended(&mut self.status.lock().unwrap(), now_ms());
+            return Err(e);
+        }
         self.send_ipc(json!({ "command": ["set_property", "pause", false] }))
             .await
             .ok();
-
-        let mut st = self.status.lock().unwrap();
-        st.playing = true;
-        st.paused = false;
-        st.file = Some(path.to_string());
-        st.loop_file = loop_file;
-        Ok(st.clone())
+        Ok(self.status())
     }
 
     /// A song's background audio: the tracks in order, sound only. `start_paused` is OpenLP's
@@ -443,7 +491,7 @@ impl MpvController {
         }
         if start_paused {
             self.send_ipc(json!({ "command": ["set_property", "pause", true] })).await.ok();
-            self.status.lock().unwrap().paused = true;
+            self.status.lock().unwrap().set_paused(true, now_ms());
         }
         Ok(self.status())
     }
@@ -451,8 +499,9 @@ impl MpvController {
     pub async fn toggle_pause(&self) -> Result<MpvStatus> {
         let paused = {
             let mut st = self.status.lock().unwrap();
-            st.paused = !st.paused;
-            st.paused
+            let paused = !st.paused;
+            st.set_paused(paused, now_ms());
+            paused
         };
         if self.status.lock().unwrap().available {
             let _ = self
@@ -467,9 +516,7 @@ impl MpvController {
             let _ = self.send_ipc(json!({ "command": ["stop"] })).await;
         }
         let mut st = self.status.lock().unwrap();
-        st.playing = false;
-        st.paused = false;
-        st.position = 0.0;
+        ended(&mut st, now_ms());
         Ok(st.clone())
     }
 
@@ -499,11 +546,28 @@ impl MpvController {
     }
 
     pub async fn seek(&self, seconds: f64) -> Result<MpvStatus> {
-        if self.status.lock().unwrap().available {
+        if self.status().playing {
             let _ = self
                 .send_ipc(json!({ "command": ["seek", seconds, "relative"] }))
                 .await;
         }
+        Ok(self.status())
+    }
+
+    /// Go to `position` seconds into the file (the timeline). mpv goes to the nearest picture it
+    /// can start from, which is quick on an old laptop too, and then says where it is.
+    pub async fn seek_to(&self, position: f64) -> Result<MpvStatus> {
+        let target = {
+            let mut st = self.status.lock().unwrap();
+            if !st.playing {
+                return Ok(st.clone());
+            }
+            let end = if st.duration > 0.0 { st.duration } else { f64::MAX };
+            let target = position.clamp(0.0, end);
+            st.set_position(target, now_ms());
+            target
+        };
+        let _ = self.send_ipc(json!({ "command": ["seek", target, "absolute"] })).await;
         Ok(self.status())
     }
 
@@ -656,6 +720,163 @@ fn runs(binary: &Path) -> Result<(), Option<i32>> {
     }
 }
 
+// `request_id`s of the task that follows mpv; one-off questions count from FIRST_REQUEST.
+const ASK_POSITION: u64 = 1;
+const ASK_DURATION: u64 = 2;
+const FIRST_REQUEST: u64 = 100;
+
+/// How often the counted time is checked against mpv's own while something plays.
+const CHECK_EVERY: Duration = Duration::from_secs(10);
+/// A counted time this far off (seconds) is corrected on the consoles.
+const DRIFT: f64 = 0.4;
+
+fn ask_position() -> Value {
+    json!({ "command": ["get_property", "time-pos"], "request_id": ASK_POSITION })
+}
+
+fn ended(st: &mut MpvStatus, now: i64) {
+    st.playing = false;
+    st.paused = false;
+    st.set_position(0.0, now);
+}
+
+fn idle(st: &mut MpvStatus, now: i64) -> (bool, Vec<Value>) {
+    let was = st.playing;
+    if was {
+        ended(st, now);
+    }
+    (was, Vec::new())
+}
+
+/// The file's length from mpv; true when it is news. Kept when a file ends, like its name.
+fn set_duration(st: &mut MpvStatus, data: Option<&Value>) -> bool {
+    match data.and_then(Value::as_f64) {
+        Some(d) if d > 0.0 && (d - st.duration).abs() > 0.05 => {
+            st.duration = d;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Follow the running mpv until it closes: what it does by itself (a video ends or can't be
+/// opened, its length, where a seek landed) goes into the status. mpv's time isn't observed (it
+/// would tell every frame), only asked for after a jump and now and then.
+async fn follow(me: Weak<MpvController>, ipc_path: String) {
+    #[cfg(unix)]
+    let stream = tokio::net::UnixStream::connect(&ipc_path).await;
+    #[cfg(windows)]
+    let stream = open_pipe(&ipc_path).await;
+    match stream {
+        Ok(s) => follow_stream(&me, s).await,
+        Err(e) => tracing::warn!("Can't follow mpv, so the console shows no time: {e}"),
+    }
+}
+
+async fn follow_stream<S>(me: &Weak<MpvController>, stream: S)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite,
+{
+    use tokio::io::AsyncBufReadExt;
+    let (reader, mut writer) = tokio::io::split(stream);
+    let mut lines = tokio::io::BufReader::new(reader).lines();
+    let mut check = tokio::time::interval(CHECK_EVERY);
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut ask: Vec<Value> = ["pause", "duration", "path", "idle-active"]
+        .iter()
+        .enumerate()
+        .map(|(i, p)| json!({ "command": ["observe_property", i + 1, p] }))
+        .collect();
+    loop {
+        for q in ask.drain(..) {
+            if writer.write_all(format!("{q}\n").as_bytes()).await.is_err() {
+                break;
+            }
+        }
+        tokio::select! {
+            line = lines.next_line() => {
+                let Some(mpv) = me.upgrade() else { return };
+                match line {
+                    Ok(Some(line)) => ask = mpv.take_line(&line),
+                    _ => return mpv.gone(),
+                }
+            }
+            _ = check.tick() => {
+                let Some(mpv) = me.upgrade() else { return };
+                let st = mpv.status();
+                if st.playing && !st.paused {
+                    ask.push(ask_position());
+                }
+            }
+        }
+    }
+}
+
+/// Put one message from mpv (an event, or an answer to `follow`'s own questions) into the
+/// status. Returns whether the consoles need to know, and what to ask mpv next.
+fn apply_message(st: &mut MpvStatus, msg: &Value, now: i64) -> (bool, Vec<Value>) {
+    let none = (false, Vec::new());
+    let data = msg.get("data");
+    if let Some(id) = msg.get("request_id").and_then(Value::as_u64).filter(|_| msg.get("event").is_none()) {
+        return match id {
+            ASK_POSITION => match data.and_then(Value::as_f64) {
+                Some(pos) if st.playing => {
+                    let off = (pos - st.position_now(now)).abs() > DRIFT;
+                    st.set_position(pos, now);
+                    (off, Vec::new())
+                }
+                _ => none,
+            },
+            ASK_DURATION => (set_duration(st, data), Vec::new()),
+            _ => none,
+        };
+    }
+    match msg.get("event").and_then(Value::as_str) {
+        // The end of a file ("end-file") isn't always the end: another may follow (a song's next
+        // track, or a new video that replaced it). mpv is idle when nothing does. A late "idle"
+        // from before a new file is put right by its "start-file".
+        Some("idle") => idle(st, now),
+        Some("start-file") => {
+            let was = st.playing;
+            st.playing = true;
+            st.set_position(0.0, now);
+            (!was, Vec::new())
+        }
+        // Asked for here as well: mpv doesn't report a "change" when the same file starts again.
+        Some("file-loaded") => {
+            (false, vec![json!({ "command": ["get_property", "duration"], "request_id": ASK_DURATION })])
+        }
+        // Playing after a start, a jump, or the loop back to the beginning.
+        Some("playback-restart") => (false, vec![ask_position()]),
+        Some("property-change") => match (msg.get("name").and_then(Value::as_str), data) {
+            (Some("pause"), Some(Value::Bool(paused))) if st.playing && *paused != st.paused => {
+                st.set_paused(*paused, now);
+                (true, vec![ask_position()])
+            }
+            (Some("idle-active"), Some(Value::Bool(true))) => idle(st, now),
+            (Some("duration"), d) => (set_duration(st, d), Vec::new()),
+            (Some("path"), Some(Value::String(path))) if st.file.as_deref() != Some(path) => {
+                st.file = Some(path.clone());
+                (true, Vec::new())
+            }
+            _ => none,
+        },
+        _ => none,
+    }
+}
+
+/// mpv took a command but couldn't do it ("property unavailable", ...).
+#[derive(Debug)]
+struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "mpv answered: {}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// Read mpv's answers until the one to request `id` (other lines are events) and return its
 /// `data`; mpv's own error ("property unavailable", ...) becomes an error.
 async fn read_reply<R: tokio::io::AsyncRead + Unpin>(reader: R, id: u64) -> Result<Value> {
@@ -668,7 +889,7 @@ async fn read_reply<R: tokio::io::AsyncRead + Unpin>(reader: R, id: u64) -> Resu
         }
         return match v.get("error").and_then(Value::as_str) {
             Some("success") => Ok(v.get("data").cloned().unwrap_or(Value::Null)),
-            other => Err(anyhow!("mpv answered: {}", other.unwrap_or("no result"))),
+            other => Err(Refused(other.unwrap_or("no result").to_string()).into()),
         };
     }
     Err(anyhow!("mpv closed the connection without answering"))
@@ -716,6 +937,62 @@ mod tests {
 
     fn dev(name: &str, description: &str) -> AudioDevice {
         AudioDevice { name: name.into(), description: description.into() }
+    }
+
+    fn playing(position: f64, at: i64) -> MpvStatus {
+        MpvStatus { playing: true, position, position_at: at, duration: 100.0, file: Some("a.mp4".into()), ..Default::default() }
+    }
+
+    #[test]
+    fn counts_the_time_on_by_itself() {
+        let mut st = playing(10.0, 1_000);
+        assert_eq!(st.position_now(3_500), 12.5);
+        assert_eq!(st.position_now(500), 10.0, "a clock set back doesn't go below");
+        assert_eq!(st.position_now(500_000), 100.0, "not past the end");
+        st.set_paused(true, 3_000);
+        assert_eq!((st.position, st.position_now(60_000)), (12.0, 12.0));
+        st.set_paused(false, 60_000);
+        assert_eq!(st.position_now(61_000), 13.0);
+    }
+
+    #[test]
+    fn follows_what_mpv_does_by_itself() {
+        let mut st = playing(10.0, 0);
+        let ev = |st: &mut MpvStatus, v: Value, now| apply_message(st, &v, now);
+
+        // Its length, once.
+        let d = json!({ "event": "property-change", "id": 2, "name": "duration", "data": 61.5 });
+        assert!(ev(&mut st, d.clone(), 0).0);
+        assert!(!ev(&mut st, d, 0).0);
+        assert_eq!(st.duration, 61.5);
+        assert!(!ev(&mut st, json!({ "event": "property-change", "name": "duration" }), 0).0, "unavailable");
+        assert_eq!(st.duration, 61.5);
+
+        // A jump: ask where it landed; small differences aren't news.
+        let (changed, ask) = ev(&mut st, json!({ "event": "playback-restart" }), 0);
+        assert!(!changed && ask == vec![ask_position()]);
+        assert!(ev(&mut st, json!({ "request_id": ASK_POSITION, "error": "success", "data": 40.0 }), 1_000).0);
+        assert!(!ev(&mut st, json!({ "request_id": ASK_POSITION, "error": "success", "data": 41.1 }), 2_000).0);
+        assert_eq!(st.position, 41.1);
+        assert!(!ev(&mut st, json!({ "request_id": ASK_POSITION, "error": "property unavailable" }), 2_000).0);
+
+        // The next track of a song: still playing. The last one ended: not.
+        let (changed, ask) = ev(&mut st, json!({ "event": "end-file", "reason": "eof" }), 3_000);
+        assert!(!changed && ask.is_empty() && st.playing);
+        assert!(!ev(&mut st, json!({ "event": "start-file" }), 3_000).0);
+        assert!(!ev(&mut st, json!({ "event": "property-change", "name": "idle-active", "data": false }), 3_000).0);
+        assert!(st.playing);
+        assert!(ev(&mut st, json!({ "event": "idle" }), 3_000).0);
+        assert!(!ev(&mut st, json!({ "event": "property-change", "name": "idle-active", "data": true }), 3_000).0, "known");
+        assert!(!st.playing && !st.paused && st.position == 0.0);
+        assert_eq!(st.file.as_deref(), Some("a.mp4"));
+
+        // A new one starts.
+        assert!(ev(&mut st, json!({ "event": "start-file" }), 4_000).0);
+        assert!(st.playing);
+        assert!(!ev(&mut st, json!({ "event": "property-change", "name": "pause", "data": false }), 4_000).0);
+        assert!(ev(&mut st, json!({ "event": "property-change", "name": "pause", "data": true }), 5_000).0);
+        assert_eq!(st.position_now(9_000), 1.0);
     }
 
     #[test]

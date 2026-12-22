@@ -175,6 +175,8 @@ export const api = {
     req('/api/mpv/loop', { method: 'POST', body: JSON.stringify({ loop_file }) }),
   mpvSeek: (seconds) =>
     req('/api/mpv/seek', { method: 'POST', body: JSON.stringify({ seconds }) }),
+  mpvSeekTo: (position) =>
+    req('/api/mpv/seek', { method: 'POST', body: JSON.stringify({ position }) }),
   mpvFadeOut: (duration_ms = 1500) =>
     req('/api/mpv/fade-out', { method: 'POST', body: JSON.stringify({ duration_ms }) }),
   mpvFadeIn: (duration_ms = 1500, target_volume = 100) =>

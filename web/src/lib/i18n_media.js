@@ -2,6 +2,8 @@
 // output choice in Settings → General, merged into the main dictionaries by i18n.js.
 export const MEDIA_STRINGS = {
   en: {
+    player_label: 'Player',
+    player_position: 'Drag to another place in the file',
     mpv_missing_help:
       'Videos and song audio cannot play: mpv was not found. The OpenWorship package includes it next to openworship.exe ({files}). Reinstall OpenWorship, or unpack the whole package again, so those files are in the same folder as openworship.exe.',
     pres_pdf_missing_help:
@@ -21,6 +23,8 @@ export const MEDIA_STRINGS = {
     audio_device_no_mpv: 'Choosing an audio output needs mpv, which was not found (see the Media tab).'
   },
   bg: {
+    player_label: 'Плейър',
+    player_position: 'Плъзнете до друго място във файла',
     mpv_missing_help:
       'Видеата и аудиото към песните не могат да се пускат: mpv не е намерен. Пакетът на OpenWorship го съдържа до openworship.exe ({files}). Инсталирайте OpenWorship отново или разархивирайте целия пакет пак, така че тези файлове да са в една папка с openworship.exe.',
     pres_pdf_missing_help:
