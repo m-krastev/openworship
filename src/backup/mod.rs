@@ -240,6 +240,14 @@ impl BackupService {
         Ok(folder)
     }
 
+    /// A new installation: nothing to back up, and never was. (An empty library with backups in
+    /// the folder is another matter: something is wrong, and the failure says so.)
+    fn nothing_yet(&self, settings: &BackupSettings) -> bool {
+        let parts = archive::collect(&self.data_dir, settings.theme_files);
+        let empty = ![Part::Songs, Part::Bibles, Part::Themes].iter().any(|p| parts.contains_key(p));
+        empty && Self::list(&folder_for(settings).0).map_or(true, |l| l.is_empty())
+    }
+
     /// Run an automatic backup if today's is due. Returns at once when it isn't.
     pub fn ensure_today(&self, reason: &str) {
         let today = Local::now().date_naive();
@@ -249,7 +257,8 @@ impl BackupService {
                 return;
             }
         }
-        if !self.settings().auto {
+        let settings = self.settings();
+        if !settings.auto || self.nothing_yet(&settings) {
             return;
         }
         let _ = self.run(reason, false);

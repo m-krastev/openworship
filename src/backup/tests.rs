@@ -87,6 +87,23 @@ fn written(o: Outcome) -> String {
 }
 
 #[test]
+fn a_new_empty_library_is_no_failure_but_a_vanished_one_is() {
+    let e = env();
+    let empty = e.folder.join("new-data");
+    std::fs::create_dir_all(&empty).unwrap();
+    let on = BackupSettings { auto: true, folder: Some(e.folder.display().to_string()), ..Default::default() };
+    let s = BackupService::new(empty.clone(), on.clone());
+    s.ensure_today("start");
+    assert!(s.notice().is_none() && s.last_result().is_none(), "nothing to say to a new user");
+
+    let name = written(service(&e).run("start", false).unwrap());
+    backdate(&e.folder, &name, 1);
+    let s = BackupService::new(empty, on);
+    s.ensure_today("start");
+    assert!(s.notice().is_some(), "the songs were there before");
+}
+
+#[test]
 fn copies_a_database_that_is_open_for_writing() {
     let e = env();
     let db = e.data.join("songs/songs.sqlite");
