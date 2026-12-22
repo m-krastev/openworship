@@ -107,6 +107,9 @@ Section "$(SecProgram)" SecProgram
   SectionIn RO
   !insertmacro StopRunning
   SetOutPath "$INSTDIR"
+  ; Remove PDFium left over from 0.1.x installs (PDFs now use built-in Windows.Data.Pdf).
+  Delete "$INSTDIR\pdfium.dll"
+  Delete "$INSTDIR\PDFIUM-LICENSE.txt"
   File /r "${SOURCE_DIR}\*"
   WriteUninstaller "$INSTDIR\Uninstall OpenWorship.exe"
   CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
@@ -141,7 +144,7 @@ Section "Uninstall"
   Delete "$INSTDIR\mpv.exe"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\MPV-LICENSE.txt"
-  Delete "$INSTDIR\PDFIUM-LICENSE.txt"
+  Delete "$INSTDIR\PDFIUM-LICENSE.txt" ; left over from 0.1.x installs
   Delete "$INSTDIR\README-WINDOWS.txt"
   Delete "$INSTDIR\Uninstall OpenWorship.exe"
   RMDir "$INSTDIR"

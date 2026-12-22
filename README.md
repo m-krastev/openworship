@@ -34,10 +34,9 @@ on the projector or playing).
 - Windows release builds run without a console window and log to `%LOCALAPPDATA%\OpenWorship\openworship.log`;
   a start-up error is shown in a message box.
 
-### Packages with mpv and PDFium bundled
-Video and audio play through [mpv](https://mpv.io), PDF presentations through PDFium. OpenWorship never downloads
-either: the packaging scripts build OpenWorship and put the official mpv release and PDFium (both pinned and
-checked against their SHA-256) next to it:
+### Packages with mpv bundled
+Video and audio play through [mpv](https://mpv.io). OpenWorship never downloads it: the packaging scripts build
+OpenWorship and put the official mpv release (pinned and checked against its SHA-256) next to it:
 
 ```bash
 scripts/package-windows.sh                                # Windows, built on a Mac -> dist/openworship-windows-x86_64/ + .zip
@@ -46,15 +45,14 @@ scripts/package.sh                                        # macOS -> dist/openwo
 ```
 
 OpenWorship targets 64-bit Windows 10. The Windows package holds `openworship.exe`, `mpv.exe`, `vulkan-1.dll`,
-`pdfium.dll`, their licences and a `README-WINDOWS.txt` (English and Bulgarian); unzip the whole folder and start
+`MPV-LICENSE.txt` and a `README-WINDOWS.txt` (English and Bulgarian); unzip the whole folder and start
 `openworship.exe`.
 - `scripts/package-windows.sh` cross-compiles with mingw-w64 (`brew install mingw-w64`,
-  `rustup target add x86_64-pc-windows-gnu`, plus Node.js). It downloads mpv and PDFium once into `vendor-cache/`
-  (not in git), checks their SHA-256 on every run, and checks with objdump that `openworship.exe` needs no DLL
+  `rustup target add x86_64-pc-windows-gnu`, plus Node.js). It downloads mpv once into `vendor-cache/`
+  (not in git), checks its SHA-256 on every run, and checks with objdump that `openworship.exe` needs no DLL
   that isn't in the package or in Windows (Rust links the MinGW runtime, libgcc and winpthread, statically).
-- `scripts/package.ps1` needs Windows 10 (1803 or later, for its built-in `tar.exe`), Rust (MSVC toolchain) and
-  Node.js, and makes a 64-bit package.
-- The versions and checksums of mpv and PDFium live in `scripts/deps.env`, read by all three scripts.
+- `scripts/package.ps1` needs Windows 10, Rust (MSVC toolchain) and Node.js, and makes a 64-bit package.
+- The mpv version and checksums live in `scripts/deps.env`, read by all three scripts.
 
 ### Windows installer and releases
 `scripts/build-installer.sh` builds the package above and then the installer, `dist/OpenWorship-Setup.exe`, with
@@ -239,11 +237,8 @@ can't change the projector. Letter keys are matched by position when the layout 
   pictures, one per page, and then works exactly like an image item (page thumbnails, Preview, Live, auto play,
   scaled copies for the projector). Pages are kept in the user's cache folder (`OpenWorship/presentations/<sha256>`),
   so a document is never drawn twice and a changed file is drawn again.
-  - PDF: drawn with [PDFium](https://pdfium.googlesource.com/pdfium/) (Chrome's PDF engine, BSD licence, one ~8 MB
-    library). The packages put it next to OpenWorship (`pdfium.dll` next to `openworship.exe`); OpenWorship never
-    downloads it. Looked for: `OPENWORSHIP_PDFIUM`, next to the program, the app-data folder `OpenWorship/pdfium`
-    where older versions downloaded it, then `PATH`. Without it the Presentations tab says PDFs can't be shown and
-    which file the package has.
+  - PDF: drawn with each operating system's built-in PDF renderer — `Windows.Data.Pdf` on Windows 10+,
+    `CoreGraphics` on macOS, and system `pdftoppm` (`poppler-utils`) on Linux. No PDF library is bundled.
   - PowerPoint (`.pptx`, `.ppt`, `.pps`, `.ppsx`, `.pptm`) and Impress (`.odp`): converted to PDF first, by Microsoft
     PowerPoint on Windows if it is installed (driven invisibly, as OpenLP drives it), else by LibreOffice
     (`soffice --headless --convert-to pdf`, Windows/macOS/Linux; `OPENWORSHIP_SOFFICE` points at it). With neither

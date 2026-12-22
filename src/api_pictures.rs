@@ -400,7 +400,7 @@ pub(crate) fn check_client_file(state: &AppState, path: &str) -> Result<(), ApiE
     }
 }
 
-/// PDF support (PDFium) and the office programs that can convert PowerPoint/Impress files.
+/// PDF support and the office programs that can convert PowerPoint/Impress files.
 async fn presentations_status() -> Json<Value> {
     let caps = tokio::task::spawn_blocking(crate::presentations::capabilities).await.ok();
     Json(json!(caps))

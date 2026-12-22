@@ -47,27 +47,6 @@ else
   echo "No bundled mpv for $os-$arch: install mpv with the system package manager."
 fi
 
-# PDFium (PDF pages for the Presentations tab), from pdfium-binaries, checked against its
-# SHA-256 (PDFIUM_* in scripts/deps.env).
-pdf_asset=""
-pdf_sha=""
-case "$os-$arch" in
-  Darwin-arm64)  pdf_asset=$PDFIUM_MAC_ARM64_ASSET; pdf_sha=$PDFIUM_MAC_ARM64_SHA256 ;;
-  Darwin-x86_64) pdf_asset=$PDFIUM_MAC_X64_ASSET;   pdf_sha=$PDFIUM_MAC_X64_SHA256 ;;
-  Linux-x86_64)  pdf_asset=$PDFIUM_LINUX_X64_ASSET; pdf_sha=$PDFIUM_LINUX_X64_SHA256 ;;
-esac
-if [ -n "$pdf_asset" ]; then
-  ptmp=$(mktemp -d)
-  curl -fL -o "$ptmp/$pdf_asset" "https://github.com/bblanchon/pdfium-binaries/releases/download/$PDFIUM_RELEASE/$pdf_asset"
-  echo "$pdf_sha  $ptmp/$pdf_asset" | shasum -a 256 -c -
-  tar -xzf "$ptmp/$pdf_asset" -C "$ptmp"
-  cp "$ptmp"/lib/libpdfium.* "$out/"
-  cp "$ptmp/LICENSE" "$out/PDFIUM-LICENSE.txt"
-  rm -rf "$ptmp"
-else
-  echo "No PDFium build for $os-$arch: PDF presentations need PDFium next to the program (see README)."
-fi
-
 cat > "$out/MPV-LICENSE.txt" <<EOF
 This package includes mpv $MPV_VERSION (https://mpv.io), an independent program that
 OpenWorship starts to play video and audio. mpv is free software under the GNU GPL v2 or

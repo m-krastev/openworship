@@ -1,7 +1,6 @@
-// mpv and PDFium come in the OpenWorship package, next to openworship.exe (OpenWorship never
-// downloads them), and Settings → General chooses the audio output mpv plays through. The API
-// calls and the small pieces of logic the console's Media tab, the Presentations tab and the
-// Settings dialog share.
+// mpv comes in the OpenWorship package, next to openworship.exe (OpenWorship never downloads it),
+// and Settings → General chooses the audio output mpv plays through. The API calls and the small
+// pieces of logic the console's Media tab, the Presentations tab and the Settings dialog share.
 
 async function req(url, opts = {}) {
   const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -74,4 +73,3 @@ export function bundledMissingText(t, key, files, fallback) {
 }
 
 export const MPV_FILES = 'mpv.exe, vulkan-1.dll';
-export const PDFIUM_FILES = 'pdfium.dll';

@@ -31,7 +31,7 @@ It works on the church's existing OpenLP data in place (a superset: OpenWorship'
 
 - Must stay lean on the reference laptop: no heavy pages, no web fonts the laptop must fetch.
 - OpenLP must still read everything OpenWorship writes.
-- Bundles mpv (video and audio) and PDFium (presentations) under their own licences.
+- Bundles mpv (video and audio) under its own licence.
 - Open decision: the project's own licence (none chosen yet); do not state one.
 
 ## Brand Commitments

@@ -61,7 +61,7 @@ jobs:
           fi
           echo "OPENWORSHIP_VERSION=$v" >> "$GITHUB_ENV"
 
-      # mpv and PDFium downloads, checked against scripts/deps.env on every run anyway.
+      # mpv downloads, checked against scripts/deps.env on every run anyway.
       - uses: actions/cache@v4
         with:
           path: vendor-cache

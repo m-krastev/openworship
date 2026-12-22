@@ -1,8 +1,8 @@
 # Build OpenWorship on Windows and bundle the official mpv build next to it.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
-#   -> dist\openworship-windows-<arch>\  (openworship.exe, mpv.exe and its DLLs, pdfium.dll,
-#                                         MPV-LICENSE.txt, PDFIUM-LICENSE.txt, README-WINDOWS.txt)
+#   -> dist\openworship-windows-<arch>\  (openworship.exe, mpv.exe and its DLLs,
+#                                         MPV-LICENSE.txt, README-WINDOWS.txt)
 #
 # The same files as scripts/package-windows.sh: keep the two in step.
 #
@@ -19,7 +19,7 @@ $deps = @{}
 foreach ($line in Get-Content (Join-Path $PSScriptRoot 'deps.env')) {
   if ($line -match '^\s*([A-Z0-9_]+)=(\S+)\s*$') { $deps[$Matches[1]] = $Matches[2] }
 }
-foreach ($key in 'MPV_VERSION', 'MPV_WIN_X64_ASSET', 'MPV_WIN_X64_SHA256', 'PDFIUM_RELEASE', 'PDFIUM_WIN_X64_ASSET', 'PDFIUM_WIN_X64_SHA256') {
+foreach ($key in 'MPV_VERSION', 'MPV_WIN_X64_ASSET', 'MPV_WIN_X64_SHA256') {
   if (-not $deps[$key]) { throw "scripts\deps.env has no $key" }
 }
 
@@ -31,10 +31,6 @@ function Invoke-Checked {
   param([Parameter(Mandatory)][string]$Program, [string[]]$Arguments)
   & $Program @Arguments
   if ($LASTEXITCODE -ne 0) { throw "$Program $($Arguments -join ' ') failed (exit code $LASTEXITCODE)" }
-}
-
-if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
-  throw 'tar.exe not found: it comes with Windows 10 (1803) and later. It unpacks the PDFium download.'
 }
 
 # Package for what cargo builds here (its host target), not for the shell's own bitness
@@ -83,37 +79,6 @@ try {
   Get-ChildItem -Path (Join-Path $tmp 'mpv') -Filter '*.dll' -File | Copy-Item -Destination $out
 } finally {
   Remove-Item -Recurse -Force $tmp
-}
-
-# PDFium (PDF pages for the Presentations tab), from pdfium-binaries, checked against its
-# SHA-256 (PDFIUM_* in scripts\deps.env).
-$PdfiumRelease = $deps['PDFIUM_RELEASE']
-$pdfDownloads = @{
-  'x86_64'  = @($deps['PDFIUM_WIN_X64_ASSET'],   $deps['PDFIUM_WIN_X64_SHA256'])
-  'aarch64' = @($deps['PDFIUM_WIN_ARM64_ASSET'], $deps['PDFIUM_WIN_ARM64_SHA256'])
-}
-$pdfAsset, $pdfSha = $pdfDownloads[$arch]
-$ptmp = Join-Path ([IO.Path]::GetTempPath()) ("openworship-pdfium-" + [Guid]::NewGuid())
-New-Item -ItemType Directory $ptmp | Out-Null
-try {
-  $tgz = Join-Path $ptmp $pdfAsset
-  Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/bblanchon/pdfium-binaries/releases/download/$PdfiumRelease/$pdfAsset" -OutFile $tgz
-  $got = (Get-FileHash -Algorithm SHA256 $tgz).Hash.ToLower()
-  if ($got -ne $pdfSha) { throw "PDFium download checksum $got, expected $pdfSha" }
-  Invoke-Checked tar @('-xzf', $tgz, '-C', $ptmp)
-  Copy-Item (Join-Path $ptmp 'bin\pdfium.dll') $out
-  # PDFium's licence, then those of the libraries built into pdfium.dll (as package-windows.sh).
-  $lic = @(Get-Content -Encoding UTF8 (Join-Path $ptmp 'LICENSE'))
-  $more = Join-Path $ptmp 'licenses'
-  if (Test-Path $more) {
-    foreach ($f in Get-ChildItem -Path $more -File | Sort-Object Name) {
-      $lic += @('', '', "==== $($f.Name) ====", '')
-      $lic += @(Get-Content -Encoding UTF8 $f.FullName)
-    }
-  }
-  $lic | Set-Content -Encoding UTF8 (Join-Path $out 'PDFIUM-LICENSE.txt')
-} finally {
-  Remove-Item -Recurse -Force $ptmp
 }
 
 @"

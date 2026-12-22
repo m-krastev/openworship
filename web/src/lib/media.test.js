@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   AUTO_DEVICE,
   MPV_FILES,
-  PDFIUM_FILES,
   bundledMissingText,
   deviceOptions,
   isThisComputer,
@@ -70,17 +69,17 @@ test('the unplugged warning names the output', () => {
   assert.match(missingDeviceText(bg, 'USB'), /USB.*не е свързан/);
 });
 
-test('missing mpv / PDFium messages name the package files', () => {
+test('missing mpv / PDF messages name the missing tool or files', () => {
   const mpv = bundledMissingText(en, 'mpv_missing_help', 'mpv.exe, vulkan-1.dll', MPV_FILES);
   assert.match(mpv, /openworship\.exe/);
   assert.match(mpv, /mpv\.exe, vulkan-1\.dll/);
   assert.match(mpv, /[Vv]ideo/);
   assert.ok(!mpv.includes('{files}'));
   assert.match(bundledMissingText(en, 'mpv_missing_help', '', MPV_FILES), /mpv\.exe, vulkan-1\.dll/, 'Windows names by default');
-  const pdf = bundledMissingText(bg, 'pres_pdf_missing_help', 'pdfium.dll', PDFIUM_FILES);
-  assert.match(pdf, /pdfium\.dll/);
+  const pdf = bundledMissingText(bg, 'pres_pdf_missing_help', 'pdftoppm (poppler-utils)', 'pdftoppm');
+  assert.match(pdf, /pdftoppm/);
   assert.match(pdf, /PDF/);
-  assert.match(bundledMissingText(en, 'pres_pdf_missing_help', undefined, PDFIUM_FILES), /pdfium\.dll/);
+  assert.match(bundledMissingText(en, 'pres_pdf_missing_help', undefined, 'pdftoppm'), /pdftoppm/);
 });
 
 test('every media string exists in English and Bulgarian, with the same placeholders', async () => {

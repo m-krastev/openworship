@@ -1,320 +1,539 @@
-//! PDF pages to pictures with PDFium, the PDF engine inside Chrome.
+//! PDF pages to pictures using each operating system's built-in PDF renderer — no bundled
+//! third-party PDF library or licence notice needed:
 //!
-//! OpenLP 3.1 renders PDFs with PyMuPDF; OpenWorship uses PDFium because it is BSD-licensed
-//! (it can ship next to OpenWorship), is one ~8 MB library with no other files, renders
-//! quickly on old CPUs and gets fonts and transparency right. It is loaded at run time, so
-//! OpenWorship still starts without it (PDFs then say what is missing). Only the dozen C
-//! functions needed to draw a page are used.
-//!
-//! OpenWorship never downloads PDFium: the packages put it next to the program (pdfium.dll
-//! next to openworship.exe on Windows; scripts/package*.sh, scripts/package.ps1). Where it is
-//! looked for: `OPENWORSHIP_PDFIUM`, next to the OpenWorship program (and inside the macOS app
-//! bundle), the folder older versions downloaded it into (so those installs keep working),
-//! then `PATH`.
+//! - **Windows 10+ (including LTSC):** WinRT `Windows.Data.Pdf.PdfDocument` (built into Windows,
+//!   writes JPEG directly via WIC).
+//! - **macOS:** Apple `CoreGraphics` (`CGPDFDocument` + `CGBitmapContext`, built into macOS).
+//! - **Linux:** system `pdftoppm` (`poppler-utils`).
 
 use anyhow::{Context, Result, anyhow};
 use serde::Serialize;
-use std::ffi::{CString, c_char, c_int, c_ulong, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-#[cfg(windows)]
-const LIB_NAME: &str = "pdfium.dll";
-#[cfg(target_os = "macos")]
-const LIB_NAME: &str = "libpdfium.dylib";
-#[cfg(all(unix, not(target_os = "macos")))]
-const LIB_NAME: &str = "libpdfium.so";
-
-type Doc = *mut c_void;
-type Page = *mut c_void;
-type Bitmap = *mut c_void;
-
-/// The PDFium functions OpenWorship calls (`extern "system"` = PDFium's FPDF_CALLCONV:
-/// __stdcall on 32-bit Windows, the C convention everywhere else).
-struct Api {
-    _lib: libloading::Library,
-    load_document: unsafe extern "system" fn(*const c_char, *const c_char) -> Doc,
-    get_last_error: unsafe extern "system" fn() -> c_ulong,
-    get_page_count: unsafe extern "system" fn(Doc) -> c_int,
-    load_page: unsafe extern "system" fn(Doc, c_int) -> Page,
-    page_width: unsafe extern "system" fn(Page) -> f32,
-    page_height: unsafe extern "system" fn(Page) -> f32,
-    bitmap_create: unsafe extern "system" fn(c_int, c_int, c_int) -> Bitmap,
-    bitmap_fill_rect: unsafe extern "system" fn(Bitmap, c_int, c_int, c_int, c_int, c_ulong) -> c_int,
-    render_page: unsafe extern "system" fn(Bitmap, Page, c_int, c_int, c_int, c_int, c_int, c_int),
-    bitmap_buffer: unsafe extern "system" fn(Bitmap) -> *mut c_void,
-    bitmap_stride: unsafe extern "system" fn(Bitmap) -> c_int,
-    bitmap_destroy: unsafe extern "system" fn(Bitmap),
-    close_page: unsafe extern "system" fn(Page),
-    close_document: unsafe extern "system" fn(Doc),
-}
-
-// PDFium is not thread-safe: every call goes through the one `Mutex<Option<Arc<Api>>>` below
-// and rendering holds `RENDER` for the whole document.
-unsafe impl Send for Api {}
-unsafe impl Sync for Api {}
-
-static API: Mutex<Option<Arc<Api>>> = Mutex::new(None);
 static RENDER: Mutex<()> = Mutex::new(());
-/// Why the PDFium that was found could not be loaded (a damaged or wrong-architecture copy).
-static LOAD_ERROR: Mutex<Option<String>> = Mutex::new(None);
-
-#[derive(Debug, Clone, Serialize)]
-pub struct PdfiumStatus {
-    pub available: bool,
-    pub path: Option<String>,
-    /// The file the OpenWorship package puts next to the program ("pdfium.dll" on Windows), for
-    /// the "PDF support not found" message.
-    pub expected_files: &'static str,
-    /// Why the PDFium found could not be loaded, if it couldn't.
-    pub error: Option<String>,
-}
-
-/// Folder where older versions of OpenWorship downloaded PDFium to. Nothing is downloaded any
-/// more, but a copy there is still used.
-fn managed_dir() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("OpenWorship").join("pdfium"))
-}
-
-fn candidates() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Some(p) = std::env::var_os("OPENWORSHIP_PDFIUM") {
-        out.push(PathBuf::from(p));
-    }
-    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-        out.push(exe_dir.join(LIB_NAME));
-        if let Some(contents) = exe_dir.parent() {
-            out.push(contents.join("Frameworks").join(LIB_NAME));
-            out.push(contents.join("Resources").join(LIB_NAME));
-        }
-    }
-    if let Some(d) = managed_dir() {
-        out.push(d.join(LIB_NAME));
-    }
-    if let Some(path) = std::env::var_os("PATH") {
-        out.extend(std::env::split_paths(&path).map(|dir| dir.join(LIB_NAME)));
-    }
-    out
-}
-
-fn find_library() -> Option<PathBuf> {
-    candidates().into_iter().find(|p| p.is_file())
-}
-
-fn load(path: &Path) -> Result<Api> {
-    // SAFETY: loading a library runs its initialisers; PDFium's are plain C++ statics. The
-    // symbols are looked up with the exact signatures from fpdfview.h, and the function
-    // pointers are only used while `_lib` (kept in the same struct) is loaded.
-    unsafe {
-        let lib = libloading::Library::new(path).with_context(|| format!("loading {}", path.display()))?;
-        fn get<T: Copy>(lib: &libloading::Library, path: &Path, name: &str) -> Result<T> {
-            let sym = unsafe { lib.get::<T>(format!("{name}\0").as_bytes()) }
-                .with_context(|| format!("{} has no {name}", path.display()))?;
-            Ok(*sym)
-        }
-        macro_rules! sym {
-            ($name:literal) => {
-                get(&lib, path, $name)?
-            };
-        }
-        let init: unsafe extern "system" fn() = sym!("FPDF_InitLibrary");
-        let api = Api {
-            load_document: sym!("FPDF_LoadDocument"),
-            get_last_error: sym!("FPDF_GetLastError"),
-            get_page_count: sym!("FPDF_GetPageCount"),
-            load_page: sym!("FPDF_LoadPage"),
-            page_width: sym!("FPDF_GetPageWidthF"),
-            page_height: sym!("FPDF_GetPageHeightF"),
-            bitmap_create: sym!("FPDFBitmap_Create"),
-            bitmap_fill_rect: sym!("FPDFBitmap_FillRect"),
-            render_page: sym!("FPDF_RenderPageBitmap"),
-            bitmap_buffer: sym!("FPDFBitmap_GetBuffer"),
-            bitmap_stride: sym!("FPDFBitmap_GetStride"),
-            bitmap_destroy: sym!("FPDFBitmap_Destroy"),
-            close_page: sym!("FPDF_ClosePage"),
-            close_document: sym!("FPDF_CloseDocument"),
-            _lib: lib,
-        };
-        init();
-        Ok(api)
-    }
-}
-
-/// PDFium, loaded on first use.
-fn api() -> Result<Arc<Api>> {
-    let mut guard = API.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(a) = guard.as_ref() {
-        return Ok(Arc::clone(a));
-    }
-    let path = find_library().ok_or_else(|| {
-        anyhow!("PDF support (PDFium) was not found: the OpenWorship package has {LIB_NAME} next to the program")
-    })?;
-    let loaded = load(&path);
-    *LOAD_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = loaded.as_ref().err().map(|e| format!("{e:#}"));
-    let a = Arc::new(loaded?);
-    tracing::info!("Using PDFium at {}", path.display());
-    *guard = Some(Arc::clone(&a));
-    Ok(a)
-}
-
-pub fn status() -> PdfiumStatus {
-    let path = find_library();
-    PdfiumStatus {
-        available: path.is_some(),
-        path: path.map(|p| p.display().to_string()),
-        expected_files: LIB_NAME,
-        error: LOAD_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-    }
-}
-
-/// How each page was drawn: its pixel size inside the `max_w` x `max_h` box.
-fn fit(pw: f32, ph: f32, max_w: u32, max_h: u32) -> (c_int, c_int) {
-    let (pw, ph) = (pw.max(1.0) as f64, ph.max(1.0) as f64);
-    let s = (max_w as f64 / pw).min(max_h as f64 / ph);
-    (((pw * s).round() as c_int).max(1), ((ph * s).round() as c_int).max(1))
-}
 
 /// A PDF with more pages than this is refused: a tiny file can list millions of pages, and each
 /// page drawn is a picture on disk.
-const MAX_PAGES: c_int = 2000;
+const MAX_PAGES: usize = 2000;
 
-/// The PDFium handles below are closed by `Drop`, exactly once, on every path out of
-/// `render_pages` (an error, an early return or a panic), and always before the `Api` they
-/// borrow: a bitmap and its page before the next page, every page before the document.
-struct DocHandle<'a> {
-    api: &'a Api,
-    h: Doc,
+#[derive(Debug, Clone, Serialize)]
+pub struct PdfStatus {
+    pub available: bool,
+    pub backend: &'static str,
+    pub path: Option<String>,
+    /// What to install if PDF rendering is not available (Linux `pdftoppm`).
+    pub expected_files: &'static str,
+    pub error: Option<String>,
 }
 
-impl Drop for DocHandle<'_> {
-    fn drop(&mut self) {
-        // SAFETY: `h` is a non-null document from FPDF_LoadDocument, closed only here.
-        unsafe { (self.api.close_document)(self.h) }
+/// How each page is drawn: its pixel size inside the `max_w` x `max_h` box.
+fn fit(pw: f32, ph: f32, max_w: u32, max_h: u32) -> (u32, u32) {
+    let pw = if pw.is_finite() && pw > 0.0 { pw as f64 } else { 1.0 };
+    let ph = if ph.is_finite() && ph > 0.0 { ph as f64 } else { 1.0 };
+    let s = (max_w as f64 / pw).min(max_h as f64 / ph);
+    let w = (pw * s).round().clamp(1.0, max_w.max(1) as f64) as u32;
+    let h = (ph * s).round().clamp(1.0, max_h.max(1) as f64) as u32;
+    (w, h)
+}
+
+#[cfg(not(windows))]
+fn write_jpeg_atomic(out: &Path, img: &image::RgbImage) -> Result<()> {
+    let tmp = out.with_extension("jpg.tmp");
+    let saved = (|| -> Result<()> {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 92).encode_image(img)?;
+        drop(f);
+        std::fs::rename(&tmp, out)?;
+        Ok(())
+    })();
+    if let Err(e) = saved {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
+    Ok(())
 }
 
-struct PageHandle<'a> {
-    api: &'a Api,
-    h: Page,
-}
-
-impl Drop for PageHandle<'_> {
-    fn drop(&mut self) {
-        // SAFETY: `h` is a non-null page from FPDF_LoadPage, closed only here, while its
-        // document is still open (the document handle outlives every page handle).
-        unsafe { (self.api.close_page)(self.h) }
+#[cfg(windows)]
+fn write_bytes_atomic(out: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = out.with_extension("jpg.tmp");
+    let saved = (|| -> Result<()> {
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, out)?;
+        Ok(())
+    })();
+    if let Err(e) = saved {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
+    Ok(())
 }
 
-struct BitmapHandle<'a> {
-    api: &'a Api,
-    h: Bitmap,
-}
-
-impl Drop for BitmapHandle<'_> {
-    fn drop(&mut self) {
-        // SAFETY: `h` is a non-null bitmap from FPDFBitmap_Create, destroyed only here.
-        unsafe { (self.api.bitmap_destroy)(self.h) }
-    }
+pub fn status() -> PdfStatus {
+    backend::status()
 }
 
 /// Draw every page of `pdf` into `out_dir` as `page-001.jpg`, `page-002.jpg`, ... fitted inside
 /// `max_w` x `max_h` pixels on white. Returns the files in page order. One page is in memory at
-/// a time (about 14 MB at 1920x1080).
+/// a time.
 pub fn render_pages(pdf: &Path, out_dir: &Path, max_w: u32, max_h: u32) -> Result<Vec<PathBuf>> {
-    let api = api()?;
-    let api: &Api = &api;
+    if !pdf.is_file() {
+        return Err(anyhow!("the PDF file could not be opened"));
+    }
     let _one_at_a_time = RENDER.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(out_dir)?;
-    // FPDF_LoadDocument takes a UTF-8 path on every platform.
-    let c_path = CString::new(pdf.to_string_lossy().as_bytes()).context("path contains a NUL byte")?;
-    // SAFETY: `c_path` is a valid NUL-terminated string for the duration of the call; no password.
-    let doc = unsafe { (api.load_document)(c_path.as_ptr(), std::ptr::null()) };
-    if doc.is_null() {
-        // SAFETY: plain query of PDFium's last error.
-        let code = unsafe { (api.get_last_error)() };
-        return Err(anyhow!(match code {
-            2 => "the PDF file could not be opened".to_string(),
-            3 => "the file is not a valid PDF".to_string(),
-            4 => "the PDF is password protected".to_string(),
-            5 => "the PDF's security settings are not supported".to_string(),
-            c => format!("PDFium could not open the PDF (error {c})"),
-        }));
-    }
-    let doc = DocHandle { api, h: doc };
-    // SAFETY: `doc.h` is an open document.
-    let count = unsafe { (api.get_page_count)(doc.h) }.max(0);
-    if count > MAX_PAGES {
-        return Err(anyhow!("the PDF has {count} pages; at most {MAX_PAGES} can be shown"));
-    }
-    let mut files = Vec::new();
-    for i in 0..count {
-        // SAFETY: `doc.h` is open and 0 <= i < page count.
-        let page = unsafe { (api.load_page)(doc.h, i) };
-        if page.is_null() {
-            return Err(anyhow!("page {} could not be read", i + 1));
-        }
-        let page = PageHandle { api, h: page };
-        // SAFETY: `page.h` is an open page.
-        let (pw, ph) = unsafe { ((api.page_width)(page.h), (api.page_height)(page.h)) };
-        let (w, h) = fit(pw, ph, max_w, max_h);
-        // SAFETY: plain allocation; null on failure (checked).
-        let bmp = unsafe { (api.bitmap_create)(w, h, 0) };
-        if bmp.is_null() {
-            return Err(anyhow!("out of memory drawing page {}", i + 1));
-        }
-        let bmp = BitmapHandle { api, h: bmp };
-        // SAFETY: `bmp.h` is a w x h bitmap and `page.h` an open page; the rectangle is the
-        // whole bitmap.
-        unsafe {
-            (api.bitmap_fill_rect)(bmp.h, 0, 0, w, h, 0xFFFF_FFFF);
-            // FPDF_ANNOT: draw annotations (form fields, stamps) as a PDF viewer does.
-            (api.render_page)(bmp.h, page.h, 0, 0, w, h, 0, 0x01);
-        }
-        let rgb = bitmap_rgb(api, &bmp, w, h).with_context(|| format!("page {}", i + 1))?;
-        drop(bmp);
-        drop(page);
-        let out = out_dir.join(format!("page-{:03}.jpg", i + 1));
-        let img = image::RgbImage::from_raw(w as u32, h as u32, rgb).context("bitmap size")?;
-        let tmp = out.with_extension("jpg.tmp");
-        let saved = (|| -> Result<()> {
-            let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 92).encode_image(&img)?;
-            drop(f);
-            std::fs::rename(&tmp, &out)?;
-            Ok(())
-        })();
-        if let Err(e) = saved {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
-        files.push(out);
-    }
-    Ok(files)
+    backend::render_pages(pdf, out_dir, max_w, max_h)
 }
 
-/// The bitmap's pixels as RGB. PDFium bitmaps are BGRx, `stride` bytes per row; the buffer and
-/// stride are checked before the memory is read.
-fn bitmap_rgb(api: &Api, bmp: &BitmapHandle, w: c_int, h: c_int) -> Result<Vec<u8>> {
-    let (w, h) = (usize::try_from(w)?, usize::try_from(h)?);
-    // SAFETY: `bmp.h` is a live bitmap.
-    let (ptr, stride) = unsafe { ((api.bitmap_buffer)(bmp.h) as *const u8, (api.bitmap_stride)(bmp.h)) };
-    let row = w.checked_mul(4).ok_or_else(|| anyhow!("bitmap too wide"))?;
-    let stride = usize::try_from(stride).ok().filter(|s| *s >= row).ok_or_else(|| anyhow!("PDFium returned a bitmap with stride {stride}"))?;
-    if ptr.is_null() {
-        return Err(anyhow!("PDFium returned a bitmap without pixels"));
+// ---------------------------------------------------------------------------
+// macOS: CoreGraphics (CGPDFDocument + CGBitmapContext)
+// ---------------------------------------------------------------------------
+#[cfg(target_os = "macos")]
+mod backend {
+    use super::*;
+    use std::ffi::{c_int, c_void};
+    use std::os::unix::ffi::OsStrExt;
+
+    type CFAllocatorRef = *const c_void;
+    type CFURLRef = *const c_void;
+    type CGPDFDocumentRef = *mut c_void;
+    type CGPDFPageRef = *mut c_void;
+    type CGColorSpaceRef = *mut c_void;
+    type CGContextRef = *mut c_void;
+
+    const K_CGPDF_MEDIA_BOX: c_int = 0;
+    const K_CGPDF_CROP_BOX: c_int = 1;
+    const K_CGIMAGE_ALPHA_PREMULTIPLIED_LAST: u32 = 1;
+    const K_CGINTERPOLATION_HIGH: c_int = 3;
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
     }
-    let len = stride.checked_mul(h).ok_or_else(|| anyhow!("bitmap too big"))?;
-    // SAFETY: PDFium owns `len` = stride * height readable bytes at `ptr` while the bitmap is
-    // alive (it is borrowed for this whole function), and the slice is only read.
-    let buf = unsafe { std::slice::from_raw_parts(ptr, len) };
-    let mut rgb = Vec::with_capacity(w * h * 3);
-    for line in buf.chunks_exact(stride) {
-        for px in line[..row].chunks_exact(4) {
-            rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct CGSize {
+        width: f64,
+        height: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct CGRect {
+        origin: CGPoint,
+        size: CGSize,
+    }
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct CGAffineTransform {
+        a: f64,
+        b: f64,
+        c: f64,
+        d: f64,
+        tx: f64,
+        ty: f64,
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFURLCreateFromFileSystemRepresentation(
+            allocator: CFAllocatorRef,
+            buffer: *const u8,
+            buf_len: isize,
+            is_directory: bool,
+        ) -> CFURLRef;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPDFDocumentCreateWithURL(url: CFURLRef) -> CGPDFDocumentRef;
+        fn CGPDFDocumentRelease(doc: CGPDFDocumentRef);
+        fn CGPDFDocumentIsEncrypted(doc: CGPDFDocumentRef) -> bool;
+        fn CGPDFDocumentIsUnlocked(doc: CGPDFDocumentRef) -> bool;
+        fn CGPDFDocumentGetNumberOfPages(doc: CGPDFDocumentRef) -> usize;
+        fn CGPDFDocumentGetPage(doc: CGPDFDocumentRef, page_number: usize) -> CGPDFPageRef;
+        fn CGPDFPageGetBoxRect(page: CGPDFPageRef, box_kind: c_int) -> CGRect;
+        fn CGPDFPageGetRotationAngle(page: CGPDFPageRef) -> c_int;
+        fn CGPDFPageGetDrawingTransform(
+            page: CGPDFPageRef,
+            box_kind: c_int,
+            rect: CGRect,
+            rotate: c_int,
+            preserve_aspect_ratio: bool,
+        ) -> CGAffineTransform;
+        fn CGColorSpaceCreateDeviceRGB() -> CGColorSpaceRef;
+        fn CGColorSpaceRelease(space: CGColorSpaceRef);
+        fn CGBitmapContextCreate(
+            data: *mut c_void,
+            width: usize,
+            height: usize,
+            bits_per_component: usize,
+            bytes_per_row: usize,
+            space: CGColorSpaceRef,
+            bitmap_info: u32,
+        ) -> CGContextRef;
+        fn CGContextRelease(ctx: CGContextRef);
+        fn CGContextSetRGBFillColor(ctx: CGContextRef, r: f64, g: f64, b: f64, a: f64);
+        fn CGContextFillRect(ctx: CGContextRef, rect: CGRect);
+        fn CGContextConcatCTM(ctx: CGContextRef, transform: CGAffineTransform);
+        fn CGContextSetInterpolationQuality(ctx: CGContextRef, quality: c_int);
+        fn CGContextDrawPDFPage(ctx: CGContextRef, page: CGPDFPageRef);
+    }
+
+    struct CfUrl(CFURLRef);
+    impl Drop for CfUrl {
+        fn drop(&mut self) {
+            unsafe { CFRelease(self.0) };
         }
     }
-    Ok(rgb)
+
+    struct PdfDoc(CGPDFDocumentRef);
+    impl Drop for PdfDoc {
+        fn drop(&mut self) {
+            unsafe { CGPDFDocumentRelease(self.0) };
+        }
+    }
+
+    struct ColorSpace(CGColorSpaceRef);
+    impl Drop for ColorSpace {
+        fn drop(&mut self) {
+            unsafe { CGColorSpaceRelease(self.0) };
+        }
+    }
+
+    struct BitmapContext(CGContextRef);
+    impl Drop for BitmapContext {
+        fn drop(&mut self) {
+            unsafe { CGContextRelease(self.0) };
+        }
+    }
+
+    pub fn status() -> PdfStatus {
+        PdfStatus {
+            available: true,
+            backend: "CoreGraphics",
+            path: None,
+            expected_files: "",
+            error: None,
+        }
+    }
+
+    pub fn render_pages(pdf: &Path, out_dir: &Path, max_w: u32, max_h: u32) -> Result<Vec<PathBuf>> {
+        let abs = std::path::absolute(pdf)?;
+        let bytes = abs.as_os_str().as_bytes();
+        let url = unsafe {
+            CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize, false)
+        };
+        if url.is_null() {
+            return Err(anyhow!("the PDF file could not be opened"));
+        }
+        let _url = CfUrl(url);
+
+        let doc_ptr = unsafe { CGPDFDocumentCreateWithURL(url) };
+        if doc_ptr.is_null() {
+            return Err(anyhow!("the file is not a valid PDF"));
+        }
+        let doc = PdfDoc(doc_ptr);
+
+        if unsafe { CGPDFDocumentIsEncrypted(doc.0) && !CGPDFDocumentIsUnlocked(doc.0) } {
+            return Err(anyhow!("the PDF is password protected"));
+        }
+
+        let count = unsafe { CGPDFDocumentGetNumberOfPages(doc.0) };
+        if count > MAX_PAGES {
+            return Err(anyhow!("the PDF has {count} pages; at most {MAX_PAGES} can be shown"));
+        }
+
+        let cs_ptr = unsafe { CGColorSpaceCreateDeviceRGB() };
+        if cs_ptr.is_null() {
+            return Err(anyhow!("could not create RGB color space"));
+        }
+        let cs = ColorSpace(cs_ptr);
+
+        let mut files = Vec::with_capacity(count);
+        for i in 1..=count {
+            let page = unsafe { CGPDFDocumentGetPage(doc.0, i) };
+            if page.is_null() {
+                return Err(anyhow!("page {i} could not be read"));
+            }
+
+            let mut box_kind = K_CGPDF_CROP_BOX;
+            let mut rect = unsafe { CGPDFPageGetBoxRect(page, box_kind) };
+            if !rect.size.width.is_finite()
+                || !rect.size.height.is_finite()
+                || rect.size.width <= 0.0
+                || rect.size.height <= 0.0
+            {
+                box_kind = K_CGPDF_MEDIA_BOX;
+                rect = unsafe { CGPDFPageGetBoxRect(page, box_kind) };
+            }
+            let rot = unsafe { CGPDFPageGetRotationAngle(page) }.rem_euclid(360);
+            let (eff_w, eff_h) = if rot == 90 || rot == 270 {
+                (rect.size.height, rect.size.width)
+            } else {
+                (rect.size.width, rect.size.height)
+            };
+            let (w, h) = fit(eff_w as f32, eff_h as f32, max_w, max_h);
+
+            let stride = (w as usize) * 4;
+            let mut rgba = vec![255u8; stride * (h as usize)];
+            let ctx_ptr = unsafe {
+                CGBitmapContextCreate(
+                    rgba.as_mut_ptr() as *mut c_void,
+                    w as usize,
+                    h as usize,
+                    8,
+                    stride,
+                    cs.0,
+                    K_CGIMAGE_ALPHA_PREMULTIPLIED_LAST,
+                )
+            };
+            if ctx_ptr.is_null() {
+                return Err(anyhow!("out of memory drawing page {i}"));
+            }
+            {
+                let ctx = BitmapContext(ctx_ptr);
+                let target = CGRect {
+                    origin: CGPoint { x: 0.0, y: 0.0 },
+                    size: CGSize { width: w as f64, height: h as f64 },
+                };
+                unsafe {
+                    CGContextSetRGBFillColor(ctx.0, 1.0, 1.0, 1.0, 1.0);
+                    CGContextFillRect(ctx.0, target);
+                    let transform = CGPDFPageGetDrawingTransform(page, box_kind, target, 0, true);
+                    CGContextConcatCTM(ctx.0, transform);
+                    CGContextSetInterpolationQuality(ctx.0, K_CGINTERPOLATION_HIGH);
+                    CGContextDrawPDFPage(ctx.0, page);
+                }
+            }
+
+            let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+            for px in rgba.chunks_exact(4) {
+                rgb.extend_from_slice(&[px[0], px[1], px[2]]);
+            }
+            let img = image::RgbImage::from_raw(w, h, rgb).context("bitmap size")?;
+            let out = out_dir.join(format!("page-{i:03}.jpg"));
+            write_jpeg_atomic(&out, &img).with_context(|| format!("page {i}"))?;
+            files.push(out);
+        }
+        Ok(files)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Windows 10+: built-in WinRT Windows.Data.Pdf
+// ---------------------------------------------------------------------------
+#[cfg(windows)]
+mod backend {
+    use super::*;
+    use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+    use windows::Graphics::Imaging::BitmapEncoder;
+    use windows::Storage::StorageFile;
+    use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
+    use windows::UI::Color;
+    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+    use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+    use windows::core::HSTRING;
+
+    struct WinRtGuard(bool);
+    impl WinRtGuard {
+        fn init() -> Result<Self> {
+            let hr = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+            match hr {
+                Ok(()) => Ok(Self(true)),
+                Err(e) if e.code() == RPC_E_CHANGED_MODE => Ok(Self(false)),
+                Err(e) => Err(anyhow!("could not initialize Windows PDF support: {e}")),
+            }
+        }
+    }
+    impl Drop for WinRtGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { RoUninitialize() };
+            }
+        }
+    }
+
+    pub fn status() -> PdfStatus {
+        PdfStatus {
+            available: true,
+            backend: "Windows.Data.Pdf",
+            path: None,
+            expected_files: "",
+            error: None,
+        }
+    }
+
+    pub fn render_pages(pdf: &Path, out_dir: &Path, max_w: u32, max_h: u32) -> Result<Vec<PathBuf>> {
+        let _rt = WinRtGuard::init()?;
+        let abs = std::path::absolute(pdf)?;
+        // StorageFile::GetFileFromPathAsync wants a standard Windows path without the \\?\ prefix.
+        let path_str = abs.to_string_lossy();
+        let clean_path = path_str.strip_prefix(r"\\?\").unwrap_or(&path_str);
+
+        let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(clean_path))
+            .map_err(|e| anyhow!("the PDF file could not be opened: {e}"))?
+            .get()
+            .map_err(|e| anyhow!("the PDF file could not be opened: {e}"))?;
+
+        let doc = PdfDocument::LoadFromFileAsync(&file)
+            .map_err(|e| anyhow!("the file is not a valid PDF: {e}"))?
+            .get()
+            .map_err(|e| {
+                // ERROR_INVALID_PASSWORD (0x80070056) / E_ACCESSDENIED (0x80070005)
+                let code = e.code().0 as u32;
+                if code == 0x8007_0056 || code == 0x8007_0005 {
+                    anyhow!("the PDF is password protected")
+                } else {
+                    anyhow!("the file is not a valid PDF ({e})")
+                }
+            })?;
+
+        let count = doc.PageCount()? as usize;
+        if count > MAX_PAGES {
+            return Err(anyhow!("the PDF has {count} pages; at most {MAX_PAGES} can be shown"));
+        }
+
+        let jpeg_id = BitmapEncoder::JpegEncoderId()?;
+        let mut files = Vec::with_capacity(count);
+
+        for i in 0..count {
+            let page = doc.GetPage(i as u32).with_context(|| format!("page {} could not be read", i + 1))?;
+            let size = page.Size()?;
+            let (w, h) = fit(size.Width, size.Height, max_w, max_h);
+
+            let opts = PdfPageRenderOptions::new()?;
+            opts.SetDestinationWidth(w)?;
+            opts.SetDestinationHeight(h)?;
+            opts.SetBackgroundColor(Color { A: 255, R: 255, G: 255, B: 255 })?;
+            opts.SetBitmapEncoderId(jpeg_id)?;
+
+            let stream = InMemoryRandomAccessStream::new()?;
+            page.RenderWithOptionsToStreamAsync(&stream, &opts)?
+                .get()
+                .with_context(|| format!("rendering page {}", i + 1))?;
+
+            let len = usize::try_from(stream.Size()?)?;
+            let input = stream.GetInputStreamAt(0)?;
+            let reader = DataReader::CreateDataReader(&input)?;
+            reader.LoadAsync(len as u32)?.get()?;
+            let mut bytes = vec![0u8; len];
+            reader.ReadBytes(&mut bytes)?;
+
+            let out = out_dir.join(format!("page-{:03}.jpg", i + 1));
+            write_bytes_atomic(&out, &bytes).with_context(|| format!("page {}", i + 1))?;
+            files.push(out);
+        }
+
+        Ok(files)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Linux: system pdftoppm (poppler-utils)
+// ---------------------------------------------------------------------------
+#[cfg(all(unix, not(target_os = "macos")))]
+mod backend {
+    use super::*;
+    use std::process::Command;
+
+    fn find_bin(env_var: &str, name: &str) -> Option<PathBuf> {
+        let mut c = Vec::new();
+        if let Some(p) = std::env::var_os(env_var) {
+            c.push(PathBuf::from(p));
+        }
+        c.push(PathBuf::from("/usr/bin").join(name));
+        c.push(PathBuf::from("/usr/local/bin").join(name));
+        if let Some(path) = std::env::var_os("PATH") {
+            c.extend(std::env::split_paths(&path).map(|d| d.join(name)));
+        }
+        c.into_iter().find(|p| p.is_file())
+    }
+
+    pub fn status() -> PdfStatus {
+        let path = find_bin("OPENWORSHIP_PDFTOPPM", "pdftoppm");
+        PdfStatus {
+            available: path.is_some(),
+            backend: "pdftoppm",
+            path: path.map(|p| p.display().to_string()),
+            expected_files: "pdftoppm (poppler-utils)",
+            error: None,
+        }
+    }
+
+    pub fn render_pages(pdf: &Path, out_dir: &Path, max_w: u32, max_h: u32) -> Result<Vec<PathBuf>> {
+        let pdftoppm = find_bin("OPENWORSHIP_PDFTOPPM", "pdftoppm")
+            .ok_or_else(|| anyhow!("PDF support (pdftoppm from poppler-utils) was not found"))?;
+
+        if let Some(pdfinfo) = find_bin("OPENWORSHIP_PDFINFO", "pdfinfo") {
+            let info = Command::new(pdfinfo).arg(pdf).output()?;
+            if !info.status.success() {
+                let err = String::from_utf8_lossy(&info.stderr).to_lowercase();
+                if err.contains("password") {
+                    return Err(anyhow!("the PDF is password protected"));
+                }
+                return Err(anyhow!("the file is not a valid PDF"));
+            }
+            for line in String::from_utf8_lossy(&info.stdout).lines() {
+                if let Some(rest) = line.strip_prefix("Pages:") {
+                    if let Ok(count) = rest.trim().parse::<usize>() {
+                        if count > MAX_PAGES {
+                            return Err(anyhow!("the PDF has {count} pages; at most {MAX_PAGES} can be shown"));
+                        }
+                    }
+                }
+            }
+        }
+
+        let tmp_dir = out_dir.join(format!(".render-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir)?;
+        let prefix = tmp_dir.join("p");
+        let output = Command::new(pdftoppm)
+            .args(["-jpeg", "-jpegopt", "quality=92", "-scale-to", &max_w.max(max_h).to_string()])
+            .arg(pdf)
+            .arg(&prefix)
+            .output();
+
+        let res = (|| -> Result<Vec<PathBuf>> {
+            let output = output?;
+            if !output.status.success() {
+                let err = String::from_utf8_lossy(&output.stderr);
+                if err.to_lowercase().contains("password") {
+                    return Err(anyhow!("the PDF is password protected"));
+                }
+                return Err(anyhow!("the file is not a valid PDF: {}", err.trim()));
+            }
+            let mut produced: Vec<PathBuf> = std::fs::read_dir(&tmp_dir)?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("jpg"))
+                .collect();
+            produced.sort();
+            if produced.len() > MAX_PAGES {
+                return Err(anyhow!("the PDF has {} pages; at most {MAX_PAGES} can be shown", produced.len()));
+            }
+            let mut files = Vec::with_capacity(produced.len());
+            for (idx, src) in produced.into_iter().enumerate() {
+                let out = out_dir.join(format!("page-{:03}.jpg", idx + 1));
+                let (w, h) = image::image_dimensions(&src)?;
+                if w > max_w || h > max_h {
+                    let (tw, th) = fit(w as f32, h as f32, max_w, max_h);
+                    let img = image::open(&src)?.resize_exact(tw, th, image::imageops::FilterType::Lanczos3).to_rgb8();
+                    write_jpeg_atomic(&out, &img)?;
+                } else {
+                    std::fs::rename(&src, &out)?;
+                }
+                files.push(out);
+            }
+            Ok(files)
+        })();
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        res
+    }
 }
 
 #[cfg(test)]
@@ -327,45 +546,41 @@ mod tests {
         assert_eq!(fit(720.0, 540.0, 1920, 1080), (1440, 1080));
         assert_eq!(fit(595.0, 842.0, 1920, 1080), (763, 1080));
         assert_eq!(fit(960.0, 540.0, 1920, 1080), (1920, 1080));
+        assert_eq!(fit(f32::NAN, 0.0, 1920, 1080), (1080, 1080));
     }
 
-    /// Bad and odd PDFs give errors (or small pictures), never a crash, with real PDFium:
-    /// OPENWORSHIP_PDFIUM=/path/libpdfium.dylib OW_TEST_PDF_DIR=/dir/with/pdfs cargo test pdf::tests::odd_pdfs -- --ignored
-    /// The folder holds ok.pdf, corrupt.pdf, encrypted.pdf (user password), zero-pages.pdf,
-    /// huge-page.pdf (an enormous MediaBox), nan-page.pdf (an empty MediaBox) and
-    /// many-pages.pdf (5000 pages).
     #[test]
-    #[ignore]
-    fn odd_pdfs() {
-        let dir = PathBuf::from(std::env::var("OW_TEST_PDF_DIR").expect("OW_TEST_PDF_DIR"));
-        let out = tempfile::tempdir().unwrap();
-        let run = |name: &str| render_pages(&dir.join(name), &out.path().join(name), 1920, 1080);
-        assert_eq!(run("ok.pdf").unwrap().len(), 1);
-        assert!(run("corrupt.pdf").unwrap_err().to_string().contains("not a valid PDF"));
-        assert!(run("encrypted.pdf").unwrap_err().to_string().contains("password"));
-        assert!(run("zero-pages.pdf").unwrap().is_empty());
-        for name in ["huge-page.pdf", "nan-page.pdf"] {
-            let pages = run(name).unwrap();
-            let (w, h) = image::image_dimensions(&pages[0]).unwrap();
-            assert!((1..=1920).contains(&w) && (1..=1080).contains(&h), "{name}: {w}x{h}");
-        }
-        assert!(run("many-pages.pdf").unwrap_err().to_string().contains("5000 pages"));
-        // Still works after all that (no handle left open, the lock not poisoned).
-        assert_eq!(run("ok.pdf").unwrap().len(), 1);
-    }
-
-    /// Renders a real PDF when PDFium and a test file are available:
-    /// OPENWORSHIP_PDFIUM=/path/libpdfium.dylib OW_TEST_PDF=/path/x.pdf cargo test pdf::tests::renders -- --ignored
-    #[test]
-    #[ignore]
-    fn renders() {
-        let pdf = PathBuf::from(std::env::var("OW_TEST_PDF").expect("OW_TEST_PDF"));
+    fn renders_minimal_pdf() {
+        // Minimal valid 1-page 720x540 (4:3) PDF with a blue rectangle.
+        let pdf_bytes = b"%PDF-1.4\n\
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 720 540] /Contents 4 0 R >> endobj\n\
+4 0 obj << /Length 26 >> stream\n0 0 1 rg 0 0 720 540 re f\nendstream endobj\n\
+xref\n0 5\n\
+0000000000 65535 f \n\
+0000000009 00000 n \n\
+0000000058 00000 n \n\
+0000000115 00000 n \n\
+0000000198 00000 n \n\
+trailer << /Size 5 /Root 1 0 R >>\nstartxref\n274\n%%EOF\n";
         let dir = tempfile::tempdir().unwrap();
-        let pages = render_pages(&pdf, dir.path(), 1920, 1080).unwrap();
-        assert!(!pages.is_empty());
-        for p in &pages {
-            let (w, h) = image::image_dimensions(p).unwrap();
-            assert!(w <= 1920 && h <= 1080 && (w == 1920 || h == 1080), "{w}x{h}");
-        }
+        let pdf = dir.path().join("test.pdf");
+        std::fs::write(&pdf, pdf_bytes).unwrap();
+        let out = dir.path().join("out");
+        let pages = render_pages(&pdf, &out, 1920, 1080).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert_eq!(image::image_dimensions(&pages[0]).unwrap(), (1440, 1080));
+    }
+
+    #[test]
+    fn rejects_corrupt_and_missing_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nope.pdf");
+        assert!(render_pages(&missing, dir.path(), 1920, 1080).is_err());
+
+        let corrupt = dir.path().join("bad.pdf");
+        std::fs::write(&corrupt, b"not a pdf at all").unwrap();
+        assert!(render_pages(&corrupt, dir.path(), 1920, 1080).is_err());
     }
 }

@@ -1775,7 +1775,7 @@ Object.assign(STRINGS.bg, SHOW_STRINGS.bg);
 // The layout editor (items on slides, overlays) and the overlay panel.
 Object.assign(STRINGS.en, EDITOR_STRINGS.en);
 Object.assign(STRINGS.bg, EDITOR_STRINGS.bg);
-// mpv and PDFium from the package, and the audio output (Settings → General).
+// mpv from the package, PDF support, and the audio output (Settings → General).
 Object.assign(STRINGS.en, MEDIA_STRINGS.en);
 Object.assign(STRINGS.bg, MEDIA_STRINGS.bg);
 // Footer alignment, song favourites, team notes on slides, even line wrapping.

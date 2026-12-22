@@ -1,7 +1,7 @@
 //! Presentations (OpenLP's Presentations plugin), shown the lean way: every document becomes
 //! one picture per page, made once and cached, and then behaves exactly like an image item.
 //!
-//! - PDF: drawn by PDFium (`pdf.rs`) at 1920x1080 at most.
+//! - PDF: drawn by the OS's built-in PDF renderer (`pdf.rs`) at 1920x1080 at most.
 //! - PowerPoint (.pptx/.ppt/.pps/.ppsx) and Impress (.odp): first converted to PDF by the office
 //!   program installed on this computer: Microsoft PowerPoint (Windows, through its COM
 //!   automation, as OpenLP's PowerPoint controller drives it) or LibreOffice (`soffice
@@ -48,7 +48,7 @@ pub fn cache_root() -> PathBuf {
 /// What this computer can show, for the Presentations tab.
 #[derive(Debug, Clone, Serialize)]
 pub struct Capabilities {
-    pub pdfium: crate::pdf::PdfiumStatus,
+    pub pdf: crate::pdf::PdfStatus,
     /// LibreOffice's `soffice`, if found.
     pub libreoffice: Option<String>,
     /// Microsoft PowerPoint is registered for automation (Windows).
@@ -57,7 +57,7 @@ pub struct Capabilities {
 
 pub fn capabilities() -> Capabilities {
     Capabilities {
-        pdfium: crate::pdf::status(),
+        pdf: crate::pdf::status(),
         libreoffice: find_soffice().map(|p| p.display().to_string()),
         powerpoint: powerpoint_installed(),
     }
