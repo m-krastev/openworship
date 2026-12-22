@@ -26,8 +26,9 @@ chooses another one. On macOS and Linux choose the screen there once; from then 
 by itself whenever it is connected (the browser asks once for permission to see the screens). Videos follow the same screen unless Settings → General →
 Video screen says otherwise. Starting OpenWorship a second time just reopens its console. **File → Quit
 OpenWorship** stops it and closes the projector window and mpv. On Windows an icon next to the clock shows that
-OpenWorship is running: a click opens the console, a right click also offers to quit (it asks first when something is
-on the projector or playing). On a Mac the same two commands are under its icon in the menu bar.
+OpenWorship is running: a click opens the console, a right click also offers Show, Black, Theme only and Desktop for
+the projector, and to quit (it asks first when something is on the projector or playing). On a Mac the same commands are
+under its icon in the menu bar.
 
 - `--no-open` (or `OPENWORSHIP_NO_OPEN=1`): don't open the browser at start.
 - `--no-tray` (or `OPENWORSHIP_NO_TRAY=1`): no icon next to the clock (Windows) or in the menu bar (Mac).

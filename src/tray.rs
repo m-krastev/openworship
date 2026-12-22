@@ -1,12 +1,13 @@
 //! The icon in Windows' notification area (next to the clock): shows that OpenWorship is running
-//! when no browser window is open, opens the console and quits.
+//! when no browser window is open, opens the console, switches the projector to black, theme only
+//! or the desktop and back, and quits.
 //!
 //! One thread with a hidden window that sleeps until Windows sends it something. An ordinary
 //! hidden window, not a message-only one: those don't get "TaskbarCreated", which Explorer sends
 //! after it restarts and the icons have to be added again. The Mac's is in src/tray_mac.rs;
 //! nothing on Linux.
 
-use crate::model::LayersState;
+use crate::model::{LayersState, MaskMode};
 use crate::state::AppState;
 use std::sync::Arc;
 
@@ -14,6 +15,8 @@ use std::sync::Arc;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Texts {
     pub open: &'static str,
+    /// What the projector shows, in the order of [`SCREEN`].
+    pub screen: [&'static str; 4],
     pub quit: &'static str,
     /// The console's own question (`quit_confirm` in web/src/lib/i18n.js).
     pub confirm: &'static str,
@@ -22,12 +25,17 @@ pub(crate) struct Texts {
     pub cancel: &'static str,
 }
 
+/// The console's buttons over the live slide. One of them is marked in the menu.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) const SCREEN: [MaskMode; 4] = [MaskMode::Normal, MaskMode::Black, MaskMode::Theme, MaskMode::Desktop];
+
 /// The console's language (Settings): English when it is English, else Bulgarian.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn texts(language: &str) -> &'static Texts {
     if language == "en" {
         &Texts {
             open: "Open OpenWorship",
+            screen: ["Show slides", "Black screen", "Theme only", "Desktop"],
             quit: "Quit OpenWorship",
             confirm: "Quit OpenWorship? The projector screen and any playing video will stop.",
             cancel: "Cancel",
@@ -35,6 +43,7 @@ pub(crate) fn texts(language: &str) -> &'static Texts {
     } else {
         &Texts {
             open: "Отвори OpenWorship",
+            screen: ["Покажи слайда", "Черен екран", "Само тема", "Работен плот"],
             quit: "Изход от OpenWorship",
             confirm: "Да се спре ли OpenWorship? Прожекцията и пуснатото видео ще спрат.",
             cancel: "Отказ",
@@ -140,7 +149,7 @@ impl Drop for Tray {
 
 #[cfg(windows)]
 mod win {
-    use super::{icon_image, texts};
+    use super::{SCREEN, icon_image, texts};
     use crate::state::AppState;
     use crate::sync::Mutex;
     use std::cell::{Cell, OnceCell};
@@ -157,9 +166,9 @@ mod win {
         NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW,
+        AppendMenuW, CheckMenuRadioItem, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW,
         GetLastActivePopup, GetMessageW, IDYES, KillTimer, LR_DEFAULTCOLOR, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST,
-        MB_YESNO, MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+        MB_YESNO, MF_BYCOMMAND, MF_SEPARATOR, MF_STRING, MSG, MessageBoxW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
         SetForegroundWindow, SetMenuDefaultItem, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
         WM_APP, WM_CONTEXTMENU, WM_DPICHANGED, WM_NULL, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
     };
@@ -171,6 +180,8 @@ mod win {
     const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
     const MENU_OPEN: usize = 1;
     const MENU_QUIT: usize = 2;
+    /// And the next ones, in the order of SCREEN.
+    const MENU_SCREEN: usize = 10;
     /// While Windows starts, the taskbar may not be ready: try again this often, for a minute.
     /// (If it comes later still, "TaskbarCreated" tells us.)
     const RETRY_MS: u32 = 2000;
@@ -342,6 +353,15 @@ mod win {
                 let menu = CreatePopupMenu();
                 AppendMenuW(menu, MF_STRING, MENU_OPEN, wide(t.open).as_ptr());
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
+                for (i, name) in t.screen.iter().enumerate() {
+                    AppendMenuW(menu, MF_STRING, MENU_SCREEN + i, wide(name).as_ptr());
+                }
+                let mask = self.state.snapshot().layers.mask;
+                if let Some(i) = SCREEN.iter().position(|m| *m == mask) {
+                    let first = MENU_SCREEN as u32;
+                    CheckMenuRadioItem(menu, first, first + SCREEN.len() as u32 - 1, first + i as u32, MF_BYCOMMAND);
+                }
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
                 AppendMenuW(menu, MF_STRING, MENU_QUIT, wide(t.quit).as_ptr());
                 SetMenuDefaultItem(menu, MENU_OPEN as u32, 0);
                 // Without these two the menu stays open when the user clicks somewhere else
@@ -352,6 +372,9 @@ mod win {
                 DestroyMenu(menu);
                 match chosen as usize {
                     MENU_OPEN => self.open(hwnd),
+                    i if (MENU_SCREEN..MENU_SCREEN + SCREEN.len()).contains(&i) => {
+                        self.state.set_mask(SCREEN[i - MENU_SCREEN]);
+                    }
                     MENU_QUIT if !super::live(&self.state) || ask(hwnd, t.confirm) => {
                         tracing::info!("Quit from the icon next to the clock");
                         // As the console's Quit does (/api/quit).
@@ -391,6 +414,9 @@ mod tests {
             assert!(i18n.contains(&format!("quit_app: '{}'", t.quit)));
             assert!(i18n.contains(&format!("quit_confirm: '{}'", t.confirm)));
             assert!(i18n.contains(&format!(" cancel: '{}'", t.cancel)));
+        }
+        for (key, name) in ["show_slide", "blank_screen", "blank_theme", "show_desktop"].iter().zip(texts("bg").screen) {
+            assert!(i18n.contains(&format!("{key}: '{name}'")), "{name}");
         }
     }
 

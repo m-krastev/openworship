@@ -1,5 +1,6 @@
 //! The icon in the Mac's menu bar: shows that OpenWorship is running when no browser window is
-//! open, opens the console and quits. The Windows one is in src/tray.rs.
+//! open, opens the console, switches the projector to black, theme only or the desktop and back,
+//! and quits. The Windows one is in src/tray.rs.
 //!
 //! macOS wants all of this on the program's first thread, so there the server runs on another
 //! one ([`with_main_thread`]). Being a proper Mac app also means that opening OpenWorship again
@@ -7,13 +8,13 @@
 
 use crate::state::AppState;
 use crate::sync::Mutex;
-use crate::tray::{live, open_console, texts};
+use crate::tray::{SCREEN, live, open_console, texts};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSApplicationTerminateReply, NSBezierPath, NSColor, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSSquareStatusItemLength, NSStatusBar,
+    NSApplicationTerminateReply, NSBezierPath, NSColor, NSControlStateValueOn, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSSquareStatusItemLength, NSStatusBar,
     NSStatusItem, NSWindingRule,
 };
 use objc2_foundation::{NSActivityOptions, NSPoint, NSProcessInfo, NSRect, NSSize, NSString};
@@ -108,7 +109,7 @@ define_class!(
     }
 
     unsafe impl NSMenuDelegate for MenuBar {
-        /// The console's language may have changed since the menu was last open.
+        /// The console's language, or what the projector shows, may have changed since the menu was last open.
         #[unsafe(method(menuNeedsUpdate:))]
         fn needs_update(&self, menu: &NSMenu) {
             self.fill(menu);
@@ -119,6 +120,13 @@ define_class!(
         #[unsafe(method(openConsole:))]
         fn open_clicked(&self, _sender: Option<&AnyObject>) {
             open_console(&self.ivars().state);
+        }
+
+        #[unsafe(method(setScreen:))]
+        fn screen_clicked(&self, item: &NSMenuItem) {
+            if let Some(mode) = usize::try_from(item.tag()).ok().and_then(|i| SCREEN.get(i)) {
+                self.ivars().state.set_mask(*mode);
+            }
         }
 
         #[unsafe(method(quitOpenWorship:))]
@@ -148,18 +156,33 @@ impl MenuBar {
     fn fill(&self, menu: &NSMenu) {
         let mtm = self.mtm();
         let t = texts(&self.ivars().state.get_settings().language);
+        let mask = self.ivars().state.snapshot().layers.mask;
         menu.removeAllItems();
-        for (title, action) in [(t.open, Some(sel!(openConsole:))), ("", None), (t.quit, Some(sel!(quitOpenWorship:)))] {
-            let Some(action) = action else {
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
-                continue;
-            };
-            let item = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(title), Some(action), &NSString::new())
-            };
-            unsafe { item.setTarget(Some(self)) };
-            menu.addItem(&item);
+        self.add(menu, t.open, sel!(openConsole:));
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        for (i, (mode, name)) in SCREEN.iter().zip(t.screen).enumerate() {
+            let item = self.add(menu, name, sel!(setScreen:));
+            item.setTag(i as isize);
+            if *mode == mask {
+                item.setState(NSControlStateValueOn);
+            }
         }
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        self.add(menu, t.quit, sel!(quitOpenWorship:));
+    }
+
+    fn add(&self, menu: &NSMenu, title: &str, action: Sel) -> Retained<NSMenuItem> {
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(self.mtm()),
+                &NSString::from_str(title),
+                Some(action),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(self)) };
+        menu.addItem(&item);
+        item
     }
 
     /// Something is on the projector: really quit?
