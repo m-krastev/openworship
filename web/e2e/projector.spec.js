@@ -47,7 +47,7 @@ test('Preview → Live → projector, and the Live toolbar masks (Classic)', asy
   await expect(text).toContainText('Пея аз');
 });
 
-test('Show layout: a click on a card goes live, the mask buttons drive the projector', async ({ page, api, lang, context }, ti) => {
+test('Show layout: a click on a card goes live, the mask buttons drive the projector', async ({ page, api, lang, t, context }, ti) => {
   behaviourOnly(ti);
   await api.addSongs('Amazing Grace', 'Велик е Бог');
   await openConsole(page, lang);
@@ -60,6 +60,14 @@ test('Show layout: a click on a card goes live, the mask buttons drive the proje
     await expect(display.locator('.black-mask.active')).toHaveCount(black);
     await expect(display.locator('.main-text')).toHaveCount(text);
   }
+  // While the projector is black the console never says the slide is on it.
+  const badge = page.locator('.show-block[data-row="1"] .deck-badge');
+  await expect(badge).toHaveText(t('show_item_live'));
+  await page.locator('.show-side .mask-black').click();
+  await expect(badge).toHaveText(t('mask_black'));
+  await expect(badge).toHaveClass(/amber/);
+  await page.locator('.show-side .mask-show').click();
+  await expect(badge).toHaveText(t('show_item_live'));
 });
 
 test('projector page: screenshot of a live song', async ({ page, api, context }, ti) => {

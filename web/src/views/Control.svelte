@@ -505,6 +505,9 @@
   let recentPassages = $derived(snap?.recent_passages || []);
   let mpv = $derived(snap?.mpv);
   let mask = $derived(layers?.mask || 'normal');
+  /** The projector doesn't show the live slide (black, theme only, desktop): the live marks turn
+      amber and the badge names what is on instead of saying the slide is on the screen. */
+  let offAir = $derived(mask !== 'normal');
   let canUndo = $derived(snap?.can_undo || false);
   let usageTracking = $derived(snap?.song_usage_tracking ?? true);
   let stage = $derived(snap?.stage);
@@ -1828,7 +1831,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-<div class="control-shell" onclick={() => { if (openMenu) openMenu = null; if (ctxMenu) ctxMenu = null; }}>
+<div class="control-shell" class:off-air={offAir} onclick={() => { if (openMenu) openMenu = null; if (ctxMenu) ctxMenu = null; }}>
   <!-- Classic OpenLP Menu Bar: File | View | Tools | Settings | Help -->
   <header class="menubar" onclick={(e) => e.stopPropagation()}>
     <div class="menu-left">
@@ -1971,7 +1974,7 @@
       <div class="deck-head live-head">
         <div class="row-gap deck-title">
           <Icon path={icons.mdiMonitor} size={15} />
-          {#if live?.item}<span class="live-dot" title={t('live')}></span>{/if}
+          {#if live?.item}<span class="live-dot" title={t(offAir ? `mask_${mask}` : 'live')}></span>{/if}
           <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
         </div>
         <SlideViewToggle panel="live" bind:view={liveView} bind:size={liveCardSize} {lang} />
@@ -2243,7 +2246,7 @@
           <input
             class="input"
             type="search"
-            placeholder={t(`song_search_${songSearchMode}`) + '…'}
+            placeholder={t('search') + '…'}
             bind:value={songQuery}
             oninput={onSongSearchInput}
             onkeydown={(e) => {
@@ -2299,7 +2302,7 @@
                 onclick={(e) => { e.stopPropagation(); toggleFavourite(s); }}
                 ondblclick={(e) => e.stopPropagation()}
               ><Icon path={favSet.has(s.id) ? mdiStar : mdiStarOutline} size={13} /></span>
-              {#if songSearchMode === 'songbook' && s.songbooks}<span class="row-muted">{s.songbooks} · </span>{/if}{s.title}{#if s.authors}<span class="row-muted"> ({s.authors})</span>{/if}
+              <span class="song-text">{#if songSearchMode === 'songbook' && s.songbooks}<span class="row-muted">{s.songbooks} ·</span>{' '}{/if}{s.title}{#if s.authors}<span class="row-muted song-authors">({s.authors})</span>{/if}</span>
             </button>
           {/each}
         </div>
@@ -3049,7 +3052,7 @@
               <span class="kind-dot {live.item.kind}"></span>
               <span class="show-item-title" title={live.item.title}>{live.item.title}</span>
               <span class="show-item-meta">{t('show_not_in_service')}</span>
-              <span class="deck-badge red">{t('show_item_live')}</span>
+              <span class="deck-badge {offAir ? 'amber' : 'red'}">{t(offAir ? `mask_${mask}` : 'show_item_live')}</span>
             </div>
             <SlideGrid
               item={live.item}
@@ -3085,7 +3088,7 @@
               <span class="show-item-meta">
                 {t(`print_kind_${item.kind}`)} · {item.slides?.length ?? 0} {t((item.slides?.length ?? 0) === 1 ? 'slide_one' : 'slide_many')}
               </span>
-              {#if row === liveRow}<span class="deck-badge red">{t('show_item_live')}</span>{/if}
+              {#if row === liveRow}<span class="deck-badge {offAir ? 'amber' : 'red'}">{t(offAir ? `mask_${mask}` : 'show_item_live')}</span>{/if}
               <button
                 type="button"
                 class="icon-btn"
@@ -3147,7 +3150,7 @@
       <div class="deck-head live-head">
         <div class="row-gap deck-title">
           <Icon path={icons.mdiMonitor} size={15} />
-          {#if live?.item}<span class="live-dot" title={t('live')}></span>{/if}
+          {#if live?.item}<span class="live-dot" title={t(offAir ? `mask_${mask}` : 'live')}></span>{/if}
           <strong title={live?.item?.title || ''}>{live?.item?.title || t('live')}</strong>
         </div>
       </div>
@@ -4677,6 +4680,17 @@
     background: rgba(239, 68, 68, 0.22);
     color: #f87171;
   }
+  /* Black, theme only or desktop: nothing is marked as on the projector (red means it is). */
+  .off-air .live-dot,
+  .off-air .show-scroll :global(.sg-card.selected)::after {
+    background: var(--preview);
+  }
+  .off-air .show-block.live-block .show-item-head {
+    background: rgba(245, 158, 11, 0.12);
+  }
+  .off-air .service-item-row.active-service:not(.selected) {
+    background: rgba(245, 158, 11, 0.16);
+  }
 
   .bg-audio-bar {
     display: flex;
@@ -4843,6 +4857,19 @@
     background: #2563eb;
     color: #ffffff;
     font-weight: 600;
+  }
+  /* The blue song dot on the blue selected row. */
+  .compact-row.selected .kind-dot {
+    box-shadow: 0 0 0 1.5px #fff;
+  }
+  .song-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .song-authors {
+    margin-left: 7px;
   }
   /* Song favourites: a filled amber star; the outline shows on hover / selection only. */
   .fav-star {
