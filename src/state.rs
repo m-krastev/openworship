@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use crate::sync::Mutex;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 use tokio::sync::broadcast;
 
 use crate::db::Database;
@@ -28,9 +29,111 @@ struct PersistedState {
     service_modified: bool,
 }
 
+enum PersistJob {
+    Write {
+        state: PersistedState,
+        settings: Option<AppSettings>,
+    },
+    Flush(mpsc::Sender<()>),
+}
+
+/// Writes `openworship_state.json` (and `openworship_settings.json` only when changed) on a
+/// dedicated background thread using Windows-safe atomic renames, coalescing rapid bursts of
+/// slide clicks so the UI mutex never blocks on disk I/O.
+struct StatePersister {
+    state_file: PathBuf,
+    settings_file: PathBuf,
+    tx: Mutex<Option<mpsc::Sender<PersistJob>>>,
+}
+
+impl StatePersister {
+    fn new(state_file: PathBuf, settings_file: PathBuf) -> Self {
+        Self {
+            state_file,
+            settings_file,
+            tx: Mutex::new(None),
+        }
+    }
+
+    fn enqueue(&self, state: PersistedState, settings: Option<AppSettings>) {
+        self.send(PersistJob::Write { state, settings });
+    }
+
+    /// Wait for any queued state/settings writes to reach disk (up to 5 s).
+    fn flush(&self) {
+        let tx = self.tx.lock().unwrap().clone();
+        let Some(tx) = tx else {
+            return;
+        };
+        let (done_tx, done_rx) = mpsc::channel();
+        if tx.send(PersistJob::Flush(done_tx)).is_ok() {
+            let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        }
+    }
+
+    fn send(&self, job: PersistJob) {
+        let mut tx = self.tx.lock().unwrap();
+        if tx.is_none() {
+            let (sender, receiver) = mpsc::channel();
+            let state_file = self.state_file.clone();
+            let settings_file = self.settings_file.clone();
+            let spawned = std::thread::Builder::new()
+                .name("state-persister".into())
+                .spawn(move || persist_loop(receiver, state_file, settings_file));
+            if spawned.is_err() {
+                return;
+            }
+            *tx = Some(sender);
+        }
+        if let Some(t) = tx.as_ref() {
+            let _ = t.send(job);
+        }
+    }
+}
+
+fn persist_loop(rx: mpsc::Receiver<PersistJob>, state_file: PathBuf, settings_file: PathBuf) {
+    while let Ok(first) = rx.recv() {
+        let mut latest_state: Option<PersistedState> = None;
+        let mut latest_settings: Option<AppSettings> = None;
+        let mut flushes = Vec::new();
+
+        for job in std::iter::once(first).chain(rx.try_iter()) {
+            match job {
+                PersistJob::Write { state, settings } => {
+                    latest_state = Some(state);
+                    if let Some(s) = settings {
+                        latest_settings = Some(s);
+                    }
+                }
+                PersistJob::Flush(done) => flushes.push(done),
+            }
+        }
+
+        if let Some(persisted) = latest_state {
+            if let Ok(json) = serde_json::to_vec_pretty(&persisted) {
+                if let Err(e) = crate::atomic::write(&state_file, &json) {
+                    tracing::warn!("Could not save {}: {e}", state_file.display());
+                }
+            }
+        }
+        if let Some(settings) = latest_settings {
+            if let Ok(json) = serde_json::to_vec_pretty(&settings) {
+                if let Err(e) = crate::atomic::write(&settings_file, &json) {
+                    tracing::warn!("Could not save {}: {e}", settings_file.display());
+                }
+            }
+        }
+        for done in flushes {
+            let _ = done.send(());
+        }
+    }
+}
+
 struct InnerState {
     /// The service changed since it was last opened or saved (OpenLP's "*" in the title bar).
     service_modified: bool,
+    /// `settings` changed since it was last queued for `openworship_settings.json`.
+    settings_dirty: bool,
     version: u64,
     layers: LayersState,
     preview: SlideLayer,
@@ -49,7 +152,7 @@ pub struct AppState {
     pub mpv: Arc<MpvController>,
     pub pco: Arc<PcoClient>,
     pub port: u16,
-    state_file: PathBuf,
+    persister: StatePersister,
     inner: Mutex<InnerState>,
     loop_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Bumped by every alert so an older alert's timer never clears a newer one.
@@ -113,6 +216,7 @@ impl AppState {
             let loop_secs = settings.default_loop_interval_secs.clamp(1, 180);
             InnerState {
                 service_modified,
+                settings_dirty: false,
                 version: 1,
                 layers,
                 preview: SlideLayer::default(),
@@ -144,6 +248,7 @@ impl AppState {
             let loop_secs = settings.default_loop_interval_secs.clamp(1, 180);
             InnerState {
                 service_modified: false,
+                settings_dirty: false,
                 version: 1,
                 layers,
                 preview: SlideLayer::default(),
@@ -195,7 +300,7 @@ impl AppState {
             mpv,
             pco,
             port,
-            state_file,
+            persister: StatePersister::new(state_file, settings_file),
             inner: Mutex::new(inner),
             loop_task: Mutex::new(None),
             alert_seq: std::sync::atomic::AtomicU64::new(0),
@@ -328,27 +433,22 @@ impl AppState {
             settings: st.settings.clone(),
             service_modified: st.service_modified,
         };
-        if let Ok(json) = serde_json::to_string_pretty(&persisted) {
-            let tmp = self.state_file.with_extension("json.tmp");
-            if let Some(parent) = self.state_file.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if std::fs::write(&tmp, json).is_ok() {
-                let _ = std::fs::rename(&tmp, &self.state_file);
-            }
-        }
-        // Also persist dedicated openworship_settings.json cleanly
-        let settings_file = self.db.data_dir.join("openworship_settings.json");
-        if let Ok(s_json) = serde_json::to_string_pretty(&st.settings) {
-            let tmp = settings_file.with_extension("json.tmp");
-            if std::fs::write(&tmp, s_json).is_ok() {
-                let _ = std::fs::rename(&tmp, &settings_file);
-            }
-        }
+        let settings_to_write = if st.settings_dirty {
+            st.settings_dirty = false;
+            Some(st.settings.clone())
+        } else {
+            None
+        };
+        self.persister.enqueue(persisted, settings_to_write);
         // The single place every change goes through: keep the OBS text files in step.
         self.obs_text.update(&st.layers, &st.settings);
         let _ = self.tx.send(snap.clone());
         snap
+    }
+
+    /// Wait until queued state/settings writes have been flushed to disk (called on shutdown).
+    pub fn flush_persisted(&self) {
+        self.persister.flush();
     }
 
     fn push_undo(st: &mut InnerState) {
@@ -716,6 +816,7 @@ impl AppState {
     pub fn set_song_usage_tracking(&self, enabled: bool) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.song_usage_tracking = enabled;
+        st.settings_dirty = true;
         self.commit(&mut st)
     }
 
@@ -908,13 +1009,20 @@ impl AppState {
         let _ = self.db.songs.rename_theme_refs(old, new);
         let _ = self.db.custom.rename_theme_refs(old, new);
         let mut st = self.inner.lock().unwrap();
-        let rename = |slot: &mut Option<String>| {
+        let mut settings_changed = false;
+        let rename = |slot: &mut Option<String>| -> bool {
             if slot.as_deref() == Some(old) {
                 *slot = Some(new.to_string());
+                true
+            } else {
+                false
             }
         };
-        rename(&mut st.settings.default_theme);
-        rename(&mut st.settings.bible_theme);
+        settings_changed |= rename(&mut st.settings.default_theme);
+        settings_changed |= rename(&mut st.settings.bible_theme);
+        if settings_changed {
+            st.settings_dirty = true;
+        }
         if let Some(item) = st.layers.slide.item.as_mut() {
             rename(&mut item.theme_name);
         }
@@ -930,6 +1038,7 @@ impl AppState {
     pub fn set_default_theme(&self, theme_name: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.default_theme = theme_name.filter(|s| !s.trim().is_empty());
+        st.settings_dirty = true;
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
@@ -937,6 +1046,7 @@ impl AppState {
     pub fn set_all_caps(&self, all_caps: bool) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.all_caps = all_caps;
+        st.settings_dirty = true;
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
@@ -963,6 +1073,7 @@ impl AppState {
             st.auto_loop.interval_secs = settings.default_loop_interval_secs.clamp(1, 180);
         }
         st.settings = settings;
+        st.settings_dirty = true;
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
     }
@@ -970,6 +1081,7 @@ impl AppState {
     pub fn set_logo_image(&self, filename: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.logo_image = filename;
+        st.settings_dirty = true;
         self.commit(&mut st)
     }
 
@@ -978,6 +1090,7 @@ impl AppState {
     pub fn set_obs_text_folder(&self, folder: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.obs_text_folder = folder.filter(|f| !f.trim().is_empty());
+        st.settings_dirty = true;
         self.commit(&mut st)
     }
 
@@ -992,6 +1105,7 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         st.settings.audio_device = name.to_string();
         st.settings.audio_device_description = description.to_string();
+        st.settings_dirty = true;
         self.commit(&mut st)
     }
 
@@ -1000,6 +1114,7 @@ impl AppState {
     pub fn set_backup_settings(&self, backup: crate::backup::BackupSettings) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.settings.backup = backup;
+        st.settings_dirty = true;
         self.commit(&mut st)
     }
 
@@ -1458,7 +1573,83 @@ pub fn section_jump_target(tags: &[&str], key: &str, current: usize) -> Option<u
 
 #[cfg(test)]
 mod tests {
-    use super::section_jump_target;
+    use super::{PersistedState, StatePersister, default_macros, section_jump_target};
+    use crate::model::{AppSettings, LayersState, MaskMode, StageState};
+
+    fn sample_persisted(mask: MaskMode, modified: bool) -> PersistedState {
+        let mut layers = LayersState::default();
+        layers.mask = mask;
+        PersistedState {
+            layers,
+            service: Vec::new(),
+            active_service_index: None,
+            stage: StageState::default(),
+            macros: default_macros(),
+            recent_passages: Vec::new(),
+            song_usage_tracking: false,
+            default_theme: None,
+            all_caps: false,
+            settings: AppSettings::default(),
+            service_modified: modified,
+        }
+    }
+
+    #[test]
+    fn persister_writes_atomically_and_skips_unchanged_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let state_file = dir.path().join("openworship_state.json");
+        let settings_file = dir.path().join("openworship_settings.json");
+        let persister = StatePersister::new(state_file.clone(), settings_file.clone());
+
+        // Slide/state-only change must NOT write openworship_settings.json.
+        persister.enqueue(sample_persisted(MaskMode::Black, true), None);
+        persister.flush();
+
+        assert!(state_file.exists());
+        assert!(!settings_file.exists(), "unchanged settings must not touch disk");
+        let saved: PersistedState = serde_json::from_str(&std::fs::read_to_string(&state_file).unwrap()).unwrap();
+        assert_eq!(saved.layers.mask, MaskMode::Black);
+        assert!(saved.service_modified);
+        // No stray .tmp files left behind.
+        assert!(!std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".tmp")));
+
+        // Settings change writes openworship_settings.json atomically.
+        let mut s = AppSettings::default();
+        s.all_caps = true;
+        persister.enqueue(sample_persisted(MaskMode::Normal, false), Some(s));
+        persister.flush();
+
+        let saved_settings: AppSettings = serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
+        assert!(saved_settings.all_caps);
+        assert!(!std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".tmp")));
+    }
+
+    #[test]
+    fn persister_coalesces_rapid_writes_and_preserves_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let state_file = dir.path().join("openworship_state.json");
+        let settings_file = dir.path().join("openworship_settings.json");
+        let persister = StatePersister::new(state_file.clone(), settings_file.clone());
+
+        for i in 0..25 {
+            let mut p = sample_persisted(MaskMode::Normal, i % 2 == 0);
+            p.active_service_index = Some(i);
+            let settings = if i == 7 {
+                let mut s = AppSettings::default();
+                s.default_theme = Some("SundayTheme".into());
+                Some(s)
+            } else {
+                None
+            };
+            persister.enqueue(p, settings);
+        }
+        persister.flush();
+
+        let saved: PersistedState = serde_json::from_str(&std::fs::read_to_string(&state_file).unwrap()).unwrap();
+        assert_eq!(saved.active_service_index, Some(24), "final state must win after coalescing");
+        let saved_settings: AppSettings = serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
+        assert_eq!(saved_settings.default_theme.as_deref(), Some("SundayTheme"), "settings write in the middle of a burst must not be dropped");
+    }
 
     #[test]
     fn section_keys_jump_to_the_nearest_repetition() {

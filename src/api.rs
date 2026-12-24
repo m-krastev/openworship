@@ -279,9 +279,12 @@ impl Drop for DisplayGuard {
     }
 }
 
+const WS_PING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// The WebSocket only sends state snapshots out: it never takes commands (everything that changes
 /// something is a REST route behind the guard), so a read-only screen's socket can't control
-/// anything. It closes when its device loses access (removed, password set, viewing switched off).
+/// anything. It closes when its device loses access (removed, password set, viewing switched off)
+/// or stops answering keepalive pings.
 async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, access: crate::auth::Access, notes: NotesFor, output: Option<String>) {
     let _display_guard = is_display.then(|| {
         state.display_clients.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -297,30 +300,62 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
         }
     }
 
-    let st = Arc::clone(&state);
-    let send_task = tokio::spawn(async move {
-        loop {
-            match rx.recv().await {
+    let mut access_changed = state.auth.subscribe();
+    let mut ping_interval = tokio::time::interval(WS_PING_INTERVAL);
+    ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping_interval.tick().await; // skip immediate first tick
+    let mut awaiting_pong = false;
+
+    loop {
+        tokio::select! {
+            res = rx.recv() => match res {
                 Ok(snap) => {
-                    if let Ok(json) = snapshot_json(&st, snap, notes, output.as_deref()) {
+                    if let Ok(json) = snapshot_json(&state, snap, notes, output.as_deref()) {
                         if sender.send(Message::Text(json.into())).await.is_err() {
                             break;
                         }
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => break,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    tracing::debug!("WebSocket client lagged by {skipped} updates; resyncing full snapshot");
+                    if let Ok(json) = snapshot_json(&state, state.snapshot(), notes, output.as_deref()) {
+                        if sender.send(Message::Text(json.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            },
+            _ = ping_interval.tick() => {
+                if awaiting_pong {
+                    tracing::debug!("WebSocket client missed keepalive pong; closing");
+                    let _ = sender.send(Message::Close(None)).await;
+                    break;
+                }
+                awaiting_pong = true;
+                if sender.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+                // App-level heartbeat so browser JS (which cannot observe RFC 6455 Ping/Pong)
+                // can detect silent TCP drops.
+                if sender.send(Message::Text(r#"{"type":"ping"}"#.into())).await.is_err() {
+                    break;
+                }
             }
-        }
-    });
-
-    // Incoming frames are only pings / close: drained and ignored.
-    let mut access_changed = state.auth.subscribe();
-    loop {
-        tokio::select! {
             msg = receiver.next() => match msg {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
-                Some(Ok(_)) => {}
+                Some(Ok(Message::Pong(_))) => {
+                    awaiting_pong = false;
+                }
+                Some(Ok(Message::Ping(payload))) => {
+                    awaiting_pong = false;
+                    if sender.send(Message::Pong(payload)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Ok(_)) => {
+                    awaiting_pong = false;
+                }
             },
             changed = access_changed.changed() => {
                 if changed.is_err() || !state.auth.still_allowed(&access) {
@@ -329,7 +364,6 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
             }
         }
     }
-    send_task.abort();
 }
 
 async fn get_state(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {

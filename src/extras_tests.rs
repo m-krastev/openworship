@@ -419,3 +419,51 @@ async fn deleting_a_song_or_custom_slide_forgets_its_entries_in_our_files() {
     let links: Vec<String> = e.state.pco.links.all().into_keys().collect();
     assert_eq!(links, ["p12"]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lagged_websocket_resyncs_with_fresh_snapshot() {
+    use futures_util::StreamExt;
+    let e = env();
+    let local = serve_as(&e, LOCAL).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{local}/ws?role=display"))
+        .await
+        .unwrap();
+
+    // Read initial snapshot so the server is in its main loop.
+    let first = match ws.next().await.unwrap().unwrap() {
+        tokio_tungstenite::tungstenite::Message::Text(t) => serde_json::from_str::<Value>(&t).unwrap(),
+        other => panic!("expected initial snapshot text frame, got {other:?}"),
+    };
+    let start_ver = first["version"].as_u64().unwrap();
+
+    // Overflow the 64-slot broadcast channel while the client isn't reading, ending on Black.
+    for _ in 0..80 {
+        e.state.set_mask(crate::model::MaskMode::Normal);
+    }
+    let final_snap = e.state.set_mask(crate::model::MaskMode::Black);
+    let expected_ver = final_snap.version;
+    assert!(expected_ver >= start_ver + 81);
+
+    // Drain messages until we receive the latest version — the lagged client must resync
+    // without disconnecting and without needing another state mutation.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    let latest = loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let msg = tokio::time::timeout(remaining, ws.next())
+            .await
+            .expect("timed out waiting for lagged WS resync")
+            .expect("WS must stay open after lag")
+            .unwrap();
+        if let tokio_tungstenite::tungstenite::Message::Text(t) = msg {
+            let v: Value = serde_json::from_str(&t).unwrap();
+            if v.get("type").and_then(|x| x.as_str()) == Some("ping") {
+                continue;
+            }
+            if v["version"].as_u64().unwrap_or(0) >= expected_ver {
+                break v;
+            }
+        }
+    };
+    assert_eq!(latest["version"].as_u64(), Some(expected_ver));
+    assert_eq!(latest["layers"]["mask"].as_str(), Some("black"));
+}

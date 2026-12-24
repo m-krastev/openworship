@@ -144,6 +144,14 @@ async fn start(args: Args) {
     }
 }
 
+fn rotate_and_create_log(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    if path.exists() {
+        let prev = path.with_extension("log.1");
+        let _ = crate::atomic::rename_retrying(path, &prev);
+    }
+    std::fs::File::create(path)
+}
+
 fn init_logging() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let log_file = NO_CONSOLE
@@ -151,7 +159,7 @@ fn init_logging() {
         .flatten()
         .map(|d| d.join("OpenWorship"))
         .and_then(|d| std::fs::create_dir_all(&d).ok().map(|_| d.join("openworship.log")))
-        .and_then(|p| std::fs::File::create(p).ok());
+        .and_then(|p| rotate_and_create_log(&p).ok());
     match log_file {
         Some(f) => tracing_subscriber::fmt()
             .with_env_filter(filter)
@@ -160,6 +168,28 @@ fn init_logging() {
             .init(),
         None => tracing_subscriber::fmt().with_env_filter(filter).init(),
     }
+    install_panic_hook();
+}
+
+/// Record uncaught panics (with location and backtrace) in the log file so Windows builds
+/// without a console window (`windows_subsystem = "windows"`) never lose crash diagnostics.
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown panic");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "<unknown>".to_string());
+        let bt = std::backtrace::Backtrace::force_capture();
+        tracing::error!("Panic at {location}: {payload}\n{bt}");
+        default_hook(info);
+    }));
 }
 
 /// `--quit`: ask the OpenWorship on this computer to close (its Quit menu, which stops mpv too),
@@ -344,8 +374,12 @@ async fn run(args: Args) -> anyhow::Result<()> {
     integrations::stop(&integrations_state);
     // Don't leave the mpv player running (and a video on the projector) after OpenWorship exits.
     mpv_for_shutdown.shutdown().await;
-    // OBS text files: don't leave the last slide on the stream.
-    let _ = tokio::task::spawn_blocking(move || obs_state.obs_text.blank_and_flush()).await;
+    // OBS text files: don't leave the last slide on the stream, and flush queued state writes.
+    let _ = tokio::task::spawn_blocking(move || {
+        obs_state.obs_text.blank_and_flush();
+        obs_state.flush_persisted();
+    })
+    .await;
     #[cfg(windows)]
     screens::stop();
     display_launch::close_launched();
@@ -378,4 +412,40 @@ async fn shutdown_signal() {
         _ = other => {},
     }
     tracing::info!("Shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rotate_and_create_log;
+    use std::io::Write;
+
+    #[test]
+    fn log_rotation_preserves_previous_crash_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("openworship.log");
+        let prev = dir.path().join("openworship.log.1");
+
+        // First startup: creates openworship.log, no .1 yet.
+        {
+            let mut f = rotate_and_create_log(&log).unwrap();
+            writeln!(f, "run 1 panic").unwrap();
+        }
+        assert!(log.exists());
+        assert!(!prev.exists());
+
+        // Second startup: run 1 moves to .log.1, fresh openworship.log created.
+        {
+            let mut f = rotate_and_create_log(&log).unwrap();
+            writeln!(f, "run 2 ok").unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&prev).unwrap().trim(), "run 1 panic");
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "run 2 ok");
+
+        // Third startup: .log.1 is replaced with run 2.
+        {
+            let _f = rotate_and_create_log(&log).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&prev).unwrap().trim(), "run 2 ok");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "");
+    }
 }
