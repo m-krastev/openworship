@@ -17,9 +17,11 @@ pub struct Limits {
 
 pub const MB: u64 = 1024 * 1024;
 
-/// OpenLP service files (.osz): the service JSON plus pictures, presentations, audio and their
-/// thumbnails. Uploads are capped at 512 MB.
-pub const SERVICE_FILE: Limits = Limits { max_entries: 20_000, max_entry: 1024 * MB, max_total: 2048 * MB };
+/// OpenLP service files (.osz): the service JSON plus pictures, presentations, audio, videos and
+/// thumbnails. Videos are why these are big; what a small file may unpack to is `check_growth`'s.
+pub const SERVICE_FILE: Limits = Limits { max_entries: 20_000, max_entry: 4096 * MB, max_total: 8192 * MB };
+/// The biggest service file that can be opened.
+pub const SERVICE_UPLOAD_MAX: u64 = 4096 * MB;
 /// `service_data.osj`, read into memory.
 pub const SERVICE_INDEX_MAX: u64 = 64 * MB;
 
@@ -47,6 +49,19 @@ impl Limits {
         }
         Ok(())
     }
+}
+
+/// More than 2 GB may only come out of an archive that is itself big: videos hardly get smaller in
+/// a zip, so a small file that claims gigabytes is a zip bomb. `packed` is the archive's own size.
+pub fn check_growth<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, packed: u64) -> Result<()> {
+    let mut total: u64 = 0;
+    for i in 0..zip.len() {
+        total = total.saturating_add(zip.by_index_raw(i)?.size());
+    }
+    if total > (2048 * MB).max(packed.saturating_mul(4)) {
+        bail!("The file is too big when unpacked ({} from {})", size_text(total), size_text(packed));
+    }
+    Ok(())
 }
 
 /// Unpack one entry into `out`, refusing to write more than `declared` bytes (what the archive
@@ -125,5 +140,15 @@ pub mod tests {
         let mut f = z.by_index(0).unwrap();
         let d = f.size();
         assert_eq!(copy_entry(&mut f, d, &mut std::io::sink()).unwrap(), MB);
+    }
+
+    #[test]
+    fn only_a_big_archive_may_unpack_to_gigabytes() {
+        let mut z = zeros_zip("a.mp4", 1024);
+        fake_size(&mut z, 3_000_000_000);
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();
+        assert!(SERVICE_FILE.check(&mut zip).is_ok());
+        assert!(check_growth(&mut zip, 200).is_err(), "a small file that claims 3 GB");
+        assert!(check_growth(&mut zip, 2_900_000_000).is_ok(), "a service with long videos");
     }
 }

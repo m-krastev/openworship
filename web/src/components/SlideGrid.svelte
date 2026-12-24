@@ -13,9 +13,9 @@
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
+  import { mediaLabel } from '../lib/items.js';
   import {
     CARD_PICTURE_WIDTH,
-    baseName,
     cardBackground,
     cardFontSize,
     cardTextBox,
@@ -80,7 +80,7 @@
     // Cards are kept per item: another item gets new cards (a reused card would show the last
     // item's picture until the new one loads), the same item keeps them across state updates.
     const itemKey = item?.id ?? '';
-    const mediaName = media ? baseName(item.media_path) || item.title : '';
+    const mediaName = media ? mediaLabel(item.media_path, item.title) || item.title : '';
     const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.mediaName === mediaName;
     const prev = sameItem ? lastCards : [];
     // Another item (or none) always gives new cards, even an empty list.

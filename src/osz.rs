@@ -37,8 +37,8 @@ pub struct ImportedService {
 }
 
 /// Write the service as an OpenLP 3 `.osz` into `out` (the HTTP route uses a temporary file,
-/// so song audio and pictures are never all held in memory at once). Returns the writer and the
-/// titles of items that OpenLP can't receive from OpenWorship (media items).
+/// so song audio, pictures and videos are never held in memory). Returns the writer and the
+/// titles of items that were left out because their files are gone.
 pub fn export_to<W: Write + std::io::Seek>(
     db: &Database,
     items: &[ServiceItem],
@@ -95,13 +95,22 @@ pub fn export_to<W: Write + std::io::Seek>(
         zip.start_file("service_data.osj", opts)?;
         zip.write_all(content.as_bytes())?;
         // Audio is already compressed: store it as it is.
-        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let stored = |p: Option<&std::path::Path>| {
+            let size = p.and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored)
+                .large_file(size >= u32::MAX as u64)
+        };
         for (name, path) in &audio_files {
-            zip.start_file(name.as_str(), stored)?;
+            zip.start_file(name.as_str(), stored(Some(path)))?;
             std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
         }
         for (name, entry) in &picture_files {
-            zip.start_file(name.as_str(), stored)?;
+            let file = match entry {
+                crate::osz_pictures::ZipEntry::File(path) => Some(path.as_path()),
+                crate::osz_pictures::ZipEntry::Bytes(_) => None,
+            };
+            zip.start_file(name.as_str(), stored(file))?;
             match entry {
                 crate::osz_pictures::ZipEntry::File(path) => {
                     std::io::copy(&mut std::fs::File::open(path)?, &mut zip)?;
@@ -402,8 +411,11 @@ pub fn import<R: Read + std::io::Seek>(
     let is_zip = reader.read_exact(&mut magic).is_ok() && &magic == b"PK";
     reader.rewind()?;
     let (mut archive, bare_json) = if is_zip {
+        let packed = reader.seek(std::io::SeekFrom::End(0))?;
+        reader.rewind()?;
         let mut zip = zip::ZipArchive::new(reader).context("Not a valid .osz (zip) file")?;
         crate::zip_limits::SERVICE_FILE.check(&mut zip)?;
+        crate::zip_limits::check_growth(&mut zip, packed)?;
         (Some(zip), None)
     } else {
         // A bare .osj: the same size limit as the service_data.osj inside a zip.
@@ -539,7 +551,7 @@ pub fn import<R: Read + std::io::Seek>(
                     None => text_item(ServiceItemKind::Custom, &title, &data, Some(credits).filter(|c| !c.is_empty()), SectionType::Custom),
                 }
             }
-            "images" | "presentations" => {
+            "images" | "presentations" | "media" => {
                 match crate::osz_pictures::import_item(&name, h, &data, archive.as_mut(), allow_local_paths) {
                     Ok(it) => it,
                     Err(why) => {
@@ -549,13 +561,7 @@ pub fn import<R: Read + std::io::Seek>(
                 }
             }
             other => {
-                let kind = match other {
-                    "images" => "image",
-                    "media" => "media",
-                    "presentations" => "presentation",
-                    _ => other,
-                };
-                out.skipped.push(format!("{} ({})", title, kind));
+                out.skipped.push(format!("{title} ({other})"));
                 continue;
             }
         };
@@ -623,10 +629,7 @@ fn add_song_from_service(db: &Database, xml_version: &str, title: &str) -> Optio
 /// Where song audio from service files is kept: OpenWorship's own folder (never OpenLP's Data
 /// folder), named by content hash like OpenLP does, so a saved service still finds it later.
 pub(crate) fn service_audio_dir() -> std::path::PathBuf {
-    dirs::data_local_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("OpenWorship")
-        .join("service-audio")
+    crate::pictures::service_dir("service-audio")
 }
 
 /// One `background_audio` entry as a file on this computer. OpenLP 3 packs the file in the zip as

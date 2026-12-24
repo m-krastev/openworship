@@ -89,11 +89,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/alerts/{id}", axum::routing::delete(delete_alert))
         .route("/api/alerts/show", post(show_alert))
         .route("/api/service/export.osz", get(service_export_osz))
+        .route("/api/service/export", post(service_export_prepare))
         .route("/api/service/mark-saved", post(service_mark_saved))
         .route(
             "/api/service/import-osz",
             // Services that embed images/audio can be large.
-            post(service_import_osz).layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
+            post(service_import_osz).layer(axum::extract::DefaultBodyLimit::max(crate::zip_limits::SERVICE_UPLOAD_MAX as usize)),
         )
         .route("/api/service/{index}/select", post(service_select))
         .route("/api/service/{index}/notes", put(service_notes))
@@ -758,9 +759,52 @@ async fn service_mark_saved(State(state): State<Arc<AppState>>) -> Json<AppSnaps
 
 /// Save the current service as an OpenLP 3 `.osz` (download). Written to a temporary file and
 /// streamed from there: song audio and pictures make big zips.
-async fn service_export_osz(State(state): State<Arc<AppState>>) -> axum::response::Response {
+async fn service_export_osz(State(state): State<Arc<AppState>>, Query(p): Query<ExportOszParams>) -> axum::response::Response {
+    if let Some(id) = p.id {
+        // Made by `service_export_prepare`: handed out once.
+        let made = PREPARED_OSZ.lock().unwrap().take_if(|m| m.id == id);
+        return match made {
+            Some(m) => osz_response(m.file, &m.name, 0),
+            None => (StatusCode::NOT_FOUND, "Save the service again").into_response(),
+        };
+    }
+    match build_osz(&state).await {
+        Ok((file, skipped, name)) => osz_response(file, &name, skipped.len()),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ExportOszParams {
+    id: Option<String>,
+}
+
+struct PreparedOsz {
+    id: String,
+    name: String,
+    file: std::fs::File,
+}
+
+/// The last service file made for a console that hasn't fetched it yet (a temporary file that is
+/// gone when closed). Only one is kept: with videos in it, it can be gigabytes.
+static PREPARED_OSZ: std::sync::Mutex<Option<PreparedOsz>> = std::sync::Mutex::new(None);
+
+/// Make the `.osz` and say what was left out; the console then downloads
+/// `/api/service/export.osz?id=...` with an ordinary link, so a service with videos goes straight
+/// to the disk and never into the browser's memory.
+async fn service_export_prepare(State(state): State<Arc<AppState>>) -> Result<Json<Value>, (StatusCode, String)> {
+    PREPARED_OSZ.lock().unwrap().take();
+    let (file, skipped, name) = build_osz(&state).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let answer = json!({ "id": id, "name": name, "skipped": skipped });
+    *PREPARED_OSZ.lock().unwrap() = Some(PreparedOsz { id, name, file });
+    Ok(Json(answer))
+}
+
+/// The service as an `.osz` in a temporary file, the titles left out, and the file's name.
+async fn build_osz(state: &Arc<AppState>) -> anyhow::Result<(std::fs::File, Vec<String>, String)> {
     let snap = state.snapshot();
-    let st = Arc::clone(&state);
+    let st = Arc::clone(state);
     // OpenLP's "service theme" is its own setting, not our global default: leave it unset.
     let zipped = tokio::task::spawn_blocking(move || -> anyhow::Result<(std::fs::File, Vec<String>)> {
         use std::io::{Seek, SeekFrom};
@@ -771,39 +815,39 @@ async fn service_export_osz(State(state): State<Arc<AppState>>) -> axum::respons
     .await
     .map_err(anyhow::Error::from)
     .and_then(|r| r);
-    match zipped {
-        Ok((file, skipped)) => {
-            state.mark_service_saved();
-            let settings = state.get_settings();
-            let base = if settings.default_service_name_enabled && !settings.default_service_name_format.trim().is_empty() {
-                chrono::Local::now().format(settings.default_service_name_format.trim()).to_string()
-            } else {
-                format!("service-{}", chrono::Local::now().format("%Y-%m-%d"))
-            };
-            let clean: String = base
-                .chars()
-                .map(|c| if c.is_control() || matches!(c, '/' | '\\' | '"' | ':' | '*' | '?' | '<' | '>' | '|') { '-' } else { c })
-                .collect();
-            let trimmed = clean.trim();
-            let name = if trimmed.is_empty() {
-                format!("service-{}.osz", chrono::Local::now().format("%Y-%m-%d"))
-            } else if trimmed.to_ascii_lowercase().ends_with(".osz") {
-                trimmed.to_string()
-            } else {
-                format!("{trimmed}.osz")
-            };
-            crate::streaming::file_response(
-                file,
-                vec![
-                    (header::CONTENT_TYPE, "application/zip".to_string()),
-                    (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", name)),
-                    // Titles can be any language; keep the header ASCII-safe.
-                    (header::HeaderName::from_static("x-openworship-skipped"), skipped.len().to_string()),
-                ],
-            )
-        }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
+    let (file, skipped) = zipped?;
+    state.mark_service_saved();
+    let settings = state.get_settings();
+    let base = if settings.default_service_name_enabled && !settings.default_service_name_format.trim().is_empty() {
+        chrono::Local::now().format(settings.default_service_name_format.trim()).to_string()
+    } else {
+        format!("service-{}", chrono::Local::now().format("%Y-%m-%d"))
+    };
+    let clean: String = base
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | '"' | ':' | '*' | '?' | '<' | '>' | '|') { '-' } else { c })
+        .collect();
+    let trimmed = clean.trim();
+    let name = if trimmed.is_empty() {
+        format!("service-{}.osz", chrono::Local::now().format("%Y-%m-%d"))
+    } else if trimmed.to_ascii_lowercase().ends_with(".osz") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}.osz")
+    };
+    Ok((file, skipped, name))
+}
+
+fn osz_response(file: std::fs::File, name: &str, skipped: usize) -> axum::response::Response {
+    crate::streaming::file_response(
+        file,
+        vec![
+            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            // Titles can be any language; keep the header ASCII-safe.
+            (header::HeaderName::from_static("x-openworship-skipped"), skipped.to_string()),
+        ],
+    )
 }
 
 #[derive(Deserialize)]

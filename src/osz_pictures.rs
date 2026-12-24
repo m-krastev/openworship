@@ -1,4 +1,4 @@
-//! Image items in OpenLP service files (`.osz`), written and read the way OpenLP 3's
+//! Image, presentation and media items in OpenLP service files (`.osz`), written and read the way OpenLP 3's
 //! `ServiceItem.get_service_repr` / `set_from_service` and `ServiceManager.get_write_file_list`
 //! do it:
 //!
@@ -16,6 +16,10 @@
 //! Powerpoint / Impress, the document at the zip root as `<sha256><.ext>` (`stored_filename`),
 //! and OpenLP's page thumbnails as `<sha256>/slide<n>.png` (360 pixels high). On the other side
 //! OpenLP draws a PDF again itself, and runs PowerPoint or Impress for the others.
+//!
+//! Media items (videos and audio) go as OpenLP's media (command) items: `type` 3, theme -1, one
+//! data entry with the file's name and the "clapperboard" picture, and the file at the zip root
+//! as `<sha256><.ext>`.
 
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -30,24 +34,29 @@ const CAN_LOOP: i64 = 5;
 const CAN_APPEND: i64 = 6;
 const CAN_EDIT_TITLE: i64 = 17;
 const PROVIDES_OWN_DISPLAY: i64 = 10;
+const REQUIRES_MEDIA: i64 = 4;
+const CAN_AUTO_START_FOR_LIVE: i64 = 16;
+const IS_OPTICAL: i64 = 18;
+const CAN_STREAM: i64 = 23;
 const HAS_DISPLAY_TITLE: i64 = 19;
 const HAS_THUMBNAILS: i64 = 21;
 const PROVIDES_OWN_THEME: i64 = 26;
 /// ServiceItemType.Image
 const IMAGE_ITEM: i64 = 2;
-/// ServiceItemType.Command (presentations)
+/// ServiceItemType.Command (presentations and media)
 const COMMAND_ITEM: i64 = 3;
 
-/// Image (and presentation) items for `osz::export`; `None` for every other kind.
+/// Image, presentation and media items for `osz::export`; `None` for every other kind.
 pub fn export_item(item: &ServiceItem, files: &mut Vec<(String, ZipEntry)>) -> Option<Value> {
     match item.kind {
         ServiceItemKind::Image => export_image_item(item, files),
         ServiceItemKind::Presentation => export_presentation_item(item, files),
+        ServiceItemKind::Media => export_media_item(item, files),
         _ => None,
     }
 }
 
-/// An OpenLP "images" or "presentations" service item for `osz::import`; the error is a short
+/// An OpenLP "images", "presentations" or "media" service item for `osz::import`; the error is a short
 /// reason shown next to the item's title in the list of what couldn't be brought over.
 pub fn import_item<R: Read + Seek>(
     plugin: &str,
@@ -59,6 +68,7 @@ pub fn import_item<R: Read + Seek>(
     match plugin {
         "images" => import_image_item(header, data, zip, allow_local_paths)
             .ok_or_else(|| "image files missing".to_string()),
+        "media" => import_media_item(header, data, zip, &crate::pictures::service_files_dir(), allow_local_paths),
         _ => import_presentation_item(header, data, zip, &crate::pictures::service_files_dir(), allow_local_paths),
     }
 }
@@ -252,6 +262,183 @@ pub fn export_presentation_item(item: &ServiceItem, files: &mut Vec<(String, Zip
     Some(json!({ "header": header, "data": data }))
 }
 
+/// A file out of a service file is named by its content hash; its own name is in the title then.
+fn media_file_name(path: &Path, title: &str) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let hashed = path.file_stem().is_some_and(|s| {
+        let s = s.to_string_lossy();
+        s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+    });
+    let title = title.trim();
+    if !hashed || title.is_empty() {
+        return name;
+    }
+    let ext = suffix(path);
+    if title.to_lowercase().ends_with(&ext.to_lowercase()) { title.to_string() } else { format!("{title}{ext}") }
+}
+
+/// A video or audio item as OpenLP's media plugin writes it into a service file; `None` when the
+/// file isn't there (OpenLP leaves such items out too).
+pub fn export_media_item(item: &ServiceItem, files: &mut Vec<(String, ZipEntry)>) -> Option<Value> {
+    let path = PathBuf::from(item.media_path.as_deref()?.trim());
+    let hash = match sha256_cached(&path) {
+        Ok(h) => h,
+        Err(_) => {
+            tracing::warn!("Media file not packed (missing): {}", path.display());
+            return None;
+        }
+    };
+    let file_name = media_file_name(&path, &item.title);
+    let stored = format!("{hash}{}", suffix(Path::new(&file_name)));
+    if !files.iter().any(|(n, _)| *n == stored) {
+        files.push((stored.clone(), ZipEntry::File(path.clone())));
+    }
+    let folder = path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let (once, looped, interval) = auto_play_header(&item.auto_play);
+    let header = json!({
+        "name": "media",
+        "plugin": "media",
+        "theme": -1,
+        "title": if item.title.trim().is_empty() { file_name.as_str() } else { item.title.as_str() },
+        "footer": [],
+        "type": COMMAND_ITEM,
+        "audit": "",
+        "notes": item.notes,
+        "from_plugin": false,
+        "capabilities": [CAN_AUTO_START_FOR_LIVE, CAN_EDIT_TITLE, REQUIRES_MEDIA],
+        "search": "",
+        "data": "",
+        "xml_version": null,
+        "auto_play_slides_once": once,
+        "auto_play_slides_loop": looped,
+        "timed_slide_interval": interval,
+        "start_time": 0,
+        "end_time": 0,
+        "media_length": 0,
+        "background_audio": [],
+        "theme_overwritten": false,
+        "will_auto_start": false,
+        "processor": "qt6",
+        "metadata": [],
+        "sha256_file_hash": hash,
+        "stored_filename": stored
+    });
+    let data = json!([{
+        "title": file_name,
+        "image": "clapperboard",
+        "path": folder,
+        "display_title": null,
+        "notes": null
+    }]);
+    Some(json!({ "header": header, "data": data }))
+}
+
+/// `sha256_file`, remembered while the file stays the same: a service with a big video is saved
+/// more than once, and reading it takes the church laptop many seconds.
+fn sha256_cached(path: &Path) -> anyhow::Result<String> {
+    use std::collections::HashMap;
+    type Known = HashMap<PathBuf, (u64, std::time::SystemTime, String)>;
+    static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
+    let meta = std::fs::metadata(path)?;
+    anyhow::ensure!(meta.is_file(), "not a file");
+    let stamp = meta.modified().ok().map(|m| (meta.len(), m));
+    if let (Some((len, modified)), Ok(known)) = (stamp, KNOWN.lock()) {
+        if let Some((l, m, hash)) = known.as_ref().and_then(|k| k.get(path)) {
+            if *l == len && *m == modified {
+                return Ok(hash.clone());
+            }
+        }
+    }
+    let hash = crate::db::media::sha256_file(path)?;
+    if let (Some((len, modified)), Ok(mut known)) = (stamp, KNOWN.lock()) {
+        known.get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (len, modified, hash.clone()));
+    }
+    Ok(hash)
+}
+
+/// An OpenLP media item: the video or audio comes out of the zip into OpenWorship's own folder,
+/// or stays where it is when the very same file is already on this computer (a service opened
+/// where it was made shouldn't put a second copy of every video on the disk).
+fn import_media_item<R: Read + Seek>(
+    header: &Value,
+    data: &[Value],
+    mut zip: Option<&mut zip::ZipArchive<R>>,
+    dir: &Path,
+    allow_local_paths: bool,
+) -> Result<ServiceItem, String> {
+    let has = |cap: i64| header["capabilities"].as_array().is_some_and(|a| a.iter().any(|c| c.as_i64() == Some(cap)));
+    let first = data.first().unwrap_or(&Value::Null);
+    let folder = first["path"].as_str().unwrap_or("");
+    if has(CAN_STREAM) || folder.starts_with("devicestream:") || folder.starts_with("networkstream:") {
+        return Err("streams aren't supported".into());
+    }
+    if has(IS_OPTICAL) {
+        return Err("CDs and DVDs aren't supported".into());
+    }
+    let title = header["title"].as_str().unwrap_or("").to_string();
+    let file_name = first["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(&title).to_string();
+    let playable = |p: &Path| {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| crate::file_picker::MEDIA_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+    };
+    let hash = header["sha256_file_hash"].as_str().filter(|h| !h.is_empty());
+    // OpenLP writes `stored_filename` with the title's extension, which is gone once the item was
+    // given another title; the zip member always has the file's.
+    let mut names: Vec<String> = Vec::new();
+    if let Some(h) = hash {
+        names.push(format!("{h}{}", suffix(Path::new(&file_name))));
+    }
+    names.extend(header["stored_filename"].as_str().filter(|s| !s.is_empty()).map(String::from));
+    names.push(file_name.clone()); // OpenLP 2
+    names.retain(|n| playable(Path::new(n)));
+    if names.is_empty() {
+        return Err("unsupported media type".into());
+    }
+
+    let original = Some(Path::new(folder).join(&file_name))
+        .filter(|p| allow_local_paths && p.is_absolute() && playable(p) && p.is_file());
+    let mut found = None;
+    let mut packed = false;
+    if let Some(z) = zip.as_deref_mut() {
+        if let Some(name) = names.iter().find(|n| z.index_for_name(n).is_some()) {
+            packed = true;
+            let size = z.by_name(name).map(|f| f.size()).ok();
+            let same = original.as_ref().filter(|p| {
+                std::fs::metadata(p).ok().map(|m| m.len()) == size && hash.is_some() && sha256_cached(p).ok().as_deref() == hash
+            });
+            found = match same {
+                Some(p) => Some(p.clone()),
+                None => extract_member_to(z, name, dir),
+            };
+        }
+    }
+    // Lite service: the original file, if it is on this computer.
+    let path = match found.or(if packed { None } else { original }) {
+        Some(p) => p,
+        None if packed => return Err("the media file could not be unpacked; is the disk full?".into()),
+        None => return Err("media file missing".into()),
+    };
+    let mut item = media_item(&path, if title.is_empty() { &file_name } else { &title });
+    item.notes = header["notes"].as_str().unwrap_or("").to_string();
+    item.auto_play = auto_play_from_header(header);
+    Ok(item)
+}
+
+/// A video or audio file as a service item (web/src/lib/items.js makes the same).
+fn media_item(path: &Path, title: &str) -> ServiceItem {
+    let mut item = crate::pictures::picture_item(ServiceItemKind::Media, title, vec![(path.to_path_buf(), String::new())], Some(path));
+    for s in &mut item.slides {
+        s.tag = "▶".into();
+        s.image = None;
+        s.section_type = crate::model::SectionType::Other;
+        s.text.clear();
+        s.raw_text.clear();
+        s.footer = None;
+    }
+    item
+}
+
 /// OpenLP's presentation thumbnail: the page scaled to 360 pixels high, as PNG.
 fn page_thumbnail(page: &Path) -> anyhow::Result<Vec<u8>> {
     let img = image::ImageReader::open(page)?.with_guessed_format()?.decode()?;
@@ -329,7 +516,12 @@ fn extract_member_to<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str, d
             let _ = std::fs::remove_file(&tmp);
             return None;
         }
-        std::fs::rename(&tmp, &dest).ok()?;
+        drop(out);
+        // Windows Defender may still be reading a video that was just written.
+        if crate::atomic::rename_retrying(&tmp, &dest).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            return None;
+        }
     }
     Some(dest)
 }
@@ -525,6 +717,102 @@ mod tests {
         assert_eq!((thumb.width(), thumb.height()), (640, 360));
         assert_eq!(processor_for(Path::new("a.PPTX")), "Powerpoint");
         assert_eq!(processor_for(Path::new("a.odp")), "Impress");
+    }
+
+    fn zip_of(files: &[(String, ZipEntry)]) -> zip::ZipArchive<std::io::Cursor<Vec<u8>>> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, entry) in files {
+            zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+            match entry {
+                ZipEntry::File(p) => zip.write_all(&std::fs::read(p).unwrap()).unwrap(),
+                ZipEntry::Bytes(b) => zip.write_all(b).unwrap(),
+            }
+        }
+        zip::ZipArchive::new(zip.finish().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn media_items_travel_inside_the_service_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("Поздрав за Коледа.MP4");
+        std::fs::write(&video, b"not really a video").unwrap();
+        let mut item = media_item(&video, "Поздрав за Коледа.MP4");
+        item.notes = "след проповедта".into();
+        let mut files = Vec::new();
+        let v = export_media_item(&item, &mut files).unwrap();
+        let hash = crate::db::media::sha256_file(&video).unwrap();
+        let stored = format!("{hash}.MP4");
+        let h = &v["header"];
+        assert_eq!((h["name"].as_str(), h["type"].as_i64(), h["theme"].as_i64()), (Some("media"), Some(3), Some(-1)));
+        assert_eq!(h["stored_filename"], stored.as_str());
+        assert_eq!(v["data"][0]["title"], "Поздрав за Коледа.MP4");
+        assert_eq!(v["data"][0]["image"], "clapperboard");
+        assert_eq!(files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), [stored.as_str()]);
+
+        let data = v["data"].as_array().unwrap();
+        let out = dir.path().join("extracted");
+        // On this computer the file is still where it was: no second copy.
+        let same = import_media_item(h, data, Some(&mut zip_of(&files)), &out, true).unwrap();
+        assert_eq!(same.media_path.as_deref(), video.to_str());
+        assert!(!out.exists());
+        // Another file of the same size there now: the one from the zip is used.
+        std::fs::write(&video, b"NOT really a video").unwrap();
+        files[0].1 = ZipEntry::Bytes(b"not really a video".to_vec());
+        let changed = import_media_item(h, data, Some(&mut zip_of(&files)), &out, true).unwrap();
+        assert_eq!(changed.media_path.as_deref(), out.join(&stored).to_str());
+        // Opened from another device or on another computer: out of the zip, with its own title.
+        let back = import_media_item(h, data, Some(&mut zip_of(&files)), &out, false).unwrap();
+        assert_eq!(back.kind, ServiceItemKind::Media);
+        assert_eq!((back.title.as_str(), back.notes.as_str()), ("Поздрав за Коледа.MP4", "след проповедта"));
+        assert_eq!((back.slides.len(), back.slides[0].tag.as_str(), &back.slides[0].image), (1, "▶", &None));
+        assert_eq!(std::fs::read(back.media_path.as_deref().unwrap()).unwrap(), b"not really a video");
+        // Saved again from there, the file keeps its own name and not the hash.
+        let mut files2 = Vec::new();
+        let v2 = export_media_item(&back, &mut files2).unwrap();
+        assert_eq!(v2["data"][0]["title"], "Поздрав за Коледа.MP4");
+        assert_eq!(files2[0].0, stored);
+
+        // Renamed in OpenLP: its `stored_filename` then has no extension, the zip member has.
+        let mut renamed = h.clone();
+        renamed["title"] = json!("Видео поздрав");
+        renamed["stored_filename"] = json!(hash);
+        let back = import_media_item(&renamed, data, Some(&mut zip_of(&files)), &out, false).unwrap();
+        assert_eq!(back.title, "Видео поздрав");
+        assert_eq!(back.media_path.as_deref(), out.join(&stored).to_str());
+        assert_eq!(export_media_item(&back, &mut Vec::new()).unwrap()["data"][0]["title"], "Видео поздрав.MP4");
+    }
+
+    #[test]
+    fn media_items_that_cannot_be_brought_over_say_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("extracted");
+        let video = dir.path().join("a.mp4");
+        std::fs::write(&video, b"x").unwrap();
+        let v = export_media_item(&media_item(&video, "a.mp4"), &mut Vec::new()).unwrap();
+        let (h, data) = (&v["header"], v["data"].as_array().unwrap().clone());
+        type Zip = zip::ZipArchive<std::io::Cursor<Vec<u8>>>;
+        // A lite service: the original file, but never for another device.
+        let lite = import_media_item::<std::io::Cursor<Vec<u8>>>(h, &data, None, &out, true).unwrap();
+        assert_eq!(lite.media_path.as_deref(), video.to_str());
+        let none: Option<&mut Zip> = None;
+        assert_eq!(import_media_item(h, &data, none, &out, false).unwrap_err(), "media file missing");
+        // The zip member is named but broken: the original isn't quietly used in its place.
+        let mut bomb = crate::zip_limits::tests::zeros_zip(h["stored_filename"].as_str().unwrap(), 1024 * 1024);
+        crate::zip_limits::tests::fake_size(&mut bomb, 1024);
+        let mut bomb = zip::ZipArchive::new(std::io::Cursor::new(bomb)).unwrap();
+        assert!(import_media_item(h, &data, Some(&mut bomb), &out, true).unwrap_err().contains("unpacked"));
+        // Only what the media player is for: no playlists or scripts.
+        for name in ["list.m3u8", "run.lua", "noext"] {
+            let d = [json!({ "title": name, "image": "clapperboard", "path": "" })];
+            let hh = json!({ "title": name, "sha256_file_hash": "ab", "stored_filename": name, "capabilities": [16, 17, 4] });
+            let mut z = zip_of(&[(name.to_string(), ZipEntry::Bytes(vec![1]))]);
+            assert_eq!(import_media_item(&hh, &d, Some(&mut z), &out, true).unwrap_err(), "unsupported media type");
+        }
+        let stream = [json!({ "title": "Камера", "image": "clapperboard", "path": "devicestream:Камера&&x&&y" })];
+        assert!(import_media_item(&json!({ "title": "Камера" }), &stream, None::<&mut Zip>, &out, true).unwrap_err().contains("streams"));
+        // The file is gone when the service is saved: left out.
+        std::fs::remove_file(&video).unwrap();
+        assert!(export_media_item(&media_item(&video, "a.mp4"), &mut Vec::new()).is_none());
     }
 
     #[test]
