@@ -52,6 +52,7 @@ mod pdf;
 mod pictures;
 mod presentations;
 mod print;
+mod songexport;
 mod songimport;
 mod state;
 mod server_port;

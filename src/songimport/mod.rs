@@ -6,7 +6,7 @@
 pub mod api;
 mod builder;
 mod ccli;
-mod chordpro;
+pub(crate) mod chordpro;
 mod dupes;
 mod easyworship;
 #[cfg(test)]

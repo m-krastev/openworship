@@ -373,6 +373,22 @@ impl SongStore {
             .unwrap_or(0) as usize
     }
 
+    /// All non-temporary song IDs ordered by title, for library-wide export.
+    pub fn all_song_ids(&self) -> Result<Vec<i64>> {
+        if !self.db_path.exists() {
+            return Ok(Vec::new());
+        }
+        let disk = self.open_disk(true)?;
+        let mut stmt = disk.prepare(
+            "SELECT id FROM songs WHERE COALESCE(\"temporary\", 0) = 0 ORDER BY title COLLATE NOCASE, id",
+        )?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, i64>(0))?
+            .filter_map(|r| r.ok())
+            .collect();
+        Ok(ids)
+    }
+
     /// OpenLP's linked audio for a song (`media_files`, type "audio"), in play order, as paths
     /// on this computer. Files that aren't here (a library copied without them) are left out.
     fn song_audio(&self, disk: &Connection, song_id: i64) -> Vec<String> {

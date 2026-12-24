@@ -35,6 +35,9 @@
   import SongImportWizard from '../components/SongImportWizard.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
   import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
+  import PrintChordSheetDialog from '../components/PrintChordSheetDialog.svelte';
+  import ExportSongsDialog from '../components/ExportSongsDialog.svelte';
+  import SongUsageDialog from '../components/SongUsageDialog.svelte';
   import SongMaintenanceDialog from '../components/SongMaintenanceDialog.svelte';
   import DuplicateSongsDialog from '../components/DuplicateSongsDialog.svelte';
   import BackupsDialog from '../components/BackupsDialog.svelte';
@@ -126,6 +129,9 @@
   let duplicatesOpen = $state(false); // Find Duplicate Songs
   let songEditorId = $state(null);
   let songImportOpen = $state(false);
+  let songExportOpen = $state(false);
+  let songUsageOpen = $state(false);
+  let chordSheetSongId = $state(null);
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
@@ -810,6 +816,9 @@
       duplicates: duplicatesOpen,
       backups: backupsOpen,
       song_import: songImportOpen,
+      song_export: songExportOpen,
+      song_usage: songUsageOpen,
+      chord_sheet: chordSheetSongId != null,
       theme_import: themeAsking,
       layout_editor: !!layoutEditor
     };
@@ -1861,10 +1870,12 @@
             <SubMenu label={t('menu_import')}>
               <MenuItem onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</MenuItem>
             </SubMenu>
+            <SubMenu label={t('menu_export')}>
+              <MenuItem onclick={() => { openMenu = null; songExportOpen = true; }}>{t('export_songs_menu')}</MenuItem>
+              <MenuItem onclick={() => exportSelectedThemes()}>{t('export_theme')}</MenuItem>
+            </SubMenu>
             <MenuItem onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</MenuItem>
             <MenuItem onclick={importThemeFiles}>{t('import_theme')}</MenuItem>
-            <MenuItem onclick={() => exportSelectedThemes()}>{t('export_theme')}</MenuItem>
-            <MenuItem href="/api/usage/export.csv" download="songusage.csv" onclick={() => (openMenu = null)}>{t('export_usage_csv')}</MenuItem>
             <div class="ow-menu-sep"></div>
             <MenuItem keycap={keysOf('print_service')} onclick={openPrint}>{t('print_service')}</MenuItem>
             {#if isLocalConsole}
@@ -1912,6 +1923,7 @@
             <div class="ow-menu-sep"></div>
             <MenuItem onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</MenuItem>
             <MenuItem onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; songUsageOpen = true; }}>{t('usage_report_menu')}</MenuItem>
             <MenuItem onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</MenuItem>
             <div class="ow-menu-sep"></div>
             <MenuItem onclick={() => { openMenu = null; backupsOpen = true; }}>{t('bk_menu')}</MenuItem>
@@ -3529,7 +3541,19 @@
   {lang}
   onClose={() => (songEditorOpen = false)}
   onSaved={onSongSaved}
+  onPrintChordSheet={(id) => (chordSheetSongId = id)}
 />
+
+<!-- File → Export → Songs… (.zip) -->
+<ExportSongsDialog open={songExportOpen} songCount={info?.song_count ?? songs.length} {lang} onClose={() => (songExportOpen = false)} />
+
+<!-- Tools → Song Usage Report… (CCLI & pruning) -->
+<SongUsageDialog open={songUsageOpen} {settings} {lang} onClose={() => (songUsageOpen = false)} />
+
+<!-- Printable Chord Sheet (with transposition) -->
+{#if chordSheetSongId != null}
+  <PrintChordSheetDialog songId={chordSheetSongId} {settings} {lang} onClose={() => (chordSheetSongId = null)} />
+{/if}
 
 <!-- Song Maintenance and Find Duplicate Songs (OpenLP Tools / Songs toolbar) -->
 <SongMaintenanceDialog open={songMaintOpen} {lang} onClose={() => (songMaintOpen = false)} onChanged={refreshSongs} />
@@ -3587,6 +3611,12 @@
       <div class="ow-menu-sep"></div>
       <MenuItem onclick={() => { const s = ctxMenu.target; ctxMenu = null; openSongEditor(s.id); }}>{t('edit_song')}…</MenuItem>
       <MenuItem onclick={() => { ctxMenu = null; openSongEditor(null); }}>{t('new_song')}…</MenuItem>
+      <div class="ow-menu-sep"></div>
+      <MenuItem onclick={() => { const s = ctxMenu.target; ctxMenu = null; chordSheetSongId = s.id; }}>{t('print_chord_sheet')}</MenuItem>
+      <SubMenu label={t('menu_export')}>
+        <MenuItem href={api.songExportUrl(ctxMenu.target.id, 'openlyrics')} download onclick={() => (ctxMenu = null)}>{t('export_openlyrics')}</MenuItem>
+        <MenuItem href={api.songExportUrl(ctxMenu.target.id, 'chordpro')} download onclick={() => (ctxMenu = null)}>{t('export_chordpro')}</MenuItem>
+      </SubMenu>
       <div class="ow-menu-sep"></div>
       <MenuItem danger class="danger-item" onclick={() => { const s = ctxMenu.target; ctxMenu = null; removeSong(s); }}>{t('delete_song')}</MenuItem>
     {:else if ctxMenu.kind === 'service'}

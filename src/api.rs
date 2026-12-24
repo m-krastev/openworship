@@ -41,12 +41,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/state", get(get_state))
         .route("/api/info", get(get_info))
         .route("/api/qr.svg", get(get_qr_svg))
-        // Songs (Full CRUD + Quick Edit + Arrangements)
+        // Songs (Full CRUD + Quick Edit + Arrangements + Export)
         .route("/api/songs/meta", get(song_library_meta))
         .route("/api/songs", get(search_songs).post(create_song))
         .route("/api/songs/reindex", post(reindex_songs))
+        .route("/api/songs/export.zip", get(export_songs_zip))
         .route("/api/songs/{id}", get(get_song).put(update_song).delete(delete_song))
         .route("/api/songs/{id}/edit", get(get_editable_song))
+        .route("/api/songs/{id}/export", get(export_single_song))
         .route("/api/songs/{id}/quick-edit", post(quick_edit_song))
         // Song Maintenance + Find Duplicate Songs (src/api_maintenance.rs)
         .merge(crate::api_maintenance::routes())
@@ -111,8 +113,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/mpv/seek", post(mpv_seek))
         .route("/api/mpv/fade-out", post(mpv_fade_out))
         .route("/api/mpv/fade-in", post(mpv_fade_in))
-        // Song usage tracking & CSV export
-        .route("/api/usage", get(list_usage))
+        // Song usage tracking, reporting, pruning & CSV export
+        .route("/api/usage", get(list_usage).delete(delete_usage))
+        .route("/api/usage/prune-preview", get(preview_delete_usage))
         .route("/api/usage/tracking", post(toggle_usage_tracking))
         .route("/api/usage/export.csv", get(export_usage_csv))
         // File → Print Service
@@ -1571,8 +1574,170 @@ async fn mpv_fade_in(
     Json(state.broadcast_now())
 }
 
-async fn list_usage(State(state): State<Arc<AppState>>) -> Json<Vec<SongUsageRecord>> {
-    Json(state.db.usage.list(100).unwrap_or_default())
+#[derive(Deserialize)]
+struct SongExportParams {
+    format: Option<String>,
+}
+
+async fn export_single_song(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Query(p): Query<SongExportParams>,
+) -> axum::response::Response {
+    let format = match crate::songexport::ExportFormat::parse(p.format.as_deref()) {
+        Ok(f) => f,
+        Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
+    };
+    let song = match state.db.songs.get_editable(id) {
+        Ok(Some(s)) => s,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Song not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let body = crate::songexport::export_song(&song, format);
+    let stem = crate::songexport::sanitize_filename(&song.title, id);
+    let disp = crate::songexport::content_disposition(&stem, format.extension());
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, format.content_type().to_string()),
+            (header::CONTENT_DISPOSITION, disp),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct SongZipExportParams {
+    format: Option<String>,
+    ids: Option<String>,
+}
+
+async fn export_songs_zip(
+    State(state): State<Arc<AppState>>,
+    Query(p): Query<SongZipExportParams>,
+) -> axum::response::Response {
+    let format = match crate::songexport::ExportFormat::parse(p.format.as_deref()) {
+        Ok(f) => f,
+        Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
+    };
+    let ids: Option<Vec<i64>> = match p.ids.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(raw) => {
+            let mut parsed = Vec::new();
+            for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                match part.parse::<i64>() {
+                    Ok(id) => parsed.push(id),
+                    Err(_) => {
+                        return (StatusCode::BAD_REQUEST, format!("Invalid song id: {part}"))
+                            .into_response();
+                    }
+                }
+            }
+            Some(parsed)
+        }
+    };
+    let st = Arc::clone(&state);
+    let zipped = tokio::task::spawn_blocking(move || -> anyhow::Result<(std::fs::File, usize)> {
+        use std::io::{Seek, SeekFrom};
+        let (mut file, count) = crate::songexport::export_zip_to(
+            &st.db.songs,
+            ids.as_deref(),
+            format,
+            crate::streaming::anonymous_temp_file()?,
+        )?;
+        file.seek(SeekFrom::Start(0))?;
+        Ok((file, count))
+    })
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|r| r);
+
+    match zipped {
+        Ok((file, count)) => crate::streaming::file_response(
+            file,
+            vec![
+                (header::CONTENT_TYPE, "application/zip".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{}\"", format.zip_filename()),
+                ),
+                (
+                    header::HeaderName::from_static("x-openworship-exported"),
+                    count.to_string(),
+                ),
+            ],
+        ),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct UsageQuery {
+    from: Option<String>,
+    to: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_usage(
+    State(state): State<Arc<AppState>>,
+    Query(p): Query<UsageQuery>,
+) -> Json<Vec<SongUsageRecord>> {
+    let limit = p.limit.unwrap_or(10_000).clamp(1, 50_000);
+    Json(
+        state
+            .db
+            .usage
+            .list_range(p.from.as_deref(), p.to.as_deref(), limit)
+            .unwrap_or_default(),
+    )
+}
+
+#[derive(Deserialize)]
+struct UsageBeforeQuery {
+    before: Option<String>,
+}
+
+async fn preview_delete_usage(
+    State(state): State<Arc<AppState>>,
+    Query(p): Query<UsageBeforeQuery>,
+) -> Result<Json<crate::db::usage::UsagePrunePreview>, (StatusCode, String)> {
+    let before = p
+        .before
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "Missing 'before' date (YYYY-MM-DD)".into()))?;
+    if !crate::db::usage::is_valid_iso_date(before) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid date format (expected YYYY-MM-DD)".into()));
+    }
+    state
+        .db
+        .usage
+        .preview_delete_before(before)
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+async fn delete_usage(
+    State(state): State<Arc<AppState>>,
+    Query(p): Query<UsageBeforeQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let before = p
+        .before
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "Missing 'before' date (YYYY-MM-DD)".into()))?;
+    if !crate::db::usage::is_valid_iso_date(before) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid date format (expected YYYY-MM-DD)".into()));
+    }
+    let deleted = state
+        .db
+        .usage
+        .delete_before(before)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "deleted": deleted })))
 }
 
 #[derive(Deserialize)]
