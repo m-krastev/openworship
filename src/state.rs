@@ -9,6 +9,8 @@ use crate::model::*;
 use crate::mpv::MpvController;
 use crate::pco::PcoClient;
 
+const MAX_RECENT_SERVICES: usize = 8;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedState {
     layers: LayersState,
@@ -17,6 +19,8 @@ struct PersistedState {
     stage: StageState,
     macros: Vec<MacroDef>,
     recent_passages: Vec<RecentPassage>,
+    #[serde(default)]
+    recent_services: Vec<RecentService>,
     song_usage_tracking: bool,
     #[serde(default)]
     default_theme: Option<String>,
@@ -39,6 +43,7 @@ struct InnerState {
     stage: StageState,
     macros: Vec<MacroDef>,
     recent_passages: Vec<RecentPassage>,
+    recent_services: Vec<RecentService>,
     settings: AppSettings,
     auto_loop: LoopState,
     undo_stack: Vec<SlideLayer>,
@@ -125,6 +130,7 @@ impl AppState {
                     p.macros
                 },
                 recent_passages: p.recent_passages,
+                recent_services: p.recent_services.into_iter().take(MAX_RECENT_SERVICES).collect(),
                 settings,
                 auto_loop: LoopState {
                     enabled: false,
@@ -152,6 +158,7 @@ impl AppState {
                 stage,
                 macros: default_macros(),
                 recent_passages: Vec::new(),
+                recent_services: Vec::new(),
                 settings,
                 auto_loop: LoopState {
                     enabled: false,
@@ -289,6 +296,7 @@ impl AppState {
             stage: st.stage.clone(),
             macros: st.macros.clone(),
             recent_passages: st.recent_passages.clone(),
+            recent_services: st.recent_services.clone(),
             mpv: self.mpv.status(),
             song_usage_tracking: st.settings.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
@@ -322,6 +330,7 @@ impl AppState {
             stage: st.stage.clone(),
             macros: st.macros.clone(),
             recent_passages: st.recent_passages.clone(),
+            recent_services: st.recent_services.clone(),
             song_usage_tracking: st.settings.song_usage_tracking,
             default_theme: st.settings.default_theme.clone(),
             all_caps: st.settings.all_caps,
@@ -1300,6 +1309,89 @@ impl AppState {
         Ok(self.commit(&mut st))
     }
 
+    pub fn create_macro(
+        &self,
+        name: String,
+        color: String,
+        actions: Vec<MacroAction>,
+    ) -> Result<AppSnapshot, String> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err("Macro name cannot be empty".into());
+        }
+        let color = sanitize_macro_color(&color);
+        let id = format!("m-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let mut st = self.inner.lock().unwrap();
+        st.macros.push(MacroDef { id, name, color, actions });
+        Ok(self.commit(&mut st))
+    }
+
+    pub fn update_macro(
+        &self,
+        id: &str,
+        name: String,
+        color: String,
+        actions: Vec<MacroAction>,
+    ) -> Result<AppSnapshot, String> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err("Macro name cannot be empty".into());
+        }
+        let color = sanitize_macro_color(&color);
+        let mut st = self.inner.lock().unwrap();
+        let Some(m) = st.macros.iter_mut().find(|m| m.id == id) else {
+            return Err("Macro not found".into());
+        };
+        m.name = name;
+        m.color = color;
+        m.actions = actions;
+        Ok(self.commit(&mut st))
+    }
+
+    pub fn delete_macro(&self, id: &str) -> Result<AppSnapshot, String> {
+        let mut st = self.inner.lock().unwrap();
+        let Some(pos) = st.macros.iter().position(|m| m.id == id) else {
+            return Err("Macro not found".into());
+        };
+        st.macros.remove(pos);
+        Ok(self.commit(&mut st))
+    }
+
+    pub fn reset_macros(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.macros = default_macros();
+        self.commit(&mut st)
+    }
+
+    pub fn record_recent_service(&self, path: &str) -> AppSnapshot {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            return self.snapshot();
+        }
+        let name = std::path::Path::new(trimmed)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(trimmed)
+            .to_string();
+        let rec = RecentService {
+            path: trimmed.to_string(),
+            name,
+            opened_at: chrono::Utc::now().to_rfc3339(),
+        };
+        let mut st = self.inner.lock().unwrap();
+        st.recent_services.retain(|r| r.path != rec.path);
+        st.recent_services.insert(0, rec);
+        st.recent_services.truncate(MAX_RECENT_SERVICES);
+        self.commit(&mut st)
+    }
+
+    pub fn clear_recent_services(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.recent_services.clear();
+        self.commit(&mut st)
+    }
+
     /// Execute a Macro (supports both instant layer transitions and async mpv fades).
     pub async fn run_macro(&self, macro_id: &str) -> AppSnapshot {
         let actions = {
@@ -1368,6 +1460,18 @@ impl AppState {
     pub fn broadcast_now(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         self.commit(&mut st)
+    }
+}
+
+fn sanitize_macro_color(color: &str) -> String {
+    let trimmed = color.trim();
+    let valid_hex = trimmed.starts_with('#')
+        && matches!(trimmed.len(), 4 | 7)
+        && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if valid_hex {
+        trimmed.to_string()
+    } else {
+        "#3b82f6".to_string()
     }
 }
 

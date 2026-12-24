@@ -52,6 +52,8 @@
   import LayoutEditor from '../components/LayoutEditor.svelte';
   import OverlayPanel from '../components/OverlayPanel.svelte';
   import TimersPanel from '../components/TimersPanel.svelte';
+  import MacrosDialog from '../components/MacrosDialog.svelte';
+  import { recentServiceDir, recentServiceLabel } from '../lib/macros.js';
   import { overlaysApi } from '../lib/overlaysApi.js';
   import { indexKeys, slideRefFor, slideRefKey } from '../lib/layoutItems.js';
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
@@ -102,6 +104,7 @@
   let songEditorOpen = $state(false);
   let songMaintOpen = $state(false); // Song Maintenance (authors / topics / song books)
   let backupsOpen = $state(false); // Tools > Backups… (list and restore)
+  let macrosDialogOpen = $state(false); // Tools > Manage Macros…
   // A failed automatic backup (folder missing, disk full): a small notice, dismissed per failure.
   let backupNotice = $state(null);
   let backupNoticeDismissed = '';
@@ -527,6 +530,7 @@
   let activeServiceIdx = $derived(snap?.active_service_index);
   let macros = $derived(snap?.macros || []);
   let recentPassages = $derived(snap?.recent_passages || []);
+  let recentServices = $derived(snap?.recent_services || []);
   let mpv = $derived(snap?.mpv);
   let mask = $derived(layers?.mask || 'normal');
   /** The projector doesn't show the live slide (black, theme only, desktop): the live marks turn
@@ -1799,16 +1803,38 @@
     URL.revokeObjectURL(url);
   }
 
-  /** Open an OpenLP .osz (or an OpenWorship .json) service file. */
-  function triggerImportService() {
+  function confirmReplaceModifiedService() {
+    if (service.length > 0 && serviceModified) {
+      return confirm(t('confirm_replace_service').replace('{n}', String(service.length)));
+    }
+    return true;
+  }
+
+  /** Open an OpenLP .osz (via native picker on this computer so Recent Services remembers it,
+      or via browser file upload on remote devices). */
+  async function triggerImportService() {
     openMenu = null;
+    if (isLocalConsole) {
+      if (!confirmReplaceModifiedService()) return;
+      try {
+        const res = await api.openLocalService('replace');
+        if (res.cancelled) return;
+        if (res.added_songs?.length) refreshSongs();
+        if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
+        selectedServiceIdx = null;
+        expandedService = {};
+      } catch (e) {
+        alert(`${t('invalid_service_file')}: ${e.message}`);
+      }
+      return;
+    }
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.osz,.oszl,.osj,.json';
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      if (service.length > 0 && serviceModified && !confirm(t('confirm_replace_service').replace('{n}', String(service.length)))) return;
+      if (!confirmReplaceModifiedService()) return;
       try {
         if (/\.json$/i.test(file.name) && !/\.osj$/i.test(file.name)) {
           const items = JSON.parse(await file.text());
@@ -1828,6 +1854,29 @@
       }
     };
     input.click();
+  }
+
+  async function openRecentService(path) {
+    openMenu = null;
+    if (!confirmReplaceModifiedService()) return;
+    try {
+      const res = await api.openRecentService(path, 'replace');
+      if (res.added_songs?.length) refreshSongs();
+      if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
+      selectedServiceIdx = null;
+      expandedService = {};
+    } catch (e) {
+      alert(`${t('recent_service_open_failed')}: ${e.message}`);
+    }
+  }
+
+  async function clearRecentServices() {
+    openMenu = null;
+    try {
+      await api.clearRecentServices();
+    } catch (e) {
+      alert(e.message);
+    }
   }
 
   function toggleServiceExpand(item, e) {
@@ -1855,6 +1904,21 @@
           <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
             <MenuItem onclick={newService}>{t('new_service')}</MenuItem>
             <MenuItem keycap={keysOf('open_service')} onclick={triggerImportService}>{t('open_service')}</MenuItem>
+            {#if isLocalConsole}
+              <SubMenu label={t('recent_services')}>
+                {#if recentServices.length === 0}
+                  <MenuItem disabled>{t('recent_services_empty')}</MenuItem>
+                {:else}
+                  {#each recentServices as rec (rec.path)}
+                    <MenuItem title={rec.path} onclick={() => openRecentService(rec.path)}>
+                      {recentServiceLabel(rec)}{#if recentServiceDir(rec.path)} <span style="opacity:.55;font-size:.85em">({recentServiceDir(rec.path)})</span>{/if}
+                    </MenuItem>
+                  {/each}
+                  <div class="ow-menu-sep"></div>
+                  <MenuItem onclick={clearRecentServices}>{t('recent_services_clear')}</MenuItem>
+                {/if}
+              </SubMenu>
+            {/if}
             <MenuItem keycap={keysOf('save_service')} onclick={saveServiceOsz}>{t('save_service')} (.osz)</MenuItem>
             <MenuItem onclick={exportServiceJson}>{t('save_service_json')}</MenuItem>
             <div class="ow-menu-sep"></div>
@@ -1908,6 +1972,7 @@
             <MenuItem onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</MenuItem>
             <MenuItem keycap={keysOf('alerts')} onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}…</MenuItem>
             <MenuItem onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; macrosDialogOpen = true; }}>{t('manage_macros')}</MenuItem>
             <MenuItem onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</MenuItem>
             <div class="ow-menu-sep"></div>
             <MenuItem onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</MenuItem>
@@ -3351,7 +3416,10 @@
 <!-- Stage, Props & Macros Modal -->
 {#if stageModalOpen}
   <Dialog open title={t('stage_modal_title')} width="560px" closeLabel={t('close')} closeOnOutsideClick onClose={() => (stageModalOpen = false)}>
-    <div class="sub-label">{t('macros_label')}</div>
+    <div class="row-gap" style="justify-content: space-between; align-items: center;">
+      <div class="sub-label" style="margin: 0;">{t('macros_label')}</div>
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { stageModalOpen = false; macrosDialogOpen = true; }}>{t('manage_macros')}</Button>
+    </div>
     <div class="row-gap wrap">
       {#each macros as m}
         <button class="macro-btn" style="--mc: {m.color};" onclick={() => api.runMacro(m.id)}>
@@ -3536,6 +3604,8 @@
 <DuplicateSongsDialog open={duplicatesOpen} {lang} onClose={() => (duplicatesOpen = false)} onChanged={refreshSongs} />
 <!-- Tools > Backups… (src/backup): list and restore -->
 <BackupsDialog open={backupsOpen} {lang} onClose={() => (backupsOpen = false)} onRestored={onBackupRestored} onSettings={() => openSettings('backups')} />
+<!-- Tools > Manage Macros… -->
+<MacrosDialog open={macrosDialogOpen} {macros} {lang} onClose={() => (macrosDialogOpen = false)} />
 <!-- OpenLP theme files (.otz): import / export, with its questions and result toasts -->
 <ThemeTransfer bind:this={themeTransfer} bind:asking={themeAsking} {lang} isLocal={isLocalConsole} onImported={onThemesImported} />
 

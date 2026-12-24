@@ -18,6 +18,9 @@ pub const MEDIA_EXTENSIONS: &[&str] = &[
 /// OpenLP theme files (Theme Manager > Import Theme).
 pub const THEME_EXTENSIONS: &[&str] = &["otz"];
 
+/// OpenLP service files (File > Open Service).
+pub const SERVICE_EXTENSIONS: &[&str] = &["osz", "oszl"];
+
 /// Show the dialog and return the chosen files; an empty list when it was cancelled.
 pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>> {
     pick_files_labeled(title, "Media", extensions).await
