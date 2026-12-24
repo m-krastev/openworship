@@ -78,6 +78,25 @@ export const api = {
     }),
   searchBibleText: (bibleId, q, limit = 40) =>
     req(`/api/bibles/${encodeURIComponent(bibleId)}/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  importBibleFile: async (file, format = 'auto', name = '') => {
+    const qs = new URLSearchParams({ filename: file.name || 'bible', format });
+    if (name.trim()) qs.set('name', name.trim());
+    const res = await fetch(`/api/bibles/import?${qs.toString()}`, {
+      method: 'POST',
+      body: file
+    });
+    if (!res.ok) {
+      const msg = await res.text().catch(() => res.statusText);
+      if (res.status === 401 && msg.includes('login_required')) goToLogin();
+      throw new Error(msg || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+  createWebBible: (name, source, version_code) =>
+    req('/api/bibles/web', {
+      method: 'POST',
+      body: JSON.stringify({ name, source, version_code })
+    }),
 
   // Custom
   listCustom: (q = '') => req(`/api/custom?q=${encodeURIComponent(q)}`),

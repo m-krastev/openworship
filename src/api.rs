@@ -154,8 +154,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::integrations::companion::routes())
         // Backups: status, folder, back up now, restore (src/backup_api.rs)
         .merge(crate::backup_api::routes())
-        // File > Import > Songs
+        // File > Import > Songs & Bibles
         .merge(crate::songimport::api::routes())
+        .merge(crate::bibleimport::api::routes())
         // Images and Presentations libraries (api_pictures.rs)
         .merge(crate::api_pictures::routes())
         // Network access: login, pairing, devices (src/auth_api.rs)

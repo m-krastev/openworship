@@ -1,0 +1,662 @@
+//! Bible importer & standalone Bible onboarding:
+//! - Import existing OpenLP `.sqlite` Bibles (validated, safely copied)
+//! - Import OSIS XML, Zefania XML, OpenSong XML, and CSV into OpenLP 3-compatible `.sqlite`
+//! - Create OpenLP Web Bible `.sqlite` shells (BibleGateway, BibleServer, Crosswalk)
+
+pub mod api;
+pub mod books;
+pub mod parsers;
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, anyhow, bail};
+use rusqlite::{Connection, OpenFlags, params};
+use serde::{Deserialize, Serialize};
+
+use crate::model::BibleInfo;
+
+use self::books::CANONICAL_BOOKS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BibleFormat {
+    Auto,
+    OpenLpSqlite,
+    Osis,
+    Zefania,
+    OpenSong,
+    Csv,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedVerse {
+    pub chapter: i64,
+    pub verse: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedBook {
+    pub ref_id: i64,
+    pub testament_id: i64,
+    pub name: String,
+    pub verses: Vec<ParsedVerse>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedBible {
+    pub name: Option<String>,
+    pub books: Vec<ParsedBook>,
+}
+
+/// Sanitize a Bible name or filename stem into a safe `.sqlite` filename (no path traversal,
+/// no Windows-illegal characters, no reserved device names).
+pub fn sanitize_bible_stem(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let stem = base
+        .strip_suffix(".sqlite")
+        .or_else(|| base.strip_suffix(".SQLITE"))
+        .or_else(|| base.strip_suffix(".xml"))
+        .or_else(|| base.strip_suffix(".XML"))
+        .or_else(|| base.strip_suffix(".xmm"))
+        .or_else(|| base.strip_suffix(".XMM"))
+        .or_else(|| base.strip_suffix(".csv"))
+        .or_else(|| base.strip_suffix(".CSV"))
+        .unwrap_or(base);
+    let cleaned: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim().to_string();
+    let upper = trimmed.to_ascii_uppercase();
+    let is_device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.as_bytes()[3].is_ascii_digit());
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("alternative_book_names")
+        || is_device
+    {
+        format!("bible-{}", &uuid::Uuid::new_v4().to_string()[..8])
+    } else {
+        trimmed
+    }
+}
+
+/// Pick a destination `<bibles_dir>/<stem>.sqlite` that does not silently overwrite an existing
+/// file (appending ` (2)`, ` (3)`, ... if needed).
+fn unique_sqlite_path(bibles_dir: &Path, stem: &str) -> Result<PathBuf> {
+    std::fs::create_dir_all(bibles_dir)
+        .with_context(|| format!("Cannot create Bibles folder {}", bibles_dir.display()))?;
+    let safe = sanitize_bible_stem(stem);
+    let candidate = bibles_dir.join(format!("{safe}.sqlite"));
+    if !candidate.exists() {
+        return Ok(candidate);
+    }
+    for n in 2..=999 {
+        let next = bibles_dir.join(format!("{safe} ({n}).sqlite"));
+        if !next.exists() {
+            return Ok(next);
+        }
+    }
+    Ok(bibles_dir.join(format!("{safe}-{}.sqlite", &uuid::Uuid::new_v4().to_string()[..8])))
+}
+
+/// Create the exact OpenLP 3 Bible SQLite schema on `conn`.
+fn create_openlp_bible_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE metadata (
+            key VARCHAR(255) NOT NULL,
+            value VARCHAR(255),
+            PRIMARY KEY (key)
+        );
+        CREATE TABLE book (
+            id INTEGER NOT NULL,
+            book_reference_id INTEGER,
+            testament_reference_id INTEGER,
+            name VARCHAR(50),
+            PRIMARY KEY (id)
+        );
+        CREATE TABLE verse (
+            id INTEGER NOT NULL,
+            book_id INTEGER,
+            chapter INTEGER,
+            verse INTEGER,
+            text TEXT,
+            PRIMARY KEY (id),
+            FOREIGN KEY(book_id) REFERENCES book (id)
+        );
+        CREATE INDEX idx_verse_lookup ON verse (book_id, chapter, verse);",
+    )?;
+    Ok(())
+}
+
+/// Write a `ParsedBible` into a brand-new OpenLP 3-compatible `.sqlite` database in `bibles_dir`.
+/// Returns the `BibleInfo` of the created database.
+pub fn write_openlp_bible(
+    bibles_dir: &Path,
+    display_name: &str,
+    parsed: &ParsedBible,
+) -> Result<BibleInfo> {
+    let final_name = display_name.trim();
+    if final_name.is_empty() {
+        bail!("Bible name cannot be empty");
+    }
+    let dest = unique_sqlite_path(bibles_dir, final_name)?;
+    let tmp = bibles_dir.join(format!(".importing-{}.sqlite.tmp", uuid::Uuid::new_v4()));
+
+    let write_res: Result<(usize, usize)> = (|| {
+        let mut conn = Connection::open(&tmp)?;
+        conn.execute_batch("PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY;")?;
+        create_openlp_bible_schema(&conn)?;
+
+        let tx = conn.transaction()?;
+        tx.execute("INSERT INTO metadata (key, value) VALUES ('dbversion', '2')", [])?;
+        tx.execute("INSERT INTO metadata (key, value) VALUES ('name', ?1)", [final_name])?;
+
+        let mut book_count = 0usize;
+        let mut verse_count = 0usize;
+        {
+            let mut ins_book = tx.prepare(
+                "INSERT INTO book (id, book_reference_id, testament_reference_id, name) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            let mut ins_verse = tx.prepare(
+                "INSERT INTO verse (book_id, chapter, verse, text) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for (idx, book) in parsed.books.iter().enumerate() {
+                let book_id = (idx as i64) + 1;
+                ins_book.execute(params![book_id, book.ref_id, book.testament_id, book.name])?;
+                book_count += 1;
+                for v in &book.verses {
+                    ins_verse.execute(params![book_id, v.chapter, v.verse, v.text])?;
+                    verse_count += 1;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok((book_count, verse_count))
+    })();
+
+    let (book_count, verse_count) = match write_res {
+        Ok(counts) => counts,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
+
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).context("Failed to finalize imported Bible database");
+    }
+
+    let file_name = dest
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let id = file_name.trim_end_matches(".sqlite").to_string();
+    Ok(BibleInfo {
+        id,
+        name: final_name.to_string(),
+        file_name,
+        book_count,
+        verse_count,
+        download_source: None,
+    })
+}
+
+/// Validate an uploaded OpenLP `.sqlite` Bible and copy it safely into `bibles_dir`.
+pub fn import_openlp_sqlite(
+    src_path: &Path,
+    bibles_dir: &Path,
+    original_filename: &str,
+    custom_name: Option<&str>,
+) -> Result<BibleInfo> {
+    // 1. Verify SQLite header magic bytes before opening
+    let mut header = [0u8; 16];
+    {
+        use std::io::Read;
+        let mut f = std::fs::File::open(src_path)?;
+        let n = f.read(&mut header)?;
+        if n < 16 || &header != b"SQLite format 3\0" {
+            bail!("File is not a valid SQLite database");
+        }
+    }
+
+    // 2. Open read-only and validate OpenLP Bible tables & columns
+    let conn = Connection::open_with_flags(
+        src_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .context("Could not open SQLite database")?;
+
+    let table_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('book', 'verse')",
+            [],
+            |r| r.get(0),
+        )
+        .context("Database is corrupt or unreadable")?;
+    if table_count < 2 {
+        bail!("Not a valid OpenLP Bible database (missing 'book' or 'verse' table)");
+    }
+
+    // Verify expected columns exist by preparing representative queries
+    let book_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM book WHERE id IS NOT NULL AND name IS NOT NULL", [], |r| r.get(0))
+        .context("Invalid 'book' table structure in SQLite database")?;
+    let verse_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM verse WHERE book_id IS NOT NULL AND chapter IS NOT NULL AND verse IS NOT NULL AND text IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .context("Invalid 'verse' table structure in SQLite database")?;
+
+    let db_name: Option<String> = conn
+        .query_row("SELECT value FROM metadata WHERE key = 'name' LIMIT 1", [], |r| r.get::<_, String>(0))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let download_source: Option<String> = conn
+        .query_row(
+            "SELECT value FROM metadata WHERE key = 'download_source' LIMIT 1",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    if book_count == 0 && download_source.is_none() {
+        bail!("SQLite Bible database contains no books");
+    }
+    if verse_count == 0 && download_source.is_none() {
+        bail!("SQLite Bible database contains no verses");
+    }
+    drop(conn);
+
+    // 3. Determine final display name and safe unique destination path
+    let stem_source = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(db_name.as_deref())
+        .unwrap_or(original_filename);
+    let final_name = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(db_name.as_deref())
+        .map(str::to_string)
+        .unwrap_or_else(|| sanitize_bible_stem(original_filename));
+
+    let dest = unique_sqlite_path(bibles_dir, stem_source)?;
+    let tmp = bibles_dir.join(format!(".importing-{}.sqlite.tmp", uuid::Uuid::new_v4()));
+    std::fs::copy(src_path, &tmp).context("Failed to copy Bible database")?;
+
+    // If the user explicitly supplied a custom name, update metadata.name in the copy
+    if let Some(custom) = custom_name.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(rw) = Connection::open(&tmp) {
+            let _ = rw.execute(
+                "CREATE TABLE IF NOT EXISTS metadata (key VARCHAR(255) NOT NULL PRIMARY KEY, value VARCHAR(255))",
+                [],
+            );
+            let _ = rw.execute(
+                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('name', ?1)",
+                [custom],
+            );
+        }
+    }
+
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).context("Failed to finalize Bible database");
+    }
+
+    let file_name = dest
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let id = file_name.trim_end_matches(".sqlite").to_string();
+    Ok(BibleInfo {
+        id,
+        name: final_name,
+        file_name,
+        book_count: book_count as usize,
+        verse_count: verse_count as usize,
+        download_source,
+    })
+}
+
+/// Import a Bible file from `src_path` (either OpenLP `.sqlite`, OSIS/Zefania/OpenSong `.xml`,
+/// or `.csv`) into `bibles_dir`.
+pub fn import_bible_file(
+    src_path: &Path,
+    bibles_dir: &Path,
+    original_filename: &str,
+    format: BibleFormat,
+    custom_name: Option<&str>,
+) -> Result<BibleInfo> {
+    let bytes = std::fs::read(src_path).context("Could not read uploaded Bible file")?;
+    if bytes.is_empty() {
+        bail!("Uploaded file is empty");
+    }
+
+    let resolved_format = match format {
+        BibleFormat::Auto => parsers::detect_format(&bytes, original_filename)?,
+        explicit => explicit,
+    };
+
+    if resolved_format == BibleFormat::OpenLpSqlite {
+        return import_openlp_sqlite(src_path, bibles_dir, original_filename, custom_name);
+    }
+
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| anyhow!("Bible file must be UTF-8 encoded text"))?;
+
+    let parsed = match resolved_format {
+        BibleFormat::Osis => parsers::parse_osis(text)?,
+        BibleFormat::Zefania => parsers::parse_zefania(text)?,
+        BibleFormat::OpenSong => parsers::parse_opensong(text)?,
+        BibleFormat::Csv => parsers::parse_csv(text)?,
+        BibleFormat::Auto | BibleFormat::OpenLpSqlite => unreachable!(),
+    };
+
+    let display_name = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| parsed.name.clone())
+        .unwrap_or_else(|| sanitize_bible_stem(original_filename));
+
+    write_openlp_bible(bibles_dir, &display_name, &parsed)
+}
+
+/// Normalize and validate a Web Bible provider name.
+pub fn normalize_web_source(raw: &str) -> Result<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "biblegateway" | "bible gateway" => Ok("BibleGateway"),
+        "bibleserver" | "bible server" => Ok("BibleServer"),
+        "crosswalk" | "biblestudytools" => Ok("Crosswalk"),
+        other => bail!("Unsupported web Bible source '{other}' (expected BibleGateway, BibleServer, or Crosswalk)"),
+    }
+}
+
+/// Create an OpenLP 3-compatible Web Bible `.sqlite` shell in `bibles_dir` with the standard 66
+/// canonical books so `crate::webbible` can fetch and cache chapters on demand.
+pub fn create_web_bible(
+    bibles_dir: &Path,
+    name: &str,
+    source: &str,
+    version_code: &str,
+) -> Result<BibleInfo> {
+    let display_name = name.trim();
+    if display_name.is_empty() {
+        bail!("Bible name is required");
+    }
+    let canon_source = normalize_web_source(source)?;
+    let code = version_code.trim();
+    if code.is_empty() {
+        bail!("Version code is required (e.g. BG1940, NIV, ESV, LUT)");
+    }
+    if code.chars().any(|c| c.is_control() || c == '/' || c == '\\') {
+        bail!("Version code contains invalid characters");
+    }
+
+    let dest = unique_sqlite_path(bibles_dir, display_name)?;
+    let tmp = bibles_dir.join(format!(".importing-{}.sqlite.tmp", uuid::Uuid::new_v4()));
+
+    let write_res: Result<()> = (|| {
+        let mut conn = Connection::open(&tmp)?;
+        create_openlp_bible_schema(&conn)?;
+        let tx = conn.transaction()?;
+        tx.execute("INSERT INTO metadata (key, value) VALUES ('dbversion', '2')", [])?;
+        tx.execute("INSERT INTO metadata (key, value) VALUES ('name', ?1)", [display_name])?;
+        tx.execute("INSERT INTO metadata (key, value) VALUES ('download_source', ?1)", [canon_source])?;
+        tx.execute("INSERT INTO metadata (key, value) VALUES ('download_name', ?1)", [code])?;
+        {
+            let mut ins_book = tx.prepare(
+                "INSERT INTO book (id, book_reference_id, testament_reference_id, name) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for b in CANONICAL_BOOKS {
+                ins_book.execute(params![b.ref_id, b.ref_id, b.testament_id, b.name])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    })();
+
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).context("Failed to finalize Web Bible database");
+    }
+
+    let file_name = dest
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let id = file_name.trim_end_matches(".sqlite").to_string();
+    Ok(BibleInfo {
+        id,
+        name: display_name.to_string(),
+        file_name,
+        book_count: CANONICAL_BOOKS.len(),
+        verse_count: 0,
+        download_source: Some(canon_source.to_string()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::bibles::BibleStore;
+    use crate::model::WebBibleMode;
+
+    #[test]
+    fn imports_osis_container_and_milestone_and_reloads_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let bibles_dir = dir.path().join("bibles");
+        let store = BibleStore::open(&bibles_dir).unwrap();
+        assert!(store.list().is_empty());
+
+        let osis = r#"<?xml version="1.0" encoding="UTF-8"?>
+<osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+  <osisText osisIDWork="KJV">
+    <header>
+      <work osisWork="KJV"><title>King James Test</title></work>
+    </header>
+    <div type="book" osisID="Gen">
+      <chapter osisID="Gen.1">
+        <title>Creation</title>
+        <verse osisID="Gen.1.1">In the beginning God created the heaven and the earth.<note>A footnote</note></verse>
+      </chapter>
+    </div>
+    <div type="book" osisID="John">
+      <chapter osisID="John.3">
+        <verse sID="John.3.16" osisID="John.3.16"/>For God so loved <transChange type="added">the</transChange> world.<verse eID="John.3.16"/>
+      </chapter>
+    </div>
+  </osisText>
+</osis>"#;
+
+        let src = dir.path().join("kjv.xml");
+        std::fs::write(&src, osis).unwrap();
+
+        let info = import_bible_file(&src, &bibles_dir, "kjv.xml", BibleFormat::Auto, None).unwrap();
+        assert_eq!(info.name, "King James Test");
+        assert_eq!(info.book_count, 2);
+        assert_eq!(info.verse_count, 2);
+
+        // Live reload & verse lookup (both English and Bulgarian reference!)
+        store.reload().unwrap();
+        assert_eq!(store.list().len(), 1);
+        let item = store.lookup_reference(&info.id, "Йоан 3:16").unwrap().unwrap();
+        assert_eq!(item.slides.len(), 1);
+        assert_eq!(item.slides[0].text, "For God so loved the world.");
+        let genesis = store.lookup_reference(&info.id, "Gen 1:1").unwrap().unwrap();
+        assert_eq!(genesis.slides[0].text, "In the beginning God created the heaven and the earth.");
+    }
+
+    #[test]
+    fn imports_zefania_xml() {
+        let dir = tempfile::tempdir().unwrap();
+        let bibles_dir = dir.path().join("bibles");
+        let zef = r#"<?xml version="1.0" encoding="utf-8"?>
+<XMLBIBLE biblename="Българска Библия">
+  <INFORMATION><title>ББД Тест</title></INFORMATION>
+  <BIBLEBOOK bnumber="43" bname="Йоан">
+    <CHAPTER cnumber="3">
+      <CAPTION>Никодим</CAPTION>
+      <VERS vnumber="16">Защото Бог толкова възлюби света.<NOTE>бел.</NOTE></VERS>
+      <VERS vnumber="17">Понеже Бог не прати Сина на света да съди света.</VERS>
+    </CHAPTER>
+  </BIBLEBOOK>
+</XMLBIBLE>"#;
+        let src = dir.path().join("bbd.xml");
+        std::fs::write(&src, zef).unwrap();
+
+        let info = import_bible_file(&src, &bibles_dir, "bbd.xml", BibleFormat::Auto, None).unwrap();
+        assert_eq!(info.name, "ББД Тест");
+        assert_eq!(info.book_count, 1);
+        assert_eq!(info.verse_count, 2);
+
+        let store = BibleStore::open(&bibles_dir).unwrap();
+        let item = store.lookup_reference(&info.id, "John 3:16-17").unwrap().unwrap();
+        assert_eq!(item.slides.len(), 2);
+        assert_eq!(item.slides[0].text, "Защото Бог толкова възлюби света.");
+    }
+
+    #[test]
+    fn imports_opensong_xml() {
+        let dir = tempfile::tempdir().unwrap();
+        let bibles_dir = dir.path().join("bibles");
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<bible>
+  <b n="Psalms">
+    <c n="23">
+      <v n="1">The LORD is my shepherd; I shall not want.</v>
+    </c>
+  </b>
+</bible>"#;
+        let src = dir.path().join("NIV.xmm");
+        std::fs::write(&src, xml).unwrap();
+
+        let info = import_bible_file(&src, &bibles_dir, "NIV.xmm", BibleFormat::Auto, Some("NIV Custom")).unwrap();
+        assert_eq!(info.name, "NIV Custom");
+        assert_eq!(info.verse_count, 1);
+
+        let store = BibleStore::open(&bibles_dir).unwrap();
+        let item = store.lookup_reference(&info.id, "Пс 23:1").unwrap().unwrap();
+        assert_eq!(item.slides[0].text, "The LORD is my shepherd; I shall not want.");
+    }
+
+    #[test]
+    fn imports_csv_with_quotes_and_book_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let bibles_dir = dir.path().join("bibles");
+        let csv = "\u{feff}book,chapter,verse,text\n\
+                   Genesis,1,1,\"In the beginning, God created \"\"heaven\"\" and earth.\"\n\
+                   43,3,16,\"For God so loved the world, that He gave His Son.\"\n";
+        let src = dir.path().join("my_bible.csv");
+        std::fs::write(&src, csv).unwrap();
+
+        let info = import_bible_file(&src, &bibles_dir, "my_bible.csv", BibleFormat::Auto, None).unwrap();
+        assert_eq!(info.name, "my_bible");
+        assert_eq!(info.book_count, 2);
+        assert_eq!(info.verse_count, 2);
+
+        let store = BibleStore::open(&bibles_dir).unwrap();
+        let genesis = store.lookup_reference(&info.id, "Битие 1:1").unwrap().unwrap();
+        assert_eq!(genesis.slides[0].text, "In the beginning, God created \"heaven\" and earth.");
+        let jn = store.lookup_reference(&info.id, "Йоан 3:16").unwrap().unwrap();
+        assert_eq!(jn.slides[0].text, "For God so loved the world, that He gave His Son.");
+    }
+
+    #[test]
+    fn imports_openlp_sqlite_without_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let bibles_dir = dir.path().join("bibles");
+
+        // Build a valid source OpenLP sqlite
+        let src = dir.path().join("source.sqlite");
+        {
+            let conn = Connection::open(&src).unwrap();
+            create_openlp_bible_schema(&conn).unwrap();
+            conn.execute("INSERT INTO metadata VALUES ('name', 'Test SQLite')", []).unwrap();
+            conn.execute("INSERT INTO book VALUES (1, 43, 2, 'John')", []).unwrap();
+            conn.execute("INSERT INTO verse VALUES (1, 1, 3, 16, 'God so loved the world.')", []).unwrap();
+        }
+
+        let first = import_bible_file(&src, &bibles_dir, "../../evil/source.sqlite", BibleFormat::Auto, None).unwrap();
+        assert_eq!(first.file_name, "Test SQLite.sqlite");
+        // Importing again does not silently overwrite
+        let second = import_bible_file(&src, &bibles_dir, "source.sqlite", BibleFormat::Auto, None).unwrap();
+        assert_eq!(second.file_name, "Test SQLite (2).sqlite");
+        assert!(bibles_dir.join(&first.file_name).exists());
+        assert!(bibles_dir.join(&second.file_name).exists());
+    }
+
+    #[test]
+    fn creates_web_bible_shell_ready_for_on_demand_fetch() {
+        let dir = tempfile::tempdir().unwrap();
+        let bibles_dir = dir.path().join("bibles");
+        let store = BibleStore::open(&bibles_dir).unwrap();
+
+        let info = create_web_bible(&bibles_dir, "Български 1940", "BibleGateway", "BG1940").unwrap();
+        assert_eq!(info.book_count, 66);
+        assert_eq!(info.verse_count, 0);
+        assert_eq!(info.download_source.as_deref(), Some("BibleGateway"));
+
+        store.reload().unwrap();
+        let fetches = store.web_chapters_for_reference(&info.id, "Йоан 3:16", WebBibleMode::Keep);
+        assert_eq!(fetches.len(), 1);
+        assert_eq!(fetches[0].source, "BibleGateway");
+        assert_eq!(fetches[0].download_name, "BG1940");
+        assert_eq!(fetches[0].book_reference_id, 43);
+        assert_eq!(fetches[0].book_name, "John");
+        assert_eq!(fetches[0].chapter, 3);
+    }
+
+    #[test]
+    fn rejects_malformed_xml_and_arbitrary_sqlite() {
+        let dir = tempfile::tempdir().unwrap();
+        let bibles_dir = dir.path().join("bibles");
+
+        // Arbitrary non-Bible SQLite (e.g. songs.sqlite)
+        let bad_db = dir.path().join("songs.sqlite");
+        {
+            let conn = Connection::open(&bad_db).unwrap();
+            conn.execute("CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT)", []).unwrap();
+        }
+        assert!(import_bible_file(&bad_db, &bibles_dir, "songs.sqlite", BibleFormat::Auto, None).is_err());
+
+        // Corrupt bytes pretending to be .sqlite
+        let junk = dir.path().join("junk.sqlite");
+        std::fs::write(&junk, b"not a sqlite file at all").unwrap();
+        assert!(import_bible_file(&junk, &bibles_dir, "junk.sqlite", BibleFormat::OpenLpSqlite, None).is_err());
+
+        // Malformed XML
+        let bad_xml = dir.path().join("broken.xml");
+        std::fs::write(&bad_xml, "<osis><div type=\"book\"><unclosed></osis>").unwrap();
+        assert!(import_bible_file(&bad_xml, &bibles_dir, "broken.xml", BibleFormat::Osis, None).is_err());
+
+        // Wrong XML root
+        let other_xml = dir.path().join("other.xml");
+        std::fs::write(&other_xml, "<html><body>hello</body></html>").unwrap();
+        assert!(import_bible_file(&other_xml, &bibles_dir, "other.xml", BibleFormat::Auto, None).is_err());
+    }
+}

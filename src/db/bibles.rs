@@ -255,66 +255,91 @@ pub struct RefRange {
     pub end_verse: Option<i64>,
 }
 
-pub struct BibleStore {
+struct BibleIndex {
     bibles: Vec<LoadedBible>,
     by_id: HashMap<String, usize>,
+}
+
+pub struct BibleStore {
+    bibles_dir: PathBuf,
+    index: crate::sync::RwLock<BibleIndex>,
     /// Web Bible chapters already downloaded (or tried) since start-up: `(bible_id, book_id, chapter)`.
     web_tried: crate::sync::Mutex<std::collections::HashSet<(String, i64, i64)>>,
     /// The Default Bible chosen in Settings (used by Planning Center import and the like).
     preferred: crate::sync::RwLock<Option<String>>,
 }
 
-impl BibleStore {
-    pub fn open(bibles_dir: &Path) -> Result<Self> {
-        let mut bibles = Vec::new();
-        let mut by_id = HashMap::new();
+fn scan_bibles_dir(bibles_dir: &Path) -> Result<BibleIndex> {
+    let mut bibles = Vec::new();
+    let mut by_id = HashMap::new();
 
-        if bibles_dir.exists() {
-            let mut entries: Vec<PathBuf> = std::fs::read_dir(bibles_dir)?
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| {
-                    p.extension()
-                        .and_then(|s| s.to_str())
-                        .map(|s| s.eq_ignore_ascii_case("sqlite"))
-                        .unwrap_or(false)
-                })
-                .collect();
-            entries.sort();
-
-            for path in entries {
-                let file_name = path
-                    .file_name()
+    if bibles_dir.exists() {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(bibles_dir)?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.extension()
                     .and_then(|s| s.to_str())
-                    .unwrap_or_default()
-                    .to_string();
-                if file_name.eq_ignore_ascii_case("alternative_book_names.sqlite") {
-                    continue;
-                }
-                if let Ok(loaded) = load_bible(&path, &file_name) {
-                    let idx = bibles.len();
-                    by_id.insert(loaded.info.id.clone(), idx);
-                    bibles.push(loaded);
-                }
+                    .map(|s| s.eq_ignore_ascii_case("sqlite"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        entries.sort();
+
+        for path in entries {
+            let file_name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_string();
+            if file_name.eq_ignore_ascii_case("alternative_book_names.sqlite") {
+                continue;
+            }
+            if let Ok(loaded) = load_bible(&path, &file_name) {
+                bibles.push(loaded);
             }
         }
+    }
 
-        // Prefer РИ ББД first if present
-        bibles.sort_by(|a, b| {
-            let a_pref = a.info.name.contains("ББД") || a.info.file_name.contains("ББД");
-            let b_pref = b.info.name.contains("ББД") || b.info.file_name.contains("ББД");
-            b_pref.cmp(&a_pref).then_with(|| a.info.name.cmp(&b.info.name))
-        });
-        by_id.clear();
-        for (idx, b) in bibles.iter().enumerate() {
-            by_id.insert(b.info.id.clone(), idx);
-        }
+    // Prefer РИ ББД first if present
+    bibles.sort_by(|a, b| {
+        let a_pref = a.info.name.contains("ББД") || a.info.file_name.contains("ББД");
+        let b_pref = b.info.name.contains("ББД") || b.info.file_name.contains("ББД");
+        b_pref.cmp(&a_pref).then_with(|| a.info.name.cmp(&b.info.name))
+    });
+    for (idx, b) in bibles.iter().enumerate() {
+        by_id.insert(b.info.id.clone(), idx);
+    }
 
-        Ok(Self { bibles, by_id, web_tried: Default::default(), preferred: crate::sync::RwLock::new(None) })
+    Ok(BibleIndex { bibles, by_id })
+}
+
+impl BibleStore {
+    pub fn open(bibles_dir: &Path) -> Result<Self> {
+        let index = scan_bibles_dir(bibles_dir)?;
+        Ok(Self {
+            bibles_dir: bibles_dir.to_path_buf(),
+            index: crate::sync::RwLock::new(index),
+            web_tried: Default::default(),
+            preferred: crate::sync::RwLock::new(None),
+        })
+    }
+
+    pub fn bibles_dir(&self) -> &Path {
+        &self.bibles_dir
+    }
+
+    /// Rescan `Data/bibles/` so newly imported Bibles appear immediately without restarting.
+    pub fn reload(&self) -> Result<()> {
+        let fresh = scan_bibles_dir(&self.bibles_dir)?;
+        *self.index.write().unwrap() = fresh;
+        self.web_tried.lock().unwrap().clear();
+        Ok(())
     }
 
     /// Web Bible chapters that `reference` needs and that should be downloaded now.
     pub fn web_chapters_for_reference(&self, bible_id: &str, reference: &str, mode: WebBibleMode) -> Vec<ChapterFetch> {
-        let Some(bible) = self.web_bible(bible_id, mode) else { return Vec::new() };
+        let idx = self.index.read().unwrap();
+        let Some(bible) = self.web_bible(&idx, bible_id, mode) else { return Vec::new() };
         let Some(parsed) = parse_bible_reference(reference) else { return Vec::new() };
         let Some(book) = resolve_book(&bible.books, &parsed.book_query) else { return Vec::new() };
         let mut chapters: Vec<i64> = Vec::new();
@@ -334,7 +359,8 @@ impl BibleStore {
 
     /// Web Bible chapters for a lookup by `book_id` + chapter.
     pub fn web_chapters_for_ids(&self, bible_id: &str, book_id: i64, chapter: i64, mode: WebBibleMode) -> Vec<ChapterFetch> {
-        let Some(bible) = self.web_bible(bible_id, mode) else { return Vec::new() };
+        let idx = self.index.read().unwrap();
+        let Some(bible) = self.web_bible(&idx, bible_id, mode) else { return Vec::new() };
         let Some(book) = bible.books.iter().find(|b| b.id == book_id) else { return Vec::new() };
         self.web_chapters_needed(bible, book, &[chapter], mode)
     }
@@ -342,8 +368,9 @@ impl BibleStore {
     /// Chapters of a web Bible used as the Second version, matching `[book_id, chapter, verse]`
     /// keys of the first Bible by OpenLP's book_reference_id.
     pub fn web_chapters_parallel(&self, first_id: &str, second_id: &str, keys: &[[i64; 3]], mode: WebBibleMode) -> Vec<ChapterFetch> {
-        let Some(first) = self.by_id.get(first_id).map(|&i| &self.bibles[i]) else { return Vec::new() };
-        let Some(second) = self.web_bible(second_id, mode) else { return Vec::new() };
+        let idx = self.index.read().unwrap();
+        let Some(first) = idx.by_id.get(first_id).map(|&i| &idx.bibles[i]) else { return Vec::new() };
+        let Some(second) = self.web_bible(&idx, second_id, mode) else { return Vec::new() };
         let mut out = Vec::new();
         let mut seen = Vec::new();
         for k in keys {
@@ -358,11 +385,11 @@ impl BibleStore {
         out
     }
 
-    fn web_bible(&self, bible_id: &str, mode: WebBibleMode) -> Option<&LoadedBible> {
+    fn web_bible<'a>(&self, idx: &'a BibleIndex, bible_id: &str, mode: WebBibleMode) -> Option<&'a LoadedBible> {
         if mode == WebBibleMode::Off {
             return None;
         }
-        let bible = &self.bibles[*self.by_id.get(bible_id)?];
+        let bible = &idx.bibles[*idx.by_id.get(bible_id)?];
         bible.web.as_ref()?;
         Some(bible)
     }
@@ -411,11 +438,15 @@ impl BibleStore {
     /// Save a downloaded chapter into the web Bible's own database (OpenLP's cache), replacing
     /// the stored copy when the text changed. Returns true when something was written.
     pub fn store_web_chapter(&self, f: &ChapterFetch, verses: &[(i64, String)]) -> Result<bool> {
-        let Some(&idx) = self.by_id.get(&f.bible_id) else { return Ok(false) };
+        let path = {
+            let idx = self.index.read().unwrap();
+            let Some(&i) = idx.by_id.get(&f.bible_id) else { return Ok(false) };
+            idx.bibles[i].path.clone()
+        };
         if verses.is_empty() {
             return Ok(false);
         }
-        let mut conn = Connection::open_with_flags(&self.bibles[idx].path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let mut conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let tx = conn.transaction()?;
         let existing: Vec<(i64, String)> = {
@@ -439,17 +470,19 @@ impl BibleStore {
     }
 
     pub fn list(&self) -> Vec<BibleInfo> {
-        self.bibles.iter().map(|b| b.info.clone()).collect()
+        let idx = self.index.read().unwrap();
+        idx.bibles.iter().map(|b| b.info.clone()).collect()
     }
 
     /// The Default Bible from Settings when it's installed, otherwise the first Bible.
     pub fn default_bible_id(&self) -> Option<String> {
+        let idx = self.index.read().unwrap();
         if let Some(p) = self.preferred.read().unwrap().clone() {
-            if self.by_id.contains_key(&p) {
+            if idx.by_id.contains_key(&p) {
                 return Some(p);
             }
         }
-        self.bibles.first().map(|b| b.info.id.clone())
+        idx.bibles.first().map(|b| b.info.id.clone())
     }
 
     pub fn set_preferred(&self, bible_id: Option<String>) {
@@ -457,9 +490,10 @@ impl BibleStore {
     }
 
     pub fn books(&self, bible_id: &str) -> Vec<BookInfo> {
-        self.by_id
+        let idx = self.index.read().unwrap();
+        idx.by_id
             .get(bible_id)
-            .map(|&idx| self.bibles[idx].books.clone())
+            .map(|&i| idx.bibles[i].books.clone())
             .unwrap_or_default()
     }
 
@@ -481,10 +515,11 @@ impl BibleStore {
         layout: BibleLayoutStyle,
         metrics: &SlideBoxMetrics,
     ) -> Result<Option<ServiceItem>> {
-        let Some(&idx) = self.by_id.get(bible_id) else {
+        let idx = self.index.read().unwrap();
+        let Some(&i) = idx.by_id.get(bible_id) else {
             return Ok(None);
         };
-        let bible = &self.bibles[idx];
+        let bible = &idx.bibles[i];
         let Some(rows) = self.rows_for_reference(bible, reference)? else {
             return Ok(None);
         };
@@ -502,10 +537,11 @@ impl BibleStore {
         layout: BibleLayoutStyle,
         metrics: &SlideBoxMetrics,
     ) -> Result<Option<ServiceItem>> {
-        let Some(&idx) = self.by_id.get(bible_id) else {
+        let idx = self.index.read().unwrap();
+        let Some(&i) = idx.by_id.get(bible_id) else {
             return Ok(None);
         };
-        let bible = &self.bibles[idx];
+        let bible = &idx.bibles[i];
         let Some(book) = bible.books.iter().find(|b| b.id == book_id) else {
             return Ok(None);
         };
@@ -531,10 +567,11 @@ impl BibleStore {
         layout: BibleLayoutStyle,
         metrics: &SlideBoxMetrics,
     ) -> Result<Option<ServiceItem>> {
-        let Some(&idx) = self.by_id.get(bible_id) else {
+        let idx = self.index.read().unwrap();
+        let Some(&i) = idx.by_id.get(bible_id) else {
             return Ok(None);
         };
-        let bible = &self.bibles[idx];
+        let bible = &idx.bibles[i];
         let conn = open_ro(&bible.path)?;
         let mut stmt = conn.prepare(
             "SELECT text FROM verse WHERE book_id = ?1 AND chapter = ?2 AND verse = ?3 LIMIT 1",
@@ -558,7 +595,7 @@ impl BibleStore {
                 });
             }
         }
-        match second_id.filter(|s| *s != bible_id).and_then(|s| self.by_id.get(s).map(|&i| &self.bibles[i])) {
+        match second_id.filter(|s| *s != bible_id).and_then(|s| idx.by_id.get(s).map(|&j| &idx.bibles[j])) {
             Some(second) => self.build_dual_item(bible, second, &rows, metrics),
             None => Ok(build_item(&bible.info, &rows, layout, metrics)),
         }
@@ -622,8 +659,9 @@ impl BibleStore {
     /// Text of one verse in a second Bible, for seamless stepping in dual mode.
     pub fn second_text_for(&self, meta: &BibleVerseRef) -> Option<String> {
         let second_id = meta.second_bible_id.as_deref()?;
-        let primary = self.by_id.get(&meta.bible_id).map(|&i| &self.bibles[i])?;
-        let second = self.by_id.get(second_id).map(|&i| &self.bibles[i])?;
+        let idx = self.index.read().unwrap();
+        let primary = idx.by_id.get(&meta.bible_id).map(|&i| &idx.bibles[i])?;
+        let second = idx.by_id.get(second_id).map(|&i| &idx.bibles[i])?;
         let conn2 = open_ro(&second.path).ok()?;
         self.parallel_verse(primary, second, &conn2, meta.book_id, meta.chapter, meta.verse)
     }
@@ -652,10 +690,11 @@ impl BibleStore {
         meta: &BibleVerseRef,
         delta: i64,
     ) -> Result<Option<Slide>> {
-        let Some(&idx) = self.by_id.get(&meta.bible_id) else {
+        let idx = self.index.read().unwrap();
+        let Some(&i) = idx.by_id.get(&meta.bible_id) else {
             return Ok(None);
         };
-        let bible = &self.bibles[idx];
+        let bible = &idx.bibles[i];
         let conn = open_ro(&bible.path)?;
 
         // Try same book, same chapter first
@@ -730,10 +769,11 @@ impl BibleStore {
     /// Search by reference first (returning each individual verse for the OpenLP selectable list),
     /// falling back to full-text search if `query` is not a Bible reference.
     pub fn search_verses(&self, bible_id: &str, query: &str, limit: usize) -> Result<Vec<Slide>> {
-        let Some(&idx) = self.by_id.get(bible_id) else {
+        let idx = self.index.read().unwrap();
+        let Some(&i) = idx.by_id.get(bible_id) else {
             return Ok(Vec::new());
         };
-        let bible = &self.bibles[idx];
+        let bible = &idx.bibles[i];
         let q = query.trim();
         if q.is_empty() {
             return Ok(Vec::new());
@@ -744,14 +784,16 @@ impl BibleStore {
                 .map(|r| make_verse_slide(&bible.info, r.book_id, &r.book_name, r.chapter, r.verse, r.text))
                 .collect());
         }
+        drop(idx);
         self.search_text(bible_id, q, limit)
     }
     /// Full-text search inside a Bible translation.
     pub fn search_text(&self, bible_id: &str, query: &str, limit: usize) -> Result<Vec<Slide>> {
-        let Some(&idx) = self.by_id.get(bible_id) else {
+        let idx = self.index.read().unwrap();
+        let Some(&i) = idx.by_id.get(bible_id) else {
             return Ok(Vec::new());
         };
-        let bible = &self.bibles[idx];
+        let bible = &idx.bibles[i];
         let q = query.trim();
         if q.is_empty() {
             return Ok(Vec::new());
