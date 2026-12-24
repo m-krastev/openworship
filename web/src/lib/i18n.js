@@ -482,8 +482,8 @@ const STRINGS = {
     bible_keep_hint: 'Add each new search to the list instead of replacing it (OpenLP\'s lock)',
     clear: 'Clear',
     save_failed: 'Saving failed',
-    osz_media_skipped: '{n} media item(s) were left out: OpenLP service files from OpenWorship carry songs, Bible passages and custom slides only.',
-    osz_items_skipped: 'These items aren\'t supported yet and were skipped:',
+    osz_media_skipped: 'The service was saved without these items, because their files can\'t be found on this computer:',
+    osz_items_skipped: 'These items couldn\'t be opened and were left out:',
     invalid_service_file: 'Couldn\'t open this service file',
     save_service_json: 'Save as OpenWorship JSON…',
     // File → Print Service (OpenLP's Print Service dialog)
@@ -1331,8 +1331,8 @@ const STRINGS = {
     bible_keep_hint: 'Всяко ново търсене се добавя към списъка, вместо да го замени (катинарът в OpenLP)',
     clear: 'Изчисти',
     save_failed: 'Записването не успя',
-    osz_media_skipped: '{n} медиен елемент(а) не са включени: файловете от OpenWorship съдържат само песни, библейски пасажи и слайдове.',
-    osz_items_skipped: 'Тези елементи още не се поддържат и бяха пропуснати:',
+    osz_media_skipped: 'Службата е запазена без тези елементи, защото файловете им не са намерени на този компютър:',
+    osz_items_skipped: 'Тези елементи не можаха да се отворят и бяха пропуснати:',
     invalid_service_file: 'Файлът на службата не може да се отвори',
     save_service_json: 'Запази като OpenWorship JSON…',
     // Файл → Печат на службата (диалогът Print Service на OpenLP)

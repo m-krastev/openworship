@@ -5,6 +5,7 @@
  * Classes follow OpenLP's printserviceform.py (serviceTitle, item, itemTitle, itemText,
  * itemFooter, itemNotes, media, customNotes, newPage) so the sheet reads the same way.
  */
+import { mediaLabel } from './items.js';
 import { isChord, parseChordLine } from './chords.js';
 
 const MEDIA_AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i;
@@ -356,8 +357,8 @@ export function buildServiceSheet(service, o, ctx) {
       const known = Object.prototype.hasOwnProperty.call(lengths, path);
       const len = known ? formatLength(lengths[path]) : null;
       const value = len ?? (known ? t('print_length_unknown') : '…');
-      const file = path.split(/[\\/]/).pop() || '';
-      const kind = MEDIA_AUDIO.test(file) ? t('print_audio') : t('print_video');
+      const file = mediaLabel(path, item.title);
+      const kind = MEDIA_AUDIO.test(path) ? t('print_audio') : t('print_video');
       const fileNote = file && file !== item.title ? ` · ${file}` : '';
       h.push(
         `<div class="media"><span class="mediaTitle">${escapeHtml(t('print_playing_time'))}</span> ` +

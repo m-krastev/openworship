@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playerPosition, playerSubject, playerTime } from './player.js';
+import { mediaLabel } from './items.js';
 
 test('the time counts on from what the server sent', () => {
   const mpv = { playing: true, paused: false, position: 10, position_at: 1000, duration: 60 };
@@ -36,4 +37,12 @@ test("a song's own audio, and a video over a song", () => {
   assert.equal(playerSubject({ playing: false, file: '/x.mp4' }, song).name, '1.mp3');
   const v = playerSubject({ playing: true, file: '/x.mp4' }, song);
   assert.deepEqual([v.name, v.song, v.replay], ['x.mp4', false, null]);
+});
+
+test('a video out of a service file goes by its title, not by its hash', () => {
+  const file = `C:\\x\\${'ab12'.repeat(16)}.mp4`;
+  assert.equal(mediaLabel(file, 'Поздрав.mp4'), 'Поздрав.mp4');
+  assert.equal(mediaLabel('C:\\Видео\\клип.mp4', 'Друго'), 'клип.mp4');
+  const item = { kind: 'media', title: 'Поздрав.mp4', media_path: file };
+  assert.equal(playerSubject({ playing: true, file }, item).name, 'Поздрав.mp4');
 });

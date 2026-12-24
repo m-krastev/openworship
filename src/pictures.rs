@@ -167,10 +167,16 @@ pub fn openlp_thumbnail(original: &Path, height: u32) -> Result<Vec<u8>> {
 /// Where pictures and documents that came inside service files are kept: OpenWorship's own
 /// folder (never OpenLP's Data folder), named by content hash like OpenLP does.
 pub fn service_files_dir() -> PathBuf {
-    dirs::data_local_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("OpenWorship")
-        .join("service-files")
+    service_dir("service-files")
+}
+
+/// A folder in OpenWorship's app data, or in the one a trial run is given; unit tests never write
+/// into the real one.
+pub(crate) fn service_dir(name: &str) -> PathBuf {
+    if cfg!(test) && std::env::var_os("OPENWORSHIP_APP_DATA_DIR").is_none() {
+        return std::env::temp_dir().join("openworship-tests").join(name);
+    }
+    crate::auth::app_data_dir().unwrap_or_else(|| std::env::temp_dir().join("OpenWorship")).join(name)
 }
 
 /// A service item with one picture per slide (Images and Presentations).

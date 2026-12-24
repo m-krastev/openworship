@@ -139,6 +139,9 @@ export const api = {
   showAlert: (text) => req('/api/alerts/show', { method: 'POST', body: JSON.stringify({ text }) }),
   serviceMarkSaved: () => req('/api/service/mark-saved', { method: 'POST' }),
   /** Open an OpenLP .osz; replaces the service (or appends with mode='append'). */
+  /** Make the service's .osz: { id, name, skipped }, to download from exportOszUrl(id). */
+  exportOsz: () => req('/api/service/export', { method: 'POST' }),
+  exportOszUrl: (id) => `/api/service/export.osz?id=${encodeURIComponent(id)}`,
   importOsz: async (file, mode = 'replace') => {
     const res = await fetch(`/api/service/import-osz?mode=${mode}`, { method: 'POST', body: file });
     if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);

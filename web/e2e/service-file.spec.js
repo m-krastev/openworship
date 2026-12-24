@@ -1,7 +1,9 @@
 // OpenLP service files: save the service as .osz from the console, open it again, and a song the
 // library doesn't have comes back into the library from the file (OpenLP does the same).
-import { test, expect, openConsole } from './helpers.js';
+import { test, expect, openConsole, dataDir } from './helpers.js';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 test.beforeEach(({}, ti) => test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language'));
 
@@ -72,4 +74,39 @@ test('.osz with a song the library doesn\'t have: the song is added to the libra
   const back = (await api.get('/api/songs?q=&limit=500')).find((s) => s.title === title);
   expect((await api.song(back.id)).slides[0].text).toContain('Ред от файла');
   await api.del(`/api/songs/${back.id}`);
+});
+
+test('.osz: a video travels inside the file, and one whose file is gone is named', async ({ page, api, lang, t }, ti) => {
+  const said = [];
+  page.on('dialog', (d) => { said.push(d.message()); d.accept(); });
+  const item = (file, title) => ({
+    id: `m-${title}`, kind: 'media', title, subtitle: file,
+    slides: [{ id: 's1', tag: '▶', openlp_key: null, section_type: 'other', text: '', raw_text: '', footer: null, verse_ref: null, bible_meta: null }],
+    notes: '', theme_name: null, source_id: null, authors: null, copyright: null, ccli_number: null, media_path: file, macro_id: null
+  });
+  const video = path.join(dataDir(), '..', `Поздрав ${ti.project.name}.mp4`);
+  const bytes = Buffer.from(`not a real video, ${ti.project.name}`);
+  fs.writeFileSync(video, bytes);
+  await api.post('/api/service/add', item(video, path.basename(video)));
+  await api.post('/api/service/add', item('/nowhere/Липсва.mp4', 'Липсва.mp4'));
+
+  await openConsole(page, lang);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+S')]);
+  const file = ti.outputPath('video.osz');
+  await download.saveAs(file);
+  await expect.poll(() => said).toEqual([`${t('osz_media_skipped')}\n\nЛипсва.mp4`]);
+
+  // As on another computer: the video isn't where it was.
+  fs.renameSync(video, `${video}.moved`);
+  await api.post('/api/service/clear');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+O')]);
+  await chooser.setFiles(file);
+  const rows = page.locator('.service-panel .service-item-row');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(path.basename(video));
+  const back = (await api.state()).service[0];
+  expect([back.kind, back.title]).toEqual(['media', path.basename(video)]);
+  expect(back.media_path).not.toBe(video);
+  expect(fs.readFileSync(back.media_path).equals(bytes)).toBe(true);
+  expect(said).toHaveLength(1);
 });

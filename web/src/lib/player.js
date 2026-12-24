@@ -2,12 +2,11 @@
 // The server sends a time and the moment it was true (MpvStatus in src/model.rs); the console
 // counts on from there, so nothing is sent every second.
 import { formatSecs } from './timers.js';
+import { mediaLabel } from './items.js';
 
 const AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i;
 
 export const isAudioFile = (path) => AUDIO.test(path || '');
-
-export const fileName = (path) => (path || '').split(/[\\/]/).pop();
 
 /** Seconds into the file at `nowMs` (the server's clock). */
 export function playerPosition(mpv, nowMs) {
@@ -34,7 +33,7 @@ export function playerSubject(mpv, liveItem) {
   if (!file) return null;
   const song = tracks.length > 0 && (!mpv?.playing || tracks.includes(mpv.file));
   return {
-    name: fileName(file),
+    name: mediaLabel(file, song || file === own ? liveItem.title : ''),
     title: song ? tracks.join('\n') : file,
     more: song ? tracks.length - 1 : 0,
     song,

@@ -1768,24 +1768,38 @@
     expandedService = {};
   }
 
+  /** Saving or opening a service file: with videos in it, that takes a while (OpenLP shows the
+      busy cursor too). A second Ctrl+S or Ctrl+O waits for the first to end. */
+  let serviceFileBusy = false;
+  async function withServiceFile(work) {
+    if (serviceFileBusy) return;
+    serviceFileBusy = true;
+    document.documentElement.style.cursor = 'progress';
+    try {
+      await work();
+    } finally {
+      serviceFileBusy = false;
+      document.documentElement.style.cursor = '';
+    }
+  }
+
   /** Save the service as an OpenLP .osz (opens in OpenLP 3 too). */
   async function saveServiceOsz() {
     openMenu = null;
-    const res = await fetch('/api/service/export.osz');
-    if (!res.ok) {
-      alert(`${t('save_failed')}: ${await res.text()}`);
-      return;
-    }
-    const skipped = Number(res.headers.get('x-openworship-skipped') || 0);
-    const disposition = res.headers.get('content-disposition') || '';
-    const name = /filename="([^"]+)"/.exec(disposition)?.[1] || 'service.osz';
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
-    if (skipped > 0) alert(t('osz_media_skipped').replace('{n}', String(skipped)));
+    await withServiceFile(async () => {
+      let made;
+      try {
+        made = await api.exportOsz();
+      } catch (e) {
+        alert(`${t('save_failed')}: ${e.message}`);
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = api.exportOszUrl(made.id);
+      a.download = made.name;
+      a.click();
+      if (made.skipped.length) alert(`${t('osz_media_skipped')}\n\n${made.skipped.join('\n')}`);
+    });
   }
 
   function exportServiceJson() {
@@ -1817,9 +1831,11 @@
           for (const it of items) await api.serviceAdd(it);
           await api.serviceMarkSaved();
         } else {
-          const res = await api.importOsz(file);
-          if (res.added_songs?.length) refreshSongs();
-          if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
+          await withServiceFile(async () => {
+            const res = await api.importOsz(file);
+            if (res.added_songs?.length) refreshSongs();
+            if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
+          });
         }
         selectedServiceIdx = null;
         expandedService = {};
