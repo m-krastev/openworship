@@ -11,6 +11,7 @@ import { EXTRAS_STRINGS } from './i18n_extras.js';
 import { CONSOLE_TOOLS_STRINGS } from './i18n_console_tools.js';
 import { INTEGRATION_STRINGS } from './i18n_integrations.js';
 import { OUTPUTS_STRINGS } from './i18n_outputs.js';
+import { EXPORT_USAGE_STRINGS } from './i18n_export_usage.js';
 
 const STRINGS = {
   en: {
@@ -1790,6 +1791,9 @@ Object.assign(STRINGS.bg, INTEGRATION_STRINGS.bg);
 
 Object.assign(STRINGS.en, OUTPUTS_STRINGS.en);
 Object.assign(STRINGS.bg, OUTPUTS_STRINGS.bg);
+
+Object.assign(STRINGS.en, EXPORT_USAGE_STRINGS.en);
+Object.assign(STRINGS.bg, EXPORT_USAGE_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

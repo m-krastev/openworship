@@ -125,7 +125,7 @@ pub fn strip_chords(input: &str) -> String {
     out
 }
 
-fn is_chord_token(s: &str) -> bool {
+pub(crate) fn is_chord_token(s: &str) -> bool {
     let trimmed = s.trim();
     if trimmed.is_empty() || trimmed.len() > 12 {
         return false;

@@ -12,7 +12,8 @@
     themes = [],
     lang = 'en',
     onClose = () => {},
-    onSaved = () => {}
+    onSaved = () => {},
+    onPrintChordSheet = null
   } = $props();
 
   const t = (k) => tr(lang, k);
@@ -350,6 +351,21 @@
     </div>
     {#snippet footer()}
       <span class="ed-err">{error}</span>
+      {#if draft.id != null}
+        <div class="ed-export-btns">
+          {#if onPrintChordSheet}
+            <Button variant="secondary" size="sm" class="btn-sm" onclick={() => onPrintChordSheet(draft.id)}>
+              {t('print_chord_sheet')}
+            </Button>
+          {/if}
+          <a class="ed-export-link" href={api.songExportUrl(draft.id, 'openlyrics')} download>
+            <Button variant="secondary" size="sm" class="btn-sm">OpenLyrics (.xml)</Button>
+          </a>
+          <a class="ed-export-link" href={api.songExportUrl(draft.id, 'chordpro')} download>
+            <Button variant="secondary" size="sm" class="btn-sm">ChordPro (.cho)</Button>
+          </a>
+        </div>
+      {/if}
       <div class="ed-btns">
         <Button variant="secondary" size="sm" class="btn-sm" onclick={requestClose}>{t('cancel')}</Button>
         <Button variant="primary" size="sm" class="btn-sm primary" disabled={saving} onclick={save} title="Ctrl/Cmd+S">
@@ -477,6 +493,15 @@
   .ed-btns {
     display: flex;
     gap: 6px;
+  }
+  .ed-export-btns {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-right: 8px;
+  }
+  .ed-export-link {
+    text-decoration: none;
   }
   .pair-row {
     display: flex;

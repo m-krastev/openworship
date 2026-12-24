@@ -201,8 +201,34 @@ export const api = {
       body: JSON.stringify({ duration_ms, target_volume })
     }),
 
+  // Song export URLs
+  songExportUrl: (id, format = 'openlyrics') =>
+    `/api/songs/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`,
+  songsExportZipUrl: (format = 'openlyrics', ids = []) => {
+    const qs = new URLSearchParams({ format });
+    if (ids && ids.length) qs.set('ids', ids.join(','));
+    return `/api/songs/export.zip?${qs.toString()}`;
+  },
+
   // Song usage
-  listUsage: () => req('/api/usage'),
+  listUsage: (from = '', to = '') => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const q = qs.toString();
+    return req(`/api/usage${q ? `?${q}` : ''}`);
+  },
+  previewDeleteUsage: (before) =>
+    req(`/api/usage/prune-preview?before=${encodeURIComponent(before)}`),
+  deleteUsageBefore: (before) =>
+    req(`/api/usage?before=${encodeURIComponent(before)}`, { method: 'DELETE' }),
+  usageExportCsvUrl: (from = '', to = '') => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const q = qs.toString();
+    return `/api/usage/export.csv${q ? `?${q}` : ''}`;
+  },
   setUsageTracking: (enabled) =>
     req('/api/usage/tracking', { method: 'POST', body: JSON.stringify({ enabled }) }),
 
