@@ -1,6 +1,6 @@
 // Settings: all seven tabs in both languages and sizes (nothing cut off, screenshots), and the
 // OpenLP parity settings doing what they say on the projector and in Live.
-import { test, expect, openConsole, clippedIn, evidence } from './helpers.js';
+import { test, expect, openConsole, clippedIn, evidence, openMenu } from './helpers.js';
 
 const TABS = ['general', 'outputs', 'content', 'appearance', 'network', 'integrations', 'backups'];
 const DLG = '.dlg-window';
@@ -31,6 +31,24 @@ test('settings: seven tabs, nothing cut off, screenshots', async ({ page, lang }
     const mask = [page.locator(`${DLG} .url-item code, ${DLG} .out-url, ${DLG} .ow-kv-code, ${DLG} img.qr-small, ${DLG} [data-testid="backup-status"]`)];
     if (ti.project.name.endsWith('1280')) await expect(page.locator(DLG)).toHaveScreenshot(`settings-${tab}.png`, { mask });
   }
+});
+
+test('the pages for other devices, and the themes next to the service', async ({ page, api, context, lang, t }, ti) => {
+  test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
+  await openConsole(page, lang);
+  await openSettings(page);
+  await page.locator(`${DLG} .dlg-nav button[data-tab="outputs"]`).click();
+  for (const p of ['stage', 'chords', 'obs']) await expect(page.locator(`${DLG} [data-page="${p}"] code`)).toContainText(`/${p}`);
+  const opened = context.waitForEvent('page');
+  await page.locator(`${DLG} [data-page="stage"] button`, { hasText: t('out_open') }).click();
+  expect(new URL((await opened).url()).pathname).toBe('/stage');
+  await page.keyboard.press('Escape');
+  await expect(page.locator(DLG)).toHaveCount(0);
+
+  const dd = await openMenu(page, 1);
+  await dd.locator('button', { hasText: t('view_themes') }).click();
+  await expect(page.locator('.right-col .themes-panel')).toBeVisible();
+  expect((await api.settings()).show_themes).toBe(true);
 });
 
 test.describe('OpenLP parity settings', () => {

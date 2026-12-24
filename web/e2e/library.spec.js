@@ -1,7 +1,7 @@
 // The library through the console, as an operator does it: songs, custom slides and themes
 // created, edited and deleted; a Bible passage looked up and shown. The editors are checked for
 // cut-off text in both languages and sizes.
-import { test, expect, openConsole, clippedIn, evidence } from './helpers.js';
+import { test, expect, openConsole, clippedIn, evidence, openMenu } from './helpers.js';
 
 const behaviourOnly = (ti) => test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
 
@@ -80,7 +80,10 @@ test('custom slide: create, edit, delete', async ({ page, api, lang, t }, ti) =>
 
 test('theme: create, edit, duplicate, set as default', async ({ page, api, lang, t }, ti) => {
   await openConsole(page, lang);
-  const panel = page.locator('.themes-panel');
+  // In Settings; next to the service only when View > Themes is on.
+  await expect(page.locator('.themes-panel')).toHaveCount(0);
+  await (await openMenu(page, 3)).locator('button', { hasText: t('theme_settings') }).click();
+  const panel = page.locator('.dlg-window .themes-panel');
   await panel.locator('.deck-head .icon-btn').first().click(); // New theme
   const win = page.locator('.th-window');
   await expect(win).toBeVisible();

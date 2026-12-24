@@ -36,7 +36,8 @@
     onClose = () => {},
     onPcoUpdated = () => {},
     onOpenBackups = () => {},
-    onLaunchDisplay = null
+    onLaunchDisplay = null,
+    themesList = null
   } = $props();
 
   const t = (k) => tr(lang, k);
@@ -267,6 +268,16 @@
 
   let showDraftFooter = $derived(!INSTANT_TABS.has(activeTab) || hasDraftChanges);
 
+  // The star in the list of themes sets the default at once: the choice below it goes along.
+  $effect(() => {
+    const now = currentSettings?.default_theme ?? null;
+    untrack(() => {
+      if (!base || !draft || (base.default_theme ?? null) === now) return;
+      if ((draft.default_theme ?? null) === (base.default_theme ?? null)) draft.default_theme = now;
+      base.default_theme = now;
+    });
+  });
+
   // Settings > Integrations keeps its own file; OK / Apply save it too.
   let integrationsRef = $state(null);
 
@@ -380,7 +391,7 @@
 
       <div class="dlg-pane">
         {#if activeTab === 'general'}
-          <h4 class="ow-sec">{t('language')}</h4>
+          <h4 class="ow-sec">{t('settings_language')}</h4>
           <div class="ow-card">
             <div class="ow-row">
               <div class="ow-row-text">
@@ -864,6 +875,10 @@
           <p class="ow-note">{t('layout_overflow_hint')}</p>
 
         {:else if activeTab === 'appearance'}
+          {#if themesList}
+            <div class="themes-box">{@render themesList()}</div>
+          {/if}
+
           <h4 class="ow-sec">{t('settings_theme_level')}</h4>
           <div class="ow-card">
             <label class="ow-row ow-row-click" class:ow-selected={draft.theme_level === 'global'}>
@@ -1062,6 +1077,12 @@
 {/if}
 
 <style>
+  .themes-box {
+    display: grid;
+    height: 300px;
+    margin-bottom: 14px;
+  }
+
   .native-failed {
     color: var(--warn);
   }

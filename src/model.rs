@@ -669,7 +669,8 @@ pub struct AppSettings {
     pub show_live: bool,
     #[serde(default = "default_true")]
     pub show_service: bool,
-    #[serde(default = "default_true")]
+    /// The list next to the service; it is always in Settings > Themes.
+    #[serde(default)]
     pub show_themes: bool,
     /// OpenLP Alerts settings: where the alert shows, how long (0 = until cleared) and its look.
     #[serde(default = "default_alert_location")]
@@ -894,7 +895,7 @@ impl Default for AppSettings {
             show_preview: true,
             show_live: true,
             show_service: true,
-            show_themes: true,
+            show_themes: false,
             alert_location: default_alert_location(),
             alert_timeout_secs: default_alert_timeout(),
             alert_background_color: default_alert_bg(),

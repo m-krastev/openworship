@@ -54,21 +54,22 @@ test('Recent Services: a service opened from a file can be opened again, and the
   await expect(page.getByRole('menuitem', { name: t('recent_services_empty') })).toBeVisible();
 });
 
-test('Export > Songs, the usage report and the macros open', async ({ page, lang, t }, ti) => {
+test('Export Songs, the usage report and the macros open', async ({ page, lang, t }, ti) => {
   await openConsole(page, lang);
-  await menu(page, t('menu_file'), t('menu_export'), t('export_songs_menu'));
+  await menu(page, t('menu_file'), t('export_songs'));
   await page.screenshot({ path: ti.outputPath('export.png') });
   const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: t('export_download_zip') }).click()]);
   expect(fs.statSync(await zip.path()).size).toBeGreaterThan(500);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await menu(page, t('menu_tools'), t('usage_report_menu'));
+  await menu(page, t('menu_tools'), t('songs'), t('usage_report_menu'));
   await expect(page.getByRole('dialog').getByRole('button', { name: t('usage_delete_before_btn') })).toBeVisible();
   await page.screenshot({ path: ti.outputPath('usage.png') });
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await menu(page, t('menu_tools'), t('manage_macros'));
+  await menu(page, t('menu_tools'), t('stage_timers_macros'));
+  await page.getByRole('dialog').getByRole('button', { name: t('manage_macros') }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.screenshot({ path: ti.outputPath('macros.png') });
 });

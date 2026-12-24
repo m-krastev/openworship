@@ -93,8 +93,10 @@
     window.open(outputPath(o.id), `ow-output-${o.id}`, `width=${Math.round(w * k)},height=${Math.round(h * k)},menubar=no,toolbar=no,location=no,status=no`);
   }
 
-  async function copy(o) {
-    const text = urlOf(o);
+  // The other pages of this program, for the tablets of the musicians and for OBS.
+  const PAGES = ['stage', 'chords', 'obs'];
+
+  async function copy(o, text = urlOf(o)) {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -273,6 +275,23 @@
     </div>
   {/key}
 {/if}
+<h4 class="ow-sec">{t('out_pages')}</h4>
+<div class="ow-card">
+  {#each PAGES as p (p)}
+    <div class="ow-row" data-page={p}>
+      <span class="ow-row-text">
+        <span class="ow-row-title">{t(`out_page_${p}`)}</span>
+        <span class="ow-row-hint">{t(`out_page_${p}_hint`)}</span>
+        <code class="out-url">{origin}/{p}</code>
+      </span>
+      <span class="out-actions">
+        <Button variant="secondary" size="sm" onclick={() => copy({ id: `/${p}` }, `${origin}/${p}`)}>{copied === `/${p}` ? t('out_copied') : t('out_copy')}</Button>
+        <Button variant="secondary" size="sm" onclick={() => window.open(`/${p}`, '_blank')}>{t('out_open')}</Button>
+      </span>
+    </div>
+  {/each}
+</div>
+
 {#if err}<p class="ow-note out-err" role="alert">{err}</p>{:else if msg}<p class="ow-note" role="status">{msg}</p>{/if}
 
 <style>

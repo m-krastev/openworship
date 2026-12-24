@@ -32,6 +32,7 @@ test('one Escape closes one dialog; nothing behind it, and never the projector',
   await api.goLive(0);
   await openConsole(page, lang);
   const dd = await openMenu(page, 2);
+  await dd.locator('.sub-trigger', { hasText: t('songs') }).hover();
   await dd.locator('button', { hasText: t('song_maintenance') }).click();
   const dlg = page.locator('[role="dialog"]');
   await expect(dlg).toHaveCount(1);

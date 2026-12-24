@@ -2,12 +2,12 @@
 // cut off, and closed again with its own button or Escape. Screenshots go to the evidence folder.
 import { test, expect, openConsole, clippedIn, evidence, openMenu } from './helpers.js';
 
-// [menu index, i18n key of the entry, name for the screenshot]
+// [menu index, i18n key of the entry, name for the screenshot, its submenu]
 const ENTRIES = [
   [2, 'stage_timers_macros', 'stage-timers'],
   [2, 'qr_remote', 'qr'],
-  [2, 'song_maintenance', 'song-maintenance'],
-  [2, 'find_duplicates', 'duplicates'],
+  [2, 'song_maintenance', 'song-maintenance', 'songs'],
+  [2, 'find_duplicates', 'duplicates', 'songs'],
   [2, 'bk_menu', 'backups'],
   [3, 'sc_menu', 'shortcuts'],
   [4, 'about_app', 'about'],
@@ -16,11 +16,12 @@ const ENTRIES = [
 
 const DIALOG = '[role="dialog"]';
 
-for (const [menu, key, name] of ENTRIES) {
+for (const [menu, key, name, sub] of ENTRIES) {
   test(`dialog: ${name}`, async ({ page, api, lang, t }, ti) => {
     await api.addSongs('Amazing Grace', 'Велик е Бог');
     await openConsole(page, lang);
     const dd = await openMenu(page, menu);
+    if (sub) await dd.locator('.sub-trigger', { hasText: t(sub) }).hover();
     await dd.locator('button', { hasText: t(key) }).first().click();
     const dlg = page.locator(DIALOG).last();
     await expect(dlg).toBeVisible();

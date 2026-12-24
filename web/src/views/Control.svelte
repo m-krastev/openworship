@@ -563,7 +563,6 @@
       amber and the badge names what is on instead of saying the slide is on the screen. */
   let offAir = $derived(mask !== 'normal');
   let canUndo = $derived(snap?.can_undo || false);
-  let usageTracking = $derived(snap?.song_usage_tracking ?? true);
   let stage = $derived(snap?.stage);
   let defaultTheme = $derived(snap?.default_theme ?? null);
   let liveTheme = $derived(snap?.live_theme ?? null);
@@ -577,7 +576,7 @@
   let showPreview = $derived(settings?.show_preview ?? true);
   let showLive = $derived(settings?.show_live ?? true);
   let showService = $derived(settings?.show_service ?? true);
-  let showThemes = $derived(settings?.show_themes ?? true);
+  let showThemes = $derived(settings?.show_themes ?? false);
   let autoLoop = $derived(snap?.auto_loop ?? { enabled: false, interval_secs: 8 });
   let previewSlide = $derived(preview?.item?.slides?.[preview?.slide_index ?? 0] ?? null);
   let liveSlide = $derived(live?.item?.slides?.[live?.slide_index ?? 0] ?? null);
@@ -1661,6 +1660,14 @@
   }
 
   // Planning Center Services helpers
+  /** File > Import > Planning Center: its tab in the library, or first the connection. */
+  function openPco() {
+    openMenu = null;
+    if (!pcoStatus?.configured) return openPcoModal();
+    if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library');
+    tab = 'pco';
+  }
+
   async function openPcoModal() {
     pcoOpen = true;
     pcoMsg = '';
@@ -1781,12 +1788,6 @@
     settingsOpen = true;
   }
 
-  async function setLanguage(code) {
-    openMenu = null;
-    if (!settings) return;
-    await api.saveSettings({ ...settings, language: code });
-  }
-
   async function toggleViewSetting(key) {
     openMenu = null;
     if (!settings) return;
@@ -1834,17 +1835,6 @@
       a.click();
       if (made.skipped.length) alert(`${t('osz_media_skipped')}\n\n${made.skipped.join('\n')}`);
     });
-  }
-
-  function exportServiceJson() {
-    openMenu = null;
-    const blob = new Blob([JSON.stringify(service, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `service-${new Date().toISOString().slice(0, 10)}.openworship.json`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   function confirmReplaceModifiedService() {
@@ -1972,19 +1962,14 @@
                 {/if}
               </SubMenu>
             {/if}
-            <MenuItem keycap={keysOf('save_service')} onclick={saveServiceOsz}>{t('save_service')} (.osz)</MenuItem>
-            <MenuItem onclick={exportServiceJson}>{t('save_service_json')}</MenuItem>
+            <MenuItem keycap={keysOf('save_service')} onclick={saveServiceOsz}>{t('save_service')}</MenuItem>
             <div class="ow-menu-sep"></div>
             <SubMenu label={t('menu_import')}>
               <MenuItem onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</MenuItem>
               <MenuItem onclick={() => { openMenu = null; bibleImportOpen = true; }}>{t('import_bible_menu')}</MenuItem>
+              <MenuItem onclick={openPco}>{t('import_pco_menu')}</MenuItem>
             </SubMenu>
-            <SubMenu label={t('menu_export')}>
-              <MenuItem onclick={() => { openMenu = null; songExportOpen = true; }}>{t('export_songs_menu')}</MenuItem>
-              <MenuItem onclick={() => exportSelectedThemes()}>{t('export_theme')}</MenuItem>
-            </SubMenu>
-            <MenuItem onclick={() => { openMenu = null; openPcoModal(); }}>{t('import_pco')}</MenuItem>
-            <MenuItem onclick={importThemeFiles}>{t('import_theme')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; songExportOpen = true; }}>{t('export_songs')}</MenuItem>
             <div class="ow-menu-sep"></div>
             <MenuItem keycap={keysOf('print_service')} onclick={openPrint}>{t('print_service')}</MenuItem>
             {#if isLocalConsole}
@@ -2012,10 +1997,6 @@
             <div class="ow-menu-sep"></div>
             {/if}
             <MenuItem onclick={() => { openMenu = null; openScreenPicker(); }}>{t('show_display_on')}…</MenuItem>
-            <MenuItem href="/display" target="_blank" onclick={() => (openMenu = null)}>{t('open_display')}</MenuItem>
-            <MenuItem href="/stage" target="_blank" onclick={() => (openMenu = null)}>{t('open_stage')}</MenuItem>
-            <MenuItem href="/chords" target="_blank" onclick={() => (openMenu = null)}>{t('open_chords')}</MenuItem>
-            <MenuItem href="/obs" target="_blank" onclick={() => (openMenu = null)}>{t('open_obs')}</MenuItem>
           </Menu>
         {/if}
       </div>
@@ -2025,17 +2006,16 @@
         {#if openMenu === 'tools'}
           <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
             <MenuItem keycap={keysOf('quick_search')} onclick={() => { openMenu = null; omniOpen = true; omniSongs = songs.slice(0, 8); setTimeout(() => omniInputEl?.focus(), 20); }}>{t('quick_search')}</MenuItem>
-            <MenuItem onclick={() => { openMenu = null; if (pcoStatus?.configured) { if (layout !== 'show' && !showLibrary) toggleViewSetting('show_library'); tab = 'pco'; } else openPcoModal(); }}>{t('pco_services')}</MenuItem>
             <MenuItem keycap={keysOf('alerts')} onclick={() => { openMenu = null; openAlerts(); }}>{t('alerts')}…</MenuItem>
             <MenuItem onclick={() => { openMenu = null; stageModalOpen = true; }}>{t('stage_timers_macros')}</MenuItem>
-            <MenuItem onclick={() => { openMenu = null; macrosDialogOpen = true; }}>{t('manage_macros')}</MenuItem>
             <MenuItem onclick={() => { openMenu = null; qrOpen = true; }}>{t('qr_remote')}</MenuItem>
             <div class="ow-menu-sep"></div>
-            <MenuItem onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</MenuItem>
-            <MenuItem onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</MenuItem>
-            <MenuItem onclick={() => { openMenu = null; songUsageOpen = true; }}>{t('usage_report_menu')}</MenuItem>
-            <MenuItem onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</MenuItem>
-            <div class="ow-menu-sep"></div>
+            <SubMenu label={t('songs')}>
+              <MenuItem onclick={() => { openMenu = null; songMaintOpen = true; }}>{t('song_maintenance')}</MenuItem>
+              <MenuItem onclick={() => { openMenu = null; duplicatesOpen = true; }}>{t('find_duplicates')}</MenuItem>
+              <MenuItem onclick={() => { openMenu = null; songUsageOpen = true; }}>{t('usage_report_menu')}</MenuItem>
+              <MenuItem onclick={async () => { openMenu = null; await api.reindexSongs(); songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode); }}>{t('reindex_songs')}</MenuItem>
+            </SubMenu>
             <MenuItem onclick={() => { openMenu = null; backupsOpen = true; }}>{t('bk_menu')}</MenuItem>
           </Menu>
         {/if}
@@ -2046,14 +2026,8 @@
         {#if openMenu === 'settings'}
           <Menu class="dropdown" anchor={menuAnchor} gap={2} onClose={() => (openMenu = null)}>
             <MenuItem keycap={keysOf('configure')} onclick={() => openSettings('general')}>{t('configure_app')}</MenuItem>
-            <MenuItem onclick={() => openSettings('tags')}>{t('configure_tags')}</MenuItem>
-            <MenuItem onclick={() => { openMenu = null; shortcutsOpen = true; }}>{t('sc_menu')}</MenuItem>
             <MenuItem onclick={() => openSettings('themes')}>{t('theme_settings')}</MenuItem>
-            <div class="ow-menu-sep"></div>
-            <MenuItem radio checked={lang === 'en'} onclick={() => setLanguage('en')}>English</MenuItem>
-            <MenuItem radio checked={lang === 'bg'} onclick={() => setLanguage('bg')}>Български</MenuItem>
-            <div class="ow-menu-sep"></div>
-            <MenuItem checked={usageTracking} onclick={() => { openMenu = null; api.setUsageTracking(!usageTracking); }}>{t('song_usage_tracking')}</MenuItem>
+            <MenuItem onclick={() => { openMenu = null; shortcutsOpen = true; }}>{t('sc_menu')}</MenuItem>
           </Menu>
         {/if}
       </div>
@@ -2216,8 +2190,27 @@
       {@render servicePanel()}
       {/if}
 
-      <!-- OpenLP Themes Panel (with real .png thumbnails + Create/Edit/Duplicate!) -->
       {#if showThemes}
+      {@render themesPanel()}
+      {/if}
+
+      <!-- Overlays: switched on and off live, independent of the slides -->
+      <OverlayPanel
+        {lang}
+        active={activeOverlayIds}
+        libraryVersion={ovSnap?.library_version ?? 0}
+        onEdit={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
+        onNew={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
+      />
+    </section>
+  </div>
+  {/if}
+
+</div>
+
+<!-- Panels shared by the Classic and Show layouts -->
+<!-- The themes: Settings > Themes, and next to the service with View > Themes -->
+{#snippet themesPanel()}
       <div class="panel themes-panel">
         <div class="deck-head themes-head">
           <strong>{t('themes')} ({themes.length})</strong>
@@ -2299,23 +2292,8 @@
           {/if}
         </div>
       </div>
-      {/if}
+{/snippet}
 
-      <!-- Overlays: switched on and off live, independent of the slides -->
-      <OverlayPanel
-        {lang}
-        active={activeOverlayIds}
-        libraryVersion={ovSnap?.library_version ?? 0}
-        onEdit={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
-        onNew={(o) => (layoutEditor = { mode: 'overlay', overlay: o })}
-      />
-    </section>
-  </div>
-  {/if}
-
-</div>
-
-<!-- Panels shared by the Classic and Show layouts -->
 {#snippet libraryPanel()}
     <section class="panel library-panel" data-no-focus-return>
       <div class="tabs icon-tabs">
@@ -2907,7 +2885,7 @@
             <button class="icon-btn" title={t('open_service')} onclick={triggerImportService}>
               <Icon path={icons.mdiFolderOpenOutline} size={15} />
             </button>
-            <button class="icon-btn" title={`${t('save_service')} (.osz)`} onclick={saveServiceOsz}>
+            <button class="icon-btn" title={t('save_service')} onclick={saveServiceOsz}>
               <Icon path={icons.mdiContentSaveOutline} size={15} />
             </button>
             <button class="icon-btn" title={withKeys(t('print_service'), 'print_service')} onclick={openPrint}>
@@ -3647,6 +3625,7 @@
   {info}
   {pcoStatus}
   {lang}
+  themesList={themesPanel}
   onClose={() => (settingsOpen = false)}
   onPcoUpdated={(st) => (pcoStatus = st)}
   onOpenBackups={() => { settingsOpen = false; backupsOpen = true; }}

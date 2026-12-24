@@ -209,12 +209,12 @@ can't change the projector. Letter keys are matched by position when the layout 
   another code page.
 - **Bible import** (File → Import → Bible…): OpenLP `.sqlite`, OSIS, Zefania and OpenSong XML, and CSV
   (`book,chapter,verse,text`; book names in English or Bulgarian), written as an OpenLP 3 Bible database. Web Bibles are added there too.
-- **Song export** (File → Export → Songs…, or a song's right-click menu): OpenLyrics or ChordPro; chord sheets print with transposing.
+- **Song export** (File → Export Songs…, or a song's right-click menu): OpenLyrics or ChordPro; chord sheets print with transposing.
 - **Song usage report** (Tools): what was sung in a period, for CCLI, from OpenLP's `songusage.sqlite`; printing and CSV. Old
   records can be deleted on the OpenWorship computer only.
-- **Macros** (Tools → Manage Macros…): buttons that do several steps at once. **Recent Services** are in the File menu.
+- **Macros** (Tools → Stage Monitor, Timers & Macros… → Manage Macros…): buttons that do several steps at once. **Recent Services** are in the File menu.
 - **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
-  **Import / Export Theme** (Themes panel toolbar, right-click menu, File menu) reads and writes OpenLP `.otz` files.
+  **Import / Export Theme** (Settings → Themes…: the toolbar over the list, or a right-click) reads and writes OpenLP `.otz` files.
   Export writes the zip OpenLP 3 writes (the theme folder, stored, as `<name>/<file>`); Ctrl/Shift-click selects
   several themes and each downloads as its own `.otz`. Import takes several files at once (the system file dialog on
   the computer running OpenWorship, the browser's chooser elsewhere), OpenLP 3 (`.json`) and OpenLP 2 (`.xml`, converted
