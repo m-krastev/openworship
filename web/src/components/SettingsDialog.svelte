@@ -215,6 +215,15 @@
       .then((v) => (autostart = v))
       .catch(() => (autostart = null));
   });
+  // The package may have the light projector window (projector/): only then is there a switch.
+  let nativeProjector = $state(false);
+  $effect(() => {
+    if (!open) return;
+    fetch('/api/display/launch')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((v) => (nativeProjector = !!v?.native_available))
+      .catch(() => (nativeProjector = false));
+  });
   async function setAutostart(enabled) {
     autostartErr = '';
     try {
@@ -531,6 +540,15 @@
                   <span class="ow-row-hint">{autostartErr || t('settings_autostart_hint')}</span>
                 </span>
                 <input class="ow-switch" type="checkbox" checked={autostart.enabled} onchange={(e) => setAutostart(e.currentTarget.checked)} />
+              </label>
+            {/if}
+            {#if nativeProjector}
+              <label class="ow-row ow-row-click">
+                <span class="ow-row-text">
+                  <span class="ow-row-title">{t('settings_native_projector')}</span>
+                  <span class="ow-row-hint">{t('settings_native_projector_hint')}</span>
+                </span>
+                <input class="ow-switch" type="checkbox" bind:checked={draft.native_projector} />
               </label>
             {/if}
             <div class="ow-row ow-stack">

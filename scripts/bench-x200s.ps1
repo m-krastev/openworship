@@ -430,7 +430,8 @@ function Get-OwGroups($table, $server) {
   $mpv = @($table | Where-Object { $_.Name -eq 'mpv.exe' -and $tree -contains [int]$_.ProcessId } | ForEach-Object { [int]$_.ProcessId })
   $g = @{
     server = @($server.Id)
-    projector = @(Get-BrowserGroup $table 'openworship-display-profile')
+    # Its browser, or the light projector window when Settings has it switched on.
+    projector = @(Get-BrowserGroup $table 'openworship-display-profile') + @($table | Where-Object { $_.Name -eq 'openworship-projector.exe' -and $tree -contains [int]$_.ProcessId } | ForEach-Object { [int]$_.ProcessId })
     mpv = $mpv
   }
   if (-not $NoConsole) { $g['console'] = @(Get-BrowserGroup $table 'openworship-bench-console') }
@@ -519,7 +520,7 @@ function Invoke-OpenWorshipRun([int]$run, [string]$exe) {
     Start-Sleep -Seconds $SettleSeconds
 
     $groups = Get-OwGroups (Get-ProcTable) $server
-    if (@($groups['projector']).Count -eq 0) { Say '  Note: no projector browser found (is Edge or Chrome installed?)' }
+    if (@($groups['projector']).Count -eq 0) { Say '  Note: no projector window found (is Edge or Chrome installed?)' }
     Add-RamResults $app $run 'idle' $groups
     Add-CpuResults $app $run 'idle' (Measure-Cpu $groups $SampleSeconds $null)
 

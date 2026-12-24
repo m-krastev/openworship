@@ -33,6 +33,10 @@ jobs:
           targets: x86_64-pc-windows-gnu
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            projector
 
       # poppler-utils: pdftoppm draws PDF pages on Linux (src/pdf.rs and its tests).
       - name: mingw-w64, NSIS and poppler

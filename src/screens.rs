@@ -19,6 +19,12 @@ use std::time::Duration;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const PROJECTOR_TITLE: &str = "OpenWorship Projector";
 
+/// Is it the native projector's window? By its class: `WINDOW_CLASS` in projector/src/main.rs.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_native_window(class: &str) -> bool {
+    class == "OpenWorshipProjector"
+}
+
 /// The same of `/stage` and `/chords` (web/src/views/Stage.svelte).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const STAGE_TITLE: &str = "OpenWorship Stage";
@@ -193,7 +199,7 @@ pub use win::{back_to_work, duplicated, list, list_named, open, show, show_deskt
 
 #[cfg(windows)]
 mod win {
-    use super::{Rect, Screen, choose, assigned, is_console_window, is_page_title, shown_on, video_rect, wait_to_reopen, PROJECTOR_TITLE, STAGE_TITLE};
+    use super::{Rect, Screen, choose, assigned, is_console_window, is_native_window, is_page_title, shown_on, video_rect, wait_to_reopen, PROJECTOR_TITLE, STAGE_TITLE};
     use crate::model::{AppSettings, SavedScreen};
     use crate::state::AppState;
     use crate::sync::Mutex;
@@ -462,7 +468,7 @@ mod win {
             // (So is a projector window once `out_of_the_way` had it, but that has its title.)
             let tool = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
             let popup = !GetWindow(w, GW_OWNER).is_null() || (tool && !is_page_title(&title, search.title));
-            let ours = search.pid != 0 && pid == search.pid && (class.starts_with("Chrome_WidgetWin") || class.contains("winit"));
+            let ours = search.pid != 0 && pid == search.pid && (class.starts_with("Chrome_WidgetWin") || is_native_window(&class));
             let left_over = search.pid == 0
                 && is_page_title(&title, search.title)
                 && !search.not.contains(&(w as usize))
@@ -620,6 +626,8 @@ mod win {
         view: String,
         /// The program that shows it (0: none started yet).
         pid: u32,
+        /// That is the native projector window, not a browser.
+        native: bool,
         opened: Instant,
         window: Option<usize>,
         hidden: bool,
@@ -652,6 +660,7 @@ mod win {
                 device: device.into(),
                 view: view.into(),
                 pid: 0,
+                native: false,
                 opened: now,
                 window: None,
                 hidden: false,
@@ -674,6 +683,13 @@ mod win {
             self.hidden = false;
         }
 
+        /// Close it and open a new one at once.
+        fn reopen(&mut self) {
+            self.close();
+            self.appeared = true;
+            self.again_at = Instant::now();
+        }
+
         fn launch(&mut self, s: &Screen, state: &AppState) {
             let _opening = OPENING.lock().unwrap();
             if !WANTED.load(SeqCst) {
@@ -683,8 +699,9 @@ mod win {
             tracing::info!("Opening {what} on screen {} ({}x{} at {},{})", s.index + 1, s.width, s.height, s.left, s.top);
             crate::display_launch::close_on(&self.device);
             match crate::display_launch::launch_on(state.port, s, &self.view) {
-                Ok(pid) => {
+                Ok((pid, native)) => {
                     self.pid = pid;
+                    self.native = native;
                     self.opened = Instant::now();
                     self.appeared = false;
                     self.said = false;
@@ -707,6 +724,12 @@ mod win {
                 self.hidden = false;
                 self.wait = wait_to_reopen(self.shown_since.elapsed(), self.wait);
                 self.again_at = Instant::now() + self.wait;
+                // The third time in a row.
+                if self.native && self.wait >= Duration::from_secs(4) {
+                    crate::display_launch::give_up_on_native("keeps closing");
+                    self.wait = Duration::ZERO;
+                    self.reopen();
+                }
             }
             if self.window.is_none() {
                 let title = if SavedScreen::is_stage(&self.view) { STAGE_TITLE } else { PROJECTOR_TITLE };
@@ -718,11 +741,21 @@ mod win {
                 }
                 if let Some(w) = found {
                     self.window = Some(w as usize);
+                    self.native = is_native_window(&class_of(w));
                     self.shown_since = Instant::now();
                     self.quiet_tries = 3;
                 }
             }
             let Some(w) = self.window.map(|w| w as HWND) else {
+                // A browser may hand its window to another process; the native projector has only
+                // this one, and is there within seconds.
+                if self.native && !self.appeared {
+                    let ended = !crate::display_launch::is_running(&self.device);
+                    if ended || self.opened.elapsed() > Duration::from_secs(30) {
+                        crate::display_launch::give_up_on_native(if ended { "ended before it appeared" } else { "did not appear within 30 s" });
+                        self.reopen();
+                    }
+                }
                 let coming = !self.appeared && self.opened.elapsed() < SLOW_START;
                 if let Some(s) = screen
                     && !coming
@@ -817,6 +850,15 @@ mod win {
                     // It is there already, but the user doesn't see it: a new one.
                     k.close();
                     k.again_at = Instant::now();
+                }
+                // The switch in Settings was changed, or the native window doesn't work here.
+                let native = crate::display_launch::native_in_use();
+                for k in kept.iter_mut().filter(|k| k.view.is_empty() && k.native != native) {
+                    // (Not one that is still to be opened: that will be the right one.)
+                    if k.window.is_some() || !k.appeared {
+                        tracing::info!("The slides move to the {}", if native { "native projector window" } else { "browser" });
+                        k.reopen();
+                    }
                 }
                 let main = screens.iter().find(|s| s.primary);
                 if let Some(s) = main {
@@ -913,6 +955,15 @@ mod tests {
         assert!(is_page_title("OpenWorship Projector - [InPrivate]", PROJECTOR_TITLE));
         assert!(!is_page_title("OpenWorship Projector - Google Chrome", PROJECTOR_TITLE), "a tab in the user's own browser");
         assert!(!is_page_title("Translate page from Bulgarian?", PROJECTOR_TITLE));
+    }
+
+    #[test]
+    fn the_native_projector_is_known_by_its_class() {
+        // Both programs must agree, or the window is never found, placed or kept.
+        let source = include_str!("../projector/src/main.rs");
+        let class = source.split("const WINDOW_CLASS: &str = \"").nth(1).and_then(|s| s.split('"').next()).unwrap();
+        assert!(is_native_window(class));
+        assert!(!is_native_window("Chrome_WidgetWin_1"));
     }
 
     #[test]

@@ -35,6 +35,9 @@ themselves. Each screen runs a browser of its own; videos play on the first one 
 
 - `--no-open` (or `OPENWORSHIP_NO_OPEN=1`): don't open the browser at start.
 - `--no-tray` (or `OPENWORSHIP_NO_TRAY=1`): no icon next to the clock (Windows) or in the menu bar (Mac).
+- Settings → General & Display → **Light projector window** (Windows, off by default): the slides without Edge or Chrome, for old
+  computers. It draws no video theme backgrounds and no overlays; if it can't open, the browser shows the slides. The other views
+  (stage, chords, your outputs) always use the browser. Details: [projector/README.md](projector/README.md).
 - `OPENWORSHIP_DISPLAY_BROWSER=<path>`: the browser for the projector window (e.g. Edge when Chrome is also installed).
 - Windows release builds run without a console window and log to `%LOCALAPPDATA%\OpenWorship\openworship.log`;
   a start-up error is shown in a message box.

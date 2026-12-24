@@ -141,6 +141,7 @@ Section "Uninstall"
   ; Only the files the installer put there, then the folder if it is empty: never a whole
   ; folder the user may have chosen.
   Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\openworship-projector.exe"
   Delete "$INSTDIR\mpv.exe"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\MPV-LICENSE.txt"

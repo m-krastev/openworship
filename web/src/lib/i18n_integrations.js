@@ -72,7 +72,10 @@ export const INTEGRATION_STRINGS = {
 
     settings_low_power: 'Low-power mode (old computers)',
     settings_low_power_hint:
-      'No shadows, blur, fades or animations in the console and on the screens, so an old graphics chip keeps up. The scrolling ticker still scrolls.'
+      'No shadows, blur, fades or animations in the console and on the screens, so an old graphics chip keeps up. The scrolling ticker still scrolls.',
+    settings_native_projector: 'Light projector window (old computers)',
+    settings_native_projector_hint:
+      'Shows the slides without Edge or Chrome, so an old computer has less to do. Themes with a video background show only their colour, and overlays (tickers, clocks, pictures over the slides) are not shown. If it can’t open, the browser shows the slides.'
   },
   bg: {
     int_local_only: 'Тези настройки може да се сменят само на компютъра, на който работи OpenWorship.',
@@ -145,6 +148,9 @@ export const INTEGRATION_STRINGS = {
 
     settings_low_power: 'Икономичен режим (стари компютри)',
     settings_low_power_hint:
-      'Без сенки, размазване, преливане и анимации в конзолата и по екраните, за да смогва старата видеокарта. Бягащият надпис продължава да се движи.'
+      'Без сенки, размазване, преливане и анимации в конзолата и по екраните, за да смогва старата видеокарта. Бягащият надпис продължава да се движи.',
+    settings_native_projector: 'Лек прозорец за прожекцията (стари компютри)',
+    settings_native_projector_hint:
+      'Показва слайдовете без Edge или Chrome и така старият компютър се товари по-малко. Темите с видео фон показват само цвета си, а наслагванията (бягащ текст, часовник, картини върху слайда) не се виждат. Ако прозорецът не може да се отвори, слайдовете се показват в браузъра.'
   }
 };

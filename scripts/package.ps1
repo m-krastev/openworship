@@ -1,7 +1,7 @@
 # Build OpenWorship on Windows and bundle the official mpv build next to it.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
-#   -> dist\openworship-windows-<arch>\  (openworship.exe, mpv.exe and its DLLs,
+#   -> dist\openworship-windows-<arch>\  (openworship.exe, openworship-projector.exe, mpv.exe and its DLLs,
 #                                         MPV-LICENSE.txt, README-WINDOWS.txt)
 #
 # The same files as scripts/package-windows.sh: keep the two in step.
@@ -59,11 +59,19 @@ try {
   Pop-Location
 }
 Invoke-Checked cargo @('build', '--release')
+# The light projector window (projector/, a crate of its own), for old computers.
+Push-Location projector
+try {
+  Invoke-Checked cargo @('build', '--release', '--locked')
+} finally {
+  Pop-Location
+}
 
 $out = "dist\openworship-windows-$arch"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item target\release\openworship.exe $out
+Copy-Item projector\target\release\openworship-projector.exe $out
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("openworship-mpv-" + [Guid]::NewGuid())
 New-Item -ItemType Directory $tmp | Out-Null

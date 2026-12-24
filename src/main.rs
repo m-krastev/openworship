@@ -107,7 +107,8 @@ struct Args {
     quit: bool,
 
     /// Open the projector as a native window (openworship-projector next to this program)
-    /// instead of a browser window; falls back to the browser when it isn't there
+    /// instead of a browser window, whatever Settings says; falls back to the browser when it
+    /// isn't there or doesn't open
     #[arg(long, env = "OPENWORSHIP_NATIVE_PROJECTOR", value_parser = FalseyValueParser::new())]
     native_projector: bool,
 }
@@ -337,7 +338,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     };
     let own_port = args.port.is_none();
 
-    display_launch::set_native_projector(args.native_projector);
+    display_launch::force_native_projector(args.native_projector);
     let data_dir = args.data_dir.unwrap_or_else(db::detect_openlp_data_dir);
     tracing::info!("Using OpenLP data directory: {}", data_dir.display());
 

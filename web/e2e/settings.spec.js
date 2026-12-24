@@ -55,6 +55,29 @@ test.describe('OpenLP parity settings', () => {
     await expect(display.locator('.footer-box')).toContainText('765432');
   });
 
+  test('the light projector window: a switch only where the package has it', async ({ page, api, lang, t }) => {
+    const row = page.locator(`${DLG} label.ow-row`).filter({ hasText: t('settings_native_projector') });
+    await openConsole(page, lang);
+    await openSettings(page);
+    // The row next to it comes with the same first look at this computer.
+    await expect(page.locator(`${DLG} label.ow-row`).filter({ hasText: t('settings_open_on_start') })).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator(DLG)).toBeHidden();
+
+    await page.route('**/api/display/launch', async (route) => {
+      const r = await route.fetch();
+      await route.fulfill({ response: r, json: { ...(await r.json()), native_available: true } });
+    });
+    await openSettings(page);
+    await expect(row.locator('input')).not.toBeChecked();
+    await row.locator('input').check();
+    expect(await clippedIn(page, DLG)).toEqual([]);
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
+    await expect(page.locator(DLG)).toBeHidden();
+    expect((await api.settings()).native_projector).toBe(true);
+  });
+
   test('unblank on Live, slide wrap and auto-preview next', async ({ page, api, lang, t }) => {
     await api.addSongs('Amazing Grace', 'Велик е Бог');
     await openConsole(page, lang);

@@ -25,7 +25,11 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::monitor::MonitorHandle;
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId, WindowLevel};
+
+/// OpenWorship knows the window by this class on Windows (`is_native_window` in its src/screens.rs).
+#[cfg_attr(not(windows), allow(dead_code))]
+const WINDOW_CLASS: &str = "OpenWorshipProjector";
 
 #[derive(Debug, Clone, Default)]
 struct Args {
@@ -291,6 +295,11 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         let mut attrs = Window::default_attributes().with_title("OpenWorship Projector").with_decorations(false);
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_class_name(WINDOW_CLASS);
+        }
         if self.args.windowed {
             let (x, y, w, h) = self.args.rect.unwrap_or((0, 0, 1280, 720));
             attrs = attrs.with_position(PhysicalPosition::new(x, y)).with_inner_size(PhysicalSize::new(w, h));
@@ -299,7 +308,15 @@ impl ApplicationHandler<UserEvent> for App {
             if let Some(m) = &monitor {
                 attrs = attrs.with_position(m.position()).with_inner_size(m.size());
             }
-            attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(monitor)));
+            // winit's fullscreen on Windows presses Alt and takes the keyboard, both meant for the
+            // console. A plain window over the whole monitor looks the same. (On the main screen
+            // it is to come to the front.)
+            let quiet = cfg!(windows) && self.args.rect.is_some() && monitor.is_some() && monitor != el.primary_monitor();
+            attrs = if quiet {
+                attrs.with_active(false).with_window_level(WindowLevel::AlwaysOnTop)
+            } else {
+                attrs.with_fullscreen(Some(Fullscreen::Borderless(monitor)))
+            };
         }
         let window = match el.create_window(attrs) {
             Ok(w) => Rc::new(w),

@@ -7,9 +7,14 @@ the browser projector alone uses about 276 MB.
 
 It's optional. The browser display stays the default and the fallback.
 
-## Trying it
+The Windows package has it: switch on **Settings → General & Display → Light projector window**. The slides
+change over at once, and back when it is switched off. If the window doesn't open, or closes three
+times in a row, OpenWorship shows the slides in the browser until it is started again (the log says
+why). Outputs, the stage view and chords always use the browser.
 
-Build it (it's a separate crate with its own `Cargo.lock`, not part of the main build):
+## Building it
+
+Build it (it's a separate crate with its own `Cargo.lock`; `scripts/package-windows.sh` builds it too):
 
 ```sh
 cd projector
@@ -18,8 +23,8 @@ cargo build --release --target x86_64-pc-windows-gnu   # Windows, from a Mac (mi
 ```
 
 Put `openworship-projector` (`openworship-projector.exe` on Windows) next to the `openworship`
-program and start OpenWorship with `--native-projector`, or set the environment variable
-`OPENWORSHIP_NATIVE_PROJECTOR=1`. "Show display on screen" (and the automatic opening at start) then starts the native window on
+program: then Settings offers the switch. `--native-projector`, or the environment variable
+`OPENWORSHIP_NATIVE_PROJECTOR=1`, uses it whatever the settings say. "Show display on screen" (and the automatic opening at start) then starts the native window on
 the chosen screen instead of the browser. If the program isn't there or can't start, the browser
 opens as before. Quitting OpenWorship closes the window.
 
@@ -57,7 +62,9 @@ system's, for themes that use a font Windows doesn't have.
   `/api/pictures/file?w=`), are scaled once to their drawn size and cached (four at most).
 - `main.rs`: a winit window with a softbuffer surface (GDI on Windows, no OpenGL). A new frame
   fades in over 180 ms (200 ms to and from black), redrawn every 16 ms during the fade, then the
-  program sleeps until the next change. The countdown wakes it once a second.
+  program sleeps until the next change. The countdown wakes it once a second. In low-power
+  mode nothing fades. On a second screen under Windows it is a plain window over the whole monitor,
+  not winit's fullscreen, which would press Alt and take the keyboard from the console.
 
 No OpenGL on purpose: on Windows 10 the GMA 4500MHD runs either Intel's old Windows 7/8 driver
 (OpenGL 2.1) or, without it, Microsoft's basic display driver (no usable OpenGL at all). GDI

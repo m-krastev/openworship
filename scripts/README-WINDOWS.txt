@@ -16,6 +16,9 @@ To stop OpenWorship: File > Quit OpenWorship, or right-click the icon next to th
 
 What is in the folder
   openworship.exe        OpenWorship
+  openworship-projector.exe
+                         shows the slides without a browser, for old computers; off until you
+                         switch it on: Settings > General & Display > Light projector window
   mpv.exe, vulkan-1.dll  mpv, which plays videos and song audio
   MPV-LICENSE.txt        mpv's licence
 If videos or song audio say something is missing, unzip the whole package again into the same
@@ -48,6 +51,9 @@ OpenWorship за Windows (64-битов Windows 10)
 
 Какво има в папката
   openworship.exe        OpenWorship
+  openworship-projector.exe
+                         показва слайдовете без браузър, за стари компютри; изключено е, докато
+                         не го включите: Настройки > Общи и екран > Лек прозорец за прожекцията
   mpv.exe, vulkan-1.dll  mpv, който пуска видеата и аудиото към песните
   MPV-LICENSE.txt        лицензът на mpv
 Ако видеата или аудиото към песните съобщават, че нещо липсва, разархивирайте целия пакет

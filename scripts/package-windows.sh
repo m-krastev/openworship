@@ -3,8 +3,8 @@
 # mingw-w64, with the official mpv build next to it, ready to unzip on the church PC.
 #
 #   scripts/package-windows.sh
-#   -> dist/openworship-windows-x86_64/  (openworship.exe, mpv.exe, vulkan-1.dll,
-#                                         MPV-LICENSE.txt, README-WINDOWS.txt)
+#   -> dist/openworship-windows-x86_64/  (openworship.exe, openworship-projector.exe, mpv.exe,
+#                                         vulkan-1.dll, MPV-LICENSE.txt, README-WINDOWS.txt)
 #   -> dist/openworship-windows-x86_64.zip
 #
 # Needs Node.js, Rust with the Windows target (rustup target add x86_64-pc-windows-gnu) and
@@ -123,6 +123,11 @@ cargo build --release --target "$target"
 exe=target/$target/release/openworship.exe
 [ -f "$exe" ] || die "$exe was not built"
 "$objdump" -f "$exe" | grep -qi 'x86-64' || die "$exe is not a 64-bit Windows program"
+# The light projector window (projector/, a crate of its own), for old computers.
+(cd projector && cargo build --release --locked --target "$target")
+projector=projector/target/$target/release/openworship-projector.exe
+[ -f "$projector" ] || die "$projector was not built"
+"$objdump" -f "$projector" | grep -qi 'x86-64' || die "$projector is not a 64-bit Windows program"
 
 # 3. mpv, from the cache (downloaded the first time).
 fetch "https://github.com/mpv-player/mpv/releases/download/$MPV_VERSION/$MPV_WIN_X64_ASSET" \
@@ -132,6 +137,7 @@ fetch "https://github.com/mpv-player/mpv/releases/download/$MPV_VERSION/$MPV_WIN
 rm -rf "$out" "dist/$name.zip"
 mkdir -p "$out"
 cp "$exe" "$out/openworship.exe"
+cp "$projector" "$out/openworship-projector.exe"
 
 work=$(mktemp -d)
 trap 'rm -f "$log"; rm -rf "$work"' EXIT
@@ -159,6 +165,7 @@ crlf <scripts/README-WINDOWS.txt >"$out/README-WINDOWS.txt"
 
 # 5. Nothing the package doesn't have: the MinGW runtime must be linked in, not a DLL.
 check_dlls "$out/openworship.exe"
+check_dlls "$out/openworship-projector.exe"
 check_dlls "$out/mpv.exe"
 
 # 6. The zip, with the folder inside it.

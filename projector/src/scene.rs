@@ -137,6 +137,8 @@ pub struct Settings {
     pub all_caps: bool,
     pub custom_format_tags: Vec<FormatTag>,
     pub slide_transitions: bool,
+    /// Low-power mode: no fades.
+    pub low_power: bool,
     pub alert_location: String,
     pub alert_background_color: String,
     pub alert_font_color: String,
@@ -154,6 +156,7 @@ impl Default for Settings {
             all_caps: false,
             custom_format_tags: Vec::new(),
             slide_transitions: true,
+            low_power: false,
             alert_location: "bottom".into(),
             alert_background_color: "#660000".into(),
             alert_font_color: "#ffffff".into(),
@@ -215,6 +218,8 @@ pub struct Scene {
     pub logo_image: Option<String>,
     pub logo_background: String,
     pub animate: bool,
+    /// Low-power mode: not even the black screen fades.
+    pub instant: bool,
     /// "Even out wrapped lines".
     pub balance: bool,
 }
@@ -284,6 +289,7 @@ impl Scene {
                 s.logo_background_color.clone()
             },
             animate: s.slide_transitions,
+            instant: s.low_power,
             balance: s.balance_lines,
         }
     }
@@ -294,10 +300,13 @@ impl Scene {
     }
 
     /// How long the change from `old` to this scene fades, as the browser display does it:
-    /// the black screen fades in and out in 200 ms whatever the settings; a new slide fades in
-    /// in 180 ms when "slide transitions" are on; anything else (an alert, the countdown
+    /// the black screen fades in and out in 200 ms, a new slide fades in in 180 ms when "slide
+    /// transitions" are on (neither in low-power mode); anything else (an alert, the countdown
     /// ticking, a new background) changes at once.
     pub fn fade_ms_from(&self, old: &Scene) -> u32 {
+        if self.instant {
+            return 0;
+        }
         if (self.mask == Mask::Black) != (old.mask == Mask::Black) {
             return 200;
         }
@@ -392,6 +401,8 @@ mod tests {
         next.animate = false;
         assert_eq!(next.fade_ms_from(&scene), 0);
         assert_eq!(scene.fade_ms_from(&scene), 0);
+        black.instant = true;
+        assert_eq!(black.fade_ms_from(&scene), 0, "low-power mode");
     }
 
     #[test]

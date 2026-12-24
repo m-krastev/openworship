@@ -708,6 +708,10 @@ pub struct AppSettings {
     /// default.
     #[serde(default)]
     pub low_power: bool,
+    /// Show the slides in the native projector window (projector/) instead of a browser, where
+    /// the package has it. Off by default: it doesn't draw everything the browser does.
+    #[serde(default)]
+    pub native_projector: bool,
     /// Where those files go; `None` = the default folder (obs_text::default_folder). Only the
     /// console on this computer can change it (POST /api/obs/text/folder): a saved settings
     /// object never changes it, so no device on the network can point writes elsewhere.
@@ -905,6 +909,7 @@ impl Default for AppSettings {
             image_theme: None,
             obs_text_files: false,
             low_power: false,
+            native_projector: false,
             obs_text_folder: None,
             backup: Default::default(),
             audio_device: default_audio_device(),
