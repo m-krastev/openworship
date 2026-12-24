@@ -620,8 +620,6 @@ pub struct AppSettings {
     /// breaks stay. Off by default (OpenLP wraps greedily).
     #[serde(default)]
     pub balance_lines: bool,
-    #[serde(default)]
-    pub show_bible_ref_header: bool,
     #[serde(default = "default_true")]
     pub seamless_verse_stepping: bool,
     #[serde(default)]
@@ -877,7 +875,6 @@ impl Default for AppSettings {
             all_caps: false,
             slide_transitions: true,
             balance_lines: false,
-            show_bible_ref_header: false,
             seamless_verse_stepping: true,
             default_bible_id: None,
             bible_theme: None,

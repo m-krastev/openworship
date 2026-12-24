@@ -318,12 +318,13 @@ impl ApplicationHandler<UserEvent> for App {
                 attrs.with_fullscreen(Some(Fullscreen::Borderless(monitor)))
             };
         }
+        // (Errors end with 1, not as if somebody had closed the window: then OpenWorship opens the
+        // browser instead.)
         let window = match el.create_window(attrs) {
             Ok(w) => Rc::new(w),
             Err(e) => {
                 eprintln!("openworship-projector: no window: {e}");
-                el.exit();
-                return;
+                std::process::exit(1);
             }
         };
         window.set_cursor_visible(false);
@@ -331,16 +332,14 @@ impl ApplicationHandler<UserEvent> for App {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("openworship-projector: no drawing surface: {e}");
-                el.exit();
-                return;
+                std::process::exit(1);
             }
         };
         match softbuffer::Surface::new(&context, window.clone()) {
             Ok(s) => self.surface = Some(s),
             Err(e) => {
                 eprintln!("openworship-projector: no drawing surface: {e}");
-                el.exit();
-                return;
+                std::process::exit(1);
             }
         }
         self.window = Some(window);
@@ -479,5 +478,6 @@ fn main() {
     let mut app = App { args, window: None, surface: None, to_render, frame: None, fade: None, next_redraw: None };
     if let Err(e) = event_loop.run_app(&mut app) {
         eprintln!("openworship-projector: {e}");
+        std::process::exit(1);
     }
 }

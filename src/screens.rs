@@ -190,12 +190,18 @@ pub fn duplicated() -> bool {
     false
 }
 
+/// Has the projector window of the process `pid` appeared? (Only Windows can tell.)
+#[cfg(not(windows))]
+pub fn has_window(_pid: u32) -> bool {
+    true
+}
+
 /// The slides were switched to "Desktop", or back.
 #[cfg(not(windows))]
 pub fn show_desktop(_on: bool) {}
 
 #[cfg(windows)]
-pub use win::{back_to_work, duplicated, list, list_named, open, show, show_desktop, shown, start, stop};
+pub use win::{back_to_work, duplicated, has_window, list, list_named, open, show, show_desktop, shown, start, stop};
 
 #[cfg(windows)]
 mod win {
@@ -485,6 +491,10 @@ mod win {
         let mut s = Search { pid, title, not, found: std::ptr::null_mut() };
         unsafe { EnumWindows(Some(each_window), &mut s as *mut _ as LPARAM) };
         (!s.found.is_null()).then_some(s.found)
+    }
+
+    pub fn has_window(pid: u32) -> bool {
+        find_window(pid, PROJECTOR_TITLE, &[]).is_some()
     }
 
     fn title_of(w: HWND) -> String {
@@ -865,7 +875,7 @@ mod win {
                     let chosen = on.iter().any(|(x, _)| *x == s);
                     if asked.as_ref() == Some(&s.device) || (chosen && on_main.as_ref() != Some(&s.device)) {
                         crate::display_launch::close_on(&s.device);
-                        if let Err(e) = crate::display_launch::launch_on(state.port, s, &ON_MAIN.lock().unwrap()) {
+                        if let Err(e) = crate::display_launch::launch_on_main(state.port, s, &ON_MAIN.lock().unwrap()) {
                             tracing::warn!("Could not open the projector window: {e:#}");
                         }
                     } else if on_main.is_some() && !chosen {

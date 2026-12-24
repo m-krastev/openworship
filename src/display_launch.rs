@@ -11,6 +11,7 @@ use anyhow::{Result, bail};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::time::{Duration, Instant};
 
 fn candidates() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
@@ -101,6 +102,11 @@ pub fn give_up_on_native(why: &str) {
     }
 }
 
+/// Switched on, but it didn't work here: Settings says that the browser shows the slides.
+pub fn native_failed() -> bool {
+    NATIVE.gave_up.load(SeqCst) && (NATIVE.forced.load(SeqCst) || NATIVE.set.load(SeqCst)) && native_projector().is_some()
+}
+
 /// `openworship-projector` next to this program, if it is there (the Windows package has it).
 pub fn native_projector() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -113,25 +119,51 @@ pub fn native_in_use() -> bool {
     NATIVE.wanted() && native_projector().is_some()
 }
 
-fn launch_native(exe: &std::path::Path, on: &str, port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
+/// A window to open, and where.
+#[derive(Clone)]
+struct Opening {
+    /// The monitor's id where Windows gave one, else empty.
+    on: String,
+    page: String,
+    port: u16,
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+    /// Fill the screen, or only this rectangle.
+    kiosk: bool,
+    /// [`look_after`] watches it, not src/screens.rs.
+    alone: bool,
+}
+
+fn launch_native(exe: &std::path::Path, o: &Opening) -> Result<u32> {
     let mut cmd = Command::new(exe);
-    cmd.arg("--port").arg(port.to_string());
-    cmd.args(["--x", &left.to_string(), "--y", &top.to_string()]);
-    cmd.args(["--width", &width.max(320).to_string(), "--height", &height.max(240).to_string()]);
-    if !kiosk {
+    cmd.arg("--port").arg(o.port.to_string());
+    cmd.args(["--x", &o.left.to_string(), "--y", &o.top.to_string()]);
+    cmd.args(["--width", &o.width.max(320).to_string(), "--height", &o.height.max(240).to_string()]);
+    if !o.kiosk {
         cmd.arg("--windowed");
     }
     let child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    keep(on, child);
-    Ok(())
+    Ok(keep(o, child))
 }
 
 /// Fill a monitor found by src/screens.rs, which then keeps the window on it. The process id, and
 /// whether it is the native projector.
 #[cfg(windows)]
 pub fn launch_on(port: u16, s: &crate::screens::Screen, view: &str) -> Result<(u32, bool)> {
-    let native = launch_for(&s.device, &page(view), port, s.left, s.top, s.width, s.height, true)?;
-    Ok((LAUNCHED.lock().unwrap().last().map_or(0, |(_, c)| c.id()), native))
+    launch_for(&on_screen(port, s, view))
+}
+
+/// The same on the main screen, where src/screens.rs only opens the window.
+#[cfg(windows)]
+pub fn launch_on_main(port: u16, s: &crate::screens::Screen, view: &str) -> Result<()> {
+    launch_alone(on_screen(port, s, view))
+}
+
+#[cfg(windows)]
+fn on_screen(port: u16, s: &crate::screens::Screen, view: &str) -> Opening {
+    Opening { on: s.device.clone(), page: page(view), port, left: s.left, top: s.top, width: s.width, height: s.height, kiosk: true, alone: false }
 }
 
 /// The page for what a screen shows (`SavedScreen::view`).
@@ -147,13 +179,13 @@ fn page(view: &str) -> String {
 /// Is the program started last for the monitor `on` still running?
 #[cfg(windows)]
 pub fn is_running(on: &str) -> bool {
-    LAUNCHED.lock().unwrap().iter_mut().any(|(d, c)| d == on && matches!(c.try_wait(), Ok(None)))
+    LAUNCHED.lock().unwrap().iter_mut().any(|l| l.on == on && matches!(l.child.try_wait(), Ok(None)))
 }
 
 /// Did we start the process `pid`?
 #[cfg(windows)]
 pub fn started(pid: u32) -> bool {
-    LAUNCHED.lock().unwrap().iter().any(|(_, c)| c.id() == pid)
+    LAUNCHED.lock().unwrap().iter().any(|l| l.child.id() == pid)
 }
 
 /// A browser of its own for each monitor: with a shared one the second start would only hand its
@@ -170,16 +202,64 @@ fn profile_name(on: &str) -> String {
 /// Launch `/display` fullscreen (or at a custom rectangle when `kiosk == false`) at the given
 /// monitor coordinates (CSS pixels from the browser's Window Management API).
 pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
-    launch_for("", "/display", port, left, top, width, height, kiosk).map(drop)
+    launch_alone(Opening { on: String::new(), page: "/display".into(), port, left, top, width, height, kiosk, alone: false })
 }
 
-/// `on`: the monitor's id where Windows gave one, else empty. True: the native projector.
-#[allow(clippy::too_many_arguments)]
-fn launch_for(on: &str, page: &str, port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<bool> {
+fn launch_alone(mut o: Opening) -> Result<()> {
+    // Without the native projector there is nothing to change to.
+    o.alone = o.page == "/display" && native_projector().is_some();
+    let (pid, native) = launch_for(&o)?;
+    if o.alone {
+        std::thread::Builder::new().name("projector".into()).spawn(move || look_after(o, pid, native))?;
+    }
+    Ok(())
+}
+
+/// The slides in a window that src/screens.rs doesn't keep on its screen (on the main one, at a
+/// place of its own, or not on Windows): over to the other kind when the switch in Settings is
+/// changed, and to the browser when the native window doesn't work. Closed by hand it stays closed.
+fn look_after(o: Opening, mut pid: u32, mut native: bool) {
+    let mut opened = Instant::now();
+    let mut appeared = false;
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        match ended(pid) {
+            None => return, // closed by us, or another one took its place
+            Some(None) => {
+                appeared = appeared || !native || crate::screens::has_window(pid);
+                if !appeared && opened.elapsed() > Duration::from_secs(30) {
+                    give_up_on_native("did not appear within 30 s");
+                }
+            }
+            Some(Some(well)) => {
+                if well || !native {
+                    drop(take(pid));
+                    return;
+                }
+                give_up_on_native("ended with an error");
+            }
+        }
+        if native_in_use() == native {
+            continue;
+        }
+        let Some(child) = take(pid) else { return };
+        close(child);
+        tracing::info!("The slides move to the {}", if native { "browser" } else { "native projector window" });
+        match launch_for(&o) {
+            Ok(now) => (pid, native) = now,
+            Err(e) => return tracing::warn!("Could not open the projector window: {e:#}"),
+        }
+        opened = Instant::now();
+        appeared = false;
+    }
+}
+
+/// The process id, and whether it is the native projector.
+fn launch_for(o: &Opening) -> Result<(u32, bool)> {
     // The native window draws only the slides.
-    if let Some(exe) = native_projector().filter(|_| page == "/display" && NATIVE.wanted()) {
-        match launch_native(&exe, on, port, left, top, width, height, kiosk) {
-            Ok(()) => return Ok(true),
+    if let Some(exe) = native_projector().filter(|_| o.page == "/display" && NATIVE.wanted()) {
+        match launch_native(&exe, o) {
+            Ok(pid) => return Ok((pid, true)),
             Err(e) => give_up_on_native(&format!("could not start ({}: {e})", exe.display())),
         }
     }
@@ -187,12 +267,12 @@ fn launch_for(on: &str, page: &str, port: u16, left: i32, top: i32, width: u32, 
         bail!("No Chrome, Edge or Chromium found to open the display window");
     };
     // A separate profile makes the browser honour the window flags even if it's already open.
-    let profile = std::env::temp_dir().join(profile_name(on));
-    let url = format!("http://127.0.0.1:{port}{page}");
+    let profile = std::env::temp_dir().join(profile_name(&o.on));
+    let url = format!("http://127.0.0.1:{}{}", o.port, o.page);
     let edge = exe.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("msedge"));
     let mut cmd = Command::new(exe);
     cmd.arg(format!("--app={}", url));
-    if kiosk {
+    if o.kiosk {
         cmd.arg("--kiosk");
         if edge {
             // Edge's other kiosk type is a browser with tabs that resets itself when idle.
@@ -200,8 +280,8 @@ fn launch_for(on: &str, page: &str, port: u16, left: i32, top: i32, width: u32, 
         }
     }
     let child = cmd
-        .arg(format!("--window-position={},{}", left, top))
-        .arg(format!("--window-size={},{}", width.max(320), height.max(240)))
+        .arg(format!("--window-position={},{}", o.left, o.top))
+        .arg(format!("--window-size={},{}", o.width.max(320), o.height.max(240)))
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg("--no-first-run")
         .arg("--no-default-browser-check")
@@ -225,18 +305,46 @@ fn launch_for(on: &str, page: &str, port: u16, left: i32, top: i32, width: u32, 
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    keep(on, child);
-    Ok(false)
+    Ok((keep(o, child), false))
 }
 
-/// Projector windows this OpenWorship opened (and on which monitor), closed again when it quits.
-static LAUNCHED: crate::sync::Mutex<Vec<(String, std::process::Child)>> = crate::sync::Mutex::new(Vec::new());
+struct Launched {
+    /// `Opening::on`
+    on: String,
+    /// `Opening::alone`: how it ended matters.
+    alone: bool,
+    child: std::process::Child,
+}
 
-fn keep(on: &str, child: std::process::Child) {
+/// Projector windows this OpenWorship opened, closed again when it quits.
+static LAUNCHED: crate::sync::Mutex<Vec<Launched>> = crate::sync::Mutex::new(Vec::new());
+/// We are quitting: nothing stays open. (Changed with `LAUNCHED` locked.)
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+fn keep(o: &Opening, child: std::process::Child) -> u32 {
+    let pid = child.id();
     let mut all = LAUNCHED.lock().unwrap();
-    // Those that ended meanwhile.
-    all.retain_mut(|(_, c)| matches!(c.try_wait(), Ok(None)));
-    all.push((on.to_string(), child));
+    if QUITTING.load(SeqCst) {
+        close(child);
+        return pid;
+    }
+    // Without those that ended meanwhile.
+    all.retain_mut(|l| l.alone || matches!(l.child.try_wait(), Ok(None)));
+    all.push(Launched { on: o.on.clone(), alone: o.alone, child });
+    pid
+}
+
+/// `None`: not one of ours any more. Else whether it has ended, and if so, without an error.
+fn ended(pid: u32) -> Option<Option<bool>> {
+    let mut all = LAUNCHED.lock().unwrap();
+    let l = all.iter_mut().find(|l| l.child.id() == pid)?;
+    Some(l.child.try_wait().ok().flatten().map(|s| s.success()))
+}
+
+fn take(pid: u32) -> Option<std::process::Child> {
+    let mut all = LAUNCHED.lock().unwrap();
+    let i = all.iter().position(|l| l.child.id() == pid)?;
+    Some(all.remove(i).child)
 }
 
 fn close(mut child: std::process::Child) {
@@ -249,13 +357,15 @@ fn close(mut child: std::process::Child) {
 
 /// Close the projector windows we opened (on quit), so no frozen slide stays on the projector.
 pub fn close_launched() {
-    LAUNCHED.lock().unwrap().drain(..).for_each(|(_, c)| close(c));
+    let mut all = LAUNCHED.lock().unwrap();
+    QUITTING.store(true, SeqCst);
+    all.drain(..).for_each(|l| close(l.child));
 }
 
 /// Close the one on the monitor `on`.
 #[cfg(windows)]
 pub fn close_on(on: &str) {
-    LAUNCHED.lock().unwrap().extract_if(.., |(d, _)| d == on).for_each(|(_, c)| close(c));
+    LAUNCHED.lock().unwrap().extract_if(.., |l| l.on == on).for_each(|l| close(l.child));
 }
 
 /// Open a web address in the user's default browser (the console at startup).

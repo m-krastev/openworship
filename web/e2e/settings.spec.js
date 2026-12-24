@@ -76,6 +76,18 @@ test.describe('OpenLP parity settings', () => {
     await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
     await expect(page.locator(DLG)).toBeHidden();
     expect((await api.settings()).native_projector).toBe(true);
+
+    // It didn't work here: Settings says so, for as long as it is on.
+    await page.unroute('**/api/display/launch');
+    await page.route('**/api/display/launch', async (route) => {
+      const r = await route.fetch();
+      await route.fulfill({ response: r, json: { ...(await r.json()), native_available: true, native_failed: true } });
+    });
+    await openSettings(page);
+    await expect(row).toContainText(t('settings_native_projector_failed'));
+    expect(await clippedIn(page, DLG)).toEqual([]);
+    await row.locator('input').uncheck();
+    await expect(row).not.toContainText(t('settings_native_projector_failed'));
   });
 
   test('unblank on Live, slide wrap and auto-preview next', async ({ page, api, lang, t }) => {
