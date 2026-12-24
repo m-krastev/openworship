@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, anyhow, bail};
 use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::{BytesStart, BytesText, Event};
 
-use super::books::{canonical_by_ref_id, resolve_book_ref_id};
+use super::books::{FIRST_UNKNOWN_REF_ID, canonical_by_ref_id, resolve_book_ref_id};
 use super::{BibleFormat, ParsedBible, ParsedBook, ParsedVerse};
 
 /// Auto-detect the Bible format from the file's leading bytes and extension.
@@ -60,6 +61,34 @@ fn attr_val(e: &BytesStart<'_>, name: &str) -> Option<String> {
     None
 }
 
+/// The text of an XML piece, with the HTML entities some Bibles use. One that nobody knows stays as
+/// it is written: a verse must not lose its words over it.
+fn text_of(e: &BytesText<'_>) -> String {
+    e.unescape_with(|name| {
+        Some(match name {
+            "nbsp" => " ",
+            "ndash" => "\u{2013}",
+            "mdash" => "\u{2014}",
+            "hellip" => "\u{2026}",
+            "laquo" => "\u{ab}",
+            "raquo" => "\u{bb}",
+            "bdquo" => "\u{201e}",
+            "ldquo" => "\u{201c}",
+            "rdquo" => "\u{201d}",
+            "lsquo" => "\u{2018}",
+            "rsquo" => "\u{2019}",
+            _ => return resolve_predefined_entity(name),
+        })
+    })
+    .map(|t| t.into_owned())
+    .unwrap_or_else(|_| String::from_utf8_lossy(e.as_ref()).into_owned())
+}
+
+/// A new line or paragraph inside a verse: a space goes there, or two words become one.
+fn is_break(tag: &str) -> bool {
+    ["br", "lb", "l", "lg", "p"].iter().any(|b| tag.eq_ignore_ascii_case(b))
+}
+
 fn clean_verse_text(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -89,7 +118,7 @@ fn parse_osis_chapter(osis_id: &str) -> Option<(String, i64)> {
 }
 
 struct BookAccumulator {
-    /// Ordered by book_reference_id (1..=66) or fallback index (>66)
+    /// Ordered by book_reference_id (1..=66) (the rest: books OpenLP has no number for)
     books: BTreeMap<i64, (String, BTreeMap<(i64, i64), String>)>,
     next_fallback_id: i64,
 }
@@ -98,7 +127,7 @@ impl BookAccumulator {
     fn new() -> Self {
         Self {
             books: BTreeMap::new(),
-            next_fallback_id: 67,
+            next_fallback_id: FIRST_UNKNOWN_REF_ID,
         }
     }
 
@@ -125,7 +154,7 @@ impl BookAccumulator {
             if let Some((&id, _)) = self
                 .books
                 .iter()
-                .find(|(id, (n, _))| **id >= 67 && n.eq_ignore_ascii_case(raw_name.trim()))
+                .find(|(id, (n, _))| **id >= FIRST_UNKNOWN_REF_ID && n.eq_ignore_ascii_case(raw_name.trim()))
             {
                 return (id, raw_name.trim().to_string());
             }
@@ -169,7 +198,11 @@ impl BookAccumulator {
             if verses_map.is_empty() {
                 continue;
             }
-            let testament_id = if ref_id <= 39 { 1 } else { 2 };
+            let testament_id = match ref_id {
+                ..=39 => 1,
+                40..=66 => 2,
+                _ => 3,
+            };
             let verses: Vec<ParsedVerse> = verses_map
                 .into_iter()
                 .map(|((chapter, verse), text)| ParsedVerse { chapter, verse, text })
@@ -286,6 +319,10 @@ pub fn parse_osis(xml: &str) -> Result<ParsedBible> {
                 let tag = std::str::from_utf8(name_bytes.as_ref()).unwrap_or("");
                 if in_header || skip_depth > 0 {
                     // ignore
+                } else if is_break(tag) {
+                    if let Some(v) = active_verse.as_mut() {
+                        v.5.push(' ');
+                    }
                 } else if tag.eq_ignore_ascii_case("chapter") {
                     flush_verse(&mut active_verse, &mut acc);
                     if let Some(osis_id) = attr_val(e, "osisID").or_else(|| attr_val(e, "sID")) {
@@ -328,10 +365,14 @@ pub fn parse_osis(xml: &str) -> Result<ParsedBible> {
                     }
                 } else if tag.eq_ignore_ascii_case("chapter") {
                     flush_verse(&mut active_verse, &mut acc);
+                } else if is_break(tag) {
+                    if let Some(v) = active_verse.as_mut() {
+                        v.5.push(' ');
+                    }
                 }
             }
             Ok(Event::Text(ref e)) => {
-                let text = e.unescape().unwrap_or_default();
+                let text = text_of(e);
                 if in_header_title {
                     header_title_buf.push_str(&text);
                 } else if !in_header && skip_depth == 0 {
@@ -445,13 +486,18 @@ pub fn parse_zefania(xml: &str) -> Result<ParsedBible> {
                 }
             }
             Ok(Event::Text(ref e)) => {
-                let text = e.unescape().unwrap_or_default();
+                let text = text_of(e);
                 if in_info_title {
                     info_title_buf.push_str(&text);
                 } else if !in_info && skip_depth == 0 {
                     if let Some((_, ref mut vbuf)) = cur_verse {
                         vbuf.push_str(&text);
                     }
+                }
+            }
+            Ok(Event::Empty(ref e)) if is_break(std::str::from_utf8(e.local_name().as_ref()).unwrap_or("")) => {
+                if let Some((_, ref mut vbuf)) = cur_verse {
+                    vbuf.push(' ');
                 }
             }
             Ok(Event::CData(ref e)) => {
@@ -531,7 +577,12 @@ pub fn parse_opensong(xml: &str) -> Result<ParsedBible> {
             }
             Ok(Event::Text(ref e)) => {
                 if let Some((_, ref mut vbuf)) = cur_verse {
-                    vbuf.push_str(&e.unescape().unwrap_or_default());
+                    vbuf.push_str(&text_of(e));
+                }
+            }
+            Ok(Event::Empty(ref e)) if is_break(std::str::from_utf8(e.local_name().as_ref()).unwrap_or("")) => {
+                if let Some((_, ref mut vbuf)) = cur_verse {
+                    vbuf.push(' ');
                 }
             }
             Ok(Event::CData(ref e)) => {

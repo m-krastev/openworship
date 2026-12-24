@@ -27,6 +27,7 @@ const HAS_META_DATA: i64 = 22;
 const TEXT_ITEM: i64 = 1;
 
 /// Result of reading an `.osz`.
+#[derive(Default)]
 pub struct ImportedService {
     pub items: Vec<ServiceItem>,
     /// Human-readable notes about items that couldn't be brought over.

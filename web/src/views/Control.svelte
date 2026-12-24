@@ -57,7 +57,7 @@
   import OverlayPanel from '../components/OverlayPanel.svelte';
   import TimersPanel from '../components/TimersPanel.svelte';
   import MacrosDialog from '../components/MacrosDialog.svelte';
-  import { recentServiceDir, recentServiceLabel } from '../lib/macros.js';
+  import { macroName, recentServiceDir, recentServiceLabel } from '../lib/macros.js';
   import { overlaysApi } from '../lib/overlaysApi.js';
   import { indexKeys, slideRefFor, slideRefKey } from '../lib/layoutItems.js';
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
@@ -549,7 +549,14 @@
   let activeServiceIdx = $derived(snap?.active_service_index);
   let macros = $derived(snap?.macros || []);
   let recentPassages = $derived(snap?.recent_passages || []);
-  let recentServices = $derived(snap?.recent_services || []);
+  // File > Recent Services: asked for when the menu opens. Phones and screens never get the list,
+  // it names folders on this computer.
+  let recentServices = $state([]);
+  $effect(() => {
+    if (openMenu === 'file' && isLocalConsole) {
+      api.recentServices().then((list) => (recentServices = list), () => (recentServices = []));
+    }
+  });
   let mpv = $derived(snap?.mpv);
   let mask = $derived(layers?.mask || 'normal');
   /** The projector doesn't show the live slide (black, theme only, desktop): the live marks turn
@@ -1847,23 +1854,32 @@
     return true;
   }
 
+  /** After a service file replaced the service: what came with it, and nothing selected. */
+  function openedService(res) {
+    if (res.cancelled) return;
+    if (res.added_songs?.length) refreshSongs();
+    if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
+    selectedServiceIdx = null;
+    expandedService = {};
+  }
+
   /** Open an OpenLP .osz (via native picker on this computer so Recent Services remembers it,
       or via browser file upload on remote devices). */
   async function triggerImportService() {
     openMenu = null;
     if (isLocalConsole) {
       if (!confirmReplaceModifiedService()) return;
-      try {
-        const res = await api.openLocalService('replace');
-        if (res.cancelled) return;
-        if (res.added_songs?.length) refreshSongs();
-        if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
-        selectedServiceIdx = null;
-        expandedService = {};
-      } catch (e) {
-        alert(`${t('invalid_service_file')}: ${e.message}`);
-      }
-      return;
+      let noDialog = false;
+      await withServiceFile(async () => {
+        try {
+          openedService(await api.openLocalService('replace'));
+        } catch (e) {
+          // No system dialog here (a Linux without zenity or kdialog): the browser's own.
+          if (e.status === 501) noDialog = true;
+          else alert(`${t('invalid_service_file')}: ${e.message}`);
+        }
+      });
+      if (!noDialog) return;
     }
     const input = document.createElement('input');
     input.type = 'file';
@@ -1898,15 +1914,13 @@
   async function openRecentService(path) {
     openMenu = null;
     if (!confirmReplaceModifiedService()) return;
-    try {
-      const res = await api.openRecentService(path, 'replace');
-      if (res.added_songs?.length) refreshSongs();
-      if (res.skipped?.length) alert(`${t('osz_items_skipped')}\n\n${res.skipped.join('\n')}`);
-      selectedServiceIdx = null;
-      expandedService = {};
-    } catch (e) {
-      alert(`${t('recent_service_open_failed')}: ${e.message}`);
-    }
+    await withServiceFile(async () => {
+      try {
+        openedService(await api.openRecentService(path, 'replace'));
+      } catch (e) {
+        alert(`${t('recent_service_open_failed')}: ${e.message}`);
+      }
+    });
   }
 
   async function clearRecentServices() {
@@ -1950,7 +1964,7 @@
                 {:else}
                   {#each recentServices as rec (rec.path)}
                     <MenuItem title={rec.path} onclick={() => openRecentService(rec.path)}>
-                      {recentServiceLabel(rec)}{#if recentServiceDir(rec.path)} <span style="opacity:.55;font-size:.85em">({recentServiceDir(rec.path)})</span>{/if}
+                      {recentServiceLabel(rec)}{#if recentServiceDir(rec.path)}&nbsp;<span style="opacity:.55;font-size:.85em">({recentServiceDir(rec.path)})</span>{/if}
                     </MenuItem>
                   {/each}
                   <div class="ow-menu-sep"></div>
@@ -3476,7 +3490,7 @@
     <div class="row-gap wrap">
       {#each macros as m}
         <button class="macro-btn" style="--mc: {m.color};" onclick={() => api.runMacro(m.id)}>
-          {t(`macro_${m.id}`) === `macro_${m.id}` ? m.name : t(`macro_${m.id}`)}
+          {macroName(m, lang)}
         </button>
       {/each}
     </div>
@@ -3657,7 +3671,7 @@
 <ExportSongsDialog open={songExportOpen} songCount={info?.song_count ?? songs.length} {lang} onClose={() => (songExportOpen = false)} />
 
 <!-- Tools → Song Usage Report… (CCLI & pruning) -->
-<SongUsageDialog open={songUsageOpen} {settings} {lang} onClose={() => (songUsageOpen = false)} />
+<SongUsageDialog open={songUsageOpen} canDelete={isLocalConsole} {settings} {lang} onClose={() => (songUsageOpen = false)} />
 
 <!-- Printable Chord Sheet (with transposition) -->
 {#if chordSheetSongId != null}

@@ -9,7 +9,7 @@ async function req(url, opts = {}) {
     const msg = await res.text().catch(() => res.statusText);
     // A password was set or this device was removed on the main computer: log in again.
     if (res.status === 401 && msg.includes('login_required')) goToLogin();
-    throw new Error(msg || `HTTP ${res.status}`);
+    throw Object.assign(new Error(msg || `HTTP ${res.status}`), { status: res.status });
   }
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) return res.json();
@@ -172,6 +172,8 @@ export const api = {
   /** Open a previously opened .osz from Recent Services (local console only). */
   openRecentService: (path, mode = 'replace') =>
     req('/api/service/open-recent', { method: 'POST', body: JSON.stringify({ path, mode }) }),
+  /** The services opened last on this computer, newest first (local console only). */
+  recentServices: () => req('/api/service/recent'),
   /** Clear the Recent Services list (local console only). */
   clearRecentServices: () => req('/api/service/recent', { method: 'DELETE' }),
   serviceSelect: (index, live = false) => {

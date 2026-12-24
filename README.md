@@ -204,6 +204,12 @@ can't change the projector. Letter keys are matched by position when the layout 
   roles, topics, songbooks, search fields, "Author Unknown" when there's no author), so OpenLP shows them as its own.
   Older non-Unicode files are read as Cyrillic (CP-1251) by default in the Bulgarian interface; the wizard lets you pick
   another code page.
+- **Bible import** (File → Import → Bible…): OpenLP `.sqlite`, OSIS, Zefania and OpenSong XML, and CSV
+  (`book,chapter,verse,text`; book names in English or Bulgarian), written as an OpenLP 3 Bible database. Web Bibles are added there too.
+- **Song export** (File → Export → Songs…, or a song's right-click menu): OpenLyrics or ChordPro; chord sheets print with transposing.
+- **Song usage report** (Tools): what was sung in a period, for CCLI, from OpenLP's `songusage.sqlite`; printing and CSV. Old
+  records can be deleted on the OpenWorship computer only.
+- **Macros** (Tools → Manage Macros…): buttons that do several steps at once. **Recent Services** are in the File menu.
 - **Themes**: OpenLP 3 JSON themes; saving keeps every field OpenWorship doesn't edit; rename follows songs/custom slides/settings.
   **Import / Export Theme** (Themes panel toolbar, right-click menu, File menu) reads and writes OpenLP `.otz` files.
   Export writes the zip OpenLP 3 writes (the theme folder, stored, as `<name>/<file>`); Ctrl/Shift-click selects

@@ -6,6 +6,7 @@ import {
   MACRO_COLORS,
   MASK_MODES,
   defaultAction,
+  macroName,
   moveStep,
   normalizeMacroDraft,
   recentServiceDir,
@@ -79,4 +80,10 @@ test('console tools i18n strings exist in both English and Bulgarian with matchi
     assert.ok(CONSOLE_TOOLS_STRINGS.bg[k].trim(), k);
     assert.equal(placeholders(CONSOLE_TOOLS_STRINGS.bg[k]), placeholders(CONSOLE_TOOLS_STRINGS.en[k]), k);
   }
+});
+
+test('a built-in macro is translated until it is renamed', () => {
+  assert.equal(macroName({ id: 'start-worship', name: 'Start Worship' }, 'bg'), 'Начало на хваленето');
+  assert.equal(macroName({ id: 'start-worship', name: 'Хваление' }, 'bg'), 'Хваление');
+  assert.equal(macroName({ id: 'm-1', name: 'Mine' }, 'bg'), 'Mine');
 });

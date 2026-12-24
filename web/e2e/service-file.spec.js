@@ -1,6 +1,6 @@
 // OpenLP service files: save the service as .osz from the console, open it again, and a song the
 // library doesn't have comes back into the library from the file (OpenLP does the same).
-import { test, expect, openConsole, dataDir } from './helpers.js';
+import { test, expect, openConsole, dataDir, pickFile } from './helpers.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,8 +39,8 @@ test('.osz: save with Ctrl+S, open with Ctrl+O, the service comes back the same'
 
   await api.post('/api/service/clear');
   await expect(page.locator('.service-panel .service-item-row')).toHaveCount(0);
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+O')]);
-  await chooser.setFiles(file);
+  pickFile(file);
+  await page.keyboard.press('Control+O');
   await expect(page.locator('.service-panel .service-item-row')).toHaveCount(3);
   const after = await api.state();
   const shape = (st) => st.service.map((i) => [i.kind, i.title, i.slides.map((s) => s.text)]);
@@ -67,8 +67,8 @@ test('.osz with a song the library doesn\'t have: the song is added to the libra
   await page.reload();
   await expect(page.locator('.library-panel .compact-row', { hasText: title })).toHaveCount(0);
 
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+O')]);
-  await chooser.setFiles(file);
+  pickFile(file);
+  await page.keyboard.press('Control+O');
   await expect(page.locator('.service-panel .service-item-row')).toHaveCount(1);
   await expect(page.locator('.library-panel .compact-row', { hasText: title })).toHaveCount(1);
   const back = (await api.get('/api/songs?q=&limit=500')).find((s) => s.title === title);
@@ -99,8 +99,8 @@ test('.osz: a video travels inside the file, and one whose file is gone is named
   // As on another computer: the video isn't where it was.
   fs.renameSync(video, `${video}.moved`);
   await api.post('/api/service/clear');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Control+O')]);
-  await chooser.setFiles(file);
+  pickFile(file);
+  await page.keyboard.press('Control+O');
   const rows = page.locator('.service-panel .service-item-row');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText(path.basename(video));

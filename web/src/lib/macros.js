@@ -1,4 +1,5 @@
 // Pure helpers for the Macro Editor dialog and File → Recent Services menu.
+import { tr } from './i18n.js';
 
 export const MACRO_COLORS = [
   '#3b82f6',
@@ -57,6 +58,12 @@ export function moveStep(actions, index, delta) {
   const [item] = list.splice(index, 1);
   list.splice(next, 0, item);
   return list;
+}
+
+/** A macro's name: a built-in's in the console's language, until the user names it otherwise. */
+export function macroName(m, lang) {
+  const key = `macro_${m.id}`;
+  return m.name === tr('en', key) ? tr(lang, key) : m.name;
 }
 
 /** Clean and validate a macro draft before sending to POST/PUT /api/macros. */

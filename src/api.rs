@@ -100,7 +100,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/api/service/open-local", post(service_open_local))
         .route("/api/service/open-recent", post(service_open_recent))
-        .route("/api/service/recent", axum::routing::delete(service_clear_recent))
+        .route("/api/service/recent", get(service_recent).delete(service_clear_recent))
         .route("/api/service/{index}/select", post(service_select))
         .route("/api/service/{index}/notes", put(service_notes))
         .route("/api/item/theme", post(apply_item_theme))
@@ -911,10 +911,19 @@ async fn service_import_osz(
     })))
 }
 
-fn is_osz_path(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("osz") || e.eq_ignore_ascii_case("oszl"))
+/// What a service file on this computer is, by its name: OpenLP's (`.osz`, `.oszl`, `.osj`) or
+/// OpenWorship's own list (`.json`, File > Save as JSON).
+enum ServiceFile {
+    OpenLp,
+    Json,
+}
+
+fn service_file(path: &std::path::Path) -> Option<ServiceFile> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "osz" | "oszl" | "osj" => Some(ServiceFile::OpenLp),
+        "json" => Some(ServiceFile::Json),
+        _ => None,
+    }
 }
 
 async fn import_osz_from_local_path(
@@ -927,9 +936,9 @@ async fn import_osz_from_local_path(
         return Err((StatusCode::BAD_REQUEST, "Service path is empty".into()));
     }
     let path = std::path::PathBuf::from(trimmed);
-    if !is_osz_path(&path) {
-        return Err((StatusCode::BAD_REQUEST, "Only .osz service files can be opened".into()));
-    }
+    let Some(kind) = service_file(&path) else {
+        return Err((StatusCode::BAD_REQUEST, "Not a service file (.osz, .oszl, .osj or .json)".into()));
+    };
     if !path.is_file() {
         return Err((StatusCode::NOT_FOUND, "Service file not found".into()));
     }
@@ -941,7 +950,13 @@ async fn import_osz_from_local_path(
     let imported = tokio::task::spawn_blocking(move || {
         let file = std::fs::File::open(&p_clone)?;
         let reader = std::io::BufReader::new(file);
-        crate::osz::import(&st.db, reader, layout, &metrics, add_songs, true)
+        match kind {
+            ServiceFile::OpenLp => crate::osz::import(&st.db, reader, layout, &metrics, add_songs, true),
+            ServiceFile::Json => {
+                let items = serde_json::from_reader(reader).map_err(|e| anyhow::anyhow!("Not a saved service: {e}"))?;
+                Ok(crate::osz::ImportedService { items, ..Default::default() })
+            }
+        }
     })
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -970,11 +985,11 @@ async fn service_open_local(
     local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
     let picked = crate::file_picker::pick_files_labeled(
         "Open Service",
-        "OpenLP Service (*.osz)",
+        "Services (*.osz, *.oszl, *.osj, *.json)",
         crate::file_picker::SERVICE_EXTENSIONS,
     )
     .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(|e| (StatusCode::NOT_IMPLEMENTED, e.to_string()))?;
     let Some(path) = picked.into_iter().next() else {
         return Ok(Json(json!({ "cancelled": true })));
     };
@@ -999,12 +1014,21 @@ async fn service_open_recent(
     Ok(Json(import_osz_from_local_path(&state, &req.path, replace).await?))
 }
 
+async fn service_recent(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
+) -> Result<Json<Vec<RecentService>>, (StatusCode, String)> {
+    local_only(&addr)?;
+    Ok(Json(state.recent_services()))
+}
+
 async fn service_clear_recent(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): Peer,
-) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+) -> Result<Json<Vec<RecentService>>, (StatusCode, String)> {
     local_only(&addr)?;
-    Ok(Json(state.clear_recent_services()))
+    state.clear_recent_services();
+    Ok(Json(state.recent_services()))
 }
 
 async fn search_songs(
@@ -1968,8 +1992,11 @@ async fn preview_delete_usage(
 
 async fn delete_usage(
     State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
     Query(p): Query<UsageBeforeQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    // These are OpenLP's own records, and there is no way back.
+    local_only(&addr)?;
     let before = p
         .before
         .as_deref()
@@ -2532,13 +2559,13 @@ mod tests {
         for i in 1..=10 {
             state.record_recent_service(&format!("/tmp/service-{i}.osz"));
         }
-        let recent = state.snapshot().recent_services;
+        let recent = state.recent_services();
         assert_eq!(recent.len(), 8);
         assert_eq!(recent[0].name, "service-10.osz");
         assert_eq!(recent[7].name, "service-3.osz");
         // Re-opening an older one bumps it to top without duplicating
         state.record_recent_service("/tmp/service-5.osz");
-        let recent = state.snapshot().recent_services;
+        let recent = state.recent_services();
         assert_eq!(recent.len(), 8);
         assert_eq!(recent[0].name, "service-5.osz");
 
@@ -2628,13 +2655,33 @@ mod tests {
         let snap = state.snapshot();
         assert_eq!(snap.service.len(), 1);
         assert_eq!(snap.service[0].title, "Welcome Slide");
-        assert_eq!(snap.recent_services[0].name, "Sunday-Service.osz");
-        assert_eq!(snap.recent_services[0].path, osz_path.to_string_lossy());
+        let recent = state.recent_services();
+        assert_eq!(recent[0].name, "Sunday-Service.osz");
+        assert_eq!(recent[0].path, osz_path.to_string_lossy());
+
+        // The list names folders on this computer: only the console here gets it.
+        let (st, list) = call(&state, local, "GET", "/api/service/recent", None).await;
+        assert_eq!((st, list[0]["name"].as_str()), (StatusCode::OK, Some("Sunday-Service.osz")));
+        assert_eq!(call(&state, lan, "GET", "/api/service/recent", None).await.0, StatusCode::FORBIDDEN);
+        assert!(serde_json::to_value(state.snapshot()).unwrap().get("recent_services").is_none());
+
+        // OpenWorship's own .json opens too
+        let json_path = dir.path().join("mine.json");
+        std::fs::write(&json_path, serde_json::to_string(&state.snapshot().service).unwrap()).unwrap();
+        let (st, body) =
+            call(&state, local, "POST", "/api/service/open-recent", Some(json!({ "path": json_path.to_string_lossy() }))).await;
+        assert_eq!((st, body["imported"].as_u64()), (StatusCode::OK, Some(1)));
+        assert_eq!(state.recent_services()[0].name, "mine.json");
+
+        // Deleting usage records: only here
+        let uri = "/api/usage?before=2020-01-01";
+        assert_eq!(call(&state, lan, "DELETE", uri, None).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call(&state, local, "DELETE", uri, None).await.0, StatusCode::OK);
 
         // Clear recent services
-        let (st, snap) = call(&state, local, "DELETE", "/api/service/recent", None).await;
+        let (st, list) = call(&state, local, "DELETE", "/api/service/recent", None).await;
         assert_eq!(st, StatusCode::OK);
-        assert!(snap["recent_services"].as_array().unwrap().is_empty());
+        assert!(list.as_array().unwrap().is_empty());
     }
 
     #[test]

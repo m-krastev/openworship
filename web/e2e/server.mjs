@@ -43,12 +43,16 @@ for (const k of ['PCO_APP_ID', 'PCO_SECRET', 'PCO_BASE_URL', 'OPENWORSHIP_DATA_D
 Object.assign(env, {
   OPENWORSHIP_APP_DATA_DIR: appData,
   OPENWORSHIP_OPENLP_SETTINGS: 'off',
+  // File > Open: what the system's file dialog "answers" (helpers.js, pickFile).
+  OPENWORSHIP_TEST_PICKER: path.join(root, 'pick.txt'),
   OPENWORSHIP_DISPLAY_BROWSER: process.platform === 'win32' ? 'cmd /c rem' : '/usr/bin/true',
   RUST_LOG: env.RUST_LOG || 'warn'
 });
 
 // mpv without a picture or sound, so the tests never open a window over someone's screen:
 // OW_E2E_MPV, or the package's copy. Without either the player tests are skipped.
+// The stand-in then answers --version and nothing else: one that fails that too would be passed
+// over for an mpv installed on this computer, with its window and sound (src/mpv.rs, find_mpv).
 const mpv = [
   process.env.OW_E2E_MPV,
   path.join(repo, 'dist', 'openworship-darwin-arm64', 'mpv.app', 'Contents', 'MacOS', 'mpv'),
@@ -57,7 +61,7 @@ const mpv = [
 env.OPENWORSHIP_MPV = path.join(root, 'mpv.sh');
 fs.writeFileSync(
   env.OPENWORSHIP_MPV,
-  mpv ? `#!/bin/sh\nexec "${mpv}" "$@" --no-config --vo=null --ao=null\n` : '#!/bin/sh\nexit 1\n',
+  mpv ? `#!/bin/sh\nexec "${mpv}" "$@" --no-config --vo=null --ao=null\n` : '#!/bin/sh\n[ "$1" = --version ]\n',
   { mode: 0o755 }
 );
 

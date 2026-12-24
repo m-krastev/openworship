@@ -18,8 +18,8 @@ pub const MEDIA_EXTENSIONS: &[&str] = &[
 /// OpenLP theme files (Theme Manager > Import Theme).
 pub const THEME_EXTENSIONS: &[&str] = &["otz"];
 
-/// OpenLP service files (File > Open Service).
-pub const SERVICE_EXTENSIONS: &[&str] = &["osz", "oszl"];
+/// Service files (File > Open Service): OpenLP's, and OpenWorship's own .json.
+pub const SERVICE_EXTENSIONS: &[&str] = &["osz", "oszl", "osj", "json"];
 
 /// Show the dialog and return the chosen files; an empty list when it was cancelled.
 pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>> {
@@ -87,6 +87,12 @@ fn windows_filter(label: &str, extensions: &[&str]) -> String {
 /// any file when `extensions` is empty), or one folder. Returns the chosen paths; empty when
 /// cancelled.
 pub async fn pick_paths(title: &str, filter_label: &str, extensions: &[&str], folder: bool) -> Result<Vec<String>> {
+    // The browser tests: the paths to "choose" are in this file, and no dialog opens on the
+    // screen of whoever runs them.
+    if let Some(chosen) = std::env::var_os("OPENWORSHIP_TEST_PICKER") {
+        let text = tokio::fs::read_to_string(chosen).await.unwrap_or_default();
+        return Ok(text.lines().filter(|l| !l.is_empty()).map(str::to_string).collect());
+    }
     let extensions: Vec<&str> = extensions.iter().copied().filter(|e| !e.trim().is_empty()).collect();
     let output = if cfg!(target_os = "macos") {
         let mut cmd = Command::new("osascript");

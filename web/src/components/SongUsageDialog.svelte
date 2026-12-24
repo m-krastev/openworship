@@ -15,7 +15,8 @@
   import Field from '../lib/ui/Field.svelte';
   import Segmented from '../lib/ui/Segmented.svelte';
 
-  let { open = false, settings = null, lang = 'en', onClose = () => {} } = $props();
+  // canDelete: OpenLP's usage records can only be deleted on the computer they are on.
+  let { open = false, canDelete = false, settings = null, lang = 'en', onClose = () => {} } = $props();
 
   const t = (k) => tr(lang, k);
 
@@ -320,7 +321,7 @@
 
     {#snippet footer()}
       <div class="su-footer-left">
-        <Button
+        {#if canDelete}<Button
           variant="danger"
           size="sm"
           icon={icons.mdiDeleteOutline}
@@ -330,7 +331,7 @@
           }}
         >
           {t('usage_delete_before_btn')}
-        </Button>
+        </Button>{/if}
         {#if error}
           <span class="su-err">{error}</span>
         {:else if statusMsg}

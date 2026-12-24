@@ -15,6 +15,11 @@ export function dataDir() {
   return fs.readFileSync(path.join(here, '.data-dir'), 'utf8').trim();
 }
 
+/** What the next File > Open "chooses": the tests never open the system's file dialog. */
+export function pickFile(file) {
+  fs.writeFileSync(path.join(dataDir(), '..', 'pick.txt'), file ? `${file}\n` : '');
+}
+
 export function makeApi(request) {
   const call = async (method, url, body) => {
     const r = await request.fetch(url, {

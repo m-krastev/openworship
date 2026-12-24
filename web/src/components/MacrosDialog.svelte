@@ -8,6 +8,7 @@
     MACRO_COLORS,
     MASK_MODES,
     defaultAction,
+    macroName,
     moveStep,
     normalizeMacroDraft
   } from '../lib/macros.js';
@@ -28,10 +29,10 @@
   let busy = $state(false);
   let err = $state('');
 
+  let selected = $derived(creating ? null : macros.find((m) => m.id === selectedId));
+
   function macroLabel(m) {
-    const key = `macro_${m.id}`;
-    const localized = t(key);
-    return localized === key ? m.name : localized;
+    return macroName(m, lang);
   }
 
   function stepCountLabel(n) {
@@ -41,7 +42,7 @@
   function selectMacro(m) {
     creating = false;
     selectedId = m.id;
-    draftName = m.name;
+    draftName = macroLabel(m);
     draftColor = m.color || MACRO_COLORS[0];
     draftActions = (m.actions || []).map((a) => ({ ...a }));
     err = '';
@@ -87,7 +88,8 @@
 
   async function save() {
     const payload = normalizeMacroDraft({
-      name: draftName,
+      // A built-in's own name, left as it was, stays translatable.
+      name: selected && draftName === macroLabel(selected) ? selected.name : draftName,
       color: draftColor,
       actions: draftActions
     });

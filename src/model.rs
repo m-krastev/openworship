@@ -1031,8 +1031,6 @@ pub struct AppSnapshot {
     pub stage: StageState,
     pub macros: Vec<MacroDef>,
     pub recent_passages: Vec<RecentPassage>,
-    #[serde(default)]
-    pub recent_services: Vec<RecentService>,
     pub mpv: MpvStatus,
     pub song_usage_tracking: bool,
     pub can_undo: bool,

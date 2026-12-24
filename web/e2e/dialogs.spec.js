@@ -45,7 +45,7 @@ for (const [menu, key, name] of ENTRIES) {
 test('song import wizard (File > Import > Songs)', async ({ page, lang, t }, ti) => {
   await openConsole(page, lang);
   const dd = await openMenu(page, 0);
-  await dd.locator('.sub-trigger').hover();
+  await dd.locator('.sub-trigger', { hasText: t('menu_import') }).hover();
   await dd.locator('.submenu button', { hasText: t('import_songs_menu') }).click();
   const dlg = page.locator(DIALOG).last();
   await expect(dlg).toBeVisible();

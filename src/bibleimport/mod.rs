@@ -9,7 +9,7 @@ pub mod parsers;
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +137,19 @@ fn create_openlp_bible_schema(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The entries OpenLP writes for every Bible. It reads the copyright and permissions without
+/// checking that they are there, so showing a verse from a Bible without them fails in OpenLP.
+/// Entries the file already has stay as they are.
+fn complete_metadata(conn: &Connection, name: &str) -> rusqlite::Result<()> {
+    for (key, value) in [("version", "2"), ("name", name), ("copyright", ""), ("permissions", ""), ("full_license", "")] {
+        conn.execute(
+            "INSERT INTO metadata (key, value) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM metadata WHERE key = ?1)",
+            [key, value],
+        )?;
+    }
+    Ok(())
+}
+
 /// Write a `ParsedBible` into a brand-new OpenLP 3-compatible `.sqlite` database in `bibles_dir`.
 /// Returns the `BibleInfo` of the created database.
 pub fn write_openlp_bible(
@@ -157,8 +170,7 @@ pub fn write_openlp_bible(
         create_openlp_bible_schema(&conn)?;
 
         let tx = conn.transaction()?;
-        tx.execute("INSERT INTO metadata (key, value) VALUES ('dbversion', '2')", [])?;
-        tx.execute("INSERT INTO metadata (key, value) VALUES ('name', ?1)", [final_name])?;
+        complete_metadata(&tx, final_name)?;
 
         let mut book_count = 0usize;
         let mut verse_count = 0usize;
@@ -302,18 +314,21 @@ pub fn import_openlp_sqlite(
     let tmp = bibles_dir.join(format!(".importing-{}.sqlite.tmp", uuid::Uuid::new_v4()));
     std::fs::copy(src_path, &tmp).context("Failed to copy Bible database")?;
 
-    // If the user explicitly supplied a custom name, update metadata.name in the copy
-    if let Some(custom) = custom_name.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Ok(rw) = Connection::open(&tmp) {
-            let _ = rw.execute(
-                "CREATE TABLE IF NOT EXISTS metadata (key VARCHAR(255) NOT NULL PRIMARY KEY, value VARCHAR(255))",
-                [],
-            );
-            let _ = rw.execute(
-                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('name', ?1)",
-                [custom],
-            );
+    // The name the user gave, and whatever OpenLP needs that the file lacks.
+    let completed = (|| {
+        let rw = Connection::open(&tmp)?;
+        rw.execute(
+            "CREATE TABLE IF NOT EXISTS metadata (key VARCHAR(255) NOT NULL PRIMARY KEY, value VARCHAR(255))",
+            [],
+        )?;
+        if let Some(custom) = custom_name.map(str::trim).filter(|s| !s.is_empty()) {
+            rw.execute("UPDATE metadata SET value = ?1 WHERE key = 'name'", [custom])?;
         }
+        complete_metadata(&rw, &final_name)
+    })();
+    if let Err(e) = completed {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).context("Could not prepare the Bible database");
     }
 
     if let Err(e) = std::fs::rename(&tmp, &dest) {
@@ -337,6 +352,35 @@ pub fn import_openlp_sqlite(
     })
 }
 
+/// The text of a Bible file: UTF-8 (or UTF-16 with a byte-order mark), or an old Windows code page,
+/// the one its XML declaration names or else Cyrillic when most of its letters aren't English.
+fn decode_text(bytes: &[u8]) -> Result<String> {
+    use crate::songimport::text::{decode_text, is_supported};
+    if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        return Ok(decode_text(bytes, ""));
+    }
+    let Err(e) = std::str::from_utf8(bytes) else { return Ok(decode_text(bytes, "")) };
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).into_owned();
+    let declared = head
+        .trim_start()
+        .strip_prefix("<?xml")
+        .and_then(|h| h.split("?>").next())
+        .and_then(|h| h.split_once("encoding="))
+        .and_then(|(_, v)| v.split(['"', '\'']).nth(1));
+    // Real UTF-8 letters before the bad byte, or a file that says so: a damaged file, which would
+    // turn into nonsense in any code page.
+    let damaged = !bytes[..e.valid_up_to()].is_ascii() || declared.is_some_and(|d| d.eq_ignore_ascii_case("utf-8"));
+    if damaged || declared.is_some_and(|d| !is_supported(d)) {
+        bail!("The file's text can't be read; save it as UTF-8 and import it again");
+    }
+    let (mut high, mut latin) = (0usize, 0usize);
+    for b in bytes {
+        high += usize::from(*b >= 0xC0);
+        latin += usize::from(b.is_ascii_alphabetic());
+    }
+    Ok(decode_text(bytes, declared.unwrap_or(if high > latin { "cp1251" } else { "cp1252" })))
+}
+
 /// Import a Bible file from `src_path` (either OpenLP `.sqlite`, OSIS/Zefania/OpenSong `.xml`,
 /// or `.csv`) into `bibles_dir`.
 pub fn import_bible_file(
@@ -351,8 +395,12 @@ pub fn import_bible_file(
         bail!("Uploaded file is empty");
     }
 
+    let text = decode_text(&bytes);
     let resolved_format = match format {
-        BibleFormat::Auto => parsers::detect_format(&bytes, original_filename)?,
+        BibleFormat::Auto => {
+            let start = text.as_ref().map(|t| t.as_bytes()).unwrap_or(&bytes);
+            parsers::detect_format(if bytes.starts_with(b"SQLite") { &bytes } else { start }, original_filename)?
+        }
         explicit => explicit,
     };
 
@@ -360,8 +408,7 @@ pub fn import_bible_file(
         return import_openlp_sqlite(src_path, bibles_dir, original_filename, custom_name);
     }
 
-    let text = std::str::from_utf8(&bytes)
-        .map_err(|_| anyhow!("Bible file must be UTF-8 encoded text"))?;
+    let text = &text?;
 
     let parsed = match resolved_format {
         BibleFormat::Osis => parsers::parse_osis(text)?,
@@ -419,8 +466,7 @@ pub fn create_web_bible(
         let mut conn = Connection::open(&tmp)?;
         create_openlp_bible_schema(&conn)?;
         let tx = conn.transaction()?;
-        tx.execute("INSERT INTO metadata (key, value) VALUES ('dbversion', '2')", [])?;
-        tx.execute("INSERT INTO metadata (key, value) VALUES ('name', ?1)", [display_name])?;
+        complete_metadata(&tx, display_name)?;
         tx.execute("INSERT INTO metadata (key, value) VALUES ('download_source', ?1)", [canon_source])?;
         tx.execute("INSERT INTO metadata (key, value) VALUES ('download_name', ?1)", [code])?;
         {
@@ -658,5 +704,95 @@ mod tests {
         let other_xml = dir.path().join("other.xml");
         std::fs::write(&other_xml, "<html><body>hello</body></html>").unwrap();
         assert!(import_bible_file(&other_xml, &bibles_dir, "other.xml", BibleFormat::Auto, None).is_err());
+    }
+
+    fn metadata(dir: &Path, info: &BibleInfo) -> std::collections::BTreeMap<String, String> {
+        let c = Connection::open(dir.join(&info.file_name)).unwrap();
+        let mut q = c.prepare("SELECT key, value FROM metadata").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect()
+    }
+
+    fn import(dir: &Path, name: &str, bytes: &[u8]) -> Result<BibleInfo> {
+        let src = dir.join("upload.tmp");
+        std::fs::write(&src, bytes).unwrap();
+        import_bible_file(&src, &dir.join("bibles"), name, BibleFormat::Auto, None)
+    }
+
+    fn verse(dir: &Path, info: &BibleInfo) -> String {
+        let c = Connection::open(dir.join("bibles").join(&info.file_name)).unwrap();
+        c.query_row("SELECT text FROM verse LIMIT 1", [], |r| r.get(0)).unwrap()
+    }
+
+    /// OpenLP shows an error for a verse when these are missing (it reads them unchecked).
+    #[test]
+    fn every_new_bible_has_the_entries_openlp_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bibles = tmp.path().join("bibles");
+        let made = import(tmp.path(), "a.csv", "Битие,1,1,В начало".as_bytes()).unwrap();
+        let web = create_web_bible(&bibles, "Web", "BibleGateway", "BG1940").unwrap();
+        // An OpenLP-like file that lacks them, imported again under a name of its own
+        let bare = tmp.path().join("bare.sqlite");
+        {
+            let c = Connection::open(&bare).unwrap();
+            create_openlp_bible_schema(&c).unwrap();
+            c.execute_batch(
+                "INSERT INTO metadata VALUES ('name', 'Old'), ('copyright', 'Kept');
+                 INSERT INTO book VALUES (1, 1, 1, 'Genesis'); INSERT INTO verse VALUES (1, 1, 1, 1, 'In');",
+            )
+            .unwrap();
+        }
+        let copied = import_openlp_sqlite(&bare, &bibles, "bare.sqlite", Some("New")).unwrap();
+        for info in [&made, &web, &copied] {
+            let m = metadata(&bibles, info);
+            for key in ["version", "name", "copyright", "permissions", "full_license"] {
+                assert!(m.contains_key(key), "{} lacks {key}", info.name);
+            }
+            assert_eq!(m["version"], "2");
+        }
+        let m = metadata(&bibles, &copied);
+        assert_eq!((m["name"].as_str(), m["copyright"].as_str()), ("New", "Kept"));
+    }
+
+    #[test]
+    fn reads_old_cyrillic_files_and_refuses_damaged_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cp1251 = |s: &str| -> Vec<u8> {
+            s.chars()
+                .map(|c| match c {
+                    'А'..='я' => (c as u32 - 'А' as u32 + 0xC0) as u8,
+                    c => c as u8,
+                })
+                .collect()
+        };
+        let csv = import(tmp.path(), "b.csv", &cp1251("Битие,1,1,В начало Бог създаде небето и земята")).unwrap();
+        assert_eq!(verse(tmp.path(), &csv), "В начало Бог създаде небето и земята");
+        let xml = r#"<?xml version="1.0" encoding="windows-1251"?><XMLBIBLE biblename="Проба"><BIBLEBOOK bnumber="1" bname="Битие"><CHAPTER cnumber="1"><VERS vnumber="1">В начало</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>"#;
+        let x = import(tmp.path(), "c.xml", &cp1251(xml)).unwrap();
+        assert_eq!((x.name.as_str(), verse(tmp.path(), &x).as_str()), ("Проба", "В начало"));
+        let mut broken = "Битие,1,1,В начало ".as_bytes().to_vec();
+        broken.push(0xD0);
+        assert!(import(tmp.path(), "d.csv", &broken).is_err());
+    }
+
+    #[test]
+    fn keeps_words_apart_and_unknown_entities_in_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let z = |t: &str| format!(r#"<XMLBIBLE><BIBLEBOOK bnumber="1" bname="Genesis"><CHAPTER cnumber="1"><VERS vnumber="1">{t}</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>"#);
+        let info = import(tmp.path(), "a.xml", z("one<BR/>two&nbsp;three &mdash; four &amp; &odd; five").as_bytes()).unwrap();
+        let text = verse(tmp.path(), &info);
+        assert!(text.starts_with("one two") && text.ends_with("five"), "{text}");
+        let osis = r#"<osis><osisText><div type="book" osisID="Ps"><chapter osisID="Ps.1"><verse osisID="Ps.1.1"><l>Blessed</l><l>is the man</l><lb/>that</verse></chapter></div></osisText></osis>"#;
+        let info = import(tmp.path(), "o.xml", osis.as_bytes()).unwrap();
+        assert_eq!(verse(tmp.path(), &info), "Blessed is the man that");
+    }
+
+    #[test]
+    fn books_outside_the_66_get_openlps_numbers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let info = import(tmp.path(), "t.csv", b"Tobit,1,1,The book\nMade Up,1,1,Text").unwrap();
+        let c = Connection::open(tmp.path().join("bibles").join(&info.file_name)).unwrap();
+        let mut q = c.prepare("SELECT book_reference_id, testament_reference_id FROM book ORDER BY 1").unwrap();
+        let rows: Vec<(i64, i64)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect();
+        assert_eq!(rows, [(69, 3), (85, 3)]);
     }
 }

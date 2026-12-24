@@ -84,7 +84,7 @@ test('a menu left open: the clicker still moves the slides, a press elsewhere cl
   await expect(page.locator('.menubar .dropdown')).toHaveCount(0);
 });
 
-test('the menu works from the keyboard once the focus is in it', async ({ page, api, lang }) => {
+test('the menu works from the keyboard once the focus is in it', async ({ page, api, lang, t }) => {
   await api.addSongs('Amazing Grace');
   await api.goLive(0);
   await openConsole(page, lang);
@@ -96,11 +96,12 @@ test('the menu works from the keyboard once the focus is in it', async ({ page, 
   await page.keyboard.press('ArrowUp');
   await expect(dd.locator('> [role="menuitem"]').last()).toBeFocused();
   // Into the Import submenu and back.
-  await dd.locator('.sub-trigger').focus();
+  const importMenu = dd.locator('.sub-trigger', { hasText: t('menu_import') });
+  await importMenu.focus();
   await page.keyboard.press('ArrowRight');
   await expect(dd.locator('.submenu [role="menuitem"]').first()).toBeFocused();
   await page.keyboard.press('ArrowLeft');
-  await expect(dd.locator('.sub-trigger')).toBeFocused();
+  await expect(importMenu).toBeFocused();
   expect(await slideIndex(api), 'the slides stay').toBe(0);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');

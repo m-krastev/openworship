@@ -402,7 +402,6 @@ impl AppState {
             stage: st.stage.clone(),
             macros: st.macros.clone(),
             recent_passages: st.recent_passages.clone(),
-            recent_services: st.recent_services.clone(),
             mpv: self.mpv.status(),
             song_usage_tracking: st.settings.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
@@ -1479,6 +1478,12 @@ impl AppState {
         self.commit(&mut st)
     }
 
+    /// The services opened last, newest first. They name folders on this computer, so they are not
+    /// part of the state sent to every phone and screen.
+    pub fn recent_services(&self) -> Vec<RecentService> {
+        self.inner.lock().unwrap().recent_services.clone()
+    }
+
     pub fn record_recent_service(&self, path: &str) -> AppSnapshot {
         let trimmed = path.trim();
         if trimmed.is_empty() {
@@ -1691,6 +1696,7 @@ mod tests {
             stage: StageState::default(),
             macros: default_macros(),
             recent_passages: Vec::new(),
+            recent_services: Vec::new(),
             song_usage_tracking: false,
             default_theme: None,
             all_caps: false,
