@@ -147,6 +147,14 @@ export const api = {
     if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
     return res.json();
   },
+  /** Pick a local .osz via the native dialog (local console only) and record it in Recent Services. */
+  openLocalService: (mode = 'replace') =>
+    req(`/api/service/open-local?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  /** Open a previously opened .osz from Recent Services (local console only). */
+  openRecentService: (path, mode = 'replace') =>
+    req('/api/service/open-recent', { method: 'POST', body: JSON.stringify({ path, mode }) }),
+  /** Clear the Recent Services list (local console only). */
+  clearRecentServices: () => req('/api/service/recent', { method: 'DELETE' }),
   serviceSelect: (index, live = false) => {
     const r = req(`/api/service/${index}/select`, { method: 'POST', body: JSON.stringify({ live }) });
     return live ? r : previewed(r);
@@ -161,6 +169,11 @@ export const api = {
 
   // Macros
   runMacro: (id) => req(`/api/macros/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+  createMacro: (macro) => req('/api/macros', { method: 'POST', body: JSON.stringify(macro) }),
+  updateMacro: (id, macro) =>
+    req(`/api/macros/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(macro) }),
+  deleteMacro: (id) => req(`/api/macros/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  resetMacros: () => req('/api/macros/reset', { method: 'POST' }),
 
   // mpv
   mpvPlay: (path, loop_file = false, audio_only = false) =>

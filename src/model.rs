@@ -312,6 +312,13 @@ pub struct RecentPassage {
     pub verses: Vec<[i64; 3]>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentService {
+    pub path: String,
+    pub name: String,
+    pub opened_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MpvStatus {
     pub available: bool,
@@ -1024,6 +1031,8 @@ pub struct AppSnapshot {
     pub stage: StageState,
     pub macros: Vec<MacroDef>,
     pub recent_passages: Vec<RecentPassage>,
+    #[serde(default)]
+    pub recent_services: Vec<RecentService>,
     pub mpv: MpvStatus,
     pub song_usage_tracking: bool,
     pub can_undo: bool,

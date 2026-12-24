@@ -96,10 +96,16 @@ pub fn router(state: Arc<AppState>) -> Router {
             // Services that embed images/audio can be large.
             post(service_import_osz).layer(axum::extract::DefaultBodyLimit::max(crate::zip_limits::SERVICE_UPLOAD_MAX as usize)),
         )
+        .route("/api/service/open-local", post(service_open_local))
+        .route("/api/service/open-recent", post(service_open_recent))
+        .route("/api/service/recent", axum::routing::delete(service_clear_recent))
         .route("/api/service/{index}/select", post(service_select))
         .route("/api/service/{index}/notes", put(service_notes))
         .route("/api/item/theme", post(apply_item_theme))
         // Macros
+        .route("/api/macros", get(list_macros).post(create_macro))
+        .route("/api/macros/reset", post(reset_macros))
+        .route("/api/macros/{id}", put(update_macro).delete(delete_macro))
         .route("/api/macros/{id}/run", post(run_macro))
         // mpv media controller
         .route("/api/mpv/play", post(mpv_play))
@@ -901,6 +907,102 @@ async fn service_import_osz(
     })))
 }
 
+fn is_osz_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("osz") || e.eq_ignore_ascii_case("oszl"))
+}
+
+async fn import_osz_from_local_path(
+    state: &Arc<AppState>,
+    raw_path: &str,
+    replace: bool,
+) -> Result<Value, (StatusCode, String)> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Service path is empty".into()));
+    }
+    let path = std::path::PathBuf::from(trimmed);
+    if !is_osz_path(&path) {
+        return Err((StatusCode::BAD_REQUEST, "Only .osz service files can be opened".into()));
+    }
+    if !path.is_file() {
+        return Err((StatusCode::NOT_FOUND, "Service file not found".into()));
+    }
+    let settings = state.get_settings();
+    let (layout, add_songs) = (settings.bible_layout_style, settings.add_song_from_service);
+    let metrics = state.bible_box_metrics();
+    let st = Arc::clone(state);
+    let p_clone = path.clone();
+    let imported = tokio::task::spawn_blocking(move || {
+        let file = std::fs::File::open(&p_clone)?;
+        let reader = std::io::BufReader::new(file);
+        crate::osz::import(&st.db, reader, layout, &metrics, add_songs, true)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    let count = imported.items.len();
+    state.service_replace_or_append(imported.items, replace);
+    state.record_recent_service(trimmed);
+    Ok(json!({
+        "cancelled": false,
+        "path": trimmed,
+        "imported": count,
+        "skipped": imported.skipped,
+        "service_theme": imported.service_theme,
+        "added_songs": imported.added_songs
+    }))
+}
+
+/// Pick a local `.osz` service via the native file dialog (local computer only) and open it,
+/// recording its on-disk path in Recent Services.
+async fn service_open_local(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
+    Query(p): Query<ImportOszParams>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
+    let picked = crate::file_picker::pick_files_labeled(
+        "Open Service",
+        "OpenLP Service (*.osz)",
+        crate::file_picker::SERVICE_EXTENSIONS,
+    )
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let Some(path) = picked.into_iter().next() else {
+        return Ok(Json(json!({ "cancelled": true })));
+    };
+    let replace = p.mode.as_deref() != Some("append");
+    Ok(Json(import_osz_from_local_path(&state, &path, replace).await?))
+}
+
+#[derive(Deserialize)]
+struct OpenRecentReq {
+    path: String,
+    mode: Option<String>,
+}
+
+/// Open a `.osz` service from the Recent Services list (local computer only).
+async fn service_open_recent(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
+    Json(req): Json<OpenRecentReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    local_only(&addr)?;
+    let replace = req.mode.as_deref() != Some("append");
+    Ok(Json(import_osz_from_local_path(&state, &req.path, replace).await?))
+}
+
+async fn service_clear_recent(
+    State(state): State<Arc<AppState>>,
+    axum::extract::ConnectInfo(addr): Peer,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    local_only(&addr)?;
+    Ok(Json(state.clear_recent_services()))
+}
+
 async fn search_songs(
     State(state): State<Arc<AppState>>,
     Query(params): Query<SearchParams>,
@@ -1466,6 +1568,61 @@ async fn service_notes(
     Json(req): Json<NotesReq>,
 ) -> Json<AppSnapshot> {
     Json(state.service_set_notes(index, req.notes))
+}
+
+#[derive(Deserialize)]
+struct MacroReq {
+    name: String,
+    #[serde(default)]
+    color: String,
+    #[serde(default)]
+    actions: Vec<MacroAction>,
+}
+
+async fn list_macros(State(state): State<Arc<AppState>>) -> Json<Vec<MacroDef>> {
+    Json(state.snapshot().macros)
+}
+
+async fn create_macro(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<MacroReq>,
+) -> Result<(StatusCode, Json<AppSnapshot>), (StatusCode, String)> {
+    state
+        .create_macro(req.name, req.color, req.actions)
+        .map(|snap| (StatusCode::CREATED, Json(snap)))
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+async fn update_macro(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(req): Json<MacroReq>,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    state
+        .update_macro(&id, req.name, req.color, req.actions)
+        .map(Json)
+        .map_err(|e| {
+            let code = if e.contains("not found") {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            (code, e)
+        })
+}
+
+async fn delete_macro(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    state
+        .delete_macro(&id)
+        .map(Json)
+        .map_err(|e| (StatusCode::NOT_FOUND, e))
+}
+
+async fn reset_macros(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.reset_macros())
 }
 
 async fn run_macro(
@@ -2062,4 +2219,260 @@ fn is_still_image(p: &std::path::Path) -> bool {
 
 pub(crate) async fn serve_file_asset(path: Option<std::path::PathBuf>) -> axum::response::Response {
     crate::streaming::serve_file(path, &axum::http::HeaderMap::new()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::extract::connect_info::MockConnectInfo;
+    use axum::http::Request;
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
+    fn test_state() -> (tempfile::TempDir, Arc<AppState>) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Data");
+        for sub in ["songs", "bibles", "custom", "songusage", "themes", "alerts"] {
+            std::fs::create_dir_all(data.join(sub)).unwrap();
+        }
+        let db = Arc::new(crate::db::Database::open(data).unwrap());
+        let state = AppState::new(db, crate::mpv::MpvController::new(), 0);
+        (dir, state)
+    }
+
+    async fn call(
+        state: &Arc<AppState>,
+        peer: [u8; 4],
+        method: &str,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let app = router(Arc::clone(state)).layer(MockConnectInfo(SocketAddr::from((peer, 50000))));
+        let mut req = Request::builder().method(method).uri(uri);
+        let body = match body {
+            Some(v) => {
+                req = req.header("content-type", "application/json");
+                Body::from(v.to_string())
+            }
+            None => Body::empty(),
+        };
+        let resp = app.oneshot(req.body(body).unwrap()).await.unwrap();
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let val = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, val)
+    }
+
+    #[tokio::test]
+    async fn macro_crud_and_reset() {
+        let (_dir, state) = test_state();
+        let local = [127, 0, 0, 1];
+
+        let (st, list) = call(&state, local, "GET", "/api/macros", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let initial_count = list.as_array().unwrap().len();
+        assert_eq!(initial_count, 4);
+
+        // Empty name rejected
+        let (st, _) = call(
+            &state,
+            local,
+            "POST",
+            "/api/macros",
+            Some(json!({ "name": "   ", "color": "#112233", "actions": [] })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+
+        // Create
+        let (st, snap) = call(
+            &state,
+            local,
+            "POST",
+            "/api/macros",
+            Some(json!({
+                "name": "Communion",
+                "color": "#f59e0b",
+                "actions": [
+                    { "type": "clear_text" },
+                    { "type": "set_logo", "visible": true },
+                    { "type": "mpv_fade_out", "duration_ms": 2000 }
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        let macros = snap["macros"].as_array().unwrap();
+        assert_eq!(macros.len(), initial_count + 1);
+        let created = macros.last().unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        assert_eq!(created["name"], "Communion");
+        assert_eq!(created["color"], "#f59e0b");
+        assert_eq!(created["actions"].as_array().unwrap().len(), 3);
+
+        // Update
+        let (st, snap) = call(
+            &state,
+            local,
+            "PUT",
+            &format!("/api/macros/{id}"),
+            Some(json!({
+                "name": "Lord's Supper",
+                "color": "#a855f7",
+                "actions": [{ "type": "set_mask", "mode": "black" }]
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let updated = snap["macros"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap();
+        assert_eq!(updated["name"], "Lord's Supper");
+        assert_eq!(updated["color"], "#a855f7");
+        assert_eq!(updated["actions"][0]["type"], "set_mask");
+
+        // Update unknown -> 404
+        let (st, _) = call(
+            &state,
+            local,
+            "PUT",
+            "/api/macros/does-not-exist",
+            Some(json!({ "name": "X", "color": "#fff", "actions": [] })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // Delete
+        let (st, snap) = call(&state, local, "DELETE", &format!("/api/macros/{id}"), None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(snap["macros"].as_array().unwrap().len(), initial_count);
+
+        // Delete a built-in, then reset defaults
+        let (st, snap) = call(&state, local, "DELETE", "/api/macros/all-clear", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(snap["macros"].as_array().unwrap().len(), initial_count - 1);
+
+        let (st, snap) = call(&state, local, "POST", "/api/macros/reset", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(snap["macros"].as_array().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn recent_services_tracking_validation_and_loading() {
+        let (dir, state) = test_state();
+        let local = [127, 0, 0, 1];
+        let lan = [192, 168, 1, 50];
+
+        // Track up to 8 and deduplicate
+        for i in 1..=10 {
+            state.record_recent_service(&format!("/tmp/service-{i}.osz"));
+        }
+        let recent = state.snapshot().recent_services;
+        assert_eq!(recent.len(), 8);
+        assert_eq!(recent[0].name, "service-10.osz");
+        assert_eq!(recent[7].name, "service-3.osz");
+        // Re-opening an older one bumps it to top without duplicating
+        state.record_recent_service("/tmp/service-5.osz");
+        let recent = state.snapshot().recent_services;
+        assert_eq!(recent.len(), 8);
+        assert_eq!(recent[0].name, "service-5.osz");
+
+        // Non-.osz file rejected (400)
+        let txt_path = dir.path().join("notes.txt");
+        std::fs::write(&txt_path, "hello").unwrap();
+        let (st, _) = call(
+            &state,
+            local,
+            "POST",
+            "/api/service/open-recent",
+            Some(json!({ "path": txt_path.to_string_lossy() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+
+        // Missing .osz file rejected (404)
+        let missing_path = dir.path().join("missing.osz");
+        let (st, _) = call(
+            &state,
+            local,
+            "POST",
+            "/api/service/open-recent",
+            Some(json!({ "path": missing_path.to_string_lossy() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // Remote LAN peer rejected (403)
+        let (st, _) = call(
+            &state,
+            lan,
+            "POST",
+            "/api/service/open-recent",
+            Some(json!({ "path": missing_path.to_string_lossy() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _) = call(&state, lan, "DELETE", "/api/service/recent", None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+
+        // Export a real .osz to disk and load it via /api/service/open-recent
+        let sample_item = ServiceItem {
+            id: "custom-1".into(),
+            kind: ServiceItemKind::Custom,
+            title: "Welcome Slide".into(),
+            subtitle: None,
+            slides: vec![Slide {
+                id: "s1".into(),
+                tag: "1".into(),
+                openlp_key: None,
+                section_type: SectionType::Custom,
+                text: "Welcome to Church".into(),
+                raw_text: "Welcome to Church".into(),
+                footer: None,
+                verse_ref: None,
+                bible_meta: None,
+                second_text: None,
+                image: None,
+            }],
+            notes: String::new(),
+            theme_name: None,
+            source_id: None,
+            authors: None,
+            copyright: None,
+            ccli_number: None,
+            media_path: None,
+            macro_id: None,
+            background_audio: Vec::new(),
+            auto_play: Default::default(),
+        };
+        let osz_path = dir.path().join("Sunday-Service.osz");
+        {
+            let file = std::fs::File::create(&osz_path).unwrap();
+            crate::osz::export_to(&state.db, &[sample_item], None, file).unwrap();
+        }
+        let (st, body) = call(
+            &state,
+            local,
+            "POST",
+            "/api/service/open-recent",
+            Some(json!({ "path": osz_path.to_string_lossy() })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["imported"], 1);
+        let snap = state.snapshot();
+        assert_eq!(snap.service.len(), 1);
+        assert_eq!(snap.service[0].title, "Welcome Slide");
+        assert_eq!(snap.recent_services[0].name, "Sunday-Service.osz");
+        assert_eq!(snap.recent_services[0].path, osz_path.to_string_lossy());
+
+        // Clear recent services
+        let (st, snap) = call(&state, local, "DELETE", "/api/service/recent", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(snap["recent_services"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn osc_feature_enabled_by_default() {
+        assert!(cfg!(feature = "osc"));
+    }
 }

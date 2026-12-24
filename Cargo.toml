@@ -45,7 +45,7 @@ tokio-tungstenite = { version = "0.29", default-features = false, features = ["c
 midir = { version = "0.10", optional = true }
 
 [features]
-default = []
+default = ["osc"]
 # MIDI notes / controls / program changes as triggers (src/integrations/midi.rs).
 midi = ["dep:midir"]
 # OSC messages over UDP as triggers (src/integrations/osc.rs); no extra libraries.
