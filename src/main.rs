@@ -14,6 +14,7 @@ mod autostart;
 mod backup;
 mod backup_api;
 mod bgcache;
+mod bibleimport;
 #[cfg(test)]
 mod compat_tests;
 mod db;

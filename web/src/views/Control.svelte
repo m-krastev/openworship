@@ -33,6 +33,7 @@
   import { SHORTCUT_ACTIONS, actionForEvent, buildKeymap, comboFromEvent, effectiveBindings, formatCombo, parseCombo, worksWhileTyping } from '../lib/shortcuts.js';
   import SongEditorModal from '../components/SongEditorModal.svelte';
   import SongImportWizard from '../components/SongImportWizard.svelte';
+  import BibleImportDialog from '../components/BibleImportDialog.svelte';
   import ThemeEditorModal from '../components/ThemeEditorModal.svelte';
   import PrintServiceDialog from '../components/PrintServiceDialog.svelte';
   import PrintChordSheetDialog from '../components/PrintChordSheetDialog.svelte';
@@ -135,6 +136,7 @@
   let songExportOpen = $state(false);
   let songUsageOpen = $state(false);
   let chordSheetSongId = $state(null);
+  let bibleImportOpen = $state(false);
   let themeEditorOpen = $state(false);
   let themeEditorName = $state(null);
   let loopInterval = $state(8);
@@ -204,6 +206,17 @@
   });
   async function refreshSongs() {
     songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode);
+  }
+  async function refreshBibles(imported) {
+    const bList = await api.listBibles();
+    bibles = bList;
+    if (imported?.id && bList.some((b) => b.id === imported.id)) {
+      selectedBible = imported.id;
+      clearBibleResults();
+    } else if (!selectedBible && bList.length > 0) {
+      selectedBible = bList[0].id;
+    }
+    if (info) info = { ...info, bible_count: bList.length };
   }
   let themeQuery = $state('');
   let selectedThemeName = $state(null);
@@ -823,6 +836,7 @@
       song_export: songExportOpen,
       song_usage: songUsageOpen,
       chord_sheet: chordSheetSongId != null,
+      bible_import: bibleImportOpen,
       theme_import: themeAsking,
       layout_editor: !!layoutEditor
     };
@@ -1949,6 +1963,7 @@
             <div class="ow-menu-sep"></div>
             <SubMenu label={t('menu_import')}>
               <MenuItem onclick={() => { openMenu = null; songImportOpen = true; }}>{t('import_songs_menu')}</MenuItem>
+              <MenuItem onclick={() => { openMenu = null; bibleImportOpen = true; }}>{t('import_bible_menu')}</MenuItem>
             </SubMenu>
             <SubMenu label={t('menu_export')}>
               <MenuItem onclick={() => { openMenu = null; songExportOpen = true; }}>{t('export_songs_menu')}</MenuItem>
@@ -2410,6 +2425,15 @@
           {/each}
         </div>
       {:else if tab === 'bibles'}
+        {#if bibles.length === 0}
+          <div class="panel-pad col-gap" style="align-items: flex-start; padding-top: 16px;">
+            <div style="font-weight: 600; color: var(--text-1);">{t('bibles_empty_title')}</div>
+            <div class="hint">{t('bibles_empty_hint')}</div>
+            <Button variant="primary" size="sm" class="btn primary" onclick={() => (bibleImportOpen = true)}>
+              {t('bibles_empty_btn')}
+            </Button>
+          </div>
+        {:else}
         <div class="panel-pad col-gap">
           <label class="field-row">
             <span>{t('bible_version')}</span>
@@ -2518,6 +2542,7 @@
               </button>
             {/each}
           </div>
+        {/if}
         {/if}
       {:else if tab === 'custom'}
         <div class="panel-pad row-gap">
@@ -3674,6 +3699,13 @@
   local={isLocalConsole}
   onClose={() => (songImportOpen = false)}
   onImported={refreshSongs}
+/>
+<!-- File > Import > Bible -->
+<BibleImportDialog
+  open={bibleImportOpen}
+  {lang}
+  onClose={() => (bibleImportOpen = false)}
+  onImported={refreshBibles}
 />
 
 <!-- Visual Theme Editor Modal -->
