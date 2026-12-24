@@ -10,6 +10,15 @@ pub enum NetEvent {
     Disconnected,
 }
 
+/// `{"type":"ping"}` and the like: messages that aren't the state (which has no `type`).
+fn is_heartbeat(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Kind {
+        r#type: Option<String>,
+    }
+    text.len() < 200 && serde_json::from_str::<Kind>(text).is_ok_and(|k| k.r#type.is_some())
+}
+
 /// Read snapshots forever, calling `on` with each one that changes what is shown. Never returns.
 pub fn run(port: u16, mut on: impl FnMut(NetEvent)) {
     let url = format!("ws://127.0.0.1:{port}/ws?role=display");
@@ -22,6 +31,9 @@ pub fn run(port: u16, mut on: impl FnMut(NetEvent)) {
                 on(NetEvent::Connected);
                 loop {
                     match socket.read() {
+                        // The server's keepalive for browsers: read as a state it would be an empty
+                        // one, and the screen would go black every 20 seconds.
+                        Ok(tungstenite::Message::Text(text)) if is_heartbeat(text.as_str()) => {}
                         Ok(tungstenite::Message::Text(text)) => match Scene::from_json(text.as_str()) {
                             Ok(scene) => {
                                 if last.as_ref() != Some(&scene) {
@@ -44,5 +56,18 @@ pub fn run(port: u16, mut on: impl FnMut(NetEvent)) {
             }
         }
         std::thread::sleep(delay);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_heartbeat;
+
+    #[test]
+    fn the_keepalive_is_not_a_state() {
+        assert!(is_heartbeat(r#"{"type":"ping"}"#));
+        assert!(!is_heartbeat(r#"{"layers":{"mask":"black"}}"#));
+        assert!(!is_heartbeat("{}"));
+        assert!(!is_heartbeat("not json"));
     }
 }

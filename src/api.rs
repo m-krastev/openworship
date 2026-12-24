@@ -280,6 +280,17 @@ impl Drop for DisplayGuard {
 }
 
 const WS_PING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(20);
+/// How long one message may take to leave. A phone that walked out of the Wi-Fi takes nothing
+/// more once the buffers are full; without a limit its socket would hang there for many minutes,
+/// deaf to missed pings and to its access being taken away.
+const WS_SEND_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+async fn ws_send(sender: &mut futures_util::stream::SplitSink<WebSocket, Message>, msg: Message) -> Result<(), ()> {
+    match tokio::time::timeout(WS_SEND_LIMIT, sender.send(msg)).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(()),
+    }
+}
 
 /// The WebSocket only sends state snapshots out: it never takes commands (everything that changes
 /// something is a REST route behind the guard), so a read-only screen's socket can't control
@@ -295,7 +306,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
 
     // Immediately send current full snapshot on connect/reconnect (<100ms resync)
     if let Ok(json) = snapshot_json(&state, state.snapshot(), notes, output.as_deref()) {
-        if sender.send(Message::Text(json.into())).await.is_err() {
+        if ws_send(&mut sender, Message::Text(json.into())).await.is_err() {
             return;
         }
     }
@@ -311,7 +322,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
             res = rx.recv() => match res {
                 Ok(snap) => {
                     if let Ok(json) = snapshot_json(&state, snap, notes, output.as_deref()) {
-                        if sender.send(Message::Text(json.into())).await.is_err() {
+                        if ws_send(&mut sender, Message::Text(json.into())).await.is_err() {
                             break;
                         }
                     }
@@ -319,7 +330,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::debug!("WebSocket client lagged by {skipped} updates; resyncing full snapshot");
                     if let Ok(json) = snapshot_json(&state, state.snapshot(), notes, output.as_deref()) {
-                        if sender.send(Message::Text(json.into())).await.is_err() {
+                        if ws_send(&mut sender, Message::Text(json.into())).await.is_err() {
                             break;
                         }
                     }
@@ -329,16 +340,16 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
             _ = ping_interval.tick() => {
                 if awaiting_pong {
                     tracing::debug!("WebSocket client missed keepalive pong; closing");
-                    let _ = sender.send(Message::Close(None)).await;
+                    let _ = ws_send(&mut sender, Message::Close(None)).await;
                     break;
                 }
                 awaiting_pong = true;
-                if sender.send(Message::Ping(Vec::new().into())).await.is_err() {
+                if ws_send(&mut sender, Message::Ping(Vec::new().into())).await.is_err() {
                     break;
                 }
                 // App-level heartbeat so browser JS (which cannot observe RFC 6455 Ping/Pong)
                 // can detect silent TCP drops.
-                if sender.send(Message::Text(r#"{"type":"ping"}"#.into())).await.is_err() {
+                if ws_send(&mut sender, Message::Text(r#"{"type":"ping"}"#.into())).await.is_err() {
                     break;
                 }
             }
@@ -349,7 +360,7 @@ async fn handle_ws(socket: WebSocket, state: Arc<AppState>, is_display: bool, ac
                 }
                 Some(Ok(Message::Ping(payload))) => {
                     awaiting_pong = false;
-                    if sender.send(Message::Pong(payload)).await.is_err() {
+                    if ws_send(&mut sender, Message::Pong(payload)).await.is_err() {
                         break;
                     }
                 }

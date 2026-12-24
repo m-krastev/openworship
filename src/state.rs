@@ -92,9 +92,11 @@ impl StatePersister {
 }
 
 fn persist_loop(rx: mpsc::Receiver<PersistJob>, state_file: PathBuf, settings_file: PathBuf) {
+    // Kept until it is really on the disk: at the next start the settings file wins over the copy
+    // in the state file, so a failed write that is forgotten would bring old settings back.
+    let mut latest_settings: Option<AppSettings> = None;
     while let Ok(first) = rx.recv() {
         let mut latest_state: Option<PersistedState> = None;
-        let mut latest_settings: Option<AppSettings> = None;
         let mut flushes = Vec::new();
 
         for job in std::iter::once(first).chain(rx.try_iter()) {
@@ -116,11 +118,10 @@ fn persist_loop(rx: mpsc::Receiver<PersistJob>, state_file: PathBuf, settings_fi
                 }
             }
         }
-        if let Some(settings) = latest_settings {
-            if let Ok(json) = serde_json::to_vec_pretty(&settings) {
-                if let Err(e) = crate::atomic::write(&settings_file, &json) {
-                    tracing::warn!("Could not save {}: {e}", settings_file.display());
-                }
+        if let Some(json) = latest_settings.as_ref().and_then(|s| serde_json::to_vec_pretty(s).ok()) {
+            match crate::atomic::write(&settings_file, &json) {
+                Ok(()) => latest_settings = None,
+                Err(e) => tracing::warn!("Could not save {} (tried again with the next change): {e}", settings_file.display()),
             }
         }
         for done in flushes {
@@ -1622,6 +1623,26 @@ mod tests {
         let saved_settings: AppSettings = serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
         assert!(saved_settings.all_caps);
         assert!(!std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".tmp")));
+    }
+
+    #[test]
+    fn settings_that_could_not_be_written_are_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings_file = dir.path().join("openworship_settings.json");
+        let persister = StatePersister::new(dir.path().join("openworship_state.json"), settings_file.clone());
+        // Something in the way: a folder that isn't empty can't be replaced by a file.
+        std::fs::create_dir_all(settings_file.join("x")).unwrap();
+        let mut s = AppSettings::default();
+        s.all_caps = true;
+        persister.enqueue(sample_persisted(MaskMode::Normal, false), Some(s));
+        persister.flush();
+        assert!(settings_file.is_dir());
+        std::fs::remove_dir_all(&settings_file).unwrap();
+        // The next slide click has no settings of its own.
+        persister.enqueue(sample_persisted(MaskMode::Normal, false), None);
+        persister.flush();
+        let saved: AppSettings = serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
+        assert!(saved.all_caps);
     }
 
     #[test]

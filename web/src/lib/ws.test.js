@@ -24,6 +24,7 @@ function makeFakeEnv(staleTimeoutMs = 45_000) {
   const docListeners = new Map();
   const winListeners = new Map();
   let accessChecks = 0;
+  let clock = 1_000_000;
 
   class FakeWebSocket {
     static CONNECTING = 0;
@@ -89,6 +90,7 @@ function makeFakeEnv(staleTimeoutMs = 45_000) {
     snapshot,
     connected,
     staleTimeoutMs,
+    now: () => clock,
   });
 
   function fireAllTimers() {
@@ -103,6 +105,9 @@ function makeFakeEnv(staleTimeoutMs = 45_000) {
 
   return {
     client,
+    sleep(ms) {
+      clock += ms;
+    },
     sockets,
     timers,
     snapshot,
@@ -219,6 +224,36 @@ test('server ping heartbeat keeps connection alive without polluting snapshot st
   env.fireAllTimers();
   assert.equal(sock.closedCalls, 1);
   assert.equal(env.connected.value, false);
+  assert.deepEqual(env.pendingDelays(), [400]);
+  env.fireAllTimers();
+  assert.equal(env.sockets.length, 2);
+});
+
+test('a page looked at again after sleep does not trust a connection that went quiet', () => {
+  const env = makeFakeEnv();
+  env.client.connect();
+  env.sockets[0].open();
+  env.sleep(19_000);
+  env.fireVisibility('visible');
+  assert.equal(env.sockets.length, 1, 'heard from the server lately');
+  env.sleep(3_600_000);
+  env.fireVisibility('visible');
+  assert.equal(env.connected.value, false);
+  assert.equal(env.sockets.length, 2, 'a new connection at once, without waiting for the watchdog');
+  env.sockets[1].open();
+  assert.equal(env.connected.value, true);
+  // What the old one still says is ignored.
+  env.sockets[0].receive({ version: 1 });
+  assert.equal(env.snapshot.value, null);
+});
+
+test('a connection that never comes up is given up, also when the browser reports no close', () => {
+  const env = makeFakeEnv();
+  env.client.connect();
+  env.sockets[0].close = function () { this.closedCalls += 1; };
+  assert.deepEqual(env.pendingDelays(), [10_000]);
+  env.fireAllTimers();
+  assert.equal(env.sockets[0].closedCalls, 1);
   assert.deepEqual(env.pendingDelays(), [400]);
   env.fireAllTimers();
   assert.equal(env.sockets.length, 2);

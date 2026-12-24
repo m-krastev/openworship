@@ -2,6 +2,11 @@ import { outputFromPath } from './outputs.js';
 
 export const BACKOFF_STEPS = [400, 800, 1600, 3000, 5000];
 export const STALE_TIMEOUT_MS = 45_000;
+/** A connection that isn't there after this long won't come (the phone is still joining the Wi-Fi). */
+export const CONNECT_TIMEOUT_MS = 10_000;
+/** The server says something at least every 20 s: silent for longer than this, a page that is
+    looked at again doesn't trust its connection. */
+export const FRESH_MS = 25_000;
 
 export function nextBackoffMs(attempt) {
   const idx = Math.max(0, Math.min(attempt, BACKOFF_STEPS.length - 1));
@@ -19,11 +24,14 @@ export function createWsClient(deps = {}) {
   const snapshotStore = deps.snapshot;
   const connectedStore = deps.connected;
   const staleTimeoutMs = deps.staleTimeoutMs ?? STALE_TIMEOUT_MS;
+  // The wall clock, not performance.now(): that one stands still while a phone sleeps.
+  const now = deps.now ?? (() => Date.now());
 
   let ws = null;
   let retryTimer = null;
   let staleTimer = null;
   let retryAttempt = 0;
+  let lastHeard = 0;
   let started = false;
 
   const isActive = (sock) =>
@@ -36,18 +44,26 @@ export function createWsClient(deps = {}) {
     }
   }
 
-  function armStaleTimer(sock) {
+  /** Let go of a socket at once: on a dead connection the browser reports the close only after
+      waiting for an answer that can't come. */
+  function abandon(sock) {
+    clearStaleTimer();
+    ws = null;
+    connectedStore.set(false);
+    try {
+      sock.close();
+    } catch {
+      // ignore
+    }
+  }
+
+  function armStaleTimer(sock, ms = staleTimeoutMs) {
     clearStaleTimer();
     staleTimer = setTimer(() => {
       if (sock !== ws) return;
-      staleTimer = null;
-      connectedStore.set(false);
-      try {
-        sock.close();
-      } catch {
-        // ignore
-      }
-    }, staleTimeoutMs);
+      abandon(sock);
+      scheduleRetry();
+    }, ms);
   }
 
   function scheduleRetry() {
@@ -80,16 +96,19 @@ export function createWsClient(deps = {}) {
       return;
     }
     ws = sock;
+    armStaleTimer(sock, CONNECT_TIMEOUT_MS);
 
     sock.onopen = () => {
       if (sock !== ws) return;
       retryAttempt = 0;
+      lastHeard = now();
       connectedStore.set(true);
       armStaleTimer(sock);
     };
 
     sock.onmessage = (ev) => {
       if (sock !== ws) return;
+      lastHeard = now();
       armStaleTimer(sock);
       try {
         const data = JSON.parse(ev.data);
@@ -138,6 +157,9 @@ export function createWsClient(deps = {}) {
     if (doc && typeof doc.addEventListener === 'function') {
       doc.addEventListener('visibilitychange', () => {
         if (doc.visibilityState === 'visible') {
+          // Back from sleep, the browser still calls a dead connection open: don't show an old
+          // slide as current until the timer above finds out.
+          if (ws && ws.readyState === WebSocketImpl.OPEN && now() - lastHeard > FRESH_MS) abandon(ws);
           reconnectNow(false);
         }
       });

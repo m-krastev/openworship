@@ -144,12 +144,39 @@ async fn start(args: Args) {
     }
 }
 
+/// Logs of earlier runs that are kept: a volunteer may start the program again more than once
+/// before anybody looks at why it closed.
+const OLD_LOGS: u32 = 3;
+
+/// A new log, with the last runs' kept as `.log.1` (the newest) to `.log.3`.
+///
+/// OpenWorship started a second time while it runs (a double click too many) gets here too,
+/// before it finds out. The log is then the running copy's: Windows refuses to rename it (see
+/// `open_log`), so this start adds its lines to it, and no older log is pushed out.
 fn rotate_and_create_log(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     if path.exists() {
-        let prev = path.with_extension("log.1");
-        let _ = crate::atomic::rename_retrying(path, &prev);
+        let old = |n: u32| path.with_extension(format!("log.{n}"));
+        let aside = path.with_extension("log.0");
+        if std::fs::rename(path, &aside).is_ok() {
+            for n in (1..OLD_LOGS).rev() {
+                let _ = std::fs::rename(old(n), old(n + 1));
+            }
+            let _ = std::fs::rename(&aside, old(1));
+        }
     }
-    std::fs::File::create(path)
+    open_log(path)
+}
+
+/// Open the log for adding to. On Windows nobody may rename or delete it while it is open.
+fn open_log(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.append(true).create(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.share_mode(0x1 | 0x2); // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE
+    }
+    opts.open(path)
 }
 
 fn init_logging() {
@@ -441,11 +468,32 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&prev).unwrap().trim(), "run 1 panic");
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "run 2 ok");
 
-        // Third startup: .log.1 is replaced with run 2.
+        // Third startup: run 2 is the newest old log, and the crash is still there.
         {
             let _f = rotate_and_create_log(&log).unwrap();
         }
         assert_eq!(std::fs::read_to_string(&prev).unwrap().trim(), "run 2 ok");
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "");
+        let older = |n: u32| std::fs::read_to_string(dir.path().join(format!("openworship.log.{n}"))).ok();
+        assert_eq!(older(2).unwrap().trim(), "run 1 panic");
+        // Only the last three are kept.
+        for _ in 0..3 {
+            rotate_and_create_log(&log).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1 + super::OLD_LOGS as usize);
+        assert!(older(0).is_none() && older(4).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_second_start_leaves_the_running_copys_log_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("openworship.log");
+        let mut running = rotate_and_create_log(&log).unwrap();
+        writeln!(running, "running").unwrap();
+        writeln!(rotate_and_create_log(&log).unwrap(), "second start").unwrap();
+        writeln!(running, "still running").unwrap();
+        assert!(!dir.path().join("openworship.log.1").exists());
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 3);
     }
 }
