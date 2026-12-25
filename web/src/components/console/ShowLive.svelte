@@ -7,6 +7,7 @@
   import OverlayPanel from '../OverlayPanel.svelte';
   import PlayerBar from '../PlayerBar.svelte';
   import SlideGrid from '../SlideGrid.svelte';
+  import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
   import LiveMonitor from './LiveMonitor.svelte';
   import LoopControls from './LoopControls.svelte';
   import SectionBar from './SectionBar.svelte';
@@ -96,6 +97,7 @@
       <div class="show-next-end">{t('show_next_end')}</div>
     {/if}
   </div>
+  <LiveBackgroundNotice />
   <OverlayPanel
     compact
     lang={server.lang}
