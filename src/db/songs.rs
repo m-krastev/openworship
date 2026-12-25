@@ -10,6 +10,7 @@ use crate::model::{
 use crate::xml::{ParsedVerse, build_song_slides, openlp_clean_string, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
 use std::collections::HashMap;
 
+pub mod audio;
 mod compare;
 pub mod maintenance;
 mod pco_match;
@@ -387,32 +388,6 @@ impl SongStore {
             .filter_map(|r| r.ok())
             .collect();
         Ok(ids)
-    }
-
-    /// OpenLP's linked audio for a song (`media_files`, type "audio"), in play order, as paths
-    /// on this computer. Files that aren't here (a library copied without them) are left out.
-    fn song_audio(&self, disk: &Connection, song_id: i64) -> Vec<String> {
-        let Ok(mut stmt) = disk.prepare(
-            "SELECT file_path FROM media_files WHERE song_id = ?1 AND type = 'audio' ORDER BY weight, id",
-        ) else {
-            return Vec::new(); // older databases without the table
-        };
-        let data_dir = self.db_path.parent().and_then(|p| p.parent()).map(Path::to_path_buf);
-        let rows: Vec<String> = stmt
-            .query_map(params![song_id], |r| r.get::<_, String>(0))
-            .map(|it| it.flatten().collect())
-            .unwrap_or_default();
-        rows.iter()
-            .filter_map(|raw| resolve_openlp_path(raw, data_dir.as_deref()))
-            .filter(|p| {
-                let ok = p.exists();
-                if !ok {
-                    tracing::debug!("Song {song_id}: audio file missing: {}", p.display());
-                }
-                ok
-            })
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect()
     }
 
     pub fn get_service_item_with_opts(
@@ -1391,12 +1366,12 @@ mod audio_path_tests {
 }
 
 #[cfg(test)]
-mod store_tests {
+pub(crate) mod store_tests {
     use super::*;
     use crate::songimport::{ImportedAuthor, ImportedSong, ImportedVerse};
 
     /// OpenLP 3 (schema version 8) songs.sqlite.
-    const SCHEMA_V8: &str = "CREATE TABLE authors (id INTEGER NOT NULL, first_name VARCHAR(128), last_name VARCHAR(128), display_name VARCHAR(255) NOT NULL, PRIMARY KEY (id));
+    pub(crate) const SCHEMA_V8: &str = "CREATE TABLE authors (id INTEGER NOT NULL, first_name VARCHAR(128), last_name VARCHAR(128), display_name VARCHAR(255) NOT NULL, PRIMARY KEY (id));
 CREATE TABLE song_books (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, publisher VARCHAR(128), PRIMARY KEY (id));
 CREATE TABLE songs (id INTEGER NOT NULL, title VARCHAR(255) NOT NULL, alternate_title VARCHAR(255), lyrics TEXT NOT NULL, verse_order VARCHAR(128), copyright VARCHAR(255), comments TEXT, ccli_number VARCHAR(64), theme_name VARCHAR(128), search_title VARCHAR(255) NOT NULL, search_lyrics TEXT NOT NULL, create_date DATETIME, last_modified DATETIME, \"temporary\" BOOLEAN, PRIMARY KEY (id));
 CREATE TABLE topics (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, PRIMARY KEY (id));
@@ -1410,7 +1385,7 @@ INSERT INTO metadata VALUES ('version', '8');";
     /// An OpenLP 2.2-era songs.sqlite (schema version 3, before upgrade_6): no songs_songbooks,
     /// songbook in songs.song_book_id/song_number, authors_songs without author_type, and
     /// media_files with file_name.
-    const SCHEMA_V3: &str = "CREATE TABLE authors (id INTEGER NOT NULL, first_name VARCHAR(128), last_name VARCHAR(128), display_name VARCHAR(255) NOT NULL, PRIMARY KEY (id));
+    pub(crate) const SCHEMA_V3: &str = "CREATE TABLE authors (id INTEGER NOT NULL, first_name VARCHAR(128), last_name VARCHAR(128), display_name VARCHAR(255) NOT NULL, PRIMARY KEY (id));
 CREATE TABLE song_books (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, publisher VARCHAR(128), PRIMARY KEY (id));
 CREATE TABLE songs (id INTEGER NOT NULL, song_book_id INTEGER, title VARCHAR(255) NOT NULL, alternate_title VARCHAR(255), lyrics TEXT NOT NULL, verse_order VARCHAR(128), copyright VARCHAR(255), comments TEXT, ccli_number VARCHAR(64), song_number VARCHAR(64), theme_name VARCHAR(128), search_title VARCHAR(255) NOT NULL, search_lyrics TEXT NOT NULL, create_date DATETIME, last_modified DATETIME, \"temporary\" BOOLEAN DEFAULT 0, PRIMARY KEY (id), FOREIGN KEY(song_book_id) REFERENCES song_books (id));
 CREATE TABLE topics (id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, PRIMARY KEY (id));
@@ -1429,7 +1404,7 @@ INSERT INTO authors_songs VALUES (1, 2);
 INSERT INTO songs_topics VALUES (1, 1);
 INSERT INTO media_files VALUES (1, 'songs/audio/1/a.mp3', 'audio', 1, 0);";
 
-    fn store(schema: &str) -> (tempfile::TempDir, SongStore) {
+    pub(super) fn store(schema: &str) -> (tempfile::TempDir, SongStore) {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("songs").join("songs.sqlite");
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -1438,7 +1413,7 @@ INSERT INTO media_files VALUES (1, 'songs/audio/1/a.mp3', 'audio', 1, 0);";
         (dir, s)
     }
 
-    fn song(title: &str, authors: &[(&str, &str)]) -> ImportedSong {
+    pub(crate) fn song(title: &str, authors: &[(&str, &str)]) -> ImportedSong {
         ImportedSong {
             title: title.into(),
             authors: authors.iter().map(|(n, t)| ImportedAuthor { name: (*n).into(), author_type: (*t).into() }).collect(),

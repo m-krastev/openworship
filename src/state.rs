@@ -1188,6 +1188,33 @@ impl AppState {
         self.commit(&mut st)
     }
 
+    /// After a song's linked audio was edited: the service, Preview and Live name its files as they
+    /// are now. What is playing plays on. With "Update service from song edit" off they keep their
+    /// own list, less the files that are gone.
+    pub fn refresh_song_audio(&self, song_id: i64) {
+        let Some(fresh) = self.db.songs.get_service_item(song_id).ok().flatten().map(|i| i.background_audio) else { return };
+        let mut st = self.inner.lock().unwrap();
+        let follow = st.settings.update_service_on_song_edit;
+        let InnerState { layers, preview, service, .. } = &mut *st;
+        let mut changed = false;
+        for item in layers.slide.item.iter_mut().chain(preview.item.iter_mut()).chain(service.iter_mut()) {
+            if item.kind != ServiceItemKind::Song || item.source_id != Some(song_id) {
+                continue;
+            }
+            let mut now = if follow { fresh.clone() } else { item.background_audio.clone() };
+            if !follow {
+                now.retain(|p| std::path::Path::new(p).exists());
+            }
+            if now != item.background_audio {
+                item.background_audio = now;
+                changed = true;
+            }
+        }
+        if changed {
+            self.commit(&mut st);
+        }
+    }
+
     /// OpenLP's live controller: a new item going live stops "Play Slides"; an item with its
     /// own "Auto play slides" (service item menu) starts it with its delay. Going live again
     /// with the same item (a slide change) leaves the timer alone.

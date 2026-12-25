@@ -24,7 +24,7 @@ pub struct MediaLibrary {
     db_path: PathBuf,
 }
 
-const AUDIO_EXT: &[&str] = &["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "wma", "opus"];
+pub const AUDIO_EXT: &[&str] = &["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "wma", "opus"];
 
 impl MediaLibrary {
     pub fn open(db_path: &Path) -> Self {

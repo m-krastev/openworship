@@ -190,7 +190,7 @@ can't change the projector. Letter keys are matched by position when the layout 
 - **Find Duplicate Songs** (Tools): OpenLP's duplicate search (its `songcompare` lyrics comparison, same results),
   run on the server with a progress bar, then each group of likely duplicates side by side to remove songs or keep
   them all. Deleting a song removes its author/topic/song book links and audio entries in `songs.sqlite`; the audio
-  files themselves stay on disk.
+  files themselves stay on disk (OpenLP deletes them), so restoring a backup of the songs brings the song back whole.
 - **Bibles**: OpenLP references (`Йоан 3:16-18,20`, `Йоан 3:36-4:2`, `Псалм 23-24`, `Ис 9:6`) or word search in one box,
   a Second version shown side by side, and "Keep results" (OpenLP's lock) to build a list from several searches. OpenLP web Bibles
   (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the
@@ -224,6 +224,9 @@ can't change the projector. Letter keys are matched by position when the layout 
   and the background path is pointed at the new folder. Zips that try to write outside the theme folder are refused.
 - **Alerts**: OpenLP's saved alerts (`alerts.sqlite`), `<>` parameter, location, colours and auto-hide timeout.
 - **Song audio**: a song's linked audio in OpenLP (e.g. an instrumental track) plays when the song goes live and stops when another item does; play/pause/stop in the Live panel and on the phone; Settings → General → start it paused, like OpenLP.
+  The song editor's Audio tab lists the files in play order: add from this computer or from the Media tab, remove, move up
+  or down; a file that is gone is marked. As in OpenLP, saving copies a file into `songs/audio/<song id>` and removing it
+  deletes that copy, but nothing outside that folder and never over a file of the same name. OpenLP itself takes one file per song.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
   adds to the same library; media service items play when sent live, fullscreen on the video screen.
 - **Print Service**: File → Print Service… (or the printer button in the Service Manager, `Ctrl+P`) opens OpenLP's
