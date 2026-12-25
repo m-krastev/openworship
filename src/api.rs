@@ -1383,6 +1383,9 @@ struct ItemSlideReq {
     #[serde(default)]
     slide_index: usize,
     service_index: Option<usize>,
+    /// A media item repeats (the Media tab's Loop box). Only for /api/live.
+    #[serde(default)]
+    loop_media: bool,
 }
 
 /// A service item sent by a console on another device may only name files OpenWorship already
@@ -1420,6 +1423,7 @@ async fn set_live(
     Json(req): Json<ItemSlideReq>,
 ) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
     check_client_item(&state, &addr, &req.item).await?;
+    state.mpv.loop_next(req.loop_media);
     Ok(Json(state.go_live(req.item, req.slide_index, req.service_index)))
 }
 

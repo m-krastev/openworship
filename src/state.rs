@@ -979,10 +979,11 @@ impl AppState {
         if let Some(path) = item.media_path.clone().filter(|p| !p.is_empty()) {
             let mpv = Arc::clone(&self.mpv);
             let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            let loop_file = self.mpv.take_loop_next();
             let audio_only = matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "wma" | "opus");
             let me = self.me.clone();
             tokio::spawn(async move {
-                if let Err(e) = mpv.play(&path, false, audio_only, screen).await {
+                if let Err(e) = mpv.play(&path, loop_file, audio_only, screen).await {
                     tracing::warn!("Could not play {}: {}", path, e);
                 }
                 // The live change went out before mpv started: tell every console it's playing.

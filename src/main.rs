@@ -197,12 +197,17 @@ async fn acquire_host_singleton(args: &Args) -> Singleton {
             instance::LockResult::AlreadyRunning => {}
         }
         if std::time::Instant::now() >= deadline {
-            // Still held by another instance (e.g. very slow startup): open its console instead
-            // of spawning a second process.
-            let port = server_port::running()
-                .or_else(server_port::saved)
-                .unwrap_or(server_port::DEFAULT_PORT);
-            show_running(args, port);
+            // Still held, but no answer: it hangs, or this computer is very slow. There is no
+            // console to open, so say what to do instead of closing without a word.
+            const FROZEN: &str = "OpenWorship вече е стартиран, но още не отговаря. Изчакайте минута и опитайте пак. \
+                Ако пак не се отвори, рестартирайте компютъра.\n\n\
+                OpenWorship is already running but isn't answering yet. Wait a minute and try again. \
+                If it still doesn't open, restart the computer.";
+            if NO_CONSOLE && !args.no_open {
+                display_launch::show_error(FROZEN);
+            } else {
+                eprintln!("{FROZEN}");
+            }
             return Singleton::HandledByRunning;
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;

@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::sync::Mutex;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -50,6 +50,8 @@ struct AudioChoice {
 
 pub struct MpvController {
     ipc_path: String,
+    /// "Loop" was ticked for the media item that goes live next (`loop_next`).
+    loop_next: AtomicBool,
     binary: Option<PathBuf>,
     child: Mutex<Option<Child>>,
     status: Mutex<MpvStatus>,
@@ -149,6 +151,7 @@ impl MpvController {
 
         Arc::new_cyclic(|me| Self {
             ipc_path,
+            loop_next: AtomicBool::new(false),
             binary,
             child: Mutex::new(None),
             status: Mutex::new(status),
@@ -440,6 +443,16 @@ impl MpvController {
         }
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.ipc_path);
+    }
+
+    /// Whether the media item about to go live repeats. Said before it does: a "loop" sent after
+    /// it is lost while mpv is still starting, because `play` sets it too.
+    pub fn loop_next(&self, on: bool) {
+        self.loop_next.store(on, Ordering::SeqCst);
+    }
+
+    pub fn take_loop_next(&self) -> bool {
+        self.loop_next.swap(false, Ordering::SeqCst)
     }
 
     /// True when mpv is currently playing a video (not audio-only).
@@ -748,7 +761,6 @@ fn ask_position() -> Value {
 fn ended(st: &mut MpvStatus, now: i64) {
     st.playing = false;
     st.paused = false;
-    st.audio_only = false;
     st.set_position(0.0, now);
     #[cfg(windows)]
     crate::video_surface::set_active(false);
@@ -854,6 +866,9 @@ fn apply_message(st: &mut MpvStatus, msg: &Value, now: i64) -> (bool, Vec<Value>
             let was = st.playing;
             st.playing = true;
             st.set_position(0.0, now);
+            // The late "idle" hid the surface for videos too: show it again.
+            #[cfg(windows)]
+            crate::video_surface::set_active(!st.audio_only);
             (!was, Vec::new())
         }
         // Asked for here as well: mpv doesn't report a "change" when the same file starts again.
@@ -1001,9 +1016,12 @@ mod tests {
         assert!(!st.playing && !st.paused && st.position == 0.0);
         assert_eq!(st.file.as_deref(), Some("a.mp4"));
 
-        // A new one starts.
+        // A new one starts. After a late "idle" it is still known to be sound only.
+        st.audio_only = true;
+        ev(&mut st, json!({ "event": "start-file" }), 4_000);
+        ev(&mut st, json!({ "event": "idle" }), 4_000);
         assert!(ev(&mut st, json!({ "event": "start-file" }), 4_000).0);
-        assert!(st.playing);
+        assert!(st.playing && st.audio_only);
         assert!(!ev(&mut st, json!({ "event": "property-change", "name": "pause", "data": false }), 4_000).0);
         assert!(ev(&mut st, json!({ "event": "property-change", "name": "pause", "data": true }), 5_000).0);
         assert_eq!(st.position_now(9_000), 1.0);

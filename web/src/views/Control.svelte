@@ -508,8 +508,7 @@
     }
     const item = mediaItem(clean);
     if (goLive) {
-      await api.setLive(item, 0);
-      if (mpvLoop) await api.mpvLoop(true);
+      await api.setLive(item, 0, null, mpvLoop);
     } else {
       await api.setPreview(item, 0);
     }
