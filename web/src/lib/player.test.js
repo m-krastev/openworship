@@ -39,6 +39,15 @@ test("a song's own audio, and a video over a song", () => {
   assert.deepEqual([v.name, v.song, v.replay], ['x.mp4', false, null]);
 });
 
+test('a playlist goes by its track, also over a song with its own audio', () => {
+  const playlist = { id: 'p', name: 'Преди службата', track: 't2', title: 'две.mp3', position: 2, count: 3 };
+  const song = { kind: 'song', background_audio: ['/a/1.mp3'] };
+  const s = playerSubject({ playing: true, file: '/m/две.mp3', playlist }, song);
+  assert.deepEqual([s.name, s.song, s.audio, s.playlist], ['две.mp3', false, true, playlist]);
+  // Over: the song's own audio is offered again.
+  assert.equal(playerSubject({ playing: false, file: '/m/две.mp3' }, song).replay, 'song');
+});
+
 test('a video out of a service file goes by its title, not by its hash', () => {
   const file = `C:\\x\\${'ab12'.repeat(16)}.mp4`;
   assert.equal(mediaLabel(file, 'Поздрав.mp4'), 'Поздрав.mp4');

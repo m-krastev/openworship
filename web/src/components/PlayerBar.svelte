@@ -45,6 +45,16 @@
     return api.mpvPlay(subject.replay, !!mpv?.loop_file, isAudioFile(subject.replay));
   }
 
+  let fading = $state(false);
+  async function fadeOut() {
+    fading = true;
+    try {
+      await api.mpvFadeOut(3000);
+    } finally {
+      fading = false;
+    }
+  }
+
   // After a click or drag the arrow keys belong to the slides again; reached with Tab, they
   // move the handle.
   const release = (e) => {
@@ -70,6 +80,13 @@
       <span class="pb-time">{playing ? playerTime(position, duration) : ''}</span>
       {#if subject.song}{@render playStop()}{/if}
     </div>
+    {#if subject.playlist}
+      <div class="pb-row">
+        <span class="pb-name pb-list" title={subject.playlist.name}>{subject.playlist.name}</span>
+        <span class="pb-time pb-place">{subject.playlist.position} / {subject.playlist.count}</span>
+        <Button variant="secondary" size="xs" class="pb-fade" title={t('pl_fade_hint')} disabled={fading} onclick={fadeOut}>{t('pl_fade')}</Button>
+      </div>
+    {/if}
     <input
       class="pb-seek"
       type="range"
@@ -95,8 +112,16 @@
     />
     {#if !subject.song}
       <div class="pb-row">
-        {@render playStop()}
-        <Button variant="ghost" size="sm" iconOnly class="pb-loop" icon={icons.mdiRepeat} title={t('media_loop')} active={!!mpv?.loop_file} aria-pressed={!!mpv?.loop_file} onclick={() => api.mpvLoop(!mpv?.loop_file)} />
+        {#if subject.playlist}
+          {@const pl = subject.playlist}
+          <Button variant="ghost" size="sm" iconOnly class="pb-prev" icon={icons.mdiSkipPrevious} title={t('pl_previous')} onclick={() => api.playlistPrevious()} />
+          {@render playStop()}
+          <Button variant="ghost" size="sm" iconOnly class="pb-next" icon={icons.mdiSkipNext} title={t('pl_next')} disabled={!pl.repeat && pl.position >= pl.count} onclick={() => api.playlistNext()} />
+          <Button variant="ghost" size="sm" iconOnly class="pb-repeat" icon={icons.mdiRepeat} title={t('pl_repeat_list')} active={pl.repeat} aria-pressed={pl.repeat} onclick={() => api.playlistChange(pl.id, { repeat: !pl.repeat })} />
+        {:else}
+          {@render playStop()}
+          <Button variant="ghost" size="sm" iconOnly class="pb-loop" icon={icons.mdiRepeat} title={t('media_loop')} active={!!mpv?.loop_file} aria-pressed={!!mpv?.loop_file} onclick={() => api.mpvLoop(!mpv?.loop_file)} />
+        {/if}
         <span class="pb-gap"></span>
         <Icon path={icons.mdiVolumeHigh} size={16} />
         <input
@@ -141,6 +166,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .pb-list,
   .pb-more {
     color: var(--text-2);
   }

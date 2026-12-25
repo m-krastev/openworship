@@ -4,6 +4,7 @@ import { BACKUP_STRINGS } from './i18n_backups.js';
 import { SHOW_STRINGS } from './i18n_show.js';
 import { EDITOR_STRINGS } from './i18n_editor.js';
 import { MEDIA_STRINGS } from './i18n_media.js';
+import { MUSIC_STRINGS } from './i18n_music.js';
 import { PCO_LINK_STRINGS } from './i18n_pco_links.js';
 import { PCO_BROWSE_STRINGS } from './i18n_pco_browse.js';
 import { AUTH_STRINGS } from './i18n_auth.js';
@@ -1749,6 +1750,9 @@ Object.assign(STRINGS.bg, EDITOR_STRINGS.bg);
 // mpv from the package, PDF support, and the audio output (Settings → General).
 Object.assign(STRINGS.en, MEDIA_STRINGS.en);
 Object.assign(STRINGS.bg, MEDIA_STRINGS.bg);
+// Music playlists.
+Object.assign(STRINGS.en, MUSIC_STRINGS.en);
+Object.assign(STRINGS.bg, MUSIC_STRINGS.bg);
 // Footer alignment, song favourites, team notes on slides, even line wrapping.
 Object.assign(STRINGS.en, EXTRAS_STRINGS.en);
 Object.assign(STRINGS.bg, EXTRAS_STRINGS.bg);

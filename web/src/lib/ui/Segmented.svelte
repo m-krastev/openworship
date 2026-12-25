@@ -87,7 +87,7 @@
   }
   /* Long words in a narrow panel. */
   .ow-seg.tight .ow-seg-btn {
-    padding: 0 5px;
+    padding: 0 3px;
     font-size: var(--text-xs);
   }
   .ow-seg.sz-md .ow-seg-btn {
