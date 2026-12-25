@@ -19,6 +19,7 @@ mod bibleimport;
 mod compat_tests;
 mod db;
 mod display_launch;
+mod instance;
 mod screens;
 #[cfg(windows)]
 mod video_surface;
@@ -136,6 +137,16 @@ async fn start(args: Args) {
         quit_running(args.port).await;
         return;
     }
+    // Single-instance enforcement on the host PC (before rotating logs or binding any port):
+    // normal launches without `--port` never spawn a second OpenWorship process.
+    let _instance_guard = if args.port.is_none() {
+        match acquire_host_singleton(&args).await {
+            Singleton::Proceed(guard) => guard,
+            Singleton::HandledByRunning => return,
+        }
+    } else {
+        None
+    };
     init_logging();
     if let Err(e) = run(args).await {
         tracing::error!("{e:#}");
@@ -145,6 +156,56 @@ async fn start(args: Args) {
             eprintln!("Error: {e:#}");
         }
         std::process::exit(1);
+    }
+}
+
+enum Singleton {
+    Proceed(Option<instance::InstanceGuard>),
+    HandledByRunning,
+}
+
+/// Claim the host single-instance lock. If another copy is already running (or still starting up
+/// on an older laptop), wait briefly for it to answer, open its console, and exit cleanly. If the
+/// previous copy was shutting down and releases the lock while we wait, take over seamlessly.
+async fn acquire_host_singleton(args: &Args) -> Singleton {
+    match instance::try_acquire() {
+        instance::LockResult::Acquired(g) => return Singleton::Proceed(Some(g)),
+        instance::LockResult::Unavailable => return Singleton::Proceed(None),
+        instance::LockResult::AlreadyRunning => {}
+    }
+
+    let deadline = std::time::Instant::now() + STARTING;
+    loop {
+        let mut ports = Vec::new();
+        for p in [server_port::running(), server_port::saved(), Some(server_port::DEFAULT_PORT)] {
+            if let Some(port) = p
+                && !ports.contains(&port)
+            {
+                ports.push(port);
+            }
+        }
+        for port in ports {
+            if already_running(port, ANSWER).await {
+                show_running(args, port);
+                return Singleton::HandledByRunning;
+            }
+        }
+        // The earlier copy may have been quitting right as the user clicked OpenWorship again.
+        match instance::try_acquire() {
+            instance::LockResult::Acquired(g) => return Singleton::Proceed(Some(g)),
+            instance::LockResult::Unavailable => return Singleton::Proceed(None),
+            instance::LockResult::AlreadyRunning => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            // Still held by another instance (e.g. very slow startup): open its console instead
+            // of spawning a second process.
+            let port = server_port::running()
+                .or_else(server_port::saved)
+                .unwrap_or(server_port::DEFAULT_PORT);
+            show_running(args, port);
+            return Singleton::HandledByRunning;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
 }
 
