@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 
-use crate::model::MpvStatus;
+use crate::model::{MpvStatus, PlaylistStatus};
 use crate::overlays::now_ms;
 
 /// mpv's own name for "the system's default output".
@@ -63,6 +63,17 @@ pub struct MpvController {
     next_request: AtomicU64,
     /// This controller itself, for the task that follows a running mpv.
     me: Weak<MpvController>,
+    /// Counts what was asked for (play, stop). Starting something takes several commands, and
+    /// whoever finds a newer number gives up: the last request wins, however slow mpv is.
+    asked: AtomicU64,
+    /// Held while the commands of one request go to mpv, so two don't mix.
+    gate: tokio::sync::Mutex<()>,
+    /// The music playlist mpv has, if that is what was started last.
+    queue: Mutex<Option<Queue>>,
+    /// mpv's number for the file it started last (`playlist_entry_id`). It is never used twice,
+    /// so late news from what played before can't be taken for a track of the playlist.
+    entry: AtomicU64,
+    fading: AtomicBool,
     /// Called when mpv changed something by itself (a video ended, a new length or time).
     on_change: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
@@ -159,6 +170,11 @@ impl MpvController {
             audio_applied: Mutex::new(None),
             next_request: AtomicU64::new(FIRST_REQUEST),
             me: me.clone(),
+            asked: AtomicU64::new(0),
+            gate: tokio::sync::Mutex::new(()),
+            queue: Mutex::new(None),
+            entry: AtomicU64::new(0),
+            fading: AtomicBool::new(false),
             on_change: Mutex::new(None),
         })
     }
@@ -176,7 +192,11 @@ impl MpvController {
     }
 
     pub fn status(&self) -> MpvStatus {
-        self.status.lock().unwrap().clone()
+        let mut st = self.status.lock().unwrap().clone();
+        if st.playing {
+            st.playlist = self.queue.lock().unwrap().as_ref().and_then(|q| q.status(self.entry.load(Ordering::SeqCst)));
+        }
+        st
     }
 
     /// Remember the audio output chosen in Settings (at start-up, and when it is changed). It
@@ -371,7 +391,16 @@ impl MpvController {
     /// Take in one line from mpv while following it. Returns what to ask mpv next.
     fn take_line(&self, line: &str) -> Vec<Value> {
         let Ok(msg) = serde_json::from_str::<Value>(line) else { return Vec::new() };
-        let (changed, ask) = apply_message(&mut self.status.lock().unwrap(), &msg, now_ms());
+        let (mut changed, mut ask) = apply_message(&mut self.status.lock().unwrap(), &msg, now_ms());
+        if let Some(entry) = started_entry(&msg) {
+            self.entry.store(entry, Ordering::SeqCst);
+            if let Some(q) = self.queue.lock().unwrap().as_mut().filter(|q| q.at(entry).is_some()) {
+                changed = true;
+                if q.drop_removed(entry) {
+                    ask.push(json!({ "command": ["playlist-remove", 0] }));
+                }
+            }
+        }
         if changed {
             self.changed();
         }
@@ -461,46 +490,90 @@ impl MpvController {
         st.playing && !st.audio_only
     }
 
+    /// A new request: whatever is still being started gives up.
+    fn ask_for(&self) -> u64 {
+        self.asked.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn newest(&self, request: u64) -> bool {
+        self.asked.load(Ordering::SeqCst) == request
+    }
+
     /// Play `path`; videos open fullscreen on `screen` (1 = main screen).
     pub async fn play(&self, path: &str, loop_file: bool, audio_only: bool, screen: u32) -> Result<MpvStatus> {
+        let request = self.ask_for();
+        let _gate = self.gate.lock().await;
+        self.start(request, path, loop_file, audio_only, screen).await?;
+        Ok(self.status())
+    }
+
+    /// What mpv needs to know before it gets a file. False: something newer was asked for.
+    async fn prepare(&self, request: u64, loop_file: bool, loop_list: bool, audio_only: bool, screen: u32) -> Result<bool> {
         self.ensure_running().await?;
         // Before the file opens its audio output: the chosen device, or the default if it is gone.
         self.check_audio_device().await;
-        let idx = screen.max(1) - 1;
-        self.send_ipc(json!({ "command": ["set_property", "fs-screen", idx.to_string()] })).await.ok();
-        self.send_ipc(json!({ "command": ["set_property", "screen", idx.to_string()] })).await.ok();
-        self.send_ipc(json!({ "command": ["set_property", "fullscreen", true] })).await.ok();
-        // A volume chosen before mpv was running hasn't reached it yet.
-        let volume = self.status.lock().unwrap().volume;
-        self.send_ipc(json!({ "command": ["set_property", "volume", volume] })).await.ok();
-        self.send_ipc(json!({ "command": ["set_property", "vid", if audio_only { "no" } else { "auto" }] }))
-            .await
-            .ok();
-        self.send_ipc(json!({ "command": ["set_property", "loop-file", if loop_file { "inf" } else { "no" }] }))
-            .await
-            .ok();
-        // Before mpv gets the file: its own news about it (it can't be opened, its length) must
-        // come after this.
-        {
-            let mut st = self.status.lock().unwrap();
-            st.playing = true;
-            st.paused = false;
-            st.audio_only = audio_only;
-            st.file = Some(path.to_string());
-            st.loop_file = loop_file;
-            st.duration = 0.0;
-            st.set_position(0.0, now_ms());
+        if !self.newest(request) {
+            return Ok(false);
         }
+        let idx = screen.max(1) - 1;
+        // A volume chosen before mpv was running (or lowered by a fade) hasn't reached it yet.
+        let volume = self.status.lock().unwrap().volume;
+        for (name, value) in [
+            ("fs-screen", json!(idx.to_string())),
+            ("screen", json!(idx.to_string())),
+            ("fullscreen", json!(true)),
+            ("volume", json!(volume)),
+            ("vid", json!(if audio_only { "no" } else { "auto" })),
+            ("loop-file", json!(if loop_file { "inf" } else { "no" })),
+            ("loop-playlist", json!(if loop_list { "inf" } else { "no" })),
+        ] {
+            self.send_ipc(json!({ "command": ["set_property", name, value] })).await.ok();
+        }
+        Ok(self.newest(request))
+    }
+
+    /// The status of a file mpv is about to get. Set before mpv gets it: its own news about the
+    /// file (it can't be opened, its length) must come after this.
+    fn starting(&self, path: &str, loop_file: bool, audio_only: bool, queue: Option<Queue>) {
+        *self.queue.lock().unwrap() = queue;
+        let mut st = self.status.lock().unwrap();
+        st.playing = true;
+        st.paused = false;
+        st.audio_only = audio_only;
+        st.file = Some(path.to_string());
+        st.loop_file = loop_file;
+        st.duration = 0.0;
+        st.set_position(0.0, now_ms());
         #[cfg(windows)]
         crate::video_surface::set_active(!audio_only);
-        if let Err(e) = self.send_ipc(json!({ "command": ["loadfile", path, "replace"] })).await {
+    }
+
+    /// Start one file (with the gate held). False: something newer was asked for meanwhile.
+    async fn start(&self, request: u64, path: &str, loop_file: bool, audio_only: bool, screen: u32) -> Result<bool> {
+        if !self.prepare(request, loop_file, false, audio_only, screen).await? {
+            return Ok(false);
+        }
+        self.starting(path, loop_file, audio_only, None);
+        if let Err(e) = self.load(path, "replace").await {
             ended(&mut self.status.lock().unwrap(), now_ms());
             return Err(e);
         }
         self.send_ipc(json!({ "command": ["set_property", "pause", false] }))
             .await
             .ok();
-        Ok(self.status())
+        Ok(true)
+    }
+
+    /// mpv's `loadfile`. Returns mpv's number for the new entry in its list.
+    async fn load(&self, path: &str, flags: &str) -> Result<Option<u64>> {
+        match self.query_ipc(json!(["loadfile", path, flags])).await {
+            Ok(data) => Ok(data.get("playlist_entry_id").and_then(Value::as_u64)),
+            Err(e) if e.downcast_ref::<Refused>().is_some() => {
+                tracing::debug!("mpv: loadfile {path} -> {e}");
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// A song's background audio: the tracks in order, sound only. `start_paused` is OpenLP's
@@ -509,13 +582,118 @@ impl MpvController {
         let Some((first, rest)) = tracks.split_first() else {
             return Ok(self.status());
         };
-        self.play(first, false, true, screen).await?;
+        let request = self.ask_for();
+        let _gate = self.gate.lock().await;
+        if !self.start(request, first, false, true, screen).await? {
+            return Ok(self.status());
+        }
         for t in rest {
-            self.send_ipc(json!({ "command": ["loadfile", t, "append"] })).await.ok();
+            if !self.newest(request) {
+                return Ok(self.status());
+            }
+            self.load(t, "append").await.ok();
         }
         if start_paused {
             self.send_ipc(json!({ "command": ["set_property", "pause", true] })).await.ok();
             self.status.lock().unwrap().set_paused(true, now_ms());
+        }
+        Ok(self.status())
+    }
+
+    /// Play a music playlist from its track `first` on. mpv gets the whole list before the
+    /// first note and goes through it by itself: it passes over files it can't play, and stops
+    /// when it can play none of them.
+    pub async fn play_queue(&self, mut queue: Queue, screen: u32) -> Result<MpvStatus> {
+        let first = queue.first;
+        let Some(path) = queue.tracks.get(first).map(|t| t.path.clone()) else {
+            return Ok(self.status());
+        };
+        let request = self.ask_for();
+        let _gate = self.gate.lock().await;
+        if !self.prepare(request, false, queue.repeat, true, screen).await? {
+            return Ok(self.status());
+        }
+        self.send_ipc(json!({ "command": ["stop"] })).await?;
+        for t in &mut queue.tracks {
+            if !self.newest(request) {
+                return Ok(self.status());
+            }
+            t.entry = self.load(&t.path, "append").await?;
+        }
+        self.starting(&path, false, true, Some(queue));
+        self.send_ipc(json!({ "command": ["set_property", "pause", false] })).await.ok();
+        self.send_ipc(json!({ "command": ["playlist-play-index", first] })).await?;
+        Ok(self.status())
+    }
+
+    /// The playlist that plays now.
+    pub fn queue(&self) -> Option<Queue> {
+        let playing = self.status.lock().unwrap().playing;
+        self.queue.lock().unwrap().clone().filter(|_| playing)
+    }
+
+    /// The playlist that plays was changed (tracks, order, name, repeat): the track that is
+    /// heard goes on, the ones around it follow the new list. A track that was taken out plays
+    /// to its end.
+    pub async fn update_queue(&self, mut new: Queue) -> Result<()> {
+        let _gate = self.gate.lock().await;
+        let request = self.asked.load(Ordering::SeqCst);
+        let Some(old) = self.queue().filter(|q| q.id == new.id) else { return Ok(()) };
+        let loop_list = new.repeat && !new.tracks.is_empty();
+        self.send_ipc(json!({ "command": ["set_property", "loop-playlist", if loop_list { "inf" } else { "no" }] })).await?;
+        let ids = |q: &Queue| q.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        if ids(&old) == ids(&new) {
+            for (t, was) in new.tracks.iter_mut().zip(&old.tracks) {
+                t.entry = was.entry;
+            }
+            *self.queue.lock().unwrap() = Some(new);
+            return Ok(());
+        }
+        // mpv keeps only the file it plays; which one that is it says itself, as the next track
+        // may have started since.
+        self.send_ipc(json!({ "command": ["playlist-clear"] })).await?;
+        let left = self.query_ipc(json!(["get_property", "playlist"])).await?;
+        // None: the last track ended just now.
+        let Some(heard) = left[0]["id"].as_u64().and_then(|e| old.at(e)).map(|i| old.tracks[i].clone()) else { return Ok(()) };
+        let place = match new.tracks.iter().position(|t| t.id == heard.id) {
+            Some(i) => {
+                new.tracks[i].entry = heard.entry;
+                i
+            }
+            None => {
+                new.tracks.insert(0, QueueTrack { removed: true, ..heard });
+                0
+            }
+        };
+        for (i, t) in new.tracks.iter_mut().enumerate() {
+            if i == place {
+                continue;
+            }
+            if !self.newest(request) {
+                return Ok(());
+            }
+            // "-play": the track that was heard may end before the next one is there.
+            t.entry = self.load(&t.path, "append-play").await?;
+        }
+        if place > 0 {
+            // In front of the entry one further on, which moves up once this one has left 0.
+            self.send_ipc(json!({ "command": ["playlist-move", 0, place + 1] })).await?;
+        }
+        *self.queue.lock().unwrap() = Some(new);
+        Ok(())
+    }
+
+    /// The next or the previous track of the playlist. At the ends of a list that doesn't repeat
+    /// the last track plays on, and the first starts over.
+    pub async fn step_queue(&self, forward: bool) -> Result<MpvStatus> {
+        if let Some(pl) = self.status().playlist {
+            if forward {
+                self.send_ipc(json!({ "command": ["playlist-next", "weak"] })).await?;
+            } else if pl.position <= 1 && !pl.repeat {
+                return self.seek_to(0.0).await;
+            } else {
+                self.send_ipc(json!({ "command": ["playlist-prev", "weak"] })).await?;
+            }
         }
         Ok(self.status())
     }
@@ -535,13 +713,23 @@ impl MpvController {
         Ok(self.status())
     }
 
+    /// Nothing plays any more; a playlist ends with its track.
     pub async fn stop(&self) -> Result<MpvStatus> {
+        let request = self.ask_for();
+        let _gate = self.gate.lock().await;
+        if self.newest(request) {
+            self.stop_now().await;
+        }
+        Ok(self.status())
+    }
+
+    /// Stop, with the gate held.
+    async fn stop_now(&self) {
         if self.status.lock().unwrap().available {
             let _ = self.send_ipc(json!({ "command": ["stop"] })).await;
         }
-        let mut st = self.status.lock().unwrap();
-        ended(&mut st, now_ms());
-        Ok(st.clone())
+        *self.queue.lock().unwrap() = None;
+        ended(&mut self.status.lock().unwrap(), now_ms());
     }
 
     pub async fn set_volume(&self, volume: f64) -> Result<MpvStatus> {
@@ -595,19 +783,49 @@ impl MpvController {
         Ok(self.status())
     }
 
-    /// Smoothly fade audio volume from current level to 0 over `duration_ms`, then stop.
+    /// Fade what plays to silence over `duration_ms`, then stop. The chosen volume stays as it
+    /// is, for what plays next; something started meanwhile ends the fade at once.
     pub async fn fade_out(&self, duration_ms: u64) -> Result<MpvStatus> {
-        let start_vol = self.status().volume;
-        let steps = 20u64;
-        let step_ms = (duration_ms / steps).max(15);
-        for i in 1..=steps {
-            let v = start_vol * (1.0 - (i as f64 / steps as f64));
-            let _ = self.set_volume(v).await;
-            tokio::time::sleep(Duration::from_millis(step_ms)).await;
+        // On its own: the console that asked may be closed before the end.
+        if let Some(me) = self.me.upgrade() {
+            if !self.fading.swap(true, Ordering::SeqCst) {
+                let request = self.asked.load(Ordering::SeqCst);
+                let _ = tokio::spawn(async move {
+                    me.fade(request, duration_ms.min(30_000)).await;
+                    me.fading.store(false, Ordering::SeqCst);
+                })
+                .await;
+            }
         }
-        let _ = self.stop().await;
-        // Restore volume ready for next playback
-        self.set_volume(start_vol.max(80.0)).await
+        Ok(self.status())
+    }
+
+    async fn fade(&self, request: u64, duration_ms: u64) {
+        const STEP_MS: u64 = 75;
+        let steps = (duration_ms / STEP_MS).max(1);
+        for i in 1..=steps {
+            {
+                let _gate = self.gate.lock().await;
+                let (heard, volume) = {
+                    let st = self.status.lock().unwrap();
+                    (st.playing && !st.paused, st.volume)
+                };
+                if !self.newest(request) {
+                    return;
+                }
+                if !heard {
+                    break;
+                }
+                let v = volume * (1.0 - i as f64 / steps as f64);
+                let _ = self.send_ipc(json!({ "command": ["set_property", "volume", v] })).await;
+            }
+            tokio::time::sleep(Duration::from_millis(STEP_MS)).await;
+        }
+        let _gate = self.gate.lock().await;
+        if self.newest(request) && self.status.lock().unwrap().playing {
+            self.ask_for();
+            self.stop_now().await;
+        }
     }
 
     /// Smoothly fade audio volume up to `target_volume` over `duration_ms`.
@@ -742,6 +960,74 @@ fn runs(binary: &Path) -> Result<(), Option<i32>> {
         Ok(s) => Err(s.code()),
         Err(_) => Err(None),
     }
+}
+
+/// One track of a playlist that plays.
+#[derive(Debug, Clone, Default)]
+pub struct QueueTrack {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    /// mpv's number for it (`playlist_entry_id`).
+    entry: Option<u64>,
+    /// Taken out of the list while it was heard: it plays to its end.
+    removed: bool,
+}
+
+impl QueueTrack {
+    pub fn new(id: String, name: String, path: String) -> Self {
+        Self { id, name, path, ..Default::default() }
+    }
+}
+
+/// A music playlist as mpv has it: the tracks in the order they are played.
+#[derive(Debug, Clone, Default)]
+pub struct Queue {
+    pub id: String,
+    pub name: String,
+    pub tracks: Vec<QueueTrack>,
+    pub shuffle: bool,
+    pub repeat: bool,
+    /// The place it was started from.
+    pub first: usize,
+}
+
+impl Queue {
+    /// The place of mpv's entry in the list.
+    fn at(&self, entry: u64) -> Option<usize> {
+        self.tracks.iter().position(|t| t.entry == Some(entry))
+    }
+
+    /// For the consoles, while mpv's `entry` plays. Right after the start mpv hasn't named one
+    /// of ours yet: then it is the track it was started from.
+    fn status(&self, entry: u64) -> Option<PlaylistStatus> {
+        let i = self.at(entry).unwrap_or(self.first);
+        let t = self.tracks.get(i).filter(|t| t.entry.is_some())?;
+        Some(PlaylistStatus {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            track: t.id.clone(),
+            title: t.name.clone(),
+            position: i + 1,
+            count: self.tracks.len(),
+            repeat: self.repeat,
+        })
+    }
+
+    /// Another track than the one taken out of the list plays now: forget that one. True when it
+    /// is still in mpv's list (at its start).
+    fn drop_removed(&mut self, entry: u64) -> bool {
+        let done = self.tracks.first().is_some_and(|t| t.removed && t.entry != Some(entry));
+        if done {
+            self.tracks.remove(0);
+        }
+        done
+    }
+}
+
+/// mpv's number for the file it begins, in its "start-file" event.
+fn started_entry(msg: &Value) -> Option<u64> {
+    (msg.get("event")?.as_str()? == "start-file").then(|| msg.get("playlist_entry_id")?.as_u64())?
 }
 
 // `request_id`s of the task that follows mpv; one-off questions count from FIRST_REQUEST.
@@ -1025,6 +1311,59 @@ mod tests {
         assert!(!ev(&mut st, json!({ "event": "property-change", "name": "pause", "data": false }), 4_000).0);
         assert!(ev(&mut st, json!({ "event": "property-change", "name": "pause", "data": true }), 5_000).0);
         assert_eq!(st.position_now(9_000), 1.0);
+    }
+
+    fn queue(ids: &[(&str, u64)]) -> Queue {
+        let tracks = ids
+            .iter()
+            .map(|(id, entry)| QueueTrack { entry: Some(*entry), ..QueueTrack::new(id.to_string(), format!("{id}.mp3"), format!("/m/{id}.mp3")) })
+            .collect();
+        Queue { id: "p".into(), name: "Преди службата".into(), tracks, ..Default::default() }
+    }
+
+    #[test]
+    fn the_playlists_place_comes_from_mpvs_entry_and_not_from_late_news() {
+        let mpv = MpvController::new();
+        let start = |entry: u64| mpv.take_line(&json!({ "event": "start-file", "playlist_entry_id": entry }).to_string());
+        let place = || mpv.status().playlist.map(|p| (p.track, p.position, p.count));
+        start(7);
+        assert_eq!(place(), None, "something else plays");
+
+        mpv.starting("/m/a.mp3", false, true, Some(queue(&[("a", 8), ("b", 9), ("c", 10)])));
+        assert_eq!(place(), Some(("a".into(), 1, 3)), "before mpv's own word on it");
+        // Late news of what played before: a file that began, and mpv having nothing to do.
+        start(7);
+        assert_eq!(place(), Some(("a".into(), 1, 3)));
+        mpv.take_line(r#"{"event":"idle"}"#);
+        assert!(!mpv.status().playing && place().is_none());
+        start(8);
+        assert!(mpv.status().playing && mpv.status().audio_only);
+        assert_eq!(place(), Some(("a".into(), 1, 3)), "back with its first track");
+
+        // b can't be played: mpv goes on to c by itself.
+        start(9);
+        mpv.take_line(r#"{"event":"end-file","reason":"error","playlist_entry_id":9}"#);
+        start(10);
+        assert_eq!(place(), Some(("c".into(), 3, 3)));
+        // The end of the list; and a list that something else replaced says nothing any more.
+        mpv.take_line(r#"{"event":"idle"}"#);
+        assert_eq!(place(), None);
+        mpv.starting("/m/video.mp4", false, false, None);
+        start(10);
+        assert_eq!(place(), None);
+    }
+
+    #[test]
+    fn a_track_taken_out_while_it_is_heard_is_gone_after_it() {
+        let mpv = MpvController::new();
+        let mut q = queue(&[("x", 4), ("a", 5), ("b", 6)]);
+        q.tracks[0].removed = true;
+        mpv.starting("/m/x.mp3", false, true, Some(q));
+        let start = |entry: u64| mpv.take_line(&json!({ "event": "start-file", "playlist_entry_id": entry }).to_string());
+        assert!(start(4).is_empty());
+        assert_eq!(start(5), vec![json!({ "command": ["playlist-remove", 0] })]);
+        assert_eq!(mpv.status().playlist.map(|p| (p.track, p.position, p.count)), Some(("a".into(), 1, 2)));
+        assert!(start(6).is_empty(), "only once");
     }
 
     #[test]

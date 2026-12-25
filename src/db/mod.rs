@@ -4,6 +4,7 @@ pub mod custom;
 pub mod favourites;
 pub mod library;
 pub mod media;
+pub mod playlists;
 pub mod sidecar;
 pub mod slide_notes;
 pub mod songs;
@@ -19,6 +20,7 @@ use self::favourites::Favourites;
 use self::library::FolderLibrary;
 use self::slide_notes::SlideNotes;
 use self::media::MediaLibrary;
+use self::playlists::Playlists;
 use self::songs::SongStore;
 use self::themes::ThemeStore;
 use self::usage::UsageStore;
@@ -40,6 +42,8 @@ pub struct Database {
     pub favourites: Favourites,
     /// Team notes on slides (openworship_slide_notes.json; OpenLP doesn't read it).
     pub slide_notes: SlideNotes,
+    /// Music playlists (openworship_playlists.json; OpenLP doesn't read it).
+    pub playlists: Playlists,
 }
 
 impl Database {
@@ -58,6 +62,7 @@ impl Database {
         // Songs deleted while OpenWorship wasn't running (in OpenLP, say) lose their star.
         favourites.prune(songs.count(), |ids| songs.song_briefs(ids).into_keys().collect());
         let slide_notes = SlideNotes::open(&data_dir);
+        let playlists = Playlists::open(&data_dir);
         {
             // Notes of songs / custom slides deleted elsewhere go too; a library that can't be
             // read (or is empty) keeps its notes. Service items are pruned by AppState.
@@ -85,6 +90,7 @@ impl Database {
             presentations,
             favourites,
             slide_notes,
+            playlists,
         })
     }
 }

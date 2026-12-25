@@ -180,6 +180,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::outputs_api::routes())
         // Song favourites and team notes on slides (src/api_extras.rs)
         .merge(crate::api_extras::routes())
+        // Music playlists (src/playlists_api.rs)
+        .merge(crate::playlists_api::routes())
         // Embedded Svelte SPA
         .fallback(serve_spa)
         // No CORS layer: every client (control, display, stage, OBS, web remote) is served from this

@@ -294,6 +294,7 @@ async fn restore(
     if result.changed.iter().any(|p| matches!(p, Part::Songs | Part::Settings)) {
         state.overlays.reload();
         state.outputs.reload();
+        state.db.playlists.reload();
     }
     if result.changed.iter().any(|p| matches!(p, Part::Themes | Part::ThemeFiles)) {
         let _ = state.db.themes.reload();

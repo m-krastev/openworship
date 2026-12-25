@@ -414,6 +414,7 @@ impl AppState {
             auto_loop: st.auto_loop.clone(),
             overlays,
             outputs_version: self.outputs.version(),
+            playlists_version: self.db.playlists.version(),
             prop_targets: self.outputs.targets(),
             favourite_songs: self.db.favourites.ids(),
             team_notes: TeamNotes {

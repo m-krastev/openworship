@@ -52,6 +52,7 @@ mod pco_links;
 mod pco_lyrics;
 mod pdf;
 mod pictures;
+mod playlists_api;
 mod presentations;
 mod print;
 mod songexport;
