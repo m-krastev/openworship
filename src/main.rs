@@ -28,6 +28,8 @@ mod video_surface;
 mod extras_tests;
 #[cfg(test)]
 mod lan_guard_tests;
+#[cfg(test)]
+mod live_background_tests;
 mod file_picker;
 #[cfg(test)]
 mod fuzz_tests;

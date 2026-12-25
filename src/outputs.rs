@@ -454,6 +454,11 @@ pub fn tailor(
         .item
         .as_ref()
         .is_some_and(|i| matches!(i.kind, ServiceItemKind::Image | ServiceItemKind::Presentation));
+    // A picture in place of the live background is for pages that draw the live theme's: not for a
+    // lower third, a transparent or coloured output, or one given a theme of its own.
+    if !out.slides || out.mode != "full" || out.background != "theme" || theme.is_some() {
+        snap.layers.slide.background = None;
+    }
     if !out.slides {
         // The background without the words: the output's theme, else the default theme (not
         // the live item's, which would change the lobby screen at every song).

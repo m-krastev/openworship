@@ -54,6 +54,10 @@ export class Server {
   autoLoop = $derived(this.snap?.auto_loop ?? { enabled: false, interval_secs: 8 });
   previewSlide = $derived(this.preview?.item?.slides?.[this.preview?.slide_index ?? 0] ?? null);
   liveSlide = $derived(this.live?.item?.slides?.[this.live?.slide_index ?? 0] ?? null);
+  /** A picture is in place of the live theme's background (OpenLP's "Replace Background"). */
+  liveBackground = $derived(this.live?.background ?? null);
+  /** What is live has text over a background, so its background can be replaced. */
+  liveHasText = $derived(['song', 'bible', 'custom'].includes(this.live?.item?.kind));
   // The section jump bar (both layouts): one button per section of the live song.
   sections = $derived(sectionButtons(this.live?.item));
 

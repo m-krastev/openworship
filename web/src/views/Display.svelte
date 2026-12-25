@@ -64,6 +64,7 @@
     {slide}
     theme={liveTheme}
     media={layers?.media}
+    liveBackground={layers?.slide?.background}
     propsLayer={layers?.props}
     alertStyle={{ location: settings?.alert_location, background: settings?.alert_background_color, color: settings?.alert_font_color, size: settings?.alert_font_size }}
     mask={layers?.mask || 'normal'}

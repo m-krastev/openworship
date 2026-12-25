@@ -55,6 +55,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         )
         .route("/api/presentations/{id}/thumb", get(presentation_thumb))
         .route("/api/pictures/file", get(picture_file))
+        .route("/api/live/background", get(live_background).post(set_live_background).delete(reset_live_background))
         .route("/api/service/{index}/auto-play", put(service_auto_play))
 }
 
@@ -293,17 +294,63 @@ async fn picture_file(State(state): State<Arc<AppState>>, Query(q): Query<WidthQ
     serve_sized(PathBuf::from(path), q.w.unwrap_or(1920)).await
 }
 
+#[derive(Deserialize)]
+struct LiveBackgroundReq {
+    /// A picture of the Images library.
+    image_id: i64,
+}
+
+/// OpenLP's "Replace Background": a library picture behind the live text. By its library id, so
+/// no page names a file of this computer.
+async fn set_live_background(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<LiveBackgroundReq>,
+) -> Result<Json<AppSnapshot>, ApiError> {
+    let st = Arc::clone(&state);
+    let item = blocking(move || st.db.images.get(req.image_id)).await?;
+    let path = item.map(|i| PathBuf::from(i.path)).filter(|p| real_picture(p).is_some());
+    let path = path.ok_or((StatusCode::NOT_FOUND, "This picture no longer exists".to_string()))?;
+    let snap = state.set_live_background(&path);
+    snap.map(Json).ok_or((StatusCode::CONFLICT, "No song or Bible passage is live".into()))
+}
+
+async fn reset_live_background(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.reset_live_background())
+}
+
+#[derive(Deserialize)]
+struct LiveBackgroundQuery {
+    v: String,
+    w: Option<u32>,
+}
+
+/// The picture behind the live text now (`v` from the snapshot), sized like a theme's background.
+async fn live_background(State(state): State<Arc<AppState>>, Query(q): Query<LiveBackgroundQuery>) -> axum::response::Response {
+    let Some(path) = state.live_background_file(&q.v) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let file = tokio::task::spawn_blocking(move || {
+        real_picture(&path)?;
+        Some(match q.w {
+            Some(w) => crate::bgcache::sized(&path, w),
+            None => path,
+        })
+    });
+    crate::api::serve_file_asset(file.await.ok().flatten()).await
+}
+
+/// The file behind `p` when it is a picture, with links followed: a "x.png" link to another file
+/// would otherwise be sent as it is (it can't be decoded, so it isn't resized).
+fn real_picture(p: &std::path::Path) -> Option<PathBuf> {
+    if !crate::pictures::is_picture(p) || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return None;
+    }
+    std::fs::canonicalize(p).ok().filter(|real| real.is_file() && crate::pictures::is_picture(real))
+}
+
 fn may_serve(state: &AppState, path: &str) -> bool {
     let p = std::path::Path::new(path);
-    if !crate::pictures::is_picture(p) || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-        return false;
-    }
-    // The file itself, with links followed, must be a picture too: a "x.png" link to another
-    // file would otherwise be sent as it is (it can't be decoded, so it isn't resized).
-    let Ok(real) = std::fs::canonicalize(p) else { return false };
-    if !real.is_file() || !crate::pictures::is_picture(&real) {
-        return false;
-    }
+    let Some(real) = real_picture(p) else { return false };
     in_our_folders(state, &real)
         || state.uses_picture(path)
         || state.overlays.uses_picture(path)

@@ -13,6 +13,7 @@
   import SlideViewToggle from '../SlideViewToggle.svelte';
   import SectionBar from './SectionBar.svelte';
   import LoopControls from './LoopControls.svelte';
+  import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
   import LiveMonitor from './LiveMonitor.svelte';
 
   const { t, server, layout, drag, dialogs, keys } = useConsole();
@@ -89,6 +90,7 @@
   </div>
   {/if}
 
+  <LiveBackgroundNotice />
   <!-- Section jump bar at the bottom, next to the slide keys (under the slides). -->
   <SectionBar atBottom />
 

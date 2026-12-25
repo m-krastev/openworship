@@ -300,7 +300,7 @@
     {#if tab === 'live'}
       {#if showPreview}
         <div class="preview">
-          <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
+          <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} liveBackground={layers?.slide?.background} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
         </div>
       {/if}
       {#if liveItem}

@@ -29,7 +29,7 @@
 {#if library.mediaKind === 'music'}
   <PlaylistsPanel />
 {:else if library.mediaKind === 'images'}
-  <FolderLibrary kind="images" {t} startDrag={drag.start} endDrag={drag.end} addToService={serviceList.add} />
+  <FolderLibrary kind="images" {t} startDrag={drag.start} endDrag={drag.end} addToService={serviceList.add} textLive={server.liveHasText} />
 {:else if library.mediaKind === 'presentations'}
   {#snippet presHeader()}
     <PresentationSupport {t} />

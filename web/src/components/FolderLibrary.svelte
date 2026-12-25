@@ -20,7 +20,9 @@
     /** Optional block under the toolbar (e.g. PDF support status). */
     header = null,
     /** Adds one item to the service where the console's layout puts it (Show: after the live one). */
-    addToService = (item) => api.serviceAdd(item)
+    addToService = (item) => api.serviceAdd(item),
+    /** Images: something with text is live, so a picture can go behind it. */
+    textLive = false
   } = $props();
 
   let tree = $state({ folders: [], items: [] });
@@ -123,6 +125,24 @@
     if (k.startsWith('f:')) return Number(k.slice(2));
     return itemById.get(Number(k.slice(2)))?.folder_id ?? null;
   });
+
+  /** The one picture selected, if it can be the live background. */
+  const backgroundPicture = $derived.by(() => {
+    if (!isImages || selItems.length !== 1 || selFolders.length) return null;
+    const i = itemById.get(selItems[0]);
+    return i?.exists ? i : null;
+  });
+
+  /** OpenLP's "Replace Background". */
+  async function useAsBackground(id) {
+    menu = null;
+    try {
+      await api.setLiveBackground(id);
+      status = '';
+    } catch (e) {
+      status = e.message;
+    }
+  }
 
   /** Service items for the selection: one for pictures, one per presentation. */
   async function buildItems(ids = selItems, folderIds = selFolders) {
@@ -412,6 +432,9 @@
     <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
     <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</MenuItem>
     <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('service', selItems, selFolders); }}>{t('add_to_service')}</MenuItem>
+    {#if backgroundPicture}
+      <MenuItem disabled={!textLive} title={textLive ? undefined : t('pic_live_bg_off')} onclick={() => useAsBackground(backgroundPicture.id)}>{t('pic_live_bg')}</MenuItem>
+    {/if}
     <div class="ow-menu-sep"></div>
     <MenuItem onclick={addFiles}>{isImages ? t('pic_add_files') : t('pres_add_files')}…</MenuItem>
     <MenuItem onclick={newFolder}>{t('pic_new_folder')}…</MenuItem>

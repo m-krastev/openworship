@@ -12,6 +12,8 @@
     slide = null,
     theme = null,
     media = null,
+    /** Live: { v } of the picture in place of the theme's background (OpenLP's "Replace Background"). */
+    liveBackground = null,
     propsLayer = null,
     mask = 'normal',
     allCaps = false,
@@ -194,6 +196,30 @@
     img.decode().then(done, done);
   });
 
+  // A replaced live background, sized like a theme's picture. The background that is on stays
+  // until the picture is loaded and decoded, and for good if it can't be: never black.
+  let wantedBackground = $derived.by(() => {
+    if (!liveBackground || isPicture || background || bgWidth === 0) return '';
+    return `/api/live/background?v=${encodeURIComponent(liveBackground.v)}${bgWidth ? `&w=${bgWidth}` : ''}`;
+  });
+  let loadedBackground = $state('');
+  $effect(() => {
+    const src = wantedBackground;
+    if (!src) {
+      loadedBackground = '';
+      return;
+    }
+    const img = new Image();
+    img.src = src;
+    const done = (url) => {
+      if (wantedBackground === src) loadedBackground = url;
+    };
+    img.decode().then(() => done(src), () => done(''));
+  });
+  // Read together with what is wanted now, so another item never shows for a moment on the
+  // picture of the one before.
+  let shownBackground = $derived(wantedBackground ? loadedBackground : '');
+
   // Exact OpenLP main text box geometry (1920x1080 reference canvas)
   let mainBoxStyle = $derived.by(() => {
     const x = theme ? theme.font_main_x : 80;
@@ -325,6 +351,8 @@
     <!-- Layer 1: Background / Theme -->
     {#if background}
       <!-- A named output's own background: no theme picture or video to load at all. -->
+    {:else if shownBackground}
+      <div class="bg-layer bg-image bg-replaced" style="background-image: {cssUrl(shownBackground)};"></div>
     {:else if bgKind === 'image'}
       <div
         class="bg-layer bg-image"
@@ -348,8 +376,8 @@
       <div class="bg-layer" style="background: {bgValue};"></div>
     {/if}
 
-    <!-- Optional Scrim (only when no OpenLP theme is active, or explicitly dialed up) -->
-    {#if !background && !theme && !isPicture && media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
+    <!-- Scrim: over the default background (no OpenLP theme) or a replaced live background -->
+    {#if !background && (!theme || shownBackground) && !isPicture && media?.scrim && mask !== 'black' && (media?.dim ?? 0) > 0}
       <div class="scrim-layer" style="background: rgba(0, 0, 0, {media.dim});"></div>
     {/if}
 

@@ -135,6 +135,9 @@ export const api = {
   liveNext: () => req('/api/live/next', { method: 'POST' }),
   livePrev: () => req('/api/live/prev', { method: 'POST' }),
   liveUndo: () => req('/api/live/undo', { method: 'POST' }),
+  /** OpenLP's "Replace Background": a picture of the Images library behind the live text. */
+  setLiveBackground: (image_id) => req('/api/live/background', { method: 'POST', body: JSON.stringify({ image_id }) }),
+  resetLiveBackground: () => req('/api/live/background', { method: 'DELETE' }),
   /** OpenLP "Play Slides": in a loop, or `once` to the last slide. */
   setAutoLoop: (enabled, interval_secs = 8, once = false) =>
     req('/api/live/loop', { method: 'POST', body: JSON.stringify({ enabled, interval_secs, once }) }),

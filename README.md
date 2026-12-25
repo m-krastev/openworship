@@ -279,11 +279,17 @@ can't change the projector. Letter keys are matched by position when the layout 
   - `.osz`: presentations are saved as OpenLP presentation items (the document plus OpenLP's 360-pixel page
     thumbnails), so OpenLP opens them with its own PDF / PowerPoint / Impress support; presentations in OpenLP's
     service files are drawn the same way when opened here.
+- **Replace the live background** (OpenLP's Replace Background): while a song, a Bible passage or a custom slide is
+  live, right-click a picture in Media → Images → "Use as live background". It shows behind the text on the
+  projector at once and the theme isn't changed. As in OpenLP it stays for the slides of that item and goes when
+  another one goes live or gets another theme; the Live panel says so and has a Reset button. Tools →
+  Stage Monitor, Timers & Macros → Dim darkens it. Outputs with a theme or a background of their own, `/obs` and `/stage` don't get it. Pictures only,
+  no videos (a theme can have a video background).
 - **Auto play slides**: Live has OpenLP's Play Slides in Loop / Play Slides to End and the delay between slides
   (1–180 s). Like OpenLP, a service item can carry its own auto play (right-click → Auto play slides: Loop / Once /
   Delay); it starts when the item goes live, any other item going live stops it, and it is saved in `.osz` files.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 
-Not yet: OpenLP's "Replace live background" with a picture, presentation speaker notes and slide titles, Keynote and
+Not yet: presentation speaker notes and slide titles, Keynote and
 XPS/EPUB documents, OpenLP 2.x XML themes already in the themes folder (OpenLP converts those itself at start-up;
 `.otz` imports are converted), OpenLP 2 (`.osd`) service files.

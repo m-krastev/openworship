@@ -12,6 +12,7 @@
       slide={server.liveSlide}
       theme={server.liveTheme}
       media={server.layers?.media}
+      liveBackground={server.liveBackground}
       propsLayer={server.layers?.props}
       alertStyle={{ location: server.settings?.alert_location, background: server.settings?.alert_background_color, color: server.settings?.alert_font_color, size: server.settings?.alert_font_size }}
       mask={server.mask}

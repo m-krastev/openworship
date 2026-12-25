@@ -78,7 +78,7 @@ fn is_viewer(method: &Method, path: &str, query: Option<&str>) -> bool {
         return false;
     }
     let p = trimmed(path);
-    if VIEW_PAGES.contains(&p) || p == "/api/pictures/file" || p == "/api/settings/logo" {
+    if VIEW_PAGES.contains(&p) || p == "/api/pictures/file" || p == "/api/live/background" || p == "/api/settings/logo" {
         return true;
     }
     // A named output (src/outputs.rs): /display/<id>.
