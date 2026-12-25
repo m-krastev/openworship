@@ -12,6 +12,8 @@ Starting
    View > Show display on screen chooses another screen or opens them again.
 While OpenWorship runs, its icon is next to the clock (perhaps under the ^ arrow there). Click
 it to open the console.
+If another program uses OpenWorship's port, it starts on the next free one: Settings > Network
+access shows the addresses and lets you choose a port.
 To stop OpenWorship: File > Quit OpenWorship, or right-click the icon next to the clock.
 
 What is in the folder
@@ -47,6 +49,8 @@ OpenWorship за Windows (64-битов Windows 10)
    Изглед > Покажи прожекцията на екран избира друг екран или ги отваря отново.
 Докато OpenWorship работи, иконата му е до часовника (може да е скрита под стрелката ^ там).
 Щракнете върху нея, за да отворите пулта.
+Ако друга програма използва порта на OpenWorship, той тръгва на следващия свободен: Настройки >
+Достъп от мрежата показва адресите и там можете да изберете порт.
 Спиране на OpenWorship: Файл > Изход от OpenWorship или десен бутон върху иконата до часовника.
 
 Какво има в папката

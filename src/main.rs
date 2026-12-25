@@ -67,6 +67,7 @@ mod webbible;
 mod xml;
 mod zip_limits;
 
+use anyhow::Context;
 use clap::Parser;
 use clap::builder::FalseyValueParser;
 use std::net::SocketAddr;
@@ -89,7 +90,7 @@ struct Args {
     #[arg(long, default_value = "0.0.0.0", env = "OPENWORSHIP_HOST")]
     host: String,
 
-    /// HTTP / WebSocket port (default: the one saved in Settings, else 4317)
+    /// HTTP / WebSocket port (default: the one saved in Settings, else 4317, else the next free one)
     #[arg(long, env = "OPENWORSHIP_PORT")]
     port: Option<u16>,
 
@@ -281,54 +282,60 @@ fn console_url(port: u16) -> String {
     format!("{}/control", server_port::base_url("127.0.0.1", port))
 }
 
-/// Start listening: on `--port` if given, else on the port saved in Settings, else on 4317.
-/// A saved port that cannot be used falls back to 4317 (Settings says why), so a volunteer is
-/// never left without a console. `None`: OpenWorship is already running, and its console was
-/// opened instead.
-async fn listen(args: &Args) -> anyhow::Result<Option<(tokio::net::TcpListener, u16)>> {
-    let saved = if args.port.is_some() { None } else { server_port::saved() };
-    let wanted = args.port.or(saved).unwrap_or(server_port::DEFAULT_PORT);
-    let mut startup = server_port::Startup { fixed: args.port, problem: None };
-    let mut tries = vec![wanted];
-    if saved.is_some() && wanted != server_port::DEFAULT_PORT {
-        tries.push(server_port::DEFAULT_PORT);
+/// Is it our own OpenWorship that has this port? One that is still opening the songs answers
+/// late, so the port it noted gets a long wait, and any other program a short one.
+async fn ours(args: &Args, port: u16) -> bool {
+    if args.port.is_some() {
+        return already_running(port, STARTING).await;
     }
-    // The port was changed in Settings while OpenWorship runs: it is still on the old one.
+    let first = [server_port::saved(), Some(server_port::DEFAULT_PORT)].contains(&Some(port));
+    if first && already_running(port, ANSWER).await {
+        return true;
+    }
+    // Two starts at once: the other one notes its port just after taking it.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    server_port::running() == Some(port) && already_running(port, STARTING).await
+}
+
+/// Start listening: on `--port` if given, else on the port saved in Settings, else on 4317, else
+/// on one of the ports after it (Settings says why), so a volunteer is never left without a
+/// console. `None`: OpenWorship is already running, and its console was opened instead.
+async fn listen(args: &Args) -> anyhow::Result<Option<(tokio::net::TcpListener, u16)>> {
+    let tries = server_port::tries(args.port, server_port::saved());
+    // The running one may have another port: it was changed in Settings since, or was taken.
     if args.port.is_none()
-        && let Some(port) = server_port::running().filter(|p| *p != wanted)
+        && let Some(port) = server_port::running().filter(|p| *p != tries[0])
         && already_running(port, STARTING).await
     {
         show_running(args, port);
         return Ok(None);
     }
-    let mut last_err = None;
-    for port in tries {
-        let addr: SocketAddr = format!("{}:{}", args.host, port).parse()?;
-        match tokio::net::TcpListener::bind(addr).await {
-            Ok(l) => {
-                server_port::set_startup(startup);
-                if args.port.is_none() {
-                    server_port::set_running(Some(port));
-                }
-                return Ok(Some((l, port)));
+    let host: std::net::IpAddr = args.host.trim_matches(['[', ']']).parse().with_context(|| format!("--host {}", args.host))?;
+    match server_port::choose(&tries, |p| server_port::bind((host, p).into()), async |p| ours(args, p).await).await {
+        server_port::Choice::Listen(l, port, problem) => {
+            l.set_nonblocking(true)?;
+            server_port::set_startup(server_port::Startup { fixed: args.port, problem });
+            if args.port.is_none() {
+                server_port::set_running(Some(port));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && already_running(port, STARTING).await => {
-                show_running(args, port);
-                return Ok(None);
-            }
-            Err(e) => {
-                tracing::warn!("Cannot listen on port {port}: {e}");
-                if startup.problem.is_none() && saved == Some(port) {
-                    startup.problem = Some(e.to_string());
-                }
-                last_err = Some((port, e));
+            Ok(Some((tokio::net::TcpListener::from_std(l)?, port)))
+        }
+        server_port::Choice::Running(port) => {
+            show_running(args, port);
+            Ok(None)
+        }
+        server_port::Choice::Nothing(problem) => {
+            let why = problem.and_then(|p| p.message).unwrap_or_else(|| "in use by another program".into());
+            match args.port {
+                Some(p) => anyhow::bail!("Port {p} cannot be used: {why} (pick another one with --port)"),
+                None => anyhow::bail!(
+                    "Port {} cannot be used: {why}. Ports {} to {} cannot be used either. \
+                     Restart the computer, or start OpenWorship with --port and another number.",
+                    tries[0], server_port::DEFAULT_PORT, tries[tries.len() - 1]
+                ),
             }
         }
     }
-    let (port, e) = last_err.expect("at least one port was tried");
-    Err(anyhow::Error::new(e).context(format!(
-        "Port {port} is in use by another program (start OpenWorship with --port to pick another)"
-    )))
 }
 
 async fn run(args: Args) -> anyhow::Result<()> {

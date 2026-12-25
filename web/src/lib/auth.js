@@ -37,6 +37,12 @@ export function waitSeconds(body) {
   return Number.isFinite(s) && s > 0 ? Math.ceil(s) : 0;
 }
 
+/** A refused port: { code, suggest } ("port_in_use 4318": taken, 4318 can be used instead). */
+export function portError(text) {
+  const m = /^port_in_use(?: (\d+))?$/.exec(text || '');
+  return m ? { code: 'port_in_use', suggest: m[1] ? Number(m[1]) : null } : { code: text || '', suggest: null };
+}
+
 export function goToLogin() {
   if (typeof location === 'undefined' || pageOf(location.pathname) === 'login') return;
   location.replace(loginUrl(location));

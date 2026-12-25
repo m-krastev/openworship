@@ -1,6 +1,9 @@
 // Settings: all seven tabs in both languages and sizes (nothing cut off, screenshots), and the
 // OpenLP parity settings doing what they say on the projector and in Live.
-import { test, expect, answer, openConsole, clippedIn, evidence, openMenu } from './helpers.js';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { test, expect, answer, openConsole, clippedIn, dataDir, evidence, openMenu } from './helpers.js';
 
 const TABS = ['general', 'outputs', 'content', 'appearance', 'network', 'integrations', 'backups'];
 const DLG = '.dlg-window';
@@ -263,4 +266,46 @@ test('network password: set and removed in Settings; this computer is never aske
   await page.locator(`${DLG} .pw-form .ow-btn`, { hasText: t('net_remove_password') }).click();
   await answer(page);
   await expect.poll(async () => (await api.get('/api/auth/status')).password_set, { timeout: 15_000 }).toBe(false);
+});
+
+test('port: a taken one is refused with another to use; Settings says when the usual one was taken', async ({ page, lang, t }, ti) => {
+  test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
+  const pane = page.locator(DLG);
+  const openPort = async () => {
+    await openConsole(page, lang);
+    await openSettings(page);
+    await page.locator(`${DLG} .dlg-nav button[data-tab="network"]`).click();
+  };
+  const say = (key, values) => Object.entries(values).reduce((s, [k, v]) => s.replace(`{${k}}`, String(v)), t(key));
+
+  // Another program has the port.
+  const other = net.createServer();
+  await new Promise((r) => other.listen(0, '0.0.0.0', r));
+  const taken = other.address().port;
+  try {
+    await openPort();
+    await page.locator(`${DLG} .port-num`).fill(String(taken));
+    await page.locator(`${DLG} .port-form button[type="submit"]`).click();
+    const banner = page.locator(`${DLG} .ow-banner[role="status"]`);
+    await expect(banner).toContainText(String(taken));
+    await expect(banner).toBeInViewport({ ratio: 0.9 });
+    const use = banner.locator('button');
+    const instead = Number((await use.textContent()).match(/\d+/)[0]);
+    expect(instead).not.toBe(taken);
+    await evidence(page, ti, 'port-taken');
+    await use.click();
+    await expect(banner).toHaveText(say('net_port_saved', { n: instead }));
+    await expect(page.locator(`${DLG} .port-num`)).toHaveValue(String(instead));
+  } finally {
+    other.close();
+    fs.rmSync(path.join(dataDir(), '..', 'app', 'server.json'), { force: true });
+  }
+
+  // As after a start on another port (the tests' own server has a fixed one).
+  await page.route('**/api/server/port', (r) =>
+    r.fulfill({ json: { running: 4318, saved: null, default: 4317, fixed: null, problem: { port: 4317, message: null } } }));
+  await openPort();
+  await expect(pane.getByText(say('net_port_taken', { saved: 4317, n: 4318 }))).toBeInViewport({ ratio: 0.9 });
+  await expect(pane.getByText(say('net_port_now', { n: 4318 }))).toBeVisible();
+  await evidence(page, ti, 'port-fallback');
 });

@@ -33,6 +33,9 @@ the projector, what each screen shows (the slides, the stage view, chords, one o
 On Windows the slides stay on their screens: closed by accident, or after a crash of the browser, they come back by
 themselves. Each screen runs a browser of its own; videos play on the first one with the slides. They are not in the taskbar or Alt+Tab, and **Desktop** shows the real desktop there.
 
+- The port is 4317, or the one saved in Settings → Network access. When another program has it, OpenWorship uses the
+  first free one of 4317 to 4337 and that page says which. `--port N` (or `OPENWORSHIP_PORT`) uses exactly port N, or
+  stops with an error.
 - `--no-open` (or `OPENWORSHIP_NO_OPEN=1`): don't open the browser at start.
 - `--no-tray` (or `OPENWORSHIP_NO_TRAY=1`): no icon next to the clock (Windows) or in the menu bar (Mac).
 - Settings → General & Display → **Light projector window** (Windows, off by default): the slides without Edge or Chrome, for old
@@ -105,7 +108,7 @@ when the screen is blanked (Black, Theme, Desktop or hidden text), and pictures,
 and videos show no text.
 
 **Browser source** (works from any computer on the network). In OBS add a *Browser* source with
-the address `http://127.0.0.1:4452/obs` (OBS on this computer) or `http://<this computer's IP>:4452/obs`
+the address `http://127.0.0.1:4317/obs` (OBS on this computer) or `http://<this computer's IP>:4317/obs`
 (OBS on another computer; Settings → OBS shows both with a Copy button), width 1920, height 1080.
 The page is transparent: white words with a dark outline, at the bottom, centred. Options go after
 the address, e.g. `/obs?box=1&pos=top`:
