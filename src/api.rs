@@ -52,6 +52,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/songs/{id}/quick-edit", post(quick_edit_song))
         // Song Maintenance + Find Duplicate Songs (src/api_maintenance.rs)
         .merge(crate::api_maintenance::routes())
+        // The song editor's linked audio (src/api_song_audio.rs)
+        .merge(crate::api_song_audio::routes())
         // Bibles
         .route("/api/bibles", get(list_bibles))
         .route("/api/bibles/{id}/books", get(list_bible_books))

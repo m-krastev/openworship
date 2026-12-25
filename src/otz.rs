@@ -897,6 +897,13 @@ pub fn py_json_dumps(doc: &[(String, Value)]) -> String {
     out
 }
 
+/// The same for one value (a Path in a database column, say).
+pub fn py_json_value(v: &Value) -> String {
+    let mut out = String::new();
+    py_value(v, &mut out);
+    out
+}
+
 fn py_value(v: &Value, out: &mut String) {
     match v {
         Value::Null => out.push_str("null"),

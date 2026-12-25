@@ -7,6 +7,7 @@ mod api;
 mod api_extras;
 mod api_maintenance;
 mod api_pictures;
+mod api_song_audio;
 mod atomic;
 mod auth;
 mod auth_api;
