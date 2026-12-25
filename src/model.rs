@@ -649,6 +649,9 @@ pub struct AppSettings {
     /// the remembered monitor (if it is connected).
     #[serde(default = "default_true")]
     pub open_on_start: bool,
+    /// Look for a new version of OpenWorship once a day (src/updates.rs).
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
     /// OpenLP's "Start background audio paused": a song's audio waits for Play.
     #[serde(default)]
     pub background_audio_paused: bool,
@@ -886,6 +889,7 @@ impl Default for AppSettings {
             display_screen: None,
             display_extra: Vec::new(),
             open_on_start: true,
+            check_updates: true,
             background_audio_paused: false,
             song_usage_tracking: true,
             add_song_from_service: true,

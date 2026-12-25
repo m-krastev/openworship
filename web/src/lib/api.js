@@ -59,6 +59,10 @@ export const api = {
       body: JSON.stringify({ openlp_key, raw_text, original_raw_text })
     }),
 
+  // New versions (src/updates.rs)
+  checkUpdates: (by_hand = false) => req('/api/updates/check', { method: 'POST', body: JSON.stringify({ by_hand }) }),
+  dismissUpdate: (version) => req('/api/updates/dismiss', { method: 'POST', body: JSON.stringify({ version }) }),
+
   // Bibles
   listBibles: () => req('/api/bibles'),
   listBooks: (bibleId) => req(`/api/bibles/${encodeURIComponent(bibleId)}/books`),

@@ -9,6 +9,7 @@
 // folder too, and the projector window is never opened.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -77,6 +78,17 @@ const pcoPort = await new Promise((resolve) => {
 const pco = spawn('python3', ['-I', path.join(repo, 'scripts', 'pco_mock.py'), pcoPort], { stdio: 'ignore' });
 env.PCO_BASE_URL = `http://127.0.0.1:${pcoPort}/services/v2`;
 process.on('exit', () => pco.kill());
+
+// GitHub's "latest release" (src/updates.rs), so no test asks the real one: it answers with what
+// release.json holds ({ status, body }; helpers.js, githubRelease), else 404, and notes each request.
+const github = http.createServer((req, res) => {
+  fs.appendFileSync(path.join(root, 'release-requests.jsonl'), `${JSON.stringify({ url: req.url, headers: req.headers })}\n`);
+  let answer = { status: 404, body: '{}' };
+  try { answer = JSON.parse(fs.readFileSync(path.join(root, 'release.json'), 'utf8')); } catch {}
+  res.writeHead(answer.status, { 'Content-Type': 'application/json' }).end(answer.body);
+});
+await new Promise((resolve) => github.listen(0, '127.0.0.1', resolve));
+env.OPENWORSHIP_UPDATES_URL = `http://127.0.0.1:${github.address().port}/latest`;
 
 const child = spawn(exe, ['--data-dir', data, '--port', port, '--host', '127.0.0.1', '--no-open', '--no-tray'], { env, stdio: 'inherit' });
 console.log(`[e2e] OpenWorship pid ${child.pid} on port ${port}, data ${data}`);

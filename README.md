@@ -77,6 +77,11 @@ adds a Start menu entry, an optional desktop shortcut and an optional "Start wit
 Settings → General → Start OpenWorship with Windows), and an uninstaller under Windows Settings → Apps. Running a newer
 installer closes the running OpenWorship first (`openworship.exe --quit`) and keeps every setting.
 
+While its console is open on this computer, OpenWorship asks GitHub once a day whether there is a newer release and says
+so in the console's menu bar; Help → About has a button to ask at once. It sends only its name and version, and never
+downloads or installs anything: the notice opens the download page. Settings → General → Tell me when there is a new
+version turns it off.
+
 GitHub Actions (`.github/workflows/build.yml`) runs the tests and builds the installer and zip on every push to `main`.
 To publish a release, set the version in `Cargo.toml`, commit, and push a matching tag:
 
