@@ -45,7 +45,7 @@ test.afterEach(async ({ api }) => {
 
 async function imagesTab(page, t) {
   await page.getByTitle(t('media_tab'), { exact: true }).first().click();
-  await page.locator('.media-kinds').getByText(t('images'), { exact: true }).click();
+  await page.locator('.media-kinds').getByText(t('remote_kind_images'), { exact: true }).click();
   await expect(page.locator('.lib-row', { hasText: 'sky.png' })).toBeVisible();
 }
 const menuItem = (page, t) => page.locator('.lib-menu').getByRole('menuitem', { name: t('pic_live_bg'), exact: true });

@@ -107,13 +107,16 @@ for (const layout of ['classic', 'show']) {
       await expect(bar.locator('.pb-place')).toHaveText('1 / 3');
 
       // Moved down while it is heard: it goes on, from its new place.
+      // A second in, so that starting over would show (mpv may still correct the time a little).
+      await page.waitForTimeout(1000);
+      const startedAt = (x) => x.mpv.position_at - x.mpv.position * 1000;
       const heard = await api.state();
       await tracks.first().click();
       await page.getByRole('button', { name: t('pl_down') }).click();
       await expect(bar.locator('.pb-place')).toHaveText('2 / 3');
       const st = await api.state();
       expect(st.mpv.playlist.track).toBe(heard.mpv.playlist.track);
-      expect(st.mpv.position_at).toBe(heard.mpv.position_at);
+      expect(Math.abs(startedAt(st) - startedAt(heard)), 'it did not start over').toBeLessThan(500);
       await bar.locator('.pb-next').click();
       await expect(bar.locator('.pb-name').first()).toHaveText('Преди службата 3.wav');
       await expect(bar.locator('.pb-next')).toBeDisabled();
