@@ -392,9 +392,14 @@ impl AppState {
             st.preview.item.as_ref().map(|i| (i, st.preview.slide_index)),
         );
 
+        let mut layers = st.layers.clone();
+        if let Some(bg) = layers.slide.background.as_mut() {
+            bg.path.clear(); // a path of this computer: not for the pages
+        }
+
         AppSnapshot {
             version: st.version,
-            layers: st.layers.clone(),
+            layers,
             preview: st.preview.clone(),
             service: st.service.clone(),
             service_modified: st.service_modified,
@@ -509,6 +514,7 @@ impl AppState {
         st.preview = SlideLayer {
             item: Some(item),
             slide_index: idx,
+            ..Default::default()
         };
         self.commit(&mut st)
     }
@@ -535,10 +541,7 @@ impl AppState {
         self.start_media_if_needed(&item, st.settings.effective_video_screen());
         self.background_audio_on_live(&item, &st.settings);
         self.auto_play_on_live(&mut st, &item);
-        st.layers.slide = SlideLayer {
-            item: Some(item),
-            slide_index: idx,
-        };
+        st.layers.slide = st.layers.slide.with_item(item, idx);
         if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {
             st.layers.mask = MaskMode::Normal;
         }
@@ -549,6 +552,7 @@ impl AppState {
                     st.preview = SlideLayer {
                         item: Some(next_item),
                         slide_index: 0,
+                        ..Default::default()
                     };
                 }
             }
@@ -566,10 +570,7 @@ impl AppState {
             self.background_audio_on_live(&item, &st.settings);
             self.auto_play_on_live(&mut st, &item);
             let matched_si = st.service.iter().position(|s| s.id == item.id);
-            st.layers.slide = SlideLayer {
-                item: Some(item),
-                slide_index: idx,
-            };
+            st.layers.slide = st.layers.slide.with_item(item, idx);
             if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {
                 st.layers.mask = MaskMode::Normal;
             }
@@ -580,6 +581,7 @@ impl AppState {
                         st.preview = SlideLayer {
                             item: Some(next_item),
                             slide_index: 0,
+                            ..Default::default()
                         };
                     }
                 }
@@ -661,16 +663,14 @@ impl AppState {
             self.start_media_if_needed(&next_item, st.settings.effective_video_screen());
             self.background_audio_on_live(&next_item, &st.settings);
             self.auto_play_on_live(&mut st, &next_item);
-            st.layers.slide = SlideLayer {
-                item: Some(next_item),
-                slide_index: 0,
-            };
+            st.layers.slide = st.layers.slide.with_item(next_item, 0);
             st.active_service_index = Some(next_si);
             if st.settings.auto_preview_next {
                 if let Some(preview_item) = st.service.get(next_si + 1).cloned() {
                     st.preview = SlideLayer {
                         item: Some(preview_item),
                         slide_index: 0,
+                        ..Default::default()
                     };
                 }
             }
@@ -733,16 +733,14 @@ impl AppState {
             self.start_media_if_needed(&prev_item, st.settings.effective_video_screen());
             self.background_audio_on_live(&prev_item, &st.settings);
             self.auto_play_on_live(&mut st, &prev_item);
-            st.layers.slide = SlideLayer {
-                item: Some(prev_item),
-                slide_index: last_slide,
-            };
+            st.layers.slide = st.layers.slide.with_item(prev_item, last_slide);
             st.active_service_index = Some(prev_si);
             if st.settings.auto_preview_next {
                 if let Some(preview_item) = st.service.get(prev_si + 1).cloned() {
                     st.preview = SlideLayer {
                         item: Some(preview_item),
                         slide_index: 0,
+                        ..Default::default()
                     };
                 }
             }
@@ -764,10 +762,56 @@ impl AppState {
 
     pub fn live_undo(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if let Some(prev) = st.undo_stack.pop() {
+        if let Some(mut prev) = st.undo_stack.pop() {
+            // Back a slide in the same item: its background stays as it is now. Back to another
+            // item: with the background it had.
+            let id = |l: &SlideLayer| l.item.as_ref().map(|i| i.id.clone());
+            if id(&prev) == id(&st.layers.slide) {
+                prev.background = st.layers.slide.background.take();
+            }
             st.layers.slide = prev;
         }
         self.commit(&mut st)
+    }
+
+    /// OpenLP's "Replace Background": `path` behind the live item's text instead of its theme's
+    /// background, until another item goes live, its theme changes or `reset_live_background`.
+    /// None: no song, passage or custom slide is live.
+    pub fn set_live_background(&self, path: &std::path::Path) -> Option<AppSnapshot> {
+        let v = crate::pictures::version_of(path);
+        let mut st = self.inner.lock().unwrap();
+        let kind = st.layers.slide.item.as_ref().map(|i| i.kind);
+        if !matches!(kind, Some(ServiceItemKind::Song | ServiceItemKind::Bible | ServiceItemKind::Custom)) {
+            return None;
+        }
+        st.layers.slide.background = Some(LiveBackground { v, path: path.to_string_lossy().into_owned() });
+        Some(self.commit(&mut st))
+    }
+
+    pub fn reset_live_background(&self) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        st.layers.slide.background = None;
+        self.commit(&mut st)
+    }
+
+    /// The file of the replaced background, if it is still the one the page asks for.
+    pub fn live_background_file(&self, v: &str) -> Option<PathBuf> {
+        let st = self.inner.lock().unwrap();
+        st.layers.slide.background.as_ref().filter(|b| b.v == v).map(|b| PathBuf::from(&b.path))
+    }
+
+    /// Change settings that may give the live item another theme: that theme then comes with its
+    /// own background, as in OpenLP.
+    fn with_live_theme_check(&self, st: &mut InnerState, change: impl FnOnce(&mut InnerState)) {
+        let theme = |st: &InnerState| {
+            st.layers.slide.background.as_ref()?;
+            Some(self.resolve_theme(st.layers.slide.item.as_ref(), &st.settings).map(|t| t.name))
+        };
+        let before = theme(st);
+        change(st);
+        if theme(st) != before {
+            st.layers.slide.background = None;
+        }
     }
 
     pub fn set_mask(&self, mode: MaskMode) -> AppSnapshot {
@@ -784,6 +828,7 @@ impl AppState {
             }
             "media" => {
                 st.layers.media = MediaLayer::default();
+                st.layers.slide.background = None;
                 self.background_audio_for.lock().unwrap().take();
                 self.stop_mpv_async();
             }
@@ -1057,7 +1102,7 @@ impl AppState {
 
     pub fn set_default_theme(&self, theme_name: Option<String>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        st.settings.default_theme = theme_name.filter(|s| !s.trim().is_empty());
+        self.with_live_theme_check(&mut st, |st| st.settings.default_theme = theme_name.filter(|s| !s.trim().is_empty()));
         st.settings_dirty = true;
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
@@ -1109,7 +1154,7 @@ impl AppState {
         if !st.auto_loop.enabled {
             st.auto_loop.interval_secs = settings.default_loop_interval_secs.clamp(1, 180);
         }
-        st.settings = settings;
+        self.with_live_theme_check(st, |st| st.settings = settings);
         st.settings_dirty = true;
         self.repaginate_active_bibles(st);
         self.commit(st)
@@ -1299,6 +1344,7 @@ impl AppState {
             "live" => {
                 if let Some(ref mut item) = st.layers.slide.item {
                     item.theme_name = cleaned;
+                    st.layers.slide.background = None;
                 }
             }
             "preview" => {

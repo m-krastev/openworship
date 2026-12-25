@@ -421,7 +421,7 @@ mod tests {
     }
 
     fn live(item: ServiceItem, idx: usize, mask: MaskMode) -> LayersState {
-        LayersState { slide: SlideLayer { item: Some(item), slide_index: idx }, mask, ..Default::default() }
+        LayersState { slide: SlideLayer { item: Some(item), slide_index: idx, ..Default::default() }, mask, ..Default::default() }
     }
 
     #[test]

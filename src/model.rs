@@ -184,6 +184,28 @@ impl Default for MediaLayer {
 pub struct SlideLayer {
     pub item: Option<ServiceItem>,
     pub slide_index: usize,
+    /// Live only: OpenLP's "Replace Background", a picture behind the text instead of the
+    /// theme's background. It belongs to the item on Live and goes when another one comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<LiveBackground>,
+}
+
+impl SlideLayer {
+    /// This layer with `item` on it: a replaced background stays only while the item does.
+    pub fn with_item(&self, item: ServiceItem, slide_index: usize) -> Self {
+        let same = self.item.as_ref().is_some_and(|cur| cur.id == item.id);
+        Self { background: self.background.clone().filter(|_| same), item: Some(item), slide_index }
+    }
+}
+
+/// The picture in place of the live theme's background.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveBackground {
+    /// Names the picture in `/api/live/background?v=`, the only way pages get it.
+    pub v: String,
+    /// The file. Kept in the state file only: snapshots go out without it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

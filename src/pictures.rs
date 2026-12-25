@@ -45,6 +45,20 @@ pub fn cache_dir() -> PathBuf {
         .join("pictures")
 }
 
+/// A short name for a picture as it is now (its path, size and date), for `?v=` in its address:
+/// another picture, or the same file changed, gets another one.
+pub fn version_of(path: &Path) -> String {
+    let mut h = Sha256::new();
+    h.update(path.to_string_lossy().as_bytes());
+    if let Ok(meta) = std::fs::metadata(path) {
+        h.update(meta.len().to_le_bytes());
+        if let Some(t) = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+            h.update(t.as_secs().to_le_bytes());
+        }
+    }
+    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
 // One big decode at a time for the projector/previews and one for thumbnails, so an old
 // two-core laptop stays responsive and a list full of thumbnails never delays the projector.
 static LARGE: Mutex<()> = Mutex::new(());
