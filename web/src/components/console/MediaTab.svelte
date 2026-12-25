@@ -10,11 +10,12 @@
   import Segmented from '../../lib/ui/Segmented.svelte';
   import FolderLibrary from '../FolderLibrary.svelte';
   import PresentationSupport from '../PresentationSupport.svelte';
+  import PlaylistsPanel from './PlaylistsPanel.svelte';
 
   const { t, server, library, media, serviceList, drag } = useConsole();
 </script>
 
-<!-- One tab for everything that isn't text: videos and audio (mpv), pictures, presentations. -->
+<!-- One tab for everything that isn't text: videos and audio (mpv), music playlists, pictures, presentations. -->
 <div class="media-kinds">
   <Segmented
     fullWidth
@@ -25,7 +26,9 @@
     onValueChange={library.setMediaKind}
   />
 </div>
-{#if library.mediaKind === 'images'}
+{#if library.mediaKind === 'music'}
+  <PlaylistsPanel />
+{:else if library.mediaKind === 'images'}
   <FolderLibrary kind="images" {t} startDrag={drag.start} endDrag={drag.end} addToService={serviceList.add} />
 {:else if library.mediaKind === 'presentations'}
   {#snippet presHeader()}

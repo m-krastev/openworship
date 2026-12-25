@@ -97,6 +97,7 @@ export class Dialogs {
       alerts: this.app.alerts.open,
       screens: !!this.app.display.picker,
       item_theme: !!this.itemTheme,
+      playlist: !!this.app.playlists.naming || !!this.app.playlists.picking,
       about: this.aboutOpen,
       print_service: this.printOpen,
       song_editor: this.songEditorOpen,

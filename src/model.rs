@@ -358,6 +358,23 @@ pub struct MpvStatus {
     /// description, for the console's warning.
     #[serde(default)]
     pub audio_device_missing: Option<String>,
+    /// The music playlist that plays, if it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<PlaylistStatus>,
+}
+
+/// Where a music playlist is. No paths: it goes to phones and screens too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaylistStatus {
+    pub id: String,
+    pub name: String,
+    /// The track's id and file name.
+    pub track: String,
+    pub title: String,
+    /// Its place in the order they are played, from 1, and how many there are.
+    pub position: usize,
+    pub count: usize,
+    pub repeat: bool,
 }
 
 fn default_audio_device() -> String {
@@ -404,6 +421,7 @@ impl Default for MpvStatus {
             error: None,
             audio_device: default_audio_device(),
             audio_device_missing: None,
+            playlist: None,
         }
     }
 }
@@ -1060,6 +1078,9 @@ pub struct AppSnapshot {
     /// console reloads its list.
     #[serde(default)]
     pub outputs_version: u64,
+    /// Bumped when a music playlist is changed: the Media tab reloads its list.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub playlists_version: u64,
     /// Overlay id -> the outputs it shows on (absent: all), so the console's Live picture
     /// shows only what the projector shows.
     #[serde(default)]
@@ -1071,6 +1092,10 @@ pub struct AppSnapshot {
     /// Shown in the console and on /stage; /display and /obs never draw them.
     #[serde(default)]
     pub team_notes: TeamNotes,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Slide index -> note, per place an item is shown.

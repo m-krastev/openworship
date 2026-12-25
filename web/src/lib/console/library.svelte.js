@@ -1,9 +1,10 @@
 
 
-// Inside the Media tab: videos and audio, pictures or presentations (remembered on this computer).
+// Inside the Media tab: videos and audio, music playlists, pictures or presentations (remembered on this computer).
 export const MEDIA_KINDS = [
   { id: 'video', label: 'media_kind_video' },
-  { id: 'images', label: 'images' },
+  { id: 'music', label: 'media_kind_music' },
+  { id: 'images', label: 'remote_kind_images' },
   { id: 'presentations', label: 'presentations' }
 ];
 

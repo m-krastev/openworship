@@ -24,9 +24,12 @@ export function playerTime(position, duration) {
 /**
  * What the bar is about, or null when there is nothing to show: whatever is playing, else the
  * live item's own video or audio, which can be started (again).
- *   { name, title, song, audio, replay: 'song' | path | null }
+ *   { name, title, song, audio, replay: 'song' | path | null, playlist }
+ * `playlist`: the music playlist that plays (PlaylistStatus in src/model.rs), if it is one.
  */
 export function playerSubject(mpv, liveItem) {
+  const playlist = (mpv?.playing && mpv.playlist) || null;
+  if (playlist) return { name: playlist.title, title: playlist.title, more: 0, song: false, audio: true, replay: null, playlist };
   const tracks = liveItem?.background_audio || [];
   const own = liveItem?.kind === 'media' ? liveItem.media_path : null;
   const file = (mpv?.playing && mpv.file) || own || tracks[0];

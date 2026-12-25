@@ -222,6 +222,16 @@ export const api = {
     req('/api/mpv/seek', { method: 'POST', body: JSON.stringify({ seconds }) }),
   mpvSeekTo: (position) =>
     req('/api/mpv/seek', { method: 'POST', body: JSON.stringify({ position }) }),
+  // Music playlists (src/playlists_api.rs); change, delete and add answer with all of them.
+  playlists: () => req('/api/playlists'),
+  playlistCreate: (name) => req('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) }),
+  /** `changes`: any of { name, shuffle, repeat, tracks: [track ids in their new order] } */
+  playlistChange: (id, changes) => req(`/api/playlists/${id}`, { method: 'PUT', body: JSON.stringify(changes) }),
+  playlistDelete: (id) => req(`/api/playlists/${id}`, { method: 'DELETE' }),
+  playlistAdd: (id, media) => req(`/api/playlists/${id}/tracks`, { method: 'POST', body: JSON.stringify({ media }) }),
+  playlistPlay: (id, track = null) => req(`/api/playlists/${id}/play`, { method: 'POST', body: JSON.stringify({ track }) }),
+  playlistNext: () => req('/api/playlists/next', { method: 'POST' }),
+  playlistPrevious: () => req('/api/playlists/previous', { method: 'POST' }),
   mpvFadeOut: (duration_ms = 1500) =>
     req('/api/mpv/fade-out', { method: 'POST', body: JSON.stringify({ duration_ms }) }),
   mpvFadeIn: (duration_ms = 1500, target_volume = 100) =>
