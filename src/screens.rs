@@ -196,12 +196,12 @@ pub fn has_window(_pid: u32) -> bool {
     true
 }
 
-/// The slides were switched to "Desktop", or back.
+/// The live display mask changed (Normal, ClearText, Black, Theme, or Desktop).
 #[cfg(not(windows))]
-pub fn show_desktop(_on: bool) {}
+pub fn set_mask(_mask: crate::model::MaskMode) {}
 
 #[cfg(windows)]
-pub use win::{back_to_work, duplicated, has_window, list, list_named, open, show, show_desktop, shown, start, stop};
+pub use win::{back_to_work, duplicated, has_window, list, list_named, open, set_mask, show, shown, start, stop};
 
 #[cfg(windows)]
 mod win {
@@ -256,9 +256,14 @@ mod win {
     /// The projector windows: none of them is to have the keyboard.
     static WINDOWS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
-    pub fn show_desktop(on: bool) {
-        if DESKTOP.swap(on, SeqCst) != on {
-            crate::video_surface::step_aside(on);
+    pub fn set_mask(mask: crate::model::MaskMode) {
+        use crate::model::MaskMode;
+        // Hide the topmost Windows video surface for Black, Theme, and Desktop so blanking works
+        // over a playing video, not only when showing the Desktop.
+        let hide_video = matches!(mask, MaskMode::Black | MaskMode::Theme | MaskMode::Desktop);
+        crate::video_surface::step_aside(hide_video);
+        let desktop = mask == MaskMode::Desktop;
+        if DESKTOP.swap(desktop, SeqCst) != desktop {
             wake();
         }
     }
@@ -829,7 +834,7 @@ mod win {
     /// screens by itself, and keep them there.
     pub fn start(state: Arc<AppState>, auto_open: bool) {
         WANTED.store(auto_open, SeqCst);
-        show_desktop(state.snapshot().layers.mask == crate::model::MaskMode::Desktop);
+        set_mask(state.snapshot().layers.mask);
         let run = move || {
             let _ = KEEPER.set(std::thread::current());
             real_pixels();

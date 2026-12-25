@@ -336,6 +336,10 @@ pub struct MpvStatus {
     pub volume: f64,
     pub loop_file: bool,
     pub muted: bool,
+    /// True when the active playback is sound-only (video output disabled); videos stop whenever
+    /// another item goes live, while manual background music can keep playing across slides.
+    #[serde(default)]
+    pub audio_only: bool,
     /// The mpv program in use (the package's copy next to OpenWorship, or an installed one).
     #[serde(default)]
     pub path: Option<String>,
@@ -394,6 +398,7 @@ impl Default for MpvStatus {
             volume: 100.0,
             loop_file: false,
             muted: false,
+            audio_only: false,
             path: None,
             expected_files: String::new(),
             error: None,

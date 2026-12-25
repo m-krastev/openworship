@@ -119,6 +119,20 @@ test('player: a video stops when another item goes live; music started by hand p
   await api.goLive(1);
   await api.waitState((x) => !x.mpv.playing, 'the video stopped');
   await expect(page.locator('.live-panel .player-bar')).toHaveCount(0);
+
+  // Even a video started directly via /api/mpv/play (not audio-only) stops when a song goes live.
+  await api.post('/api/mpv/play', { path: silentWav('direct.wav', 60), loop_file: false, audio_only: false });
+  await api.waitState((x) => x.mpv.playing && !x.mpv.audio_only, 'direct video');
+  await api.goLive(2);
+  await api.waitState((x) => !x.mpv.playing, 'direct video stopped on live change');
+
+  // Clear All also stops playback.
+  await api.post('/api/mpv/play', { path: silentWav('clearme.wav', 60), loop_file: false, audio_only: false });
+  await api.waitState((x) => x.mpv.playing, 'clearme video');
+  await api.post('/api/layers/clear/all');
+  await api.waitState((x) => !x.mpv.playing, 'stopped on clear all');
+
+  // Manual audio-only music still plays on across slide changes.
   await api.post('/api/mpv/play', { path: silentWav('music.wav', 60), loop_file: false, audio_only: true });
   await api.goLive(2);
   await page.waitForTimeout(600);

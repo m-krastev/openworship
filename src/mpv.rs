@@ -429,6 +429,8 @@ impl MpvController {
 
     /// Quit the mpv player (OpenWorship is exiting).
     pub async fn shutdown(&self) {
+        #[cfg(windows)]
+        crate::video_surface::set_active(false);
         let _ = self.send_ipc(json!({ "command": ["quit"] })).await;
         let child = self.child.lock().unwrap().take();
         if let Some(mut c) = child {
@@ -438,6 +440,12 @@ impl MpvController {
         }
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.ipc_path);
+    }
+
+    /// True when mpv is currently playing a video (not audio-only).
+    pub fn is_playing_video(&self) -> bool {
+        let st = self.status.lock().unwrap();
+        st.playing && !st.audio_only
     }
 
     /// Play `path`; videos open fullscreen on `screen` (1 = main screen).
@@ -464,11 +472,14 @@ impl MpvController {
             let mut st = self.status.lock().unwrap();
             st.playing = true;
             st.paused = false;
+            st.audio_only = audio_only;
             st.file = Some(path.to_string());
             st.loop_file = loop_file;
             st.duration = 0.0;
             st.set_position(0.0, now_ms());
         }
+        #[cfg(windows)]
+        crate::video_surface::set_active(!audio_only);
         if let Err(e) = self.send_ipc(json!({ "command": ["loadfile", path, "replace"] })).await {
             ended(&mut self.status.lock().unwrap(), now_ms());
             return Err(e);
@@ -737,7 +748,10 @@ fn ask_position() -> Value {
 fn ended(st: &mut MpvStatus, now: i64) {
     st.playing = false;
     st.paused = false;
+    st.audio_only = false;
     st.set_position(0.0, now);
+    #[cfg(windows)]
+    crate::video_surface::set_active(false);
 }
 
 fn idle(st: &mut MpvStatus, now: i64) -> (bool, Vec<Value>) {

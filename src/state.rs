@@ -427,7 +427,7 @@ impl AppState {
 
     fn commit(&self, st: &mut InnerState) -> AppSnapshot {
         st.version += 1;
-        crate::screens::show_desktop(st.layers.mask == MaskMode::Desktop);
+        crate::screens::set_mask(st.layers.mask);
         let snap = self.build_snapshot(st);
         let persisted = PersistedState {
             layers: st.layers.clone(),
@@ -785,6 +785,8 @@ impl AppState {
             }
             "media" => {
                 st.layers.media = MediaLayer::default();
+                self.background_audio_for.lock().unwrap().take();
+                self.stop_mpv_async();
             }
             "props" => {
                 st.layers.props.logo_visible = false;
@@ -798,6 +800,8 @@ impl AppState {
                 st.layers.props.countdown_target = None;
                 st.layers.props.alert_text = None;
                 st.layers.mask = MaskMode::Black;
+                self.background_audio_for.lock().unwrap().take();
+                self.stop_mpv_async();
             }
             _ => {}
         }
@@ -907,30 +911,36 @@ impl AppState {
 
     /// A media item going Live starts playing in mpv (OpenLP's media items play when sent live).
     /// Like OpenLP: a song's linked audio starts when the song goes live and stops when another
-    /// item does, and so does a media item's video. Going live again with the same item (a slide
-    /// change) leaves it alone, and so does anything started by hand from the Media tab.
+    /// item does, and any playing video stops whenever another item goes live (even if started
+    /// directly via `/api/mpv/play`, so a video can never stay stuck over slides). Only manual
+    /// audio-only playback continues across slide changes.
     fn background_audio_on_live(&self, item: &ServiceItem, settings: &AppSettings) {
         let mut playing_for = self.background_audio_for.lock().unwrap();
         if playing_for.as_deref() == Some(item.id.as_str()) {
             return;
         }
         let was_playing = playing_for.take().is_some();
+        let playing_video = self.mpv.is_playing_video();
         if item.kind == ServiceItemKind::Media {
             // It replaces the playback itself (start_media_if_needed).
             *playing_for = Some(item.id.clone());
         } else if !item.background_audio.is_empty() {
             *playing_for = Some(item.id.clone());
             self.spawn_tracks(item.background_audio.clone(), settings.background_audio_paused, settings.effective_video_screen());
-        } else if was_playing {
-            let mpv = Arc::clone(&self.mpv);
-            let me = self.me.clone();
-            tokio::spawn(async move {
-                let _ = mpv.stop().await;
-                if let Some(state) = me.upgrade() {
-                    state.broadcast_now();
-                }
-            });
+        } else if was_playing || playing_video {
+            self.stop_mpv_async();
         }
+    }
+
+    fn stop_mpv_async(&self) {
+        let mpv = Arc::clone(&self.mpv);
+        let me = self.me.clone();
+        tokio::spawn(async move {
+            let _ = mpv.stop().await;
+            if let Some(state) = me.upgrade() {
+                state.broadcast_now();
+            }
+        });
     }
 
     /// Something was started by hand (the Media tab): it plays on when the next item goes live.

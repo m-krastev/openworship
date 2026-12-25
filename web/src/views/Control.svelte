@@ -498,10 +498,21 @@
     if (tab === 'media' && mediaKind === 'video' && mediaLibrary.length === 0) api.mediaLibrary().then((l) => (mediaLibrary = l)).catch(() => {});
   });
 
-  function playMedia(path) {
-    if (!path?.trim()) return;
-    const audio = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i.test(path);
-    api.mpvPlay(path.trim(), mpvLoop, mpvAudioOnly || audio);
+  async function openMedia(path, goLive = false) {
+    const clean = path?.trim();
+    if (!clean) return;
+    if (goLive && mpvAudioOnly) {
+      // Explicit "Audio only" playback runs in the background across slides.
+      await api.mpvPlay(clean, mpvLoop, true);
+      return;
+    }
+    const item = mediaItem(clean);
+    if (goLive) {
+      await api.setLive(item, 0);
+      if (mpvLoop) await api.mpvLoop(true);
+    } else {
+      await api.setPreview(item, 0);
+    }
   }
 
   let mpvLoop = $state(false);
@@ -2654,9 +2665,12 @@
               class="compact-row"
               class:selected={mpvPath === m.path}
               class:missing={!m.exists}
+              draggable="true"
               title={m.exists ? m.path : `${t('media_missing_file')}: ${m.path}`}
               onclick={() => (mpvPath = m.path)}
-              ondblclick={() => { mpvPath = m.path; playMedia(m.path); }}
+              ondblclick={() => { mpvPath = m.path; openMedia(m.path, !!settings?.double_click_to_live); }}
+              ondragstart={(e) => startDrag(e, { type: 'built', build: () => mediaItem(m.path) })}
+              ondragend={endDrag}
               oncontextmenu={(e) => { e.preventDefault(); mpvPath = m.path; }}
             >
               <span>{m.kind === 'audio' ? '♪' : '▶'}</span>
@@ -2688,7 +2702,8 @@
             <label class="check"><input type="checkbox" bind:checked={mpvLoop} /> {t('media_loop')}</label>
           </div>
           <div class="row-gap wrap">
-            <Button variant="primary" size="sm" class="btn primary" disabled={!mpvPath.trim()} onclick={() => playMedia(mpvPath)}>▶ {t('media_play')}</Button>
+            <Button variant="primary" size="sm" class="btn primary" disabled={!mpvPath.trim()} onclick={() => openMedia(mpvPath, true)}>▶ {t('media_play')}</Button>
+            <Button variant="secondary" size="sm" class="btn" disabled={!mpvPath.trim()} onclick={() => openMedia(mpvPath, false)}>{t('preview')}</Button>
             <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvTogglePause()}>⏯ {t('mpv_pause')}</Button>
             <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(-10)}>-10s</Button>
             <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(10)}>+10s</Button>

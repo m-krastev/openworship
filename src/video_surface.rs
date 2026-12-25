@@ -13,7 +13,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GW_CHILD, GetMessageW, GetWindow, HWND_TOPMOST, IsWindowVisible, MA_NOACTIVATE,
-    MSG, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, WM_CLOSE,
+    MSG, PostMessageW, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindow, WM_CLOSE,
     WM_MOUSEACTIVATE, WM_TIMER, WNDCLASSEXW, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -41,12 +41,31 @@ pub fn handle() -> Option<usize> {
     s.window
 }
 
-/// "Desktop" is on: a video that is playing doesn't cover it (its sound goes on). One started
-/// afterwards does show: somebody just asked for it.
+/// Whether a video (not audio-only) is actively playing in mpv. Driven by `MpvController` so
+/// the topmost video surface hides immediately when a video stops or finishes, even if mpv keeps
+/// an idle child window around.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Blank/Theme/Desktop mask is on: hide the video surface so the projector shows Black, Theme,
+/// or the real Desktop underneath.
 static ASIDE: AtomicBool = AtomicBool::new(false);
 
+fn wake_surface() {
+    if let Some(w) = SURFACE.lock().unwrap().window {
+        unsafe { PostMessageW(w as HWND, WM_TIMER, 1, 0) };
+    }
+}
+
+pub fn set_active(on: bool) {
+    if ACTIVE.swap(on, SeqCst) != on {
+        wake_surface();
+    }
+}
+
 pub fn step_aside(on: bool) {
-    ASIDE.store(on, SeqCst);
+    if ASIDE.swap(on, SeqCst) != on {
+        wake_surface();
+    }
 }
 
 /// Move it (the projector was chosen, connected or changed its resolution).
@@ -108,11 +127,8 @@ unsafe extern "system" fn on_message(window: HWND, msg: u32, w: WPARAM, l: LPARA
         match msg {
             // mpv's picture is a child window that exists only while there is a video.
             WM_TIMER => {
-                let playing = !GetWindow(window, GW_CHILD).is_null();
+                let playing = ACTIVE.load(SeqCst) && !GetWindow(window, GW_CHILD).is_null();
                 let shown = IsWindowVisible(window) != 0;
-                if !playing {
-                    ASIDE.store(false, SeqCst);
-                }
                 let show = playing && !ASIDE.load(SeqCst);
                 if show && !shown {
                     use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOMOVE, SWP_NOSIZE};
