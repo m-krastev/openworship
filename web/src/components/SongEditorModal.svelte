@@ -6,6 +6,8 @@
   import { comboFromEvent } from '../lib/shortcuts.js';
   import Button from '../lib/ui/Button.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
+  import { SongAudio } from '../lib/songAudio.svelte.js';
+  import SongAudioTab from './SongAudioTab.svelte';
 
   let {
     open = false,
@@ -21,7 +23,8 @@
   const AUTHOR_TYPES = ['', 'words', 'music', 'words+music', 'translation'];
   const VERSE_TYPES = ['v', 'c', 'b', 'p', 'i', 'e', 'o'];
 
-  let tab = $state('lyrics'); // lyrics | meta | arrangements
+  let tab = $state('lyrics'); // lyrics | meta | arrangements | audio
+  const audio = new SongAudio(t);
   let draft = $state(null);
   let original = $state('');
   let saving = $state(false);
@@ -45,6 +48,7 @@
   });
 
   async function loadDraft() {
+    audio.load(songId);
     if (songId != null) {
       // Not the song edited last time while this one loads: what's typed into it would be lost.
       draft = null;
@@ -86,7 +90,7 @@
     original = JSON.stringify(draft);
   }
 
-  let dirty = $derived(draft != null && JSON.stringify(draft) !== original);
+  let dirty = $derived(draft != null && (JSON.stringify(draft) !== original || audio.dirty));
 
   /** Verse-order tags that don't match any verse (OpenLP warns about these before saving). */
   let unknownOrderTags = $derived.by(() => {
@@ -186,8 +190,15 @@
         payload.id != null
           ? await api.updateSong(payload.id, payload)
           : await api.createSong(payload);
+      draft.id = res.id; // a new song is added once, also when Save is pressed again
       original = JSON.stringify(draft);
-      onSaved(res);
+      const linked = await audio.save(res.id);
+      onSaved(linked.changed ? { ...res, item: await api.getSong(res.id).catch(() => res.item) } : res);
+      if (linked.error) {
+        error = linked.error;
+        tab = 'audio';
+        return;
+      }
       onClose();
     } catch (e) {
       error = e.message;
@@ -214,6 +225,7 @@
       <button class:active={tab === 'lyrics'} onclick={() => (tab = 'lyrics')}>{t('song_tab_lyrics')}</button>
       <button class:active={tab === 'meta'} onclick={() => (tab = 'meta')}>{t('song_tab_meta')}</button>
       <button class:active={tab === 'arrangements'} onclick={() => (tab = 'arrangements')}>{t('song_tab_arrangements')} ({draft.arrangements?.length || 0})</button>
+      <button class:active={tab === 'audio'} onclick={() => (tab = 'audio')}>{t('sa_tab')} ({audio.items.length})</button>
     </div>
 
     <div class="ed-body">
@@ -348,6 +360,9 @@
           <input class="ed-input" placeholder={t('verse_order_placeholder')} bind:value={newArrOrder} />
         </div>
         <Button variant="secondary" size="sm" class="btn-sm" onclick={addArrangement}>+ {t('add_arrangement')}</Button>
+
+      {:else if tab === 'audio'}
+        <SongAudioTab {audio} {t} />
       {/if}
     </div>
     {#snippet footer()}

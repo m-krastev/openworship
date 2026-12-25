@@ -43,6 +43,9 @@ export const api = {
   songLibraryMeta: () => req('/api/songs/meta'),
   createSong: (song) => req('/api/songs', { method: 'POST', body: JSON.stringify(song) }),
   updateSong: (id, song) => req(`/api/songs/${id}`, { method: 'PUT', body: JSON.stringify(song) }),
+  songAudio: (id) => req(`/api/songs/${id}/audio`),
+  saveSongAudio: (id, change) => req(`/api/songs/${id}/audio`, { method: 'PUT', body: JSON.stringify(change) }),
+  pickSongAudio: () => req('/api/songs/audio/pick', { method: 'POST' }),
   deleteSong: (id) => fetch(`/api/songs/${id}`, { method: 'DELETE' }),
   /** Team note on a slide of the item in Preview, Live or the service ('' removes it). */
   setSlideNote: (where, slide_index, note, service_index = null) =>
