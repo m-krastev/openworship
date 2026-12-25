@@ -243,6 +243,44 @@ async fn saving_one_setting_leaves_the_others_alone() {
     assert_eq!(serde_json::to_value(e.state.get_settings()).unwrap(), want);
 }
 
+/// Earlier versions had a switch for a projector program of its own ("native_projector"). It is
+/// gone, but it is still in the settings people saved, and an old console may still send it.
+#[tokio::test]
+async fn settings_with_the_old_projector_switch_still_work() {
+    let e = env();
+    let was = e.state.get_settings();
+    // Every kind of value, changed from its default.
+    let mut want = serde_json::to_value(&was).unwrap();
+    for (key, value) in [
+        ("all_caps", json!(!was.all_caps)),
+        ("open_on_start", json!(!was.open_on_start)),
+        ("low_power", json!(true)),
+        ("ccli_number", json!("4321")),
+        ("default_loop_interval_secs", json!(17)),
+        ("shortcuts", json!({ "blank": ["B", ""] })),
+        ("display_screen", json!({ "index": 1, "label": "Epson", "device": "PROJ", "left": 1280, "top": 0, "width": 1024, "height": 768, "view": "stage" })),
+    ] {
+        assert!(want.get(key).is_some_and(|v| *v != value), "{key}: not a setting, or its default");
+        want[key] = value;
+    }
+    let mut old = want.clone();
+    old["native_projector"] = json!(true);
+    std::fs::write(e.data.join("openworship_settings.json"), old.to_string()).unwrap();
+    let db = Arc::new(crate::db::Database::open(e.data.clone()).unwrap());
+    let e = Env { state: crate::state::AppState::new(db, crate::mpv::MpvController::new(), 0), ..e };
+    let settings = || serde_json::to_value(e.state.get_settings()).unwrap();
+    assert_eq!(settings(), want);
+
+    assert_eq!(call(&e, LOCAL, "PATCH", "/api/settings", Some(json!({ "native_projector": true }))).await.0, StatusCode::OK);
+    assert_eq!(settings(), want);
+    want["ccli_number"] = json!("99");
+    assert_eq!(call(&e, LOCAL, "PATCH", "/api/settings", Some(json!({ "native_projector": false, "ccli_number": "99" }))).await.0, StatusCode::OK);
+    assert_eq!(settings(), want);
+    assert_eq!(call(&e, LOCAL, "PUT", "/api/settings", Some(old)).await.0, StatusCode::OK);
+    want["ccli_number"] = json!("4321");
+    assert_eq!(settings(), want);
+}
+
 #[tokio::test]
 async fn pco_ids_must_be_ids() {
     let e = env();

@@ -430,8 +430,7 @@ function Get-OwGroups($table, $server) {
   $mpv = @($table | Where-Object { $_.Name -eq 'mpv.exe' -and $tree -contains [int]$_.ProcessId } | ForEach-Object { [int]$_.ProcessId })
   $g = @{
     server = @($server.Id)
-    # Its browser, or the light projector window when Settings has it switched on.
-    projector = @(Get-BrowserGroup $table 'openworship-display-profile') + @($table | Where-Object { $_.Name -eq 'openworship-projector.exe' -and $tree -contains [int]$_.ProcessId } | ForEach-Object { [int]$_.ProcessId })
+    projector = @(Get-BrowserGroup $table 'openworship-display-profile')
     mpv = $mpv
   }
   if (-not $NoConsole) { $g['console'] = @(Get-BrowserGroup $table 'openworship-bench-console') }

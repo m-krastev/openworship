@@ -507,10 +507,6 @@ async fn display_launch_info(State(state): State<Arc<AppState>>) -> Json<Value> 
         // The program finds the screens and opens the projector by itself (src/screens.rs).
         "managed": cfg!(windows),
         "duplicated": crate::screens::duplicated(),
-        // The package has the native projector window: Settings offers it.
-        "native_available": crate::display_launch::native_projector().is_some(),
-        // It is switched on, but the browser had to take over.
-        "native_failed": crate::display_launch::native_failed(),
     }))
 }
 

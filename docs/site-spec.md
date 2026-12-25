@@ -105,7 +105,7 @@ On page load (before interactive paint, zero layout shift):
 
 To make every OS button download a real artifact, extend `build.yml` to publish fixed asset names on `v*` tags:
 - `OpenWorship-Setup.exe` (Windows x64 NSIS installer)
-- `OpenWorship-windows-x64.zip` (Windows x64 portable zip + optional native projector)
+- `OpenWorship-windows-x64.zip` (Windows x64 portable zip)
 - `OpenWorship-macos-arm64.dmg` (macOS Apple Silicon)
 - `OpenWorship-macos-x64.dmg` (macOS Intel)
 - `OpenWorship-linux-x86_64.AppImage` (Linux x86_64 portable AppImage)
@@ -159,7 +159,7 @@ Max container width: `1140px` (`padding: 0 24px`). Generous vertical rhythm (`72
 ### 4.3 Section 2 — „Една програма. Всеки екран в църквата.“ (Multi-Screen Showcase)
 - Interactive **4-tab switcher** (clean segmented bar, full labels, zero single-letter tabs):
   1. **Конзола (`/control`)** — Clean 3-column layout built for volunteers (plus optional Classic layout), instant song & Bible lookup, section keys, drag-and-drop service order.
-  2. **Проектор (`/display`)** — Crisp typography, custom themes, dual Bible translations, smooth video/audio via `mpv`, and an optional lightweight native projector for older laptops.
+  2. **Проектор (`/display`)** — Crisp typography, custom themes, dual Bible translations and smooth video/audio via `mpv`.
   3. **Сцена и акорди (`/stage`)** — Pure black stage monitor on any tablet or TV, current + next slide, live chord transposition (English / German / Neo-Latin), private team notes.
   4. **Телефон и OBS (`/remote`, `/obs`)** — Drive slides from any phone on the church Wi-Fi with zero apps to install; transparent outlined lower-thirds & text-file export for OBS livestreams.
 - Each tab displays a clean, realistic **visual preview card** (rendered UI mock or refreshed `ui-spec.md` capture) alongside 3 concise bullet points and the local URL badge (e.g. `http://church-pc:4316/stage`).
@@ -181,7 +181,7 @@ A clean, grounded horizontal band (not the hero, not the identity — a decisive
 - **Per-OS panel** (clean 2-column card: Left = direct download buttons + requirements; Right = 3 crisp install steps):
   - **Windows:**
     - Primary: `OpenWorship-Setup.exe` (Инсталатор, без парола на администратор) + Secondary: `OpenWorship-windows-x64.zip` (Portable ZIP).
-    - Requirements: 64-bit Windows 10/11 (Edge included; optional native projector needs no browser).
+    - Requirements: 64-bit Windows 10/11 (Edge included).
     - **Collapsible `<details>` disclosure** (closed by default): *„Windows показа син екран (SmartScreen) или Edge блокира файла?“* — keeps the exact `Keep → Keep anyway` and `More info → Run anyway` steps accessible in 1 click without scaring visitors on first scroll.
   - **macOS:**
     - Primary: `OpenWorship-macos-arm64.dmg` (Apple Silicon) + Secondary: `OpenWorship-macos-x64.dmg` (Intel).
