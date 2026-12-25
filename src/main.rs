@@ -61,6 +61,7 @@ mod print;
 mod songexport;
 mod songimport;
 mod service_history;
+mod service_templates;
 mod state;
 mod server_port;
 mod streaming;

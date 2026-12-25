@@ -11,13 +11,14 @@
   import SubMenu from '../../lib/ui/SubMenu.svelte';
   import UpdateNotice from './UpdateNotice.svelte';
 
-  const { t, layout, songs, serviceFile, dialogs, search, alerts, display, pco, keys } = useConsole();
+  const { t, layout, songs, serviceFile, server, templates, dialogs, search, alerts, display, pco, keys } = useConsole();
 
   // File > Recent Services: asked for when the menu opens. Phones and screens never get the list,
   // it names folders on this computer.
   let recentServices = $state([]);
   $effect(() => {
     if (dialogs.openMenu === 'file' && isLocalConsole) {
+      templates.load();
       api.recentServices().then((list) => (recentServices = list), () => (recentServices = []));
     }
   });
@@ -30,6 +31,21 @@
       {#if dialogs.openMenu === 'file'}
         <Menu class="dropdown" anchor={dialogs.menuAnchor} gap={2} onClose={() => (dialogs.openMenu = null)}>
           <MenuItem onclick={serviceFile.startNew}>{t('new_service')}</MenuItem>
+          {#if isLocalConsole}
+            <SubMenu label={t('tpl_new')}>
+              <div class="template-list">
+                {#each templates.list as { name } (name)}
+                  <MenuItem title={name} onclick={() => templates.start(name)}>{name}</MenuItem>
+                {:else}
+                  <MenuItem disabled>{t('tpl_none')}</MenuItem>
+                {/each}
+              </div>
+              {#if templates.list.length}
+                <div class="ow-menu-sep"></div>
+                <MenuItem onclick={templates.openManage}>{t('tpl_manage')}</MenuItem>
+              {/if}
+            </SubMenu>
+          {/if}
           <MenuItem keycap={keys.of('open_service')} onclick={serviceFile.open}>{t('open_service')}</MenuItem>
           {#if isLocalConsole}
             <SubMenu label={t('recent_services')}>
@@ -47,6 +63,9 @@
             </SubMenu>
           {/if}
           <MenuItem keycap={keys.of('save_service')} onclick={serviceFile.save}>{t('save_service')}</MenuItem>
+          {#if isLocalConsole}
+            <MenuItem disabled={server.service.length === 0} onclick={templates.openSave}>{t('tpl_save')}</MenuItem>
+          {/if}
           <div class="ow-menu-sep"></div>
           <SubMenu label={t('menu_import')}>
             <MenuItem onclick={() => { dialogs.openMenu = null; dialogs.songImportOpen = true; }}>{t('import_songs_menu')}</MenuItem>
@@ -168,6 +187,13 @@
   .menu-trigger:hover,
   .menu-trigger.open {
     background: var(--surface-3);
+  }
+  .template-list {
+    display: flex;
+    flex-direction: column;
+    max-width: 420px;
+    max-height: 60vh;
+    overflow: hidden auto;
   }
   .menu-meta {
     font-size: var(--text-xs);

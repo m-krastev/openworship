@@ -1,5 +1,5 @@
-// Undo and redo of the service list (never of what is live).
-import { test, expect, openConsole, clippedIn, evidence } from './helpers.js';
+// Undo and redo of the service list (never of what is live), and service templates.
+import { test, expect, answer, openConsole, openMenu, clippedIn, evidence } from './helpers.js';
 
 test.beforeEach(({}, ti) => test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language'));
 
@@ -115,4 +115,66 @@ test('the service header fits, also with twelve items and a linked plan', async 
     expect(over).toBeLessThanOrEqual(1);
     await evidence(page, ti, `service-head-${layout}`);
   }
+});
+
+test('templates: save, start from one (asked first, unsaved, undoable), rename, delete', async ({ page, api, lang, t }, ti) => {
+  const name = `Неделя ${ti.project.name}`;
+  await api.addSongs('Amazing Grace', 'Велик е Бог');
+  await api.put('/api/service/1/notes', { notes: 'Тихо' });
+  await openConsole(page, lang);
+
+  const save = async () => {
+    await (await openMenu(page, 0)).getByRole('menuitem', { name: t('tpl_save') }).click();
+    const box = page.locator('.template-save');
+    await expect(box.locator('input')).toBeFocused();
+    await box.locator('input').fill(name);
+    await evidence(page, ti, 'template-save');
+    expect(await clippedIn(page, '.template-save')).toEqual([]);
+    await page.keyboard.press('Enter');
+    return box;
+  };
+  await expect(await save()).toHaveCount(0);
+  await expect(star(page)).toContainText('*');
+  // The same name again: asked, and "no" keeps the dialog.
+  const box = await save();
+  await answer(page, false);
+  await expect(box).toBeVisible();
+  await box.locator('input').press('Enter');
+  await answer(page, true);
+  await expect(box).toHaveCount(0);
+
+  await api.post('/api/service/clear');
+  await api.addSongs('Песен 01');
+  await expect(rows(page)).toHaveText(['Песен 01']);
+  const start = async () => {
+    const menu = await openMenu(page, 0);
+    await menu.getByRole('menuitem', { name: t('tpl_new') }).click();
+    await evidence(page, ti, 'template-menu');
+    await menu.getByRole('menuitem', { name }).click();
+  };
+  await start();
+  await answer(page, false);
+  await expect(rows(page)).toHaveText(['Песен 01']);
+  await start();
+  await answer(page, true);
+  await expect(rows(page)).toHaveText(['Amazing Grace', 'Велик е Бог']);
+  await expect(star(page)).toContainText('*');
+  expect((await api.state()).service[1].notes).toBe('Тихо');
+  await undoBtn(page, t).click();
+  await expect(rows(page)).toHaveText(['Песен 01']);
+
+  const menu = await openMenu(page, 0);
+  await menu.getByRole('menuitem', { name: t('tpl_new') }).click();
+  await menu.getByRole('menuitem', { name: t('tpl_manage') }).click();
+  const manage = page.locator('.template-manage');
+  await manage.getByRole('button', { name: t('tpl_rename') }).click();
+  await manage.locator('input').fill(`${name} 2/../x`);
+  await evidence(page, ti, 'template-rename');
+  await manage.locator('input').press('Enter');
+  await expect(manage.locator('.tpl-name')).toHaveText(`${name} 2 .. x`);
+  await evidence(page, ti, 'template-manage');
+  expect(await clippedIn(page, '.template-manage')).toEqual([]);
+  await manage.getByRole('button', { name: t('tpl_delete') }).click();
+  await answer(page, true);
+  await expect(manage.locator('.tpl-name')).toHaveCount(0);
 });

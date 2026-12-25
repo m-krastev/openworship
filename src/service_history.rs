@@ -35,6 +35,8 @@ pub enum StepKind {
     New,
     /// A service file opened.
     Open,
+    /// A new service from a template.
+    Template,
     /// Planning Center items.
     Pco,
 }
@@ -178,13 +180,13 @@ impl ServiceHistory {
         self.record(service, what, title, change, None);
     }
 
-    /// Another service in place of this one, as it is in its file (or empty): not "unsaved".
-    pub fn replace(&mut self, service: &mut Vec<ServiceItem>, active: &mut Option<usize>, what: StepKind, items: Vec<ServiceItem>) {
+    /// Another service in place of this one. `saved`: it is as in its file (not "unsaved").
+    pub fn replace(&mut self, service: &mut Vec<ServiceItem>, active: &mut Option<usize>, what: StepKind, items: Vec<ServiceItem>, saved: bool) {
         *active = None;
         let was = self.saved;
         let change = Change::Splice { at: 0, len: service.len(), items };
         self.record(service, what, "", change, Some(was));
-        self.saved = Some(self.rev);
+        self.saved = saved.then_some(self.rev);
     }
 
     fn record(&mut self, service: &mut Vec<ServiceItem>, what: StepKind, title: &str, change: Change, saved: Option<Option<u64>>) {
@@ -371,7 +373,7 @@ mod tests {
     fn replacing_the_service_comes_back_whole_with_its_mark_and_its_star() {
         let mut l = List::new("abc").live(2);
         l.do_(StepKind::Note, Change::Notes { at: 0, notes: "hush".into() });
-        l.h.replace(&mut l.service, &mut l.active, StepKind::New, Vec::new());
+        l.h.replace(&mut l.service, &mut l.active, StepKind::New, Vec::new(), true);
         assert_eq!((l.ids().as_str(), l.active, l.h.modified()), ("", None, false));
         l.do_(StepKind::Add, Change::Splice { at: 0, len: 0, items: vec![item("z")] });
         l.h.mark_saved();
@@ -398,6 +400,8 @@ mod tests {
         l.do_(StepKind::Remove, remove(0));
         l.undo();
         assert!(l.h.modified());
+        l.h.replace(&mut l.service, &mut l.active, StepKind::Template, vec![item("t")], false);
+        assert!(l.h.modified(), "a service from a template is in no file");
     }
 
     #[test]
@@ -430,12 +434,12 @@ mod tests {
         big.slides = vec![serde_json::from_value(slide).unwrap(); MAX_SLIDES * 2 / 3];
         let mut l = List::new("");
         for _ in 0..5 {
-            l.h.replace(&mut l.service, &mut l.active, StepKind::Open, vec![big.clone()]);
+            l.h.replace(&mut l.service, &mut l.active, StepKind::Open, vec![big.clone()], true);
         }
         assert_eq!(l.h.undo.iter().map(|s| s.change.slides()).sum::<usize>(), MAX_SLIDES * 2 / 3);
         big.slides.extend(big.slides.clone());
-        l.h.replace(&mut l.service, &mut l.active, StepKind::Open, vec![big]);
-        l.h.replace(&mut l.service, &mut l.active, StepKind::New, Vec::new());
+        l.h.replace(&mut l.service, &mut l.active, StepKind::Open, vec![big], true);
+        l.h.replace(&mut l.service, &mut l.active, StepKind::New, Vec::new(), true);
         assert!(l.undo() && l.service.len() == 1, "New Service can always be undone");
     }
 

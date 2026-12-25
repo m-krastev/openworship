@@ -14,6 +14,7 @@ import { Playlists } from './playlists.svelte.js';
 import { Themes } from './themes.svelte.js';
 import { ServiceList } from './serviceList.svelte.js';
 import { ServiceFile } from './serviceFile.svelte.js';
+import { Templates } from './templates.svelte.js';
 import { Drag } from './drag.svelte.js';
 import { Dialogs } from './dialogs.svelte.js';
 import { Search } from './search.svelte.js';
@@ -52,6 +53,7 @@ class Console {
     this.themes = new Themes(this);
     this.serviceList = new ServiceList(this);
     this.serviceFile = new ServiceFile(this);
+    this.templates = new Templates(this);
     this.drag = new Drag(this);
     this.dialogs = new Dialogs(this);
     this.search = new Search(this);

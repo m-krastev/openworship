@@ -98,6 +98,8 @@ export class Dialogs {
       screens: !!this.app.display.picker,
       item_theme: !!this.itemTheme,
       playlist: !!this.app.playlists.naming || !!this.app.playlists.picking,
+      save_template: this.app.templates.saving != null,
+      templates: this.app.templates.manageOpen,
       about: this.aboutOpen,
       print_service: this.printOpen,
       song_editor: this.songEditorOpen,
