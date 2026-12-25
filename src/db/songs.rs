@@ -955,9 +955,9 @@ impl SongStore {
     /// itself adds the song again every time for them): an author with two roles (OpenLP lists
     /// the name twice, the song stores it once as words+music), a name that contains ", "
     /// ("Wesley, Charles"), and a song without authors, which clean_song links to "Author Unknown".
-    pub fn find_for_service(&self, search_title: &str, authors: &str) -> Result<Option<i64>> {
+    pub fn find_for_service(&self, search_title: &str, authors: &str) -> Result<Vec<i64>> {
         if !self.db_path.exists() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let disk = self.open_disk(true)?;
         let mut st = disk.prepare("SELECT id FROM songs WHERE search_title = ?1 ORDER BY id")?;
@@ -966,13 +966,14 @@ impl SongStore {
         let mut a = disk.prepare(
             "SELECT a.display_name FROM authors_songs s JOIN authors a ON a.id = s.author_id WHERE s.song_id = ?1",
         )?;
+        let mut found = Vec::new();
         for id in ids {
             let have: Vec<String> = a.query_map(params![id], |r| r.get(0))?.filter_map(|r| r.ok()).collect();
             if service_author_set(have.iter().map(String::as_str)) == wanted {
-                return Ok(Some(id));
+                found.push(id);
             }
         }
-        Ok(None)
+        Ok(found)
     }
 
     /// A library song with this search_title and exactly these search_lyrics: the song a service
@@ -1438,17 +1439,17 @@ INSERT INTO media_files VALUES (1, 'songs/audio/1/a.mp3', 'audio', 1, 0);";
             .into_iter()
             .map(|r| r.unwrap())
             .collect();
-        assert_eq!(s.find_for_service("запетая@", "Wesley, Charles").unwrap(), Some(ids[0]));
-        assert_eq!(s.find_for_service("две роли@", "Георги Димов, Георги Димов").unwrap(), Some(ids[1]));
-        assert_eq!(s.find_for_service("две роли@", "Георги Димов").unwrap(), Some(ids[1]));
-        assert_eq!(s.find_for_service("два реда@", "Иван Петров, Иван Петров, Анна Колева").unwrap(), Some(ids[2]));
-        assert_eq!(s.find_for_service("два реда@", "Анна Колева, Иван Петров").unwrap(), Some(ids[2]));
+        assert_eq!(s.find_for_service("запетая@", "Wesley, Charles").unwrap(), vec![ids[0]]);
+        assert_eq!(s.find_for_service("две роли@", "Георги Димов, Георги Димов").unwrap(), vec![ids[1]]);
+        assert_eq!(s.find_for_service("две роли@", "Георги Димов").unwrap(), vec![ids[1]]);
+        assert_eq!(s.find_for_service("два реда@", "Иван Петров, Иван Петров, Анна Колева").unwrap(), vec![ids[2]]);
+        assert_eq!(s.find_for_service("два реда@", "Анна Колева, Иван Петров").unwrap(), vec![ids[2]]);
         // A song without authors is linked to "Author Unknown"; services list "" or that name.
-        assert_eq!(s.find_for_service("без автор@", "").unwrap(), Some(ids[3]));
-        assert_eq!(s.find_for_service("без автор@", "Author Unknown").unwrap(), Some(ids[3]));
+        assert_eq!(s.find_for_service("без автор@", "").unwrap(), vec![ids[3]]);
+        assert_eq!(s.find_for_service("без автор@", "Author Unknown").unwrap(), vec![ids[3]]);
         // Different authors are a different song, as in OpenLP.
-        assert_eq!(s.find_for_service("два реда@", "Иван Петров").unwrap(), None);
-        assert_eq!(s.find_for_service("запетая@", "Charles Wesley").unwrap(), None);
+        assert_eq!(s.find_for_service("два реда@", "Иван Петров").unwrap(), Vec::<i64>::new());
+        assert_eq!(s.find_for_service("запетая@", "Charles Wesley").unwrap(), Vec::<i64>::new());
         // Same title and lyrics: the copy added from a service earlier.
         let (_, sl) = song_lyrics_and_search(&song("Две роли", &[]));
         assert_eq!(s.find_identical("две роли@", &sl).unwrap(), Some(ids[1]));

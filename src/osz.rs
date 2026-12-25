@@ -481,8 +481,7 @@ pub fn import<R: Read + std::io::Seek>(
             "songs" if is_text => {
                 let st = h["data"]["title"].as_str().unwrap_or("");
                 let authors = h["data"]["authors"].as_str().unwrap_or("");
-                let mut local = db.songs.find_for_service(st, authors).ok().flatten()
-                    .and_then(|id| db.songs.get_service_item(id).ok().flatten());
+                let mut local = library_song(db, st, authors, &data);
                 if local.is_none() && add_missing_songs {
                     // Not in the library: add it from the OpenLyrics copy, as OpenLP's
                     // SongMediaItem.service_load does (setting "Add missing songs when opening
@@ -677,27 +676,66 @@ fn service_audio_file<R: Read + std::io::Seek>(
     as_path.is_absolute().then(|| as_path).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Re-order a local song's slides to follow the verse tags stored in the service file.
+/// The library's song for a service item: by title and authors, as OpenLP. Of several (two songs
+/// by one name, or an edited copy) the one with the words that were saved, else the first.
+fn library_song(db: &Database, search_title: &str, authors: &str, data: &[Value]) -> Option<ServiceItem> {
+    let ids = db.songs.find_for_service(search_title, authors).ok()?;
+    let mut songs = ids.into_iter().filter_map(|id| db.songs.get_service_item(id).ok().flatten());
+    let first = songs.next()?;
+    let same_words = |song: &ServiceItem| {
+        data.iter().filter_map(|d| d["raw_slide"].as_str()).all(|raw| song.slides.iter().any(|s| s.raw_text == raw))
+    };
+    if same_words(&first) {
+        return Some(first);
+    }
+    Some(songs.find(same_words).unwrap_or(first))
+}
+
+/// A local song's slides in the order of the verse tags stored in the service file. A verse on
+/// several slides has its tag once per slide there (or once in all, from OpenLP, when it is split
+/// only where needed): it comes back whole, never its first slide over and over.
 fn rebuild_song_slides(local: &ServiceItem, data: &[Value]) -> Vec<Slide> {
-    let tags: Vec<String> = data
+    let entries: Vec<(String, &str)> = data
         .iter()
-        .filter_map(|d| d["verseTag"].as_str().map(|t| t.to_ascii_uppercase()))
+        .filter_map(|d| Some((d["verseTag"].as_str()?.to_ascii_uppercase(), d["raw_slide"].as_str().unwrap_or(""))))
         .collect();
-    if tags.is_empty() {
+    if entries.is_empty() {
         return local.slides.clone();
     }
-    let mut out = Vec::new();
-    for (i, tag) in tags.iter().enumerate() {
-        match local.slides.iter().find(|s| s.tag.to_ascii_uppercase() == *tag) {
-            Some(s) => {
-                let mut s = s.clone();
-                s.id = format!("{}-{}", s.id, i);
-                out.push(s);
-            }
-            None => return local.slides.clone(),
+    let mut out: Vec<Slide> = Vec::new();
+    for run in entries.chunk_by(|a, b| a.0 == b.0) {
+        // The verse once, also when the song sings it twice in a row. A song may have two verses
+        // by the same name: then the one with these words.
+        let verses: Vec<&[Slide]> = local
+            .slides
+            .chunk_by(|a, b| a.tag.eq_ignore_ascii_case(&b.tag))
+            .filter(|v| v[0].tag.to_ascii_uppercase() == run[0].0)
+            .map(|v| &v[..period(v, |a, b| a.raw_text == b.raw_text)])
+            .collect();
+        let Some(first) = verses.first() else { return local.slides.clone() };
+        let unchanged = verses.iter().find_map(|verse| {
+            let same: Option<Vec<&Slide>> = run.iter().map(|(_, raw)| verse.iter().find(|s| s.raw_text == *raw)).collect();
+            same.filter(|_| verse.iter().all(|v| run.iter().any(|(_, raw)| v.raw_text == *raw)))
+        });
+        if let Some(slides) = unchanged {
+            out.extend(slides.into_iter().cloned());
+        } else {
+            // Edited since, or saved by OpenLP: the verse as it is now, as often as it was there.
+            let times = run.len() / period(run, |a, b| a.1 == b.1);
+            out.extend((0..times).flat_map(|_| first.iter().cloned()));
         }
     }
+    for (i, s) in out.iter_mut().enumerate() {
+        s.id = format!("{}-{}", s.id, i);
+    }
     out
+}
+
+/// The length of the shortest start that the whole list repeats: 2 for A B A B, 3 for A A B.
+fn period<T>(list: &[T], same: impl Fn(&T, &T) -> bool) -> usize {
+    (1..list.len())
+        .find(|p| list.len() % p == 0 && (*p..list.len()).all(|i| same(&list[i], &list[i - p])))
+        .unwrap_or(list.len())
 }
 
 fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Option<String>, section: SectionType) -> ServiceItem {
@@ -743,5 +781,76 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data(slides: &[(&str, &str)]) -> Vec<Value> {
+        slides.iter().map(|(tag, raw)| json!({ "verseTag": tag, "raw_slide": raw })).collect()
+    }
+
+    /// The song as the library has it, opened from a service file with `saved` in it.
+    fn opened(library: &[(&str, &str)], saved: &[(&str, &str)]) -> String {
+        let local = text_item(ServiceItemKind::Song, "Песен", &data(library), None, SectionType::Verse);
+        let slides = rebuild_song_slides(&local, &data(saved));
+        let ids: std::collections::HashSet<&str> = slides.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids.len(), slides.len(), "every slide has its own id");
+        slides.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_verse_on_several_slides_comes_back_whole() {
+        let song = [("V1", "a"), ("V1", "b"), ("C1", "x"), ("C1", "y"), ("V2", "c"), ("C1", "x"), ("C1", "y")];
+        assert_eq!(opened(&song, &song), "a b x y c x y");
+        // Another order than the library's (an arrangement), and the chorus twice in a row.
+        assert_eq!(opened(&song, &[("C1", "x"), ("C1", "y"), ("C1", "x"), ("C1", "y"), ("V1", "a"), ("V1", "b")]), "x y x y a b");
+        let twice = [("C1", "x"), ("C1", "y"), ("C1", "x"), ("C1", "y")];
+        assert_eq!(opened(&twice, &twice), "x y x y");
+        assert_eq!(opened(&twice, &twice[..2]), "x y");
+        // The same words on two slides of a verse.
+        let same = [("C1", "x"), ("C1", "x"), ("C1", "y"), ("V1", "a")];
+        assert_eq!(opened(&same, &same), "x x y a");
+        // Two verses by the same name.
+        let named = [("V1", "a"), ("V2", "b"), ("V1", "c"), ("V1", "d")];
+        assert_eq!(opened(&named, &named), "a b c d");
+        // One slide per verse, as always.
+        assert_eq!(opened(&[("V1", "a"), ("C1", "x")], &[("V1", "a"), ("C1", "x"), ("C1", "x")]), "a x x");
+    }
+
+    #[test]
+    fn a_song_edited_since_the_service_was_saved_keeps_its_order_with_the_words_of_now() {
+        let song = [("V1", "a"), ("V1", "b"), ("C1", "x")];
+        assert_eq!(opened(&song, &[("C1", "old"), ("V1", "old a"), ("V1", "old b"), ("C1", "old")]), "x a b x");
+        // Split into two slides since, or saved by OpenLP as one entry.
+        assert_eq!(opened(&song, &[("V1", "a b"), ("C1", "x")]), "a b x");
+        assert_eq!(opened(&song, &[("V1", "a b"), ("V1", "a b")]), "a b a b");
+        // Two slides made into one since.
+        assert_eq!(opened(&[("V1", "ab"), ("C1", "x")], &[("V1", "a"), ("V1", "b"), ("C1", "x")]), "ab x");
+        assert_eq!(opened(&[("C1", "xx"), ("C1", "xx"), ("C1", "y")], &[("C1", "old"), ("C1", "old"), ("C1", "end")]), "xx xx y");
+        // A verse the song no longer has: the song as it is.
+        assert_eq!(opened(&song, &[("B1", "z"), ("C1", "x")]), "a b x");
+    }
+
+    #[test]
+    fn of_two_songs_by_one_name_the_one_with_the_saved_words_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("songs")).unwrap();
+        rusqlite::Connection::open(dir.path().join("songs/songs.sqlite"))
+            .unwrap()
+            .execute_batch(crate::db::songs::store_tests::SCHEMA_V8)
+            .unwrap();
+        let db = Database::open(dir.path().to_path_buf()).unwrap();
+        let mut twin = crate::db::songs::store_tests::song("Песен", &[]);
+        twin.verses[0].text = "Други думи".into();
+        let songs = [crate::db::songs::store_tests::song("Песен", &[]), twin];
+        let ids: Vec<i64> = db.songs.import_songs(&songs).unwrap().into_iter().map(|r| r.unwrap()).collect();
+        let opened = |raw: &str| library_song(&db, "песен@", "", &data(&[("V1", raw)])).unwrap().source_id;
+        assert_eq!(opened("Песен ред"), Some(ids[0]));
+        assert_eq!(opened("Други думи"), Some(ids[1]));
+        assert_eq!(opened("редактирани"), Some(ids[0]), "neither: the first, as before");
+        assert!(library_song(&db, "няма@", "", &[]).is_none());
     }
 }
