@@ -1,4 +1,4 @@
-// The Media tab: its Play button and Loop box.
+// The Media tab: its Play button, the Loop box, and music.
 import { test, expect, openConsole, dataDir } from './helpers.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,4 +46,17 @@ test('media tab: Loop stays on for what Play starts', async ({ page, api, lang, 
   await page.getByLabel(t('media_loop')).first().uncheck();
   await page.getByRole('button', { name: `▶ ${t('media_play')}` }).click();
   await api.waitState((x) => x.mpv.playing && !x.mpv.loop_file, 'once');
+});
+
+test('media tab: music from Play leaves the live slide alone and goes on when a song goes live', async ({ page, api, lang, t }) => {
+  await openConsole(page, lang);
+  await api.addSongs('Amazing Grace', 'Велик е Бог');
+  await api.goLive(0);
+  await mediaTab(page, t, sound('before-service.wav', 60));
+  await page.getByRole('button', { name: `▶ ${t('media_play')}` }).click();
+  await api.waitState((x) => x.mpv.playing && x.mpv.duration > 59, 'playing');
+  expect((await api.state()).layers.slide.item.kind).toBe('song');
+  await api.goLive(1);
+  await page.waitForTimeout(700);
+  expect((await api.state()).mpv.playing).toBe(true);
 });

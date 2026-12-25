@@ -5,6 +5,7 @@
   import { api, onPreviewSet, pictureUrl } from '../lib/api.js';
   import { authApi } from '../lib/auth.js';
   import { mediaItem } from '../lib/items.js';
+  import { isAudioFile } from '../lib/player.js';
   import { sectionColor, sectionTone } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
@@ -501,8 +502,9 @@
   async function openMedia(path, goLive = false) {
     const clean = path?.trim();
     if (!clean) return;
-    if (goLive && mpvAudioOnly) {
-      // Explicit "Audio only" playback runs in the background across slides.
+    if (goLive && (mpvAudioOnly || isAudioFile(clean))) {
+      // Sound only (music, or a video with "Audio only" ticked) plays on under the slides: it
+      // neither replaces what is live nor stops when the next song goes live.
       await api.mpvPlay(clean, mpvLoop, true);
       return;
     }
