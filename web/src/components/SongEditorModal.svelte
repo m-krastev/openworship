@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
+  import { ask } from '../lib/ask.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
   import Button from '../lib/ui/Button.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
@@ -101,8 +102,8 @@
       });
   });
 
-  function requestClose() {
-    if (dirty && !confirm(t('discard_changes'))) return;
+  async function requestClose() {
+    if (dirty && !(await ask(t('discard_changes'), t('ask_discard'), { no: t('ask_keep_editing') }))) return;
     onClose();
   }
 
@@ -165,7 +166,7 @@
       tab = 'lyrics';
       return;
     }
-    if (unknownOrderTags.length && !confirm(t('verse_order_unknown').replace('{tags}', unknownOrderTags.join(' ')))) {
+    if (unknownOrderTags.length && !(await ask(t('verse_order_unknown').replace('{tags}', unknownOrderTags.join(' ')), t('ask_save_anyway'), { danger: false }))) {
       tab = 'lyrics';
       return;
     }

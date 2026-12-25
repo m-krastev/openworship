@@ -198,8 +198,6 @@
   .tm-sub {
     font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: var(--muted);
   }
   .tm-row {

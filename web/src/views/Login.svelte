@@ -165,8 +165,6 @@
   .brand {
     font-size: var(--text-sm);
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: var(--accent-2);
   }
   h1 {

@@ -484,8 +484,6 @@
     padding: 10px 8px 8px;
     border-bottom: 1px solid var(--line-strong);
     font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     color: var(--text-2);
   }
   .su-table tbody td {

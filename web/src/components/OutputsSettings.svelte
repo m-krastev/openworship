@@ -3,6 +3,7 @@
   // (src/outputs.rs), each with its own theme, shape, layers and background. Every change is
   // saved at once and open output pages follow it.
   import { tr } from '../lib/i18n.js';
+  import { ask } from '../lib/ask.js';
   import { outputsApi } from '../lib/outputsApi.js';
   import { snapshot } from '../lib/ws.js';
   import { idFromName, MAIN, OUTPUT_PRESETS, outputPath, outputPreset, parseResolution } from '../lib/outputs.js';
@@ -76,9 +77,10 @@
 
   async function remove() {
     if (!current || isMain) return;
-    if (!confirm(t('out_delete_confirm').replace('{name}', current.name || current.id))) return;
+    const { id, name } = current;
+    if (!(await ask(t('out_delete_confirm').replace('{name}', name || id), t('ask_delete_output')))) return;
     try {
-      outputs = (await outputsApi.remove(current.id)).outputs || [];
+      outputs = (await outputsApi.remove(id)).outputs || [];
       selected = MAIN;
       err = '';
     } catch (e) {
@@ -93,8 +95,11 @@
     window.open(outputPath(o.id), `ow-output-${o.id}`, `width=${Math.round(w * k)},height=${Math.round(h * k)},menubar=no,toolbar=no,location=no,status=no`);
   }
 
-  // The other pages of this program, for the tablets of the musicians and for OBS.
-  const PAGES = ['stage', 'chords', 'obs'];
+  // The other pages of this program: this is the one place that lists their addresses (the phone
+  // remote's is with its QR code, under Network access).
+  const PAGES = ['stage', 'chords', 'obs', 'control'];
+  // OBS on this computer keeps working when the network gives the computer another address.
+  let localObs = $derived(`http://127.0.0.1:${info?.port || location.port || 80}/obs`);
 
   async function copy(o, text = urlOf(o)) {
     try {
@@ -289,6 +294,26 @@
         <Button variant="secondary" size="sm" onclick={() => window.open(`/${p}`, '_blank')}>{t('out_open')}</Button>
       </span>
     </div>
+    {#if p === 'obs'}
+      <details class="out-obs">
+        <summary>{t('out_obs_more')}</summary>
+        <div class="out-obs-local">
+          <span>{t('obs_url_this_pc')}</span>
+          <code class="out-url">{localObs}</code>
+          <Button variant="secondary" size="xs" onclick={() => copy({ id: 'local-obs' }, localObs)}>{copied === 'local-obs' ? t('out_copied') : t('out_copy')}</Button>
+        </div>
+        <p class="ow-note">{t('obs_options_hint')}</p>
+        <div class="out-obs-opts">
+          <code>box=1</code><span>{t('obs_opt_box')}</span>
+          <code>pos=top</code><span>{t('obs_opt_pos')} <code>pos=middle</code></span>
+          <code>align=left</code><span>{t('obs_opt_align')} <code>align=right</code></span>
+          <code>size=6</code><span>{t('obs_opt_size')}</span>
+          <code>ref=0</code><span>{t('obs_opt_ref')}</span>
+          <code>lines=2</code><span>{t('obs_opt_lines')}</span>
+        </div>
+        <p class="ow-note">{t('obs_css_hint')}</p>
+      </details>
+    {/if}
   {/each}
 </div>
 
@@ -304,6 +329,29 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .out-obs {
+    padding: 0 14px 12px;
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .out-obs summary {
+    cursor: pointer;
+  }
+  .out-obs-local {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0;
+  }
+  .out-obs-opts {
+    margin: 6px 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 12px;
+  }
+  .out-obs-opts code {
+    color: var(--accent-2);
   }
   .out-tag {
     margin-left: 6px;

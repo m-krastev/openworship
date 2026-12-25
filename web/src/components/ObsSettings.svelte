@@ -1,13 +1,13 @@
 <script>
-  // Settings > OBS: the browser-source address, and the text files for OBS text sources
-  // (on/off is part of the settings draft; the folder is changed right away, and only from
-  // the computer running OpenWorship: the server refuses it from anywhere else).
+  // Settings > Integrations: the text files for OBS text sources. On/off is part of the settings
+  // draft; the folder may be changed only from the computer running OpenWorship (the server
+  // refuses it from anywhere else). The page for a browser source is in Settings > Outputs.
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import Button from '../lib/ui/Button.svelte';
 
-  // enabled: the dialog's draft; saved: what the server has (it changes after Apply / OK).
-  let { enabled = $bindable(false), saved = false, info = null, lang = 'en' } = $props();
+  // enabled: the dialog's draft; saved: what the server has.
+  let { enabled = $bindable(false), saved = false, lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
 
   const isLocal = ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(location.hostname);
@@ -16,10 +16,7 @@
   let err = $state('');
   let copied = $state('');
 
-  let localUrl = $derived(info?.port ? `http://127.0.0.1:${info.port}/obs` : `${location.origin}/obs`);
-  let lanUrl = $derived(info?.urls?.obs || '');
-
-  // After Apply / OK the files are switched on or off: show the folder's state again.
+  // When the files are switched on or off: show the folder's state again.
   $effect(() => {
     void saved;
     setTimeout(refresh, 400);
@@ -62,43 +59,16 @@
   }
 </script>
 
-<h4 class="ow-sec">{t('obs_browser_title')}</h4>
-<div class="ow-card ow-card-pad">
-  <p class="ow-note" style="margin: 0 0 10px;">{t('obs_browser_hint')}</p>
-  <div class="ow-kv">
-    <span class="ow-kv-label">{t('obs_url_this_pc')}</span>
-    <code class="ow-kv-code">{localUrl}</code>
-    <Button variant="secondary" size="sm" onclick={() => copy(localUrl, 'local')}>{copied === 'local' ? t('obs_copied') : t('obs_copy')}</Button>
-    {#if lanUrl && lanUrl !== localUrl}
-      <span class="ow-kv-label">{t('obs_url_other_pc')}</span>
-      <code class="ow-kv-code">{lanUrl}</code>
-      <Button variant="secondary" size="sm" onclick={() => copy(lanUrl, 'lan')}>{copied === 'lan' ? t('obs_copied') : t('obs_copy')}</Button>
-    {/if}
-  </div>
-  <details class="ow-details" style="margin-top: 10px;">
-    <summary>{t('obs_options_hint')}</summary>
-    <div class="obs-files">
-      <code>box=1</code><span>{t('obs_opt_box')}</span>
-      <code>pos=top</code><span>{t('obs_opt_pos')} <code>pos=middle</code></span>
-      <code>align=left</code><span>{t('obs_opt_align')} <code>align=right</code></span>
-      <code>size=6</code><span>{t('obs_opt_size')}</span>
-      <code>ref=0</code><span>{t('obs_opt_ref')}</span>
-      <code>lines=2</code><span>{t('obs_opt_lines')}</span>
-    </div>
-    <p class="ow-note" style="margin-top: 6px;">{t('obs_css_hint')}</p>
-  </details>
-</div>
-
 <h4 class="ow-sec">{t('obs_files_title')}</h4>
 <div class="ow-card">
   <label class="ow-row ow-row-click">
     <span class="ow-row-text">
       <span class="ow-row-title">{t('obs_files_enable')}</span>
-      <span class="ow-row-hint">{enabled !== saved ? t('obs_files_saved_hint') : t('obs_files_hint')}</span>
+      <span class="ow-row-hint">{t('obs_files_hint')}</span>
     </span>
     <input class="ow-switch" type="checkbox" bind:checked={enabled} />
   </label>
-  {#if status}
+  {#if enabled && status}
     <div class="ow-row ow-stack">
       <div class="ow-kv" style="width: 100%;">
         <span class="ow-kv-label">{t('obs_folder')}</span>
@@ -116,7 +86,7 @@
         <p class="ow-note">{t('obs_folder_local_only')}</p>
       {/if}
       <details class="ow-details">
-        <summary>current.txt, next.txt, title.txt, reference.txt, footer.txt</summary>
+        <summary>{t('obs_files_list')}</summary>
         <div class="obs-files">
           <code>current.txt</code><span>{t('obs_file_current')}</span>
           <code>next.txt</code><span>{t('obs_file_next')}</span>

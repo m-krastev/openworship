@@ -1,6 +1,6 @@
 // OpenLP service files: save the service as .osz from the console, open it again, and a song the
 // library doesn't have comes back into the library from the file (OpenLP does the same).
-import { test, expect, openConsole, dataDir, pickFile } from './helpers.js';
+import { test, expect, answer, openConsole, dataDir, pickFile } from './helpers.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

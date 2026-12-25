@@ -11,6 +11,8 @@
   import { mediaItem } from '../lib/items.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import Icon from '../components/Icon.svelte';
+  import { ask } from '../lib/ask.js';
+  import Ask from '../lib/ui/Ask.svelte';
   import * as icons from '../lib/icons.js';
   import { mdiStar, mdiStarOutline } from '@mdi/js';
   import { favouriteSet, filterFavourites, toggledValue } from '../lib/favourites.js';
@@ -110,9 +112,11 @@
       presentation: icons.mdiPresentation
     })[k] || icons.mdiTextBoxOutline;
   const move = (from, to) => run(() => api.serviceMove(from, to));
-  function remove(idx) {
-    if (!confirm(t('remote_remove_confirm').replace('{title}', service[idx]?.title ?? ''))) return;
-    run(() => api.serviceRemove(idx));
+  async function remove(idx) {
+    const id = service[idx]?.id;
+    if (!(await ask(t('remote_remove_confirm').replace('{title}', service[idx]?.title ?? ''), t('remote_remove')))) return;
+    const now = service.findIndex((i) => i.id === id); // the console may have moved it meanwhile
+    if (now >= 0) run(() => api.serviceRemove(now));
   }
 
   // ---------- Search: songs ----------
@@ -523,6 +527,7 @@
 
 
   {#if toast}<div class="toast" role="status">{toast}</div>{/if}
+  <Ask {lang} />
 </div>
 
 <style>

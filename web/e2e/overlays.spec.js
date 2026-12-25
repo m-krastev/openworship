@@ -1,6 +1,6 @@
 // The kit's dialogs and menus (src/lib/ui) during a service: Escape closes one thing at a time, the
 // keyboard stays in the dialog, typed text isn't lost, and a clicker keeps moving the slides.
-import { test, expect, openConsole, chooseLayout, openMenu } from './helpers.js';
+import { test, expect, answer, openConsole, chooseLayout, openMenu } from './helpers.js';
 
 const inDialog = (page) => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
 const slideIndex = async (api) => (await api.state()).layers.slide.slide_index;
@@ -56,16 +56,17 @@ test('a note asks before typed text is thrown away', async ({ page, api, lang, t
   // Changed: "no" keeps it open with the text, "yes" closes it.
   const box = await note();
   await box.fill('два пъти припева');
-  let answer = false;
-  let asked = 0;
-  page.on('dialog', (d) => { asked++; return answer ? d.accept() : d.dismiss(); });
   await page.keyboard.press('Escape');
+  await answer(page, false);
   await expect(box).toHaveValue('два пъти припева');
-  expect(asked).toBe(1);
-  answer = true;
   await page.keyboard.press('Escape');
+  await expect(page.locator('.ow-ask')).toBeVisible();
+  await page.keyboard.press('Escape'); // the question's own Escape is "no" too
+  await expect(page.locator('.ow-ask')).toHaveCount(0);
+  await expect(box).toHaveValue('два пъти припева');
+  await page.keyboard.press('Escape');
+  await answer(page);
   await expect(page.locator('[role="dialog"]')).toHaveCount(0);
-  expect(asked).toBe(2);
 });
 
 test('a menu left open: the clicker still moves the slides, a press elsewhere closes it', async ({ page, api, lang }) => {
@@ -147,4 +148,33 @@ test('the live section button is red, and amber while the projector is black', a
     await page.keyboard.press('.');
     await api.waitState((s) => s.layers.mask === 'normal', 'shown again');
   }
+});
+
+test('removing from the service asks, and removes that item even if the order changed meanwhile', async ({ page, api, lang, t }) => {
+  await api.patchSettings({ confirm_service_delete: true });
+  await api.addSongs('Amazing Grace', 'Велик е Бог');
+  await openConsole(page, lang);
+  await page.locator('.service-item-row').first().click({ button: 'right' });
+  await page.locator('.ctx-menu .danger-item').click();
+  await expect(page.locator('.ow-ask')).toContainText('Amazing Grace');
+  await api.post('/api/service/move', { from: 0, to: 1 });
+  await api.waitState((s) => s.service[0].title === 'Велик е Бог', 'moved from a phone');
+  await expect(page.locator('.service-item-row').first()).toContainText('Велик е Бог');
+  await answer(page);
+  await api.waitState((s) => s.service.length === 1, 'removed');
+  expect((await api.state()).service[0].title).toBe('Велик е Бог');
+});
+
+test('the console at rest: overlays are one row, the search says what it looks in', async ({ page, api, lang, t }) => {
+  await openConsole(page, lang);
+  const n = (await api.get('/api/overlays')).overlays?.length ?? 0;
+  if (!n) expect((await page.locator('.ov-panel').boundingBox()).height).toBeLessThan(56);
+  const field = page.locator('.library-panel .lib-search input');
+  expect((await field.boundingBox()).width).toBeGreaterThan(120);
+  await page.locator('.search-mode').click();
+  await page.locator('.search-mode-menu [data-mode="author"]').click();
+  await expect(page.locator('.search-mode-menu')).toHaveCount(0);
+  await expect(field).toHaveAttribute('placeholder', `${t('song_search_author')}…`);
+  await field.fill('John Newton');
+  await expect(page.locator('.library-panel .compact-list .compact-row')).toHaveCount(1);
 });

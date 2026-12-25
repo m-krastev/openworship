@@ -1,7 +1,9 @@
 <script>
   import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
-  import { copySettings, settingsToSave } from '../lib/settingsDraft.js';
+  import { copySettings, followSettings, settingsToSave, wholeNumbers } from '../lib/settingsDraft.js';
+  import { ask } from '../lib/ask.js';
+  import { isTextField } from '../lib/ui/layer.js';
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import {
@@ -60,8 +62,6 @@
     outputs: 'outputs'
   };
 
-  const INSTANT_TABS = new Set(['network', 'backups', 'outputs']);
-
   const TABS = [
     { id: 'general', labelKey: 'settings_tab_general', icon: mdiMonitor },
     { id: 'outputs', labelKey: 'settings_tab_outputs', icon: mdiMonitorMultiple },
@@ -77,6 +77,7 @@
   let base = $state(null);
   let saving = $state(false);
   let msg = $state('');
+  let saveError = $state('');
 
   // Custom format tag form
   let newTagDesc = $state('');
@@ -244,9 +245,7 @@
     }
   }
 
-  // The draft is taken once, when the dialog opens (or when the settings first arrive). Every
-  // state update from the server (a slide change, the OBS folder, Apply) brings a new settings
-  // object: that must not reset the tab or throw away unsaved edits.
+  // The draft is taken when the dialog opens (or when the settings first arrive).
   $effect(() => {
     if (!open) {
       draft = null;
@@ -259,62 +258,77 @@
       base = copySettings(currentSettings);
       draft = copySettings(currentSettings);
       msg = '';
+      saveError = '';
     });
   });
 
-  let hasDraftChanges = $derived(
-    Boolean(draft && base && JSON.stringify($state.snapshot(draft)) !== JSON.stringify($state.snapshot(base)))
-  );
-
-  let showDraftFooter = $derived(!INSTANT_TABS.has(activeTab) || hasDraftChanges);
-
-  // The star in the list of themes sets the default at once: the choice below it goes along.
+  // Every state update from the server (a slide change, the star in the list of themes, another
+  // console) brings a new settings object: the fields follow it, except one being changed here.
   $effect(() => {
-    const now = currentSettings?.default_theme ?? null;
+    const now = currentSettings;
     untrack(() => {
-      if (!base || !draft || (base.default_theme ?? null) === now) return;
-      if ((draft.default_theme ?? null) === (base.default_theme ?? null)) draft.default_theme = now;
-      base.default_theme = now;
+      if (!now || !base || !draft || saving) return;
+      draft = followSettings($state.snapshot(base), $state.snapshot(draft), now);
+      base = copySettings(now);
     });
   });
 
-  // Settings > Integrations keeps its own file; OK / Apply save it too.
+  // Settings > Integrations keeps its own file and saves itself; it is asked before it goes away.
   let integrationsRef = $state(null);
 
-  async function save() {
-    await integrationsRef?.saveIfChanged();
-    const res = await api.saveSettings(settingsToSave($state.snapshot(base), $state.snapshot(draft), currentSettings));
-    // Continue from what was saved (guard against dialog closing while Apply was in flight).
-    if (open && res?.settings) {
-      base = copySettings(res.settings);
-      draft = copySettings(res.settings);
-    }
-  }
+  const unsaved = () => draft && base && JSON.stringify($state.snapshot(draft)) !== JSON.stringify($state.snapshot(base));
 
-  async function saveAndClose() {
-    if (!draft) return;
+  /** Save what was changed; true when all of it is saved. One save at a time: a change made
+      while one is under way goes with the next round. */
+  let saveRun = null;
+  function commit() {
+    saveRun ??= saveAll().finally(() => (saveRun = null));
+    return saveRun;
+  }
+  async function saveAll() {
     saving = true;
     try {
-      await save();
-      onClose();
+      while (unsaved()) {
+        draft = wholeNumbers($state.snapshot(base), $state.snapshot(draft));
+        const sent = $state.snapshot(draft);
+        const from = $state.snapshot(base);
+        const res = await api.saveSettings(settingsToSave(from, sent, await api.getSettings()));
+        if (!draft) break; // closed meanwhile
+        draft = followSettings(sent, $state.snapshot(draft), res.settings);
+        base = copySettings(res.settings);
+      }
+      saveError = '';
+      return true;
     } catch (e) {
-      msg = t('error_msg').replace('{msg}', e.message);
+      saveError = t('settings_not_saved').replace('{msg}', e.message);
+      return false;
     } finally {
       saving = false;
     }
   }
 
-  async function applyOnly() {
-    if (!draft) return;
-    saving = true;
-    try {
-      await save();
-      msg = t('settings_saved');
-    } catch (e) {
-      msg = t('error_msg').replace('{msg}', e.message);
-    } finally {
-      saving = false;
-    }
+  /** A field was changed: `change` comes when a switch is pressed, a choice is made or a typed
+      value is finished (Enter, or leaving the field), so half a number is never saved. */
+  function onChange() {
+    commit();
+    integrationsRef?.saveIfChanged();
+  }
+
+  /** Save what is still being typed; when something can't be saved, ask before leaving it. */
+  async function settled() {
+    if (isTextField(document.activeElement)) document.activeElement.blur();
+    const ok = [await commit(), (await integrationsRef?.saveIfChanged()) ?? true].every(Boolean);
+    return ok || ask(t('settings_leave_unsaved'), t('ask_discard'), { no: t('ask_keep_editing') });
+  }
+  async function close() {
+    if (await settled()) onClose();
+  }
+  async function goTo(tab) {
+    if (tab === activeTab || (integrationsRef && !(await settled()))) return;
+    activeTab = tab;
+  }
+  async function openBackups() {
+    if (await settled()) onOpenBackups();
   }
 
   function addCustomTag() {
@@ -333,15 +347,18 @@
     ];
     newTagDesc = '';
     newTagKey = '';
+    commit();
   }
 
   function removeCustomTag(idx) {
     if (!draft) return;
     draft.custom_format_tags = draft.custom_format_tags.filter((_, i) => i !== idx);
+    commit();
   }
 
+  let connecting = $state(false);
   async function savePcoCreds() {
-    saving = true;
+    connecting = true;
     msg = '';
     try {
       const res = await api.pcoSaveConfig(pcoAppId, pcoSecret);
@@ -351,7 +368,7 @@
     } catch (e) {
       msg = t('pco_error').replace('{msg}', e.message);
     } finally {
-      saving = false;
+      connecting = false;
     }
   }
 
@@ -368,11 +385,10 @@
 </script>
 
 {#if open && draft}
-  <!-- Clicking outside doesn't close: unsaved settings would be lost. Use Cancel / ×. -->
   <Dialog
     open flush
     class="dlg-window" title={t('configure_title')} width="860px" height="640px"
-    closeLabel={t('settings_close')} {onClose}
+    closeLabel={t('settings_close')} onClose={close}
   >
     <div class="dlg-body">
       <nav class="dlg-nav" aria-label={t('configure_title')}>
@@ -381,7 +397,7 @@
             type="button"
             class:active={activeTab === tab.id}
             data-tab={tab.id}
-            onclick={() => (activeTab = tab.id)}
+            onclick={() => goTo(tab.id)}
           >
             <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d={tab.icon} /></svg>
             <span>{t(tab.labelKey)}</span>
@@ -389,13 +405,13 @@
         {/each}
       </nav>
 
-      <div class="dlg-pane">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="dlg-pane" onchange={onChange}>
         {#if activeTab === 'general'}
-          <h4 class="ow-sec">{t('settings_language')}</h4>
           <div class="ow-card">
             <div class="ow-row">
               <div class="ow-row-text">
-                <span class="ow-row-title">{t('language')}</span>
+                <span class="ow-row-title">{t('settings_language')}</span>
               </div>
               <select class="ow-input ow-select" bind:value={draft.language}>
                 <option value="en">English</option>
@@ -705,19 +721,19 @@
           <div class="ow-card">
             <label class="ow-row ow-row-click">
               <span class="ow-row-text">
-                <span class="ow-row-title">{t('settings_usage_record')} <code>songusage.sqlite</code></span>
+                <span class="ow-row-title">{t('settings_usage_record')}</span>
               </span>
               <input class="ow-switch" type="checkbox" bind:checked={draft.song_usage_tracking} />
             </label>
             <label class="ow-row ow-row-click">
               <span class="ow-row-text">
-                <span class="ow-row-title">{t('settings_stage_chords')} (<code>[G]</code>, <code>[Em]</code>) {t('settings_on_stage_monitor')} (<code>/stage</code>)</span>
+                <span class="ow-row-title">{t('settings_stage_chords')}</span>
               </span>
               <input class="ow-switch" type="checkbox" bind:checked={draft.stage_show_chords} />
             </label>
             <label class="ow-row ow-row-click">
               <span class="ow-row-text">
-                <span class="ow-row-title">{t('settings_stage_clock')} (<code>/stage</code>)</span>
+                <span class="ow-row-title">{t('settings_stage_clock')}</span>
               </span>
               <input class="ow-switch" type="checkbox" bind:checked={draft.stage_show_clock} />
             </label>
@@ -999,25 +1015,10 @@
           </div>
 
         {:else if activeTab === 'network'}
-          <h4 class="ow-sec">{t('remote_urls')}</h4>
-          <div class="ow-card ow-card-pad">
-            <div class="remote-split">
-              {#if info?.urls}
-                <div class="url-list">
-                  <div class="url-item"><span>{t('url_control')}</span><code>{info.urls.control}</code></div>
-                  <div class="url-item"><span>{t('url_display')}</span><code>{info.urls.display}</code></div>
-                  <div class="url-item"><span>{t('url_stage')}</span><code>{info.urls.stage}</code></div>
-                  <div class="url-item"><span>{t('url_obs')}</span><code>{info.urls.obs}</code></div>
-                </div>
-              {/if}
-              <img src="/api/qr.svg" alt={t('qr_code')} class="qr-small" />
-            </div>
-          </div>
-
           <NetworkAccessSettings {lang} />
 
         {:else if activeTab === 'integrations'}
-          <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {info} {lang} />
+          <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {lang} />
 
           <IntegrationsSettings bind:this={integrationsRef} {lang} {info} />
 
@@ -1040,7 +1041,7 @@
                 <input class="ow-input" placeholder={t('pco_application_id')} bind:value={pcoAppId} />
                 <input class="ow-input" type="password" placeholder={t('pco_secret')} bind:value={pcoSecret} />
                 <div>
-                  <Button variant="primary" size="sm" class="primary" disabled={saving} onclick={savePcoCreds}>{t('connect')}</Button>
+                  <Button variant="primary" size="sm" class="primary" disabled={connecting} onclick={savePcoCreds}>{t('connect')}</Button>
                 </div>
               </div>
             {/if}
@@ -1049,28 +1050,20 @@
         {:else if activeTab === 'outputs'}
           <OutputsSettings {themes} {info} {lang} />
         {:else if activeTab === 'backups'}
-          <BackupSettings {lang} onManage={onOpenBackups} />
+          <BackupSettings {lang} onManage={openBackups} />
         {/if}
       </div>
     </div>
     {#snippet footer()}
-      <div class="dlg-status">
-        {#if msg}
-          <span class="dlg-msg">{msg}</span>
-        {:else if !showDraftFooter}
+      <div class="dlg-status" role="status">
+        {#if saveError || msg}
+          <span class="dlg-msg" class:bad={!!saveError}>{saveError || msg}</span>
+        {:else}
           <span class="dlg-auto">{t('settings_auto_save_note')}</span>
-        {:else if hasDraftChanges}
-          <span class="dlg-dirty"><span class="dirty-dot"></span>{t('settings_unsaved')}</span>
         {/if}
       </div>
       <div class="dlg-btns">
-        {#if showDraftFooter}
-          <Button variant="secondary" size="sm" onclick={onClose}>{t('cancel')}</Button>
-          <Button variant="secondary" size="sm" disabled={saving} onclick={applyOnly}>{t('apply')}</Button>
-          <Button variant="primary" size="sm" class="primary" disabled={saving} onclick={saveAndClose}>{t('ok')}</Button>
-        {:else}
-          <Button variant="primary" size="sm" class="primary" onclick={onClose}>{t('settings_close')}</Button>
-        {/if}
+        <Button variant="primary" size="sm" class="primary" onclick={close}>{t('settings_close')}</Button>
       </div>
     {/snippet}
   </Dialog>
@@ -1126,7 +1119,6 @@
     background: var(--accent-tint);
     border-color: var(--accent-line);
     color: var(--text);
-    font-weight: 600;
   }
   .nav-ico {
     width: 17px;
@@ -1154,12 +1146,11 @@
 
   /* Shared Settings Design System (inherited by sub-components inside .dlg-pane) */
   .dlg-pane :global(.ow-sec) {
-    margin: 14px 0 2px;
-    font-size: var(--text-xs);
+    margin: 16px 0 2px;
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-2);
+    color: var(--text-1);
   }
   .dlg-pane :global(.ow-sec:first-child) {
     margin-top: 0;
@@ -1499,45 +1490,6 @@
     margin-top: 6px;
   }
 
-  .remote-split {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }
-  .url-list {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    font-size: var(--text-sm);
-    min-width: 0;
-    flex: 1;
-  }
-  .url-item {
-    display: grid;
-    grid-template-columns: 112px minmax(0, 1fr);
-    gap: 8px;
-    align-items: baseline;
-  }
-  .url-item span {
-    color: var(--muted);
-  }
-  .url-item code {
-    color: var(--accent-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    user-select: all;
-  }
-  .qr-small {
-    width: 116px;
-    height: 116px;
-    background: #fff;
-    padding: 5px;
-    border-radius: var(--r-md);
-    flex-shrink: 0;
-  }
-
   .pco-connected {
     display: flex;
     align-items: center;
@@ -1565,18 +1517,8 @@
     font-size: var(--text-xs);
     color: var(--muted);
   }
-  .dlg-dirty {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--text-xs);
-    color: #fcd34d;
-  }
-  .dirty-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--preview);
+  .dlg-msg.bad {
+    color: #fca5a5;
   }
 
   .dlg-btns {
@@ -1584,8 +1526,9 @@
     gap: 8px;
   }
 
-  .ow-num {
+  .dlg-pane :global(.ow-input.ow-num) {
     width: 86px;
+    flex-shrink: 0;
     text-align: right;
   }
   .ow-disabled {

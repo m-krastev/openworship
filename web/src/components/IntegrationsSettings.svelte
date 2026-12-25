@@ -1,7 +1,7 @@
 <script>
   // Settings > Integrations: Stream Deck / Companion (control API, OpenLP's remote API, keys),
-  // OBS scene switching, MIDI and OSC triggers. Saved at once with its own button (not with
-  // OK / Apply): it lives in the app-data folder, not in the settings draft, and only the
+  // OBS scene switching, MIDI and OSC triggers. The dialog calls saveIfChanged() after every
+  // change: this lives in the app-data folder, not in the settings draft, and only the
   // computer running OpenWorship may change it (the server refuses it from anywhere else).
   import { onMount } from 'svelte';
   import { tr } from '../lib/i18n.js';
@@ -60,15 +60,21 @@
     return fill('int_map_error', { line: e.line, msg: why });
   }
 
-  // What Save would send, to know whether anything changed (OK / Apply save it too).
+  // What a save would send, to know whether anything changed.
   let loaded = '';
   function editedJson() {
     return JSON.stringify([$state.snapshot(cfg), midiText, oscText, allowText, obsPassword, obsClear]);
   }
 
-  /** Called by the dialog's OK / Apply: saves only when something here changed. */
+  /** Save when something here changed; false when it can't be saved (the reason is shown). One
+      save at a time, and never `busy`: a press on a button may be what ended the typing. */
+  let saveRun = null;
   export async function saveIfChanged() {
-    if (cfg && isLocal && editedJson() !== loaded) await save();
+    if (saveRun) await saveRun;
+    if (!cfg || !isLocal || editedJson() === loaded) return true;
+    if (lineErrors.length) return false;
+    saveRun = save().finally(() => (saveRun = null));
+    return saveRun;
   }
 
   function take(d) {
@@ -101,9 +107,7 @@
   }
 
   async function save() {
-    if (lineErrors.length) throw new Error(errorText(lineErrors[0][1]));
-    busy = true;
-    msg = '';
+    const sent = editedJson();
     try {
       const out = structuredClone($state.snapshot(cfg));
       delete out.obs.password_set;
@@ -114,15 +118,16 @@
       out.obs.port = Number(out.obs.port) || 4455;
       out.osc.port = Number(out.osc.port) || 8000;
       const pw = obsClear ? '' : obsPassword ? obsPassword : undefined;
-      take(await integrationsApi.save(out, pw));
-      msg = t('int_saved');
+      const saved = await integrationsApi.save(out, pw);
+      if (editedJson() === sent) take(saved);
+      else data = saved; // something was typed meanwhile: it stays, and is saved with the next change
+      msg = '';
       msgBad = false;
+      return true;
     } catch (e) {
       msg = e.message;
       msgBad = true;
-      throw e;
-    } finally {
-      busy = false;
+      return false;
     }
   }
 
@@ -192,12 +197,12 @@
   <h4 class="ow-sec">{t('int_deck_title')}</h4>
   <div class="ow-card">
     <div class="ow-row ow-stack">
-      <p class="ow-note" style="margin: 0;">{fill('int_deck_hint', { url: controlUrl })}</p>
+      <p class="ow-note" style="margin: 0;" data-api-url>{fill('int_deck_hint', { url: controlUrl })}</p>
     </div>
     <label class="ow-row ow-row-click">
       <span class="ow-row-text">
         <span class="ow-row-title">{t('int_openlp_api')}</span>
-        <span class="ow-row-hint">{t('int_openlp_api_hint')}</span>
+        {#if cfg.openlp_api.enabled}<span class="ow-row-hint">{t('int_openlp_api_hint')}</span>{/if}
         {#if st.openlp_api_listening}
           <span class="ow-row-hint ok">{fill('int_openlp_listening', { port: st.openlp_api_listening })}</span>
         {/if}
@@ -237,7 +242,7 @@
     <label class="ow-row ow-row-click">
       <span class="ow-row-text">
         <span class="ow-row-title">{t('int_obs_enable')}</span>
-        <span class="ow-row-hint">{t('int_obs_hint')}</span>
+        {#if cfg.obs.enabled}<span class="ow-row-hint">{t('int_obs_hint')}</span>{/if}
         {#if st.obs_scene}<span class="ow-row-hint ok">{fill('int_obs_current', { scene: st.obs_scene })}</span>{/if}
         {#if st.obs_error}<span class="ow-row-hint bad">{st.obs_error}</span>{/if}
       </span>
@@ -323,7 +328,8 @@
     <label class="ow-row ow-row-click">
       <span class="ow-row-text">
         <span class="ow-row-title">{t('int_osc_enable')}</span>
-        <span class="ow-row-hint">{data.features.osc ? t('int_osc_hint') : fill('int_not_built', { feature: 'osc' })}</span>
+        {#if !data.features.osc}<span class="ow-row-hint">{fill('int_not_built', { feature: 'osc' })}</span>
+        {:else if cfg.osc.enabled}<span class="ow-row-hint">{t('int_osc_hint')}</span>{/if}
         {#if st.osc_listening}<span class="ow-row-hint ok">{fill('int_osc_listening', { port: st.osc_listening })}</span>{/if}
         {#if st.osc_error && data.features.osc}<span class="ow-row-hint bad">{st.osc_error}</span>{/if}
       </span>
@@ -355,11 +361,6 @@
     <p class="ow-banner err">{what}: {errorText(e)}</p>
   {/each}
 
-  {#if isLocal}
-    <div class="ow-actions" style="margin-top: 10px;">
-      <Button variant="primary" size="sm" class="primary" disabled={busy || lineErrors.length > 0} onclick={() => save().catch(() => {})}>{t('int_save')}</Button>
-    </div>
-  {/if}
 {/if}
 {#if msg}
   <p class="ow-banner {msgBad ? 'err' : 'ok'}">{msg}</p>

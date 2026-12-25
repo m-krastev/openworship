@@ -21,6 +21,7 @@
     planNameParts
   } from '../lib/pcoBrowse.js';
   import Icon from './Icon.svelte';
+  import { ask } from '../lib/ask.js';
   import Button from '../lib/ui/Button.svelte';
   import PcoLinkBox from './PcoLinkBox.svelte';
   import {
@@ -544,7 +545,7 @@
     if (
       replace &&
       serviceCount > 0 &&
-      !confirm(t('pcob_replace_confirm').replace('{n}', String(serviceCount)).replace('{plan}', planFullLabel(p)))
+      !(await ask(t('pcob_replace_confirm').replace('{n}', String(serviceCount)).replace('{plan}', planFullLabel(p)), t('pcob_replace_plan')))
     )
       return;
     busy = p.id === planId && planView === 'plan' ? 'all' : 'plan';
@@ -593,7 +594,7 @@
     const s = selSong;
     if (!s || busy) return;
     const have = (s.link && !s.link.broken && s.link) || s.local_match;
-    if (have && !confirm(t('pco_import_dup_confirm').replace('{title}', have.title))) return;
+    if (have && !(await ask(t('pco_import_dup_confirm').replace('{title}', have.title), t('ask_import_copy'), { danger: false }))) return;
     busy = 'import';
     setStatus('');
     try {
@@ -1366,8 +1367,6 @@
     padding: 7px 10px 3px;
     font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     color: var(--muted);
     border-bottom: 1px solid var(--border);
   }

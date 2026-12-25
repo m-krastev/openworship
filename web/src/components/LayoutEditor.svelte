@@ -28,6 +28,7 @@
   import { api } from '../lib/api.js';
   import { overlaysApi } from '../lib/overlaysApi.js';
   import { tr } from '../lib/i18n.js';
+  import { ask } from '../lib/ask.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
   import { MAX_ITEMS, MAX_NAME, newItem, normalizeItem, normalizeItems, normalizeOverlay, slideRefFor, validColor } from '../lib/layoutItems.js';
   import { HANDLES, createHistory, moveRect, nudgeRect, resizeRect, snapMove, snapResize, toPercent } from '../lib/layoutGeometry.js';
@@ -366,8 +367,8 @@
     }
   }
 
-  function close() {
-    if (dirty && !confirm(t('le_discard_confirm'))) return;
+  async function close() {
+    if (dirty && !(await ask(t('discard_changes'), t('ask_discard'), { no: t('ask_keep_editing') }))) return;
     onClose();
   }
 
@@ -763,8 +764,6 @@
   .le-tool-label {
     font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     color: var(--muted);
     margin-right: 4px;
   }
@@ -931,8 +930,6 @@
     margin: 0;
     font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     color: var(--muted);
   }
   .le-field {

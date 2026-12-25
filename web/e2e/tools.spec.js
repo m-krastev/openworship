@@ -1,6 +1,6 @@
 // The File and Tools entries that open a dialog of their own: importing a Bible, exporting songs,
 // the usage report, macros, and the services opened last.
-import { test, expect, openConsole, pickFile } from './helpers.js';
+import { test, expect, answer, openConsole, pickFile } from './helpers.js';
 import fs from 'node:fs';
 
 test.beforeEach(({}, ti) => test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language'));
@@ -29,7 +29,6 @@ test('Import > Bible: a file becomes a Bible that can be searched at once', asyn
 });
 
 test('Recent Services: a service opened from a file can be opened again, and the list cleared', async ({ page, api, lang, t }, ti) => {
-  page.on('dialog', (d) => d.accept());
   await api.addSongs('Велик е Бог');
   const file = ti.outputPath('неделя.json');
   fs.writeFileSync(file, JSON.stringify((await api.state()).service));
@@ -37,6 +36,7 @@ test('Recent Services: a service opened from a file can be opened again, and the
   const rows = page.locator('.service-panel .service-item-row');
   pickFile(null); // closed without choosing: nothing changes
   await page.keyboard.press('Control+O');
+  await answer(page); // the service isn't saved: it asks before the file is chosen
   await expect(rows).toHaveCount(1);
   await api.post('/api/service/clear');
   await expect(rows).toHaveCount(0);

@@ -2,12 +2,8 @@
 export const OBS_STRINGS = {
   en: {
     settings_tab_obs: 'OBS',
-    obs_browser_title: 'Browser source (lower third)',
-    obs_browser_hint:
-      'In OBS add a Browser source with this address, width 1920 and height 1080. The page is transparent: white words with a dark outline, nothing when the screen is blanked.',
     obs_url_this_pc: 'OBS on this computer',
-    obs_url_other_pc: 'OBS on another computer',
-    obs_options_hint: 'Options go after the address, e.g. …/obs?box=1&pos=top:',
+    obs_options_hint: 'Add options after the address, e.g. …/obs?box=1&pos=top',
     obs_opt_box: 'a solid dark band behind the words',
     obs_opt_pos: 'at the top or in the middle (default: bottom)',
     obs_opt_align: 'left or right aligned (default: centred)',
@@ -15,10 +11,9 @@ export const OBS_STRINGS = {
     obs_opt_ref: 'hide the scripture reference',
     obs_opt_lines: 'at most two lines: longer slides are joined and made smaller, no words are dropped',
     obs_css_hint: 'For other looks use the source\u2019s Custom CSS box in OBS, with the classes .ow-obs (whole page), .ow-obs-band (the block), .ow-obs-text (the words) and .ow-obs-ref (the reference).',
-    obs_files_title: 'Text files (Text GDI+ / FreeType 2 sources)',
-    obs_files_enable: 'Write the live text to files for OBS',
-    obs_files_hint:
-      'In OBS add a Text (GDI+) source, tick “Read from file” and choose current.txt. OBS checks the file every second. This works only when OBS runs on this computer; from another computer use the browser source.',
+    obs_files_title: 'Text files for OBS',
+    obs_files_enable: 'Write the live text to files',
+    obs_files_hint: 'In OBS add a Text (GDI+) source, tick “Read from file” and choose current.txt. OBS must run on this computer.',
     obs_folder: 'Folder',
     obs_folder_default: '(default)',
     obs_folder_choose: 'Choose folder…',
@@ -32,17 +27,12 @@ export const OBS_STRINGS = {
     obs_file_title: 'the live item’s title',
     obs_file_reference: 'the scripture reference of a Bible slide (empty for songs and when blanked)',
     obs_file_footer: 'the slide’s footer: authors, copyright, CCLI number (empty when blanked)',
-    obs_files_saved_hint: 'Switching the files on or off takes effect when you press Apply or OK.',
     obs_write_error: 'Could not write the files: {msg}'
   },
   bg: {
     settings_tab_obs: 'OBS',
-    obs_browser_title: 'Browser source (субтитри в долната част)',
-    obs_browser_hint:
-      'В OBS добавете източник Browser с този адрес, ширина 1920 и височина 1080. Страницата е прозрачна: бял текст с тъмен контур, без нищо, когато екранът е затъмнен.',
     obs_url_this_pc: 'OBS на този компютър',
-    obs_url_other_pc: 'OBS на друг компютър',
-    obs_options_hint: 'Настройките се добавят след адреса, напр. …/obs?box=1&pos=top:',
+    obs_options_hint: 'Настройките се добавят след адреса, напр. …/obs?box=1&pos=top',
     obs_opt_box: 'плътна тъмна лента зад текста',
     obs_opt_pos: 'горе или в средата (по подразбиране: долу)',
     obs_opt_align: 'подравняване вляво или вдясно (по подразбиране: в средата)',
@@ -50,10 +40,9 @@ export const OBS_STRINGS = {
     obs_opt_ref: 'скрива библейската препратка',
     obs_opt_lines: 'най-много два реда: по-дългите слайдове се събират и смаляват, без да се губят думи',
     obs_css_hint: 'За друг външен вид използвайте полето Custom CSS на източника в OBS с класовете .ow-obs (цялата страница), .ow-obs-band (блокът), .ow-obs-text (текстът) и .ow-obs-ref (препратката).',
-    obs_files_title: 'Текстови файлове (източници Text GDI+ / FreeType 2)',
-    obs_files_enable: 'Записвай текста на живо във файлове за OBS',
-    obs_files_hint:
-      'В OBS добавете източник Text (GDI+), отметнете „Read from file“ и изберете current.txt. OBS проверява файла всяка секунда. Това работи само когато OBS е на този компютър; от друг компютър използвайте Browser source.',
+    obs_files_title: 'Текстови файлове за OBS',
+    obs_files_enable: 'Записвай текста на живо във файлове',
+    obs_files_hint: 'В OBS добавете източник Text (GDI+), отметнете „Read from file“ и изберете current.txt. OBS трябва да е на този компютър.',
     obs_folder: 'Папка',
     obs_folder_default: '(по подразбиране)',
     obs_folder_choose: 'Избор на папка…',
@@ -67,7 +56,6 @@ export const OBS_STRINGS = {
     obs_file_title: 'заглавието на елемента на живо',
     obs_file_reference: 'библейската препратка на слайд от Библията (празна при песни и при затъмнен екран)',
     obs_file_footer: 'долният текст на слайда: автори, авторски права, CCLI номер (празен при затъмнен екран)',
-    obs_files_saved_hint: 'Включването и изключването на файловете важи след „Приложи“ или „OK“.',
     obs_write_error: 'Файловете не можаха да се запишат: {msg}'
   }
 };

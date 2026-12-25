@@ -27,7 +27,6 @@ export const EDITOR_STRINGS = {
     le_no_selection: 'Add an item from the toolbar, or click an item on the screen to change it.',
     le_sample_text: 'Sample lyrics\nunder the overlay',
     le_saving: 'Saving…',
-    le_discard_confirm: 'Close without saving your changes?',
     le_error: 'Could not save: {msg}',
     le_too_many: 'At most {n} items.',
 
@@ -104,7 +103,6 @@ export const EDITOR_STRINGS = {
     ov_name_hint: 'Double-click to edit',
     ov_items_one: '1 item',
     ov_items_many: '{n} items',
-    ov_empty: 'No overlays yet. Make one for a countdown before the service, a clock or a logo.',
     ov_load_error: 'Overlays could not be loaded: {msg}'
   },
   bg: {
@@ -131,7 +129,6 @@ export const EDITOR_STRINGS = {
     le_no_selection: 'Добавете елемент от лентата горе или щракнете върху елемент на екрана, за да го промените.',
     le_sample_text: 'Примерен текст\nпод надписа',
     le_saving: 'Запазване…',
-    le_discard_confirm: 'Да се затвори ли без запазване на промените?',
     le_error: 'Не можа да се запази: {msg}',
     le_too_many: 'Най-много {n} елемента.',
 
@@ -205,7 +202,6 @@ export const EDITOR_STRINGS = {
     ov_name_hint: 'Двоен клик за редакция',
     ov_items_one: '1 елемент',
     ov_items_many: '{n} елемента',
-    ov_empty: 'Още няма надписи. Направете един за отброяване преди службата, часовник или лого.',
     ov_load_error: 'Надписите не можаха да се заредят: {msg}'
   }
 };

@@ -198,6 +198,15 @@ export async function evidence(page, testInfo, name, opts = {}) {
   await page.screenshot({ path: file, ...opts });
 }
 
+/** Answer the open question (lib/ask.js) with its "yes" or its other button. */
+export async function answer(page, yes = true) {
+  const box = page.locator('.ow-ask');
+  await expect(box).toBeVisible();
+  expect(await clippedIn(page, '.ow-ask')).toEqual([]);
+  await box.locator(`[data-answer="${yes ? 'yes' : 'no'}"]`).click();
+  await expect(box).toHaveCount(0);
+}
+
 /** Choose a console layout from View > Layout. */
 export async function chooseLayout(page, which) {
   await page.locator('.menu-left .menu-item').nth(1).locator('.menu-trigger').click();

@@ -3,6 +3,7 @@
   import { mdiArrowDown, mdiArrowUp, mdiDeleteOutline, mdiPlay, mdiPlus, mdiRestore } from '@mdi/js';
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
+  import { ask } from '../lib/ask.js';
   import {
     MACRO_ACTION_TYPES,
     MACRO_COLORS,
@@ -119,7 +120,7 @@
     if (!selectedId || creating) return;
     const m = macros.find((x) => x.id === selectedId);
     if (!m) return;
-    if (!confirm(t('macro_delete_confirm').replace('{name}', macroLabel(m)))) return;
+    if (!(await ask(t('macro_delete_confirm').replace('{name}', macroLabel(m)), t('ask_delete_macro')))) return;
     busy = true;
     err = '';
     try {
@@ -139,7 +140,7 @@
   }
 
   async function resetDefaults() {
-    if (!confirm(t('macro_reset_confirm'))) return;
+    if (!(await ask(t('macro_reset_confirm'), t('macro_reset_defaults')))) return;
     busy = true;
     err = '';
     try {

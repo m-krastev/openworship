@@ -102,7 +102,6 @@
 </script>
 
 {#if status}
-  <h4 class="ow-sec">{t('settings_tab_backups')}</h4>
   <div class="ow-card">
     <label class="ow-row ow-row-click">
       <span class="ow-row-text">

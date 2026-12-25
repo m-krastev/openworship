@@ -1,10 +1,11 @@
 <script>
   // Settings > Network access: the password for other devices, whether the read-only screens
   // need it, and the devices that are logged in. Only on the computer running OpenWorship.
-  // Everything here is saved at once (not with OK / Apply), and none of it is part of the
-  // settings draft, so state updates from the server never touch what is being typed.
+  // Everything here is saved at once, and none of it is part of the settings draft, so state
+  // updates from the server never touch what is being typed.
   import { onDestroy, onMount } from 'svelte';
   import { tr } from '../lib/i18n.js';
+  import { ask } from '../lib/ask.js';
   import { authApi } from '../lib/auth.js';
   import { api } from '../lib/api.js';
   import Button from '../lib/ui/Button.svelte';
@@ -24,26 +25,27 @@
   let editLabel = $state('');
   let timer = null;
 
+  // With a password, each picture carries its own one-time code (5 minutes): a new picture when
+  // the password is set or removed.
+  let passwordSet = $derived(!!info?.password_set);
+  let qrKey = $derived((passwordSet, Date.now()));
+
   let minLen = $derived(info?.min_password ?? 6);
 
   // Port: GET /api/server/port ({ running, saved, default, fixed, problem }) and this computer's
-  // address on the network (for the example address).
+  // address on the network (for the phone remote).
   let port = $state(null);
   let portText = $state('');
-  let ip = $state('');
+  let remoteUrl = $state('');
   let portMsg = $state('');
   let portBad = $state(false);
   const portErrors = { port_low: 'net_port_low', port_blocked: 'net_port_blocked', port_in_use: 'net_port_in_use' };
-
-  function baseUrl(host, p) {
-    return p === 80 ? `http://${host}` : `http://${host}:${p}`;
-  }
 
   async function loadPort() {
     port = await authApi.port().catch(() => null);
     if (port) portText = String(port.saved ?? port.default);
     const i = await api.info().catch(() => null);
-    ip = i?.local_ip || location.hostname;
+    remoteUrl = i?.urls?.remote || '';
   }
 
   async function savePort(value) {
@@ -119,7 +121,7 @@
   }
 
   async function removePassword() {
-    if (!confirm(t('net_confirm_remove'))) return;
+    if (!(await ask(t('net_confirm_remove'), t('net_remove_password')))) return;
     await run(() => authApi.setPassword(null, logoutAll), t('net_password_removed'));
     logoutAll = false;
   }
@@ -136,7 +138,7 @@
   }
 
   async function removeAll() {
-    if (!confirm(t('net_confirm_remove_all'))) return;
+    if (!(await ask(t('net_confirm_remove_all'), t('net_logout_all')))) return;
     await run(() => authApi.removeAllDevices());
   }
 
@@ -148,7 +150,17 @@
   }
 </script>
 
-<h4 class="ow-sec">{t('settings_tab_network')}</h4>
+<h4 class="ow-sec">{t('qr_title')}</h4>
+<div class="ow-card ow-card-pad qr-row">
+  <img src={`/api/qr.svg?k=${qrKey}`} alt={t('qr_code')} class="qr-small" />
+  <div class="qr-text">
+    <span>{t('qr_hint')}</span>
+    {#if remoteUrl}<code class="ow-kv-code">{remoteUrl}</code>{/if}
+    {#if info?.password_set}<span class="ow-note">{t('qr_pair_hint')}</span>{/if}
+  </div>
+</div>
+
+<h4 class="ow-sec">{t('net_access')}</h4>
 {#if localOnly}
   <div class="ow-card ow-card-pad">
     <p class="ow-note" style="margin: 0;">{t('net_local_only')}</p>
@@ -208,7 +220,7 @@
       <div class="ow-row net-port-block">
         <div class="ow-row-text">
           <span class="ow-row-title">{t('net_port')}</span>
-          <span class="ow-row-hint">{t('net_port_intro').replace('{url}', baseUrl(ip, port.running) + '/remote')}</span>
+          <span class="ow-row-hint">{t('net_port_hint')}</span>
         </div>
         <form class="port-form" onsubmit={(e) => { e.preventDefault(); savePort(portText); }}>
           <input class="ow-input port-num" type="number" min="1" max="65535" inputmode="numeric" aria-label={t('net_port')} bind:value={portText} />
@@ -284,6 +296,25 @@
 {/if}
 
 <style>
+  .qr-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .qr-small {
+    width: 116px;
+    height: 116px;
+    flex-shrink: 0;
+    border-radius: var(--r-sm);
+    background: #fff;
+  }
+  .qr-text {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--text-sm);
+  }
   .pw-form {
     display: flex;
     flex-direction: column;

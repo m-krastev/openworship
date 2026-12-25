@@ -11,6 +11,7 @@
   import { snapshot } from '../lib/ws.js';
   import { newId, normalizeOverlay } from '../lib/layoutItems.js';
   import { tr } from '../lib/i18n.js';
+  import { ask } from '../lib/ask.js';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
 
@@ -127,9 +128,9 @@
     });
   }
 
-  function remove(o) {
+  async function remove(o) {
     menuFor = null;
-    if (!confirm(t('ov_delete_confirm').replace('{name}', o.name || t('ov_unnamed')))) return;
+    if (!(await ask(t('ov_delete_confirm').replace('{name}', o.name || t('ov_unnamed')), t('ask_delete_overlay')))) return;
     run(o.id, async () => {
       await overlaysApi.remove(o.id);
       await load();
@@ -153,7 +154,7 @@
   }
 </script>
 
-<div class="ov-panel" class:compact>
+<div class="ov-panel" class:compact class:none={!overlays.length}>
   <div class="ov-head">
     <strong class="ov-title" title={t('ov_hint')}>
       <Icon path={mdiLayersOutline} size={15} />
@@ -188,6 +189,7 @@
     </div>
   </div>
 
+  {#if overlays.length}
   <div class="ov-list">
     {#each overlays as o (o.id)}
       {@const on = activeSet.has(o.id)}
@@ -260,10 +262,9 @@
           {/if}
         </div>
       </div>
-    {:else}
-      <div class="ov-empty">{t('ov_empty')}</div>
     {/each}
   </div>
+  {/if}
   {#if err}<div class="ov-err" role="alert">{err}</div>{/if}
 </div>
 
@@ -288,6 +289,15 @@
     max-height: none;
     flex: 0 1 auto;
     min-height: 68px;
+  }
+  /* No overlays yet: only the header, with its + button. */
+  .ov-panel.none {
+    min-height: 0;
+    flex-shrink: 0;
+  }
+  .ov-panel.none .ov-head {
+    border-bottom: none;
+    padding-bottom: 6px;
   }
   .ov-head {
     display: flex;
@@ -466,12 +476,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .ov-empty {
-    padding: 8px 6px;
-    font-size: var(--text-sm);
-    color: var(--muted);
-    line-height: 1.4;
   }
   .ov-err {
     padding: 4px 10px 6px;

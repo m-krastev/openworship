@@ -355,8 +355,6 @@
   .pd-group-title {
     color: var(--muted);
     font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
   }
   .pd-check {
     display: flex;

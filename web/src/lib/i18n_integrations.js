@@ -3,22 +3,18 @@
 export const INTEGRATION_STRINGS = {
   en: {
     int_local_only: 'These settings can be changed only on the computer running OpenWorship.',
-    int_save: 'Save integrations',
-    int_saved: 'Saved.',
     int_status_on: 'On',
     int_status_off: 'Off',
     int_port: 'Port',
 
     int_deck_title: 'Stream Deck and Bitfocus Companion',
-    int_deck_hint:
-      'Buttons can send POST requests to {url}/next-slide, /prev-slide, /next-item, /prev-item, /item/3, /slide/2, /section/C, /blank, /theme, /desktop, /show, /toggle-blank, /alert and /clear-alert. The file docs/control-api.md lists them all.',
+    int_deck_hint: 'Buttons send POST requests, such as {url}/next-slide. All of them are listed in docs/control-api.md.',
     int_openlp_api: 'OpenLP remote API (for Companion’s OpenLP module)',
     int_openlp_api_hint:
       'In Companion add the “OpenLP” connection, choose version 3.0 and type this computer’s address. Its buttons (next and previous slide or item, blank, theme, desktop, show) then work as with OpenLP. Uses port 4316, like OpenLP, so OpenLP must not be running at the same time.',
     int_openlp_listening: 'Listening on port {port}.',
     int_key_title: 'Key for a Stream Deck or Companion computer',
-    int_key_hint:
-      'With a network password set, other computers need a key: in Companion’s Generic HTTP connection add the header “Authorization: Bearer <key>”, or type the key as the password in the OpenLP connection. Each key is a device under Network access, where it can be removed.',
+    int_key_hint: 'With a network password, other computers need a key: as the password in Companion’s OpenLP connection, or as the header “Authorization: Bearer <key>”.',
     int_key_make: 'Make a key',
     int_key_label: 'Name',
     int_key_label_ph: 'Companion in the sound booth',
@@ -71,32 +67,26 @@ export const INTEGRATION_STRINGS = {
     int_actions: 'Actions',
 
     settings_low_power: 'Low-power mode (old computers)',
-    settings_low_power_hint:
-      'No shadows, blur, fades or animations in the console and on the screens, so an old graphics chip keeps up. The scrolling ticker still scrolls.',
+    settings_low_power_hint: 'No shadows, fades or animations.',
     settings_native_projector: 'Light projector window (old computers)',
-    settings_native_projector_hint:
-      'Shows the slides without Edge or Chrome, so an old computer has less to do. Themes with a video background show only their colour, and overlays (tickers, clocks, pictures over the slides) are not shown. If it can’t open, the browser shows the slides.',
+    settings_native_projector_hint: 'Shows the slides without Edge or Chrome. Video backgrounds and overlays are not shown.',
     settings_native_projector_failed:
       'It didn’t work on this computer, so the browser is showing the slides. OpenWorship tries it again the next time it starts.'
   },
   bg: {
     int_local_only: 'Тези настройки може да се сменят само на компютъра, на който работи OpenWorship.',
-    int_save: 'Запази интеграциите',
-    int_saved: 'Запазено.',
     int_status_on: 'Включено',
     int_status_off: 'Изключено',
     int_port: 'Порт',
 
     int_deck_title: 'Stream Deck и Bitfocus Companion',
-    int_deck_hint:
-      'Бутоните може да пращат POST заявки към {url}/next-slide, /prev-slide, /next-item, /prev-item, /item/3, /slide/2, /section/C, /blank, /theme, /desktop, /show, /toggle-blank, /alert и /clear-alert. Файлът docs/control-api.md описва всички.',
+    int_deck_hint: 'Бутоните пращат POST заявки, напр. {url}/next-slide. Всички са описани в docs/control-api.md.',
     int_openlp_api: 'Отдалечено API на OpenLP (за модула OpenLP в Companion)',
     int_openlp_api_hint:
       'В Companion добавете връзка „OpenLP“, изберете версия 3.0 и въведете адреса на този компютър. Бутоните ѝ (следващ и предишен слайд или елемент, затъмняване, тема, работен плот, показване) работят като с OpenLP. Ползва порт 4316 като OpenLP, затова OpenLP не бива да работи по същото време.',
     int_openlp_listening: 'Слуша на порт {port}.',
     int_key_title: 'Ключ за компютър със Stream Deck или Companion',
-    int_key_hint:
-      'Когато има мрежова парола, другите компютри имат нужда от ключ: във връзката Generic HTTP на Companion добавете заглавката „Authorization: Bearer <ключ>“ или въведете ключа като парола във връзката OpenLP. Всеки ключ е устройство в „Мрежов достъп“, откъдето може да се премахне.',
+    int_key_hint: 'При мрежова парола другите компютри имат нужда от ключ: като парола във връзката OpenLP на Companion или като заглавка „Authorization: Bearer <ключ>“.',
     int_key_make: 'Създай ключ',
     int_key_label: 'Име',
     int_key_label_ph: 'Companion в озвучителната кабина',
@@ -149,11 +139,9 @@ export const INTEGRATION_STRINGS = {
     int_actions: 'Действия',
 
     settings_low_power: 'Икономичен режим (стари компютри)',
-    settings_low_power_hint:
-      'Без сенки, размазване, преливане и анимации в конзолата и по екраните, за да смогва старата видеокарта. Бягащият надпис продължава да се движи.',
+    settings_low_power_hint: 'Без сенки, преливане и анимации.',
     settings_native_projector: 'Лек прозорец за прожекцията (стари компютри)',
-    settings_native_projector_hint:
-      'Показва слайдовете без Edge или Chrome и така старият компютър се товари по-малко. Темите с видео фон показват само цвета си, а наслагванията (бягащ текст, часовник, картини върху слайда) не се виждат. Ако прозорецът не може да се отвори, слайдовете се показват в браузъра.',
+    settings_native_projector_hint: 'Показва слайдовете без Edge или Chrome. Видео фоновете и надписите не се виждат.',
     settings_native_projector_failed:
       'На този компютър той не проработи и сега слайдовете се показват в браузъра. OpenWorship ще опита отново при следващото си стартиране.'
   }

@@ -7,6 +7,7 @@
   import { onMount, tick } from 'svelte';
   import { api } from '../lib/api.js';
   import Icon from './Icon.svelte';
+  import { ask } from '../lib/ask.js';
   import * as icons from '../lib/icons.js';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
@@ -212,9 +213,9 @@
     // OpenLP asks before removing a folder and everything in it.
     for (const id of selFolders) {
       const f = folderById.get(id);
-      if (!confirm(t('pic_remove_folder_confirm').replace('{name}', f?.name || ''))) return;
+      if (!(await ask(t('pic_remove_folder_confirm').replace('{name}', f?.name || ''), t('ask_delete_folder')))) return;
     }
-    if (selItems.length && !confirm(t('pic_remove_confirm').replace('{n}', String(selItems.length)))) return;
+    if (selItems.length && !(await ask(t('pic_remove_confirm').replace('{n}', String(selItems.length)), t('ask_remove_library')))) return;
     try {
       if (selItems.length) await api.libDelete(kind, selItems);
       for (const id of selFolders) await api.libDeleteFolder(kind, id);

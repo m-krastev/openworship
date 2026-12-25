@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copySettings, settingsToSave } from './settingsDraft.js';
+import { copySettings, followSettings, settingsToSave, wholeNumbers } from './settingsDraft.js';
 
 test('copySettings is a deep copy', () => {
   const s = { a: 1, tags: [{ k: 'x' }] };
@@ -35,4 +35,21 @@ test('settingsToSave: an edit back to the original value is not a change', () =>
 test('settingsToSave without the current settings saves the draft', () => {
   assert.deepEqual(settingsToSave(null, { a: 1 }, null), { a: 1 });
   assert.deepEqual(settingsToSave(null, { a: 1 }, { a: 0, b: 2 }), { a: 1, b: 2 });
+});
+
+test('followSettings: new settings come in, except where the operator is changing something', () => {
+  const base = { all_caps: false, ccli_number: '', default_theme: 'A', tags: [] };
+  const draft = { ...copySettings(base), ccli_number: '76' };
+  const now = { ...base, all_caps: true, ccli_number: '1', default_theme: 'B' };
+  assert.deepEqual(followSettings(base, draft, now), { all_caps: true, ccli_number: '76', default_theme: 'B', tags: [] });
+});
+
+test('wholeNumbers: emptied fields go back, the rest are whole and within limits', () => {
+  const base = { default_loop_interval_secs: 8, display_left: 0, display_width: 1920, ccli_number: '' };
+  assert.deepEqual(wholeNumbers(base, { ...base, default_loop_interval_secs: null, display_left: -1280.4, display_width: 19 }), {
+    ...base,
+    display_left: -1280,
+    display_width: 320
+  });
+  assert.equal(wholeNumbers(base, { ...base, default_loop_interval_secs: 999 }).default_loop_interval_secs, 180);
 });

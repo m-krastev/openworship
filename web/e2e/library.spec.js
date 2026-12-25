@@ -1,12 +1,12 @@
 // The library through the console, as an operator does it: songs, custom slides and themes
 // created, edited and deleted; a Bible passage looked up and shown. The editors are checked for
 // cut-off text in both languages and sizes.
-import { test, expect, openConsole, clippedIn, evidence, openMenu } from './helpers.js';
+import { test, expect, answer, openConsole, clippedIn, evidence, openMenu } from './helpers.js';
 
 const behaviourOnly = (ti) => test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
 
 test.beforeEach(async ({ page }) => {
-  // Delete confirmations: yes; name prompts: the suggested name.
+  // Name prompts: the suggested name.
   page.on('dialog', (d) => d.accept(d.defaultValue()));
 });
 
@@ -44,9 +44,17 @@ test('song: create, edit, delete', async ({ page, api, lang, t }, ti) => {
   await expect(ed).toBeHidden();
   expect((await api.song(created.id)).slides[0].text).toContain('Първи ред, нов');
 
-  // Delete (the confirmation is accepted).
+  // Delete: "Cancel" keeps it and has the focus, so a stray Enter or Space deletes nothing.
   await row.click();
   await page.locator('.library-panel .lib-toolbar .icon-btn').nth(2).click();
+  await expect(page.locator('.ow-ask')).toContainText(title);
+  await expect(page.locator('.ow-ask [data-answer="yes"]')).toHaveText(t('delete_song'));
+  await expect(page.locator('.ow-ask [data-answer="no"]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.ow-ask')).toHaveCount(0);
+  await expect(row).toHaveCount(1);
+  await page.locator('.library-panel .lib-toolbar .icon-btn').nth(2).click();
+  await answer(page);
   await expect(row).toHaveCount(0);
   expect((await api.get('/api/songs?q=&limit=500')).some((s) => s.title === title)).toBe(false);
 });
@@ -74,6 +82,7 @@ test('custom slide: create, edit, delete', async ({ page, api, lang, t }, ti) =>
 
   await row.click({ button: 'right' });
   await page.locator('.ctx-menu .danger-item').click();
+  await answer(page);
   await expect(row).toHaveCount(0);
   expect((await api.get('/api/custom?q=')).some((c) => c.title === title)).toBe(false);
 });
@@ -87,6 +96,8 @@ test('theme: create, edit, duplicate, set as default', async ({ page, api, lang,
   await panel.locator('.deck-head .icon-btn').first().click(); // New theme
   const win = page.locator('.th-window');
   await expect(win).toBeVisible();
+  // The editor takes the place of Settings, and gives it back when it closes.
+  await expect(page.locator('.dlg-window')).toHaveCount(0);
   expect(await clippedIn(page, '.th-window')).toEqual([]);
   await evidence(page, ti, 'theme-editor');
   behaviourOnly(ti);
@@ -124,6 +135,7 @@ test('theme: create, edit, duplicate, set as default', async ({ page, api, lang,
   const copy = panel.locator('.theme-row', { hasText: t('copy_suffix') }).filter({ hasText: name });
   await copy.click();
   await del.click();
+  await answer(page);
   await expect(copy).toHaveCount(0);
   expect((await api.get('/api/themes')).some((th) => th.name.startsWith(name) && th.name !== name)).toBe(false);
   // A theme a song uses is refused, with the reason.
@@ -135,6 +147,7 @@ test('theme: create, edit, duplicate, set as default', async ({ page, api, lang,
   page.on('dialog', (d) => { if (d.type() === 'alert') alerts.push(d.message()); d.accept(); });
   await panel.locator('.theme-row', { hasText: 'Синя тема' }).click();
   await del.click();
+  await answer(page);
   await expect.poll(() => alerts.length).toBe(1);
   expect(alerts[0]).toContain(t('theme_in_use_songs').replace('{n}', '1'));
   await expect(panel.locator('.theme-row', { hasText: 'Синя тема' })).toHaveCount(1);

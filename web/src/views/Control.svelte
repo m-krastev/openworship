@@ -44,7 +44,7 @@
   import BackupsDialog from '../components/BackupsDialog.svelte';
   import { backupApi, failureText } from '../lib/backups.js';
   import { mdiWrenchOutline } from '@mdi/js';
-  import { mdiNoteTextOutline, mdiStar, mdiStarOutline } from '@mdi/js';
+  import { mdiMenuDown, mdiNoteTextOutline, mdiStar, mdiStarOutline } from '@mdi/js';
   import { favouriteSet, filterFavourites, loadFavouritesOnly, saveFavouritesOnly, toggledValue } from '../lib/favourites.js';
   import { customSlidesToText, customTextToSlides } from '../lib/customText.js';
   import { MAX_NOTE_CHARS, noteOf, noteScope, notesAt } from '../lib/slideNotes.js';
@@ -62,6 +62,8 @@
   import { indexKeys, slideRefFor, slideRefKey } from '../lib/layoutItems.js';
   import { bundledMissingText, missingDeviceText, MPV_FILES } from '../lib/media.js';
   import Icon from '../components/Icon.svelte';
+  import { ask, question } from '../lib/ask.js';
+  import Ask from '../lib/ui/Ask.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Chip from '../lib/ui/Chip.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
@@ -190,6 +192,7 @@
   const SONG_LIST_LIMIT = 10000;
   const SONG_SEARCH_MODES = ['all', 'title', 'lyrics', 'author', 'songbook', 'topic', 'ccli', 'copyright', 'theme'];
   let songSearchMode = $state('all');
+  let searchModeBtn = $state.raw(null); // the button, while its menu is open
   // A selection that no longer exists (a song deleted or filtered out of the list, a service item
   // removed from another console or the phone) is dropped, so the toolbar buttons that act on it
   // are disabled instead of failing.
@@ -246,11 +249,13 @@
     seenServiceIds = new Set(items.map((i) => i.id));
   });
 
-  function removeServiceItem(idx) {
+  async function removeServiceItem(idx) {
     if (idx == null || idx < 0 || idx >= service.length) return;
     if (settings?.confirm_service_delete) {
-      const title = service[idx]?.title || '';
-      if (!confirm(t('confirm_remove_service_item').replace('{title}', title))) return;
+      const { id, title } = service[idx];
+      if (!(await ask(t('confirm_remove_service_item').replace('{title}', title || ''), t('remove_from_service')))) return;
+      idx = service.findIndex((i) => i.id === id); // a phone may have moved it meanwhile
+      if (idx < 0) return;
     }
     api.serviceRemove(idx);
     if (selectedServiceIdx === idx) selectedServiceIdx = null;
@@ -386,7 +391,7 @@
   let stopped = $state(false);
   async function quitApp() {
     openMenu = null;
-    if (!confirm(t('quit_confirm'))) return;
+    if (!(await ask(t('quit_confirm'), t('quit_app')))) return;
     await fetch('/api/quit', { method: 'POST' }).catch(() => {});
     stopped = true;
   }
@@ -844,7 +849,8 @@
       chord_sheet: chordSheetSongId != null,
       bible_import: bibleImportOpen,
       theme_import: themeAsking,
-      layout_editor: !!layoutEditor
+      layout_editor: !!layoutEditor,
+      question: !!$question
     };
     return Object.keys(dialogs).filter((k) => dialogs[k]);
   }
@@ -918,14 +924,23 @@
   }
 
   async function removeSong(s) {
-    if (!confirm(t('confirm_delete_song').replace('{title}', s.title))) return;
+    if (!(await ask(t('confirm_delete_song').replace('{title}', s.title), t('delete_song')))) return;
     await api.deleteSong(s.id);
     songs = await api.searchSongs(songQuery, SONG_LIST_LIMIT, songSearchMode);
   }
 
+  // From Settings > Themes the editor takes the place of Settings, and gives it back.
+  let settingsAfterTheme = false;
   function openThemeEditor(name = null) {
+    settingsAfterTheme = settingsOpen;
+    settingsOpen = false;
     themeEditorName = name;
     themeEditorOpen = true;
+  }
+  function closeThemeEditor() {
+    themeEditorOpen = false;
+    if (settingsAfterTheme) openSettings('appearance');
+    settingsAfterTheme = false;
   }
 
   async function onThemeSaved(name) {
@@ -976,7 +991,7 @@
 
   /** OpenLP's Delete Theme: asks first; the default theme and themes in use are refused. */
   async function deleteTheme(name) {
-    if (!name || !confirm(t('confirm_delete_theme').replace('{name}', name))) return;
+    if (!name || !(await ask(t('confirm_delete_theme').replace('{name}', name), t('delete_theme')))) return;
     try {
       const r = await api.deleteTheme(name);
       if (!r.ok) {
@@ -1317,7 +1332,7 @@
   }
 
   async function removeCustom(c) {
-    if (!confirm(t('confirm_delete_custom').replace('{title}', c.title))) return;
+    if (!(await ask(t('confirm_delete_custom').replace('{title}', c.title), t('ask_delete_slide')))) return;
     await api.deleteCustom(c.id);
     customList = await api.listCustom('');
   }
@@ -1612,15 +1627,15 @@
   }
 
   // The small editors ask before they throw typed text away, as the song editor does.
-  const discard = (changed) => !changed || confirm(t('discard_changes'));
-  function closeQuickEdit() {
-    if (discard(editModal.rawText !== editModal.originalRawText)) editModal = null;
+  const discard = async (changed) => !changed || (await ask(t('discard_changes'), t('ask_discard'), { no: t('ask_keep_editing') }));
+  async function closeQuickEdit() {
+    if (await discard(editModal.rawText !== editModal.originalRawText)) editModal = null;
   }
-  function closeNote() {
-    if (discard(noteModal.notes !== (service[noteModal.index]?.notes || ''))) noteModal = null;
+  async function closeNote() {
+    if (await discard(noteModal.notes !== (service[noteModal.index]?.notes || ''))) noteModal = null;
   }
-  function closeSlideNote() {
-    if (discard(slideNoteModal.note !== slideNoteModal.was)) slideNoteModal = null;
+  async function closeSlideNote() {
+    if (await discard(slideNoteModal.note !== slideNoteModal.was)) slideNoteModal = null;
   }
 
   async function saveQuickEdit() {
@@ -1797,7 +1812,7 @@
   /** Start an empty service, asking first if the current one has items (OpenLP asks to save). */
   async function newService() {
     openMenu = null;
-    if (service.length > 0 && serviceModified && !confirm(t('confirm_new_service').replace('{n}', String(service.length)))) return;
+    if (service.length > 0 && serviceModified && !(await ask(t('confirm_new_service').replace('{n}', String(service.length)), t('ask_new_service')))) return;
     await api.serviceClear();
     selectedServiceIdx = null;
     expandedService = {};
@@ -1837,9 +1852,9 @@
     });
   }
 
-  function confirmReplaceModifiedService() {
+  async function confirmReplaceModifiedService() {
     if (service.length > 0 && serviceModified) {
-      return confirm(t('confirm_replace_service').replace('{n}', String(service.length)));
+      return ask(t('confirm_replace_service').replace('{n}', String(service.length)), t('ask_open_service'));
     }
     return true;
   }
@@ -1858,7 +1873,7 @@
   async function triggerImportService() {
     openMenu = null;
     if (isLocalConsole) {
-      if (!confirmReplaceModifiedService()) return;
+      if (!(await confirmReplaceModifiedService())) return;
       let noDialog = false;
       await withServiceFile(async () => {
         try {
@@ -1877,7 +1892,7 @@
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      if (!confirmReplaceModifiedService()) return;
+      if (!(await confirmReplaceModifiedService())) return;
       try {
         if (/\.json$/i.test(file.name) && !/\.osj$/i.test(file.name)) {
           const items = JSON.parse(await file.text());
@@ -1903,7 +1918,7 @@
 
   async function openRecentService(path) {
     openMenu = null;
-    if (!confirmReplaceModifiedService()) return;
+    if (!(await confirmReplaceModifiedService())) return;
     await withServiceFile(async () => {
       try {
         openedService(await api.openRecentService(path, 'replace'));
@@ -2113,7 +2128,6 @@
         size={liveCardSize}
         {lang}
         live
-        emptyText="← / →"
         notes={liveNotes}
         onselect={(idx) => api.liveSelectSlide(idx)}
         oncardmenu={liveSlideMenu}
@@ -2136,8 +2150,6 @@
               <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if liveNotes[idx]}<span class="team-note" title={t('team_note')}>{liveNotes[idx]}</span>{/if}</span>
             </button>
           {/each}
-        {:else}
-          <div class="empty-hint">← / →</div>
         {/if}
       </div>
       {/if}
@@ -2347,16 +2359,32 @@
           </button>
         </div>
         <div class="panel-pad row-gap" style="padding: 6px 8px;">
-          <select class="input search-mode" bind:value={songSearchMode} onchange={refreshSongs} title={t('search_type')}>
-            {#each SONG_SEARCH_MODES as m}
-              <option value={m}>{t(`song_search_${m}`)}</option>
-            {/each}
-          </select>
+          <!-- What the search looks in: the field says so while it is empty, the button is lit
+               while it isn't the whole song. -->
+          <button
+            type="button"
+            class="icon-btn search-mode"
+            class:active-ico={songSearchMode !== 'all'}
+            title={`${t('search_type')}: ${t(`song_search_${songSearchMode}`)}`}
+            aria-label={`${t('search_type')}: ${t(`song_search_${songSearchMode}`)}`}
+            aria-haspopup="menu"
+            aria-expanded={!!searchModeBtn}
+            onclick={(e) => (searchModeBtn = searchModeBtn ? null : e.currentTarget)}
+          >
+            <Icon path={icons.mdiMagnify} size={16} /><Icon path={mdiMenuDown} size={14} />
+          </button>
+          {#if searchModeBtn}
+            <Menu class="search-mode-menu" label={t('search_type')} anchor={searchModeBtn} onClose={() => (searchModeBtn = null)}>
+              {#each SONG_SEARCH_MODES as m (m)}
+                <MenuItem radio checked={songSearchMode === m} data-mode={m} onclick={() => { searchModeBtn = null; songSearchMode = m; refreshSongs(); }}>{t(`song_search_${m}`)}</MenuItem>
+              {/each}
+            </Menu>
+          {/if}
           <Field
             class="lib-search"
             size="sm"
             type="search"
-            placeholder={t('search') + '…'}
+            placeholder={(songSearchMode === 'all' ? t('search') : t(`song_search_${songSearchMode}`)) + '…'}
             bind:value={songQuery}
             oninput={onSongSearchInput}
             onkeydown={(e) => {
@@ -2609,10 +2637,6 @@
           <FolderLibrary kind="presentations" {t} {startDrag} {endDrag} {addToService} header={presHeader} />
         {:else}
         <div class="panel-pad col-gap">
-          <div class="hint" title={mpv?.path || ''}>
-            mpv: <strong>{mpv?.available ? t('mpv_available') : t('mpv_missing')}</strong>
-            {#if mpv?.playing} · {mpv.paused ? t('mpv_paused') : t('mpv_playing')}{/if}
-          </div>
           {#if mpv && !mpv.available && !mpv.error}
             <div class="hint error-text">{bundledMissingText(t, 'mpv_missing_help', mpv.expected_files, MPV_FILES)}</div>
           {/if}
@@ -3706,9 +3730,12 @@
   open={themeEditorOpen}
   themeName={themeEditorName}
   {lang}
-  onClose={() => (themeEditorOpen = false)}
+  onClose={closeThemeEditor}
   onSaved={onThemeSaved}
 />
+
+<!-- Questions before something is lost (lib/ask.js) -->
+<Ask {lang} />
 
 <!-- Right-Click Context Menu (OpenLP style) -->
 {#if ctxMenu}
@@ -4102,7 +4129,6 @@
   .bar-label {
     font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.1em;
     color: var(--muted);
   }
   .macro-btn {
@@ -4581,17 +4607,9 @@
     font-size: var(--text-sm);
     color: var(--muted);
   }
-  /* Wide enough for the longest mode ("Авторски права"): Chrome cuts a select's text without
-     an ellipsis. The search box beside it repeats the mode only as its placeholder. */
   .search-mode {
-    font-size: var(--text-sm);
-    height: var(--h-sm);
-    padding-top: 0;
-    padding-bottom: 0;
     width: auto;
-    max-width: 132px;
-    padding-left: 6px;
-    padding-right: 4px;
+    padding: 0 3px 0 6px;
     flex-shrink: 0;
   }
   .row-muted {
@@ -4981,7 +4999,6 @@
   .sub-label {
     font-size: var(--text-xs);
     font-weight: 600;
-    letter-spacing: 0.06em;
     color: var(--muted);
   }
 

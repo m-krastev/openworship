@@ -25,7 +25,7 @@ export const EXTRAS_STRINGS = {
     team_note_scope_item: 'Shown on this slide of this service item only, here and on the stage screen, and saved with the service. Never on the projector.',
     // Settings > General > Display text
     settings_balance_lines: 'Even out wrapped lines',
-    settings_balance_lines_hint: 'A line too long for the screen wraps into two even halves instead of leaving one word alone. Line breaks in the text stay where they are.'
+    settings_balance_lines_hint: 'No word is left alone on the next line.'
   },
   bg: {
     footer_horizontal_align: 'Хоризонтално подравняване на долния текст',
@@ -47,6 +47,6 @@ export const EXTRAS_STRINGS = {
     team_note_scope_custom: 'Показва се на този слайд навсякъде, където се използва, тук и на екрана за сцената. Никога на проектора.',
     team_note_scope_item: 'Показва се само на този слайд от този елемент на службата, тук и на екрана за сцената, и се записва със службата. Никога на проектора.',
     settings_balance_lines: 'Изравнявай пренесените редове',
-    settings_balance_lines_hint: 'Ред, който е твърде дълъг за екрана, се разделя на две равни половини, вместо една дума да остане сама на следващия ред. Новите редове в текста остават където са.'
+    settings_balance_lines_hint: 'Никоя дума не остава сама на следващия ред.'
   }
 };

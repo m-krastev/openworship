@@ -5,6 +5,7 @@
   // Changes apply on OK, for every console (they are saved in the app settings).
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
+  import { ask } from '../lib/ask.js';
   import {
     SHORTCUT_ACTIONS,
     SHORTCUT_CATEGORIES,
@@ -146,8 +147,8 @@
     draft = { ...draft, [a.id]: [...a.keys] };
   }
 
-  function resetAll() {
-    if (!confirm(t('sc_restore_all_confirm'))) return;
+  async function resetAll() {
+    if (!(await ask(t('sc_restore_all_confirm'), t('sc_restore_all')))) return;
     draft = effectiveBindings({});
     pending = null;
     warning = '';
