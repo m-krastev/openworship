@@ -87,7 +87,7 @@ for sid in song_ids:
         report["quick_edit"]["failed"].append([sid, str(e)])
 
 
-# Custom slides, as Control.svelte's custom editor does (editCustom / saveCustomDraft).
+# Custom slides, as the console's custom editor does (web/src/lib/console/custom.svelte.js, edit / saveDraft).
 def custom_text_to_slides(text):
     return [x.strip() for x in re.split(r"\n\s*(?:\[===\]\s*\n|\n)", text) if x.strip()]
 

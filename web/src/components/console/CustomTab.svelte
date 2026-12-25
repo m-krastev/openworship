@@ -1,0 +1,76 @@
+<script>
+  import * as icons from '../../lib/icons.js';
+  import { useConsole } from '../../lib/console/console.svelte.js';
+  import Button from '../../lib/ui/Button.svelte';
+  import Icon from '../Icon.svelte';
+
+  const { t, server, custom, themes, drag, dialogs } = useConsole();
+</script>
+
+<div class="panel-pad row-gap">
+  <Button variant="primary" size="sm" class="btn primary full" style="width: 100%;" onclick={() => (custom.draft ? (custom.draft = null) : custom.startNew())}>
+    {custom.draft ? t('close') : t('new_custom')}
+  </Button>
+</div>
+{#if custom.draft}
+  <div class="panel-pad col-gap">
+    <div class="sub-label">{custom.draft.id == null ? t('new_custom') : t('edit_custom')}</div>
+    <input class="input" placeholder={t('title')} bind:value={custom.draft.title} />
+    <textarea
+      class="input"
+      rows="7"
+      placeholder={t('custom_text_placeholder')}
+      bind:value={custom.draft.text}
+    ></textarea>
+    <div class="hint">{t('custom_split_hint')}</div>
+    <input class="input" placeholder={t('credits')} bind:value={custom.draft.credits} />
+    <select class="input" bind:value={custom.draft.theme_name}>
+      <option value="">{t('theme_default_option')}</option>
+      {#each themes.list as th (th.name)}
+        <option value={th.name}>{th.name}</option>
+      {/each}
+    </select>
+    <div class="row-gap end">
+      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (custom.draft = null)}>{t('cancel')}</Button>
+      <Button variant="primary" size="sm" class="btn primary" onclick={custom.saveDraft} disabled={!custom.draft.title.trim() || !custom.draft.text.trim()}>{t('save')}</Button>
+    </div>
+  </div>
+{/if}
+<div class="list">
+  {#each custom.list as c (c.id)}
+    <div
+      class="list-row"
+      draggable="true"
+      ondragstart={(e) => drag.start(e, { type: 'custom', id: c.id })}
+      ondragend={drag.end}
+      oncontextmenu={(e) => dialogs.openContextMenu(e, 'custom', c)}
+    >
+      <button
+        class="row-main"
+        onclick={() => custom.open(c.id, false)}
+        ondblclick={() => custom.open(c.id, !!server.settings?.double_click_to_live)}
+      >
+        <div class="row-title">{c.title}</div>
+        <div class="row-sub">{c.slide_count} {t(c.slide_count === 1 ? 'slide_one' : 'slide_many')}</div>
+      </button>
+      <button class="icon-btn" title={t('edit_custom')} onclick={() => custom.edit(c.id)}><Icon path={icons.mdiPencilOutline} size={14} /></button>
+      <button class="icon-btn" title={t('add_to_service')} onclick={() => custom.addToService(c.id)}><Icon path={icons.mdiPlusCircleOutline} size={14} /></button>
+    </div>
+  {/each}
+</div>
+
+<style>
+  @import './console.css';
+
+  .row-gap.end {
+    justify-content: flex-end;
+  }
+  .row-sub {
+    font-size: var(--text-xs);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 2px;
+  }
+</style>

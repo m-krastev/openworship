@@ -1,6 +1,7 @@
 // The console's "Show" layout (ProPresenter / OS Presenter style: the whole service as one
 // scrolling grid of slides) and the section jump bar it shares with the Classic layout.
-// Plain functions so they can be tested with node:test; the markup is in views/Control.svelte.
+// Plain functions so they can be tested with node:test; the state is in console/show.svelte.js,
+// the markup in components/console/Show*.svelte.
 
 import { sectionColor } from './chords.js';
 

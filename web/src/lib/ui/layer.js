@@ -3,7 +3,7 @@
  * inside, the newest one alone answers Escape, and the focus goes back when it closes.
  *
  * Only Escape and Tab are handled. Every other key goes on to the console, which decides what may
- * run behind a dialog (Control.svelte, openDialogs).
+ * run behind a dialog (lib/console/dialogs.svelte.js, openNames).
  */
 
 /** The open dialogs, the newest last. */

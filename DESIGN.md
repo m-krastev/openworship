@@ -86,6 +86,13 @@ Used as a `16%` tint fill behind section chips (`V1`, `C1`, `B1`, `P1`) with ful
 | Output blank / theme / desktop | `--warn` frame on output monitor + `--warn-tint` active button + explicit status label |
 | Disabled | `opacity: 0.48`, `--text-3`, `cursor: not-allowed` |
 
+## Where the console's code lives
+
+- `web/src/views/Control.svelte`: the frame. It makes the state and places the panels and dialogs.
+- `web/src/lib/console/`: the state, one store per subject (`server` is the live snapshot; `songs`, `bibles`, `serviceList`, `dialogs`, `keys` and so on). A store reaches the others through `this.app`.
+- `web/src/components/console/`: one file per panel, tab or dialog. Each gets its stores with `const { t, server, songs } = useConsole();`.
+- `web/src/components/console/console.css`: the look the panels share. A component takes it in with `@import './console.css'` at the top of its `<style>`; the rules stay scoped to it and unused ones are left out (`web/svelte.config.js`). Rules for one component only go in that component.
+
 ## Shared Primitives (`web/src/lib/ui/`)
 
 Built with Svelte 5 runes and native elements: no component library and no Tailwind. `bits-ui` was tried and removed: it added about 160 kB to the console, and its menu takes Page Up / Page Down, the keys a presentation clicker sends.
