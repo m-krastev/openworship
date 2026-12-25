@@ -99,9 +99,12 @@ Built with Svelte 5 runes and native elements: no component library and no Tailw
 | `Switch.svelte` | Native `<button role="switch">` | Toggle switch with label and optional description |
 | `Segmented.svelte` | Native `<button>`s | 2–4 word-labelled choices (never single letters); used for library filters and grid sizes. Doesn't take the arrow keys, so they keep moving the slides |
 | `Dialog.svelte` | Native `<div>` + `layer.js` | Modal with title and ×, body and footer. Tab stays inside, Escape closes only the newest dialog, a click outside closes it only with `closeOnOutsideClick` |
+| `Ask.svelte` | `Dialog.svelte` + `lib/ask.js` | Every yes/no question: `await ask(text, t('delete_song'))`, never the browser's `confirm()`. The button says what it does ("Delete song", not "OK"); a deletion is `danger` and the focus starts on "Cancel" |
 | `Menu.svelte` | Native `<div role="menu">` | Action menu beside a button (`⋯`) or at the mouse (right-click), always drawn whole on screen. Filled with `MenuItem` (icon, keycap, tick, destructive) and `SubMenu`. Takes the arrow keys only while the focus is in it |
 | `Popover.svelte` | `Menu.svelte` | Non-blocking panel beside its button (e.g. per-item `Тема ▾` picker) |
 | `EmptyState.svelte` | Native `<div>` | Plain-language single sentence + recovery action slot (never raw file paths) |
 | `Toast.svelte` | Native `<div>` | Non-blocking bottom-center status/undo banner (`role="status"`) |
+
+**Settings save themselves:** a switch, a choice or a finished field (Enter, or leaving it) is saved at once, and only that field is sent (`PATCH /api/settings`), so two consoles don't undo each other. There is no OK/Apply; a failed save is said in the footer. Section headings are sentence case. Hints say only what the label can't, in one short line; each address is listed in one place (Settings > Outputs; the phone remote with its QR code in Network access).
 
 Import from `web/src/lib/ui/index.js`. Overlays are drawn where they are used, not moved to `document.body`, and carry `data-ow-overlay="true"` so global console shortcuts can tell that a dialog or menu is open.

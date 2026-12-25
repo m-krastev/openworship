@@ -158,9 +158,7 @@
   async function save() {
     saving = true;
     try {
-      // Use the latest settings, so nothing changed meanwhile on another console is lost.
-      const latest = await api.getSettings().catch(() => currentSettings);
-      await api.saveSettings({ ...latest, shortcuts: customisedBindings(draft) });
+      await api.saveSettings({ shortcuts: customisedBindings(draft) });
       onClose();
     } catch (e) {
       warning = t('error_msg').replace('{msg}', e.message);

@@ -1067,6 +1067,23 @@ impl AppState {
 
     pub fn update_settings(&self, settings: AppSettings) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
+        self.apply_settings(&mut st, settings)
+    }
+
+    /// Change only the fields in `changes`. Two consoles that save at the same moment (or a
+    /// console that hasn't heard of the other's change yet) don't undo each other's work, as they
+    /// would by sending all the settings back.
+    pub fn patch_settings(&self, changes: serde_json::Map<String, serde_json::Value>) -> Result<AppSnapshot, serde_json::Error> {
+        let mut st = self.inner.lock().unwrap();
+        let mut all = serde_json::to_value(&st.settings)?;
+        if let Some(all) = all.as_object_mut() {
+            all.extend(changes);
+        }
+        let settings = serde_json::from_value(all)?;
+        Ok(self.apply_settings(&mut st, settings))
+    }
+
+    fn apply_settings(&self, st: &mut InnerState, settings: AppSettings) -> AppSnapshot {
         st.stage.show_chords = settings.stage_show_chords;
         self.db.bibles.set_preferred(settings.default_bible_id.clone());
         // On Windows src/screens.rs then changes the window that is open.
@@ -1086,8 +1103,8 @@ impl AppState {
         }
         st.settings = settings;
         st.settings_dirty = true;
-        self.repaginate_active_bibles(&mut st);
-        self.commit(&mut st)
+        self.repaginate_active_bibles(st);
+        self.commit(st)
     }
 
     pub fn set_logo_image(&self, filename: Option<String>) -> AppSnapshot {

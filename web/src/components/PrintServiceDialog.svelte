@@ -135,7 +135,7 @@
     if (!settings) return;
     const print = $state.snapshot(opts);
     if (JSON.stringify(print) === JSON.stringify({ ...DEFAULTS, ...(settings.print || {}) })) return;
-    api.saveSettings({ ...settings, print }).catch(() => {});
+    api.saveSettings({ print }).catch(() => {});
   }
 
   function flash(text) {

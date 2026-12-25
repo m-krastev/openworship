@@ -69,9 +69,14 @@
   /** Save when something here changed; false when it can't be saved (the reason is shown). One
       save at a time, and never `busy`: a press on a button may be what ended the typing. */
   let saveRun = null;
-  export async function saveIfChanged() {
+  /** A MIDI device plugged in meanwhile: list it, and connect to it (saving opens it anew). */
+  async function lookForMidi() {
+    await loadMidiPorts();
+    await saveIfChanged(true);
+  }
+  export async function saveIfChanged(anyway = false) {
     if (saveRun) await saveRun;
-    if (!cfg || !isLocal || editedJson() === loaded) return true;
+    if (!cfg || !isLocal || (editedJson() === loaded && !anyway)) return true;
     if (lineErrors.length) return false;
     saveRun = save().finally(() => (saveRun = null));
     return saveRun;
@@ -315,7 +320,7 @@
               <option value={p}>{p}</option>
             {/each}
           </select>
-          <Button variant="secondary" size="sm" onclick={loadMidiPorts}>{t('int_midi_refresh')}</Button>
+          <Button variant="secondary" size="sm" onclick={lookForMidi}>{t('int_midi_refresh')}</Button>
         </div>
         <p class="ow-note" style="margin: 0;">{t('int_midi_map_hint')}</p>
         <textarea class="ow-input map" rows="6" spellcheck="false" disabled={!isLocal} bind:value={midiText}></textarea>

@@ -38,10 +38,7 @@ export function makeApi(request) {
     del: (u) => call('DELETE', u),
     state: () => call('GET', '/api/state'),
     settings: () => call('GET', '/api/settings'),
-    async patchSettings(patch) {
-      const cur = await api.settings();
-      return api.put('/api/settings', { ...cur, ...patch });
-    },
+    patchSettings: (patch) => call('PATCH', '/api/settings', patch),
     song: (id) => call('GET', `/api/songs/${id}`),
     async songByTitle(title) {
       const list = await call('GET', `/api/songs?q=&limit=500`);

@@ -148,7 +148,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/display/extend", post(display_extend))
         .route("/api/display/launch", get(display_launch_info).post(display_launch))
         .route("/api/quit", post(quit_app))
-        .route("/api/settings", get(get_settings).put(put_settings))
+        .route("/api/settings", get(get_settings).put(put_settings).patch(patch_settings))
         .route(
             "/api/settings/logo",
             get(get_logo)
@@ -2365,6 +2365,14 @@ async fn put_settings(
     Json(settings): Json<AppSettings>,
 ) -> Json<AppSnapshot> {
     Json(state.update_settings(settings))
+}
+
+/// Only the fields that changed.
+async fn patch_settings(
+    State(state): State<Arc<AppState>>,
+    Json(changes): Json<serde_json::Map<String, Value>>,
+) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
+    state.patch_settings(changes).map(Json).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
 }
 
 async fn reindex_songs(

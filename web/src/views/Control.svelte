@@ -1806,7 +1806,7 @@
   async function toggleViewSetting(key) {
     openMenu = null;
     if (!settings) return;
-    await api.saveSettings({ ...settings, [key]: !settings[key] });
+    await api.saveSettings({ [key]: !settings[key] });
   }
 
   /** Start an empty service, asking first if the current one has items (OpenLP asks to save). */
@@ -3910,20 +3910,20 @@
       </div>
       <div class="alert-settings">
         <label>{t('alert_location')}
-          <select class="input" value={settings?.alert_location || 'bottom'} onchange={(e) => api.saveSettings({ ...settings, alert_location: e.target.value })}>
+          <select class="input" value={settings?.alert_location || 'bottom'} onchange={(e) => api.saveSettings({ alert_location: e.target.value })}>
             <option value="top">{t('loc_top')}</option>
             <option value="middle">{t('loc_middle')}</option>
             <option value="bottom">{t('loc_bottom')}</option>
           </select>
         </label>
         <label>{t('alert_timeout')}
-          <input class="input num-in" type="number" min="0" max="600" value={settings?.alert_timeout_secs ?? 5} onchange={(e) => api.saveSettings({ ...settings, alert_timeout_secs: Math.max(0, Number(e.target.value) || 0) })} />
+          <input class="input num-in" type="number" min="0" max="600" value={settings?.alert_timeout_secs ?? 5} onchange={(e) => api.saveSettings({ alert_timeout_secs: Math.max(0, Number(e.target.value) || 0) })} />
         </label>
         <label>{t('alert_bg')}
-          <input type="color" value={settings?.alert_background_color || '#660000'} onchange={(e) => api.saveSettings({ ...settings, alert_background_color: e.target.value })} />
+          <input type="color" value={settings?.alert_background_color || '#660000'} onchange={(e) => api.saveSettings({ alert_background_color: e.target.value })} />
         </label>
         <label>{t('alert_fg')}
-          <input type="color" value={settings?.alert_font_color || '#ffffff'} onchange={(e) => api.saveSettings({ ...settings, alert_font_color: e.target.value })} />
+          <input type="color" value={settings?.alert_font_color || '#ffffff'} onchange={(e) => api.saveSettings({ alert_font_color: e.target.value })} />
         </label>
       </div>
     </div>

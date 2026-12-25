@@ -294,8 +294,9 @@ export const api = {
   setAllCaps: (all_caps) =>
     req('/api/display/all-caps', { method: 'POST', body: JSON.stringify({ all_caps }) }),
   getSettings: () => req('/api/settings'),
-  saveSettings: (settings) =>
-    req('/api/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  /** Save only these fields: sending all of them back would undo what another console just changed. */
+  saveSettings: (changes) =>
+    req('/api/settings', { method: 'PATCH', body: JSON.stringify(changes) }),
   reindexSongs: () => req('/api/songs/reindex', { method: 'POST' }),
   // OBS text files: status, and the folder (action: 'pick' | 'default'; this computer only)
   obsTextStatus: () => req('/api/obs/text'),

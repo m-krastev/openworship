@@ -9,19 +9,10 @@ export function copySettings(settings) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/**
- * What is saved: the settings as they are now (`latest`, which may have changed while the dialog
- * was open: a shortcut, the projector screen, the OBS folder, another console), with the fields
- * the operator changed in the dialog (`draft` against `base`, the copy it started from).
- */
-export function settingsToSave(base, draft, latest) {
-  if (!latest) return draft;
-  if (!base) return { ...latest, ...draft };
-  const out = { ...latest };
-  for (const key of Object.keys(draft)) {
-    if (!same(draft[key], base[key])) out[key] = draft[key];
-  }
-  return out;
+/** The fields the operator changed in the dialog (`draft` against `base`, the copy it started
+    from): only these are saved, so whatever changed meanwhile elsewhere stays. */
+export function changedSettings(base, draft) {
+  return Object.fromEntries(Object.entries(draft).filter(([key, value]) => !same(value, base?.[key])));
 }
 
 /** The draft after the server has new settings (`now`): fields the operator hasn't changed since

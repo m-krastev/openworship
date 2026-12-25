@@ -220,9 +220,27 @@ async fn only_this_computer_chooses_where_obs_text_files_go() {
         assert!(saved.obs_text_files);
         assert_eq!(saved.obs_text_folder.as_deref(), Some(chosen.to_str().unwrap()));
     }
+    // Nor by sending only that field.
+    assert_eq!(call(&e, LAN, "PATCH", "/api/settings", Some(json!({ "obs_text_folder": elsewhere }))).await.0, StatusCode::OK);
+    assert_eq!(e.state.get_settings().obs_text_folder.as_deref(), Some(chosen.to_str().unwrap()));
     e.state.obs_text.blank_and_flush();
     assert!(chosen.join("current.txt").exists());
     assert!(!elsewhere.exists());
+}
+
+#[tokio::test]
+async fn saving_one_setting_leaves_the_others_alone() {
+    let e = env();
+    let was = e.state.get_settings();
+    assert_eq!(call(&e, LAN, "PATCH", "/api/settings", Some(json!({ "all_caps": !was.all_caps }))).await.0, StatusCode::OK);
+    assert_eq!(call(&e, LOCAL, "PATCH", "/api/settings", Some(json!({ "ccli_number": "4321" }))).await.0, StatusCode::OK);
+    let mut want = serde_json::to_value(&was).unwrap();
+    want["all_caps"] = json!(!was.all_caps);
+    want["ccli_number"] = json!("4321");
+    assert_eq!(serde_json::to_value(e.state.get_settings()).unwrap(), want);
+    // Something that isn't a setting's value changes nothing.
+    assert_eq!(call(&e, LAN, "PATCH", "/api/settings", Some(json!({ "all_caps": "maybe", "ccli_number": "1" }))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(serde_json::to_value(e.state.get_settings()).unwrap(), want);
 }
 
 #[tokio::test]
@@ -486,7 +504,7 @@ async fn with_a_password_devices_must_log_in() {
     let e = env();
     with_password(&e);
     // Control routes from another device: refused (pages go to the login page).
-    for (method, uri) in [("GET", "/api/state"), ("POST", "/api/live/next"), ("GET", "/api/songs"), ("PUT", "/api/settings"), ("GET", "/api/qr.svg")] {
+    for (method, uri) in [("GET", "/api/state"), ("POST", "/api/live/next"), ("GET", "/api/songs"), ("PUT", "/api/settings"), ("PATCH", "/api/settings"), ("GET", "/api/qr.svg")] {
         let r = send(&e, LAN, method, uri, &[], None).await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
         assert_eq!(r.json()["error"], "login_required");

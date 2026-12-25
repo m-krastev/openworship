@@ -177,8 +177,8 @@ note 50 alert Паркинг
 - `program`: a Program Change.
 - `ch1`…`ch16` limits a line to one channel; without it any channel matches.
 
-A device plugged in after OpenWorship started is found by pressing **Save integrations** (or
-switching MIDI off and on). Nothing polls for devices in the background.
+A device plugged in after OpenWorship started is found by pressing **Look again** beside the MIDI
+input (or switching MIDI off and on). Nothing polls for devices in the background.
 
 ## OSC
 

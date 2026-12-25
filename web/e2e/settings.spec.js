@@ -207,7 +207,7 @@ test.describe('OpenLP parity settings', () => {
   test('a change that can\'t be saved: said at once, and asked about before closing', async ({ page, api, lang, t }) => {
     await openConsole(page, lang);
     await openSettings(page);
-    await page.route('**/api/settings', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, body: 'disk full' }) : r.continue()));
+    await page.route('**/api/settings', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, body: 'disk full' }) : r.continue()));
     await page.locator(`${DLG} label.ow-row`).filter({ hasText: t('settings_all_caps') }).locator('input').check();
     await expect(page.locator(`${DLG} .dlg-msg`)).toContainText('disk full');
     await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();

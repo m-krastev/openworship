@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
-  import { copySettings, followSettings, settingsToSave, wholeNumbers } from '../lib/settingsDraft.js';
+  import { changedSettings, copySettings, followSettings, wholeNumbers } from '../lib/settingsDraft.js';
   import { ask } from '../lib/ask.js';
   import { isTextField } from '../lib/ui/layer.js';
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
@@ -264,45 +264,63 @@
 
   // Every state update from the server (a slide change, the star in the list of themes, another
   // console) brings a new settings object: the fields follow it, except one being changed here.
+  let missed = false; // an update came while a save was under way
   $effect(() => {
     const now = currentSettings;
     untrack(() => {
-      if (!now || !base || !draft || saving) return;
-      draft = followSettings($state.snapshot(base), $state.snapshot(draft), now);
-      base = copySettings(now);
+      if (!now || !base || !draft) return;
+      if (saving) {
+        missed = true;
+        return;
+      }
+      follow($state.snapshot(base), now);
     });
   });
 
   // Settings > Integrations keeps its own file and saves itself; it is asked before it goes away.
   let integrationsRef = $state(null);
 
-  const unsaved = () => draft && base && JSON.stringify($state.snapshot(draft)) !== JSON.stringify($state.snapshot(base));
-
   /** Save what was changed; true when all of it is saved. One save at a time: a change made
-      while one is under way goes with the next round. */
+      while one is under way goes next, as it was when it was made (`pending`), so what is being
+      typed by then is not saved half finished. */
   let saveRun = null;
+  let pending = null;
+  let sending = null;
   function commit() {
+    if (!draft) return Promise.resolve(true);
+    draft = wholeNumbers(pending ?? sending ?? $state.snapshot(base), $state.snapshot(draft));
+    pending = $state.snapshot(draft);
     saveRun ??= saveAll().finally(() => (saveRun = null));
     return saveRun;
+  }
+  function follow(from, now) {
+    if (!draft) return; // closed meanwhile
+    draft = followSettings(from, $state.snapshot(draft), now);
+    if (pending) pending = followSettings(from, pending, now);
+    base = copySettings(now);
   }
   async function saveAll() {
     saving = true;
     try {
-      while (unsaved()) {
-        draft = wholeNumbers($state.snapshot(base), $state.snapshot(draft));
-        const sent = $state.snapshot(draft);
-        const from = $state.snapshot(base);
-        const res = await api.saveSettings(settingsToSave(from, sent, await api.getSettings()));
-        if (!draft) break; // closed meanwhile
-        draft = followSettings(sent, $state.snapshot(draft), res.settings);
-        base = copySettings(res.settings);
+      while (pending) {
+        const sent = (sending = pending);
+        pending = null;
+        const changes = changedSettings($state.snapshot(base), sent);
+        if (Object.keys(changes).length) follow(sent, (await api.saveSettings(changes)).settings);
       }
       saveError = '';
-      return true;
+      if (missed) {
+        missed = false;
+        const now = await api.getSettings().catch(() => null); // or with the next update
+        if (now) follow($state.snapshot(base), now);
+      }
+      return pending ? saveAll() : true;
     } catch (e) {
+      pending = null; // still in the fields: the next change, or closing, tries again
       saveError = t('settings_not_saved').replace('{msg}', e.message);
       return false;
     } finally {
+      sending = null;
       saving = false;
     }
   }
