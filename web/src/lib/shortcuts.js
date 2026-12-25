@@ -64,7 +64,10 @@ export const SHORTCUT_ACTIONS = [
   { id: 'tag_p', cat: 'tags', label: 'sc_tag_pre_chorus', keys: ['P', ''], tag: 'P' },
   { id: 'tag_i', cat: 'tags', label: 'sc_tag_intro', keys: ['I', ''], tag: 'I' },
   { id: 'tag_e', cat: 'tags', label: 'sc_tag_ending', keys: ['E', ''], tag: 'E' },
-  { id: 'delete_item', cat: 'service', label: 'sc_delete_item', keys: ['Delete', ''] }
+  { id: 'delete_item', cat: 'service', label: 'sc_delete_item', keys: ['Delete', ''] },
+  // Not Ctrl+Z: that is Live's. These change only the service list.
+  { id: 'service_undo', cat: 'service', label: 'service_undo', keys: ['Ctrl+U', ''], fields: true },
+  { id: 'service_redo', cat: 'service', label: 'service_redo', keys: ['Ctrl+Shift+U', ''], fields: true }
 ];
 
 const ACTIONS_BY_ID = new Map(SHORTCUT_ACTIONS.map((a) => [a.id, a]));
@@ -168,8 +171,12 @@ function isFunctionKey(key) {
   return /^F([1-9]|1[0-9]|2[0-4])$/.test(key);
 }
 
+/** What a text field does itself: undo, redo, copy, cut, paste, select all. */
+const FIELD_KEYS = /^Ctrl\+(Shift\+)?[ZYCXVA]$/;
+
 /** Shortcuts that are safe to fire while typing in a text field: Ctrl/Alt combinations or F-keys. */
 export function worksWhileTyping(combo) {
+  if (FIELD_KEYS.test(combo)) return false;
   const p = parseCombo(combo);
   return p.ctrl || p.alt || isFunctionKey(p.key);
 }

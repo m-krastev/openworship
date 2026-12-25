@@ -54,7 +54,11 @@ test('every key the console had before still does the same thing', () => {
     [ev('z', 'KeyZ', { metaKey: true }), 'undo_live'],
     [ev('s', 'KeyS', { ctrlKey: true }), 'save_service'],
     [ev('o', 'KeyO', { ctrlKey: true }), 'open_service'],
-    [ev(',', 'Comma', { ctrlKey: true }), 'configure']
+    [ev(',', 'Comma', { ctrlKey: true }), 'configure'],
+    [ev('u', 'KeyU', { ctrlKey: true }), 'service_undo'],
+    [ev('U', 'KeyU', { ctrlKey: true, shiftKey: true }), 'service_redo'],
+    [ev('г', 'KeyU', { ctrlKey: true }), 'service_undo'],
+    [ev('u', 'KeyU'), null]
   ];
   for (const [e, want] of cases) assert.equal(actionOf(e), want, `${e.key} ${JSON.stringify(e)}`);
 });
@@ -179,6 +183,13 @@ test('Bulgarian Phonetic layout: US punctuation, Cyrillic letters by position', 
     [ev('к', 'KeyK', ctrl), 'quick_search']
   ];
   for (const [e, want] of cases) assert.equal(actionOf(e), want, `${e.code} "${e.key}"${e.ctrlKey ? ' +Ctrl' : ''}`);
+});
+
+test('Ctrl+Z and the other text editing keys stay with the text field, whatever they are given to', () => {
+  for (const k of ['Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Y', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A']) assert.equal(worksWhileTyping(k), false, k);
+  for (const k of ['Ctrl+U', 'Ctrl+Shift+U', 'Ctrl+S', 'F7', 'Alt+Z']) assert.equal(worksWhileTyping(k), true, k);
+  const keys = effectiveBindings({}).service_undo.concat(effectiveBindings({}).service_redo).filter(Boolean);
+  for (const k of keys) assert.equal(findClash(effectiveBindings({}), k, k === 'Ctrl+U' ? 'service_undo' : 'service_redo', 0), null);
 });
 
 test('only dialog openers may run while their own dialog is open; Live undo never behind a dialog', () => {

@@ -15,6 +15,7 @@ import { EXPORT_USAGE_STRINGS } from './i18n_export_usage.js';
 import { BIBLE_IMPORT_STRINGS } from './i18n_bible_import.js';
 import { ASK_STRINGS } from './i18n_ask.js';
 import { SONG_AUDIO_STRINGS } from './i18n_song_audio.js';
+import { SERVICE_STRINGS } from './i18n_service.js';
 
 const STRINGS = {
   en: {
@@ -1771,6 +1772,8 @@ Object.assign(STRINGS.en, ASK_STRINGS.en);
 Object.assign(STRINGS.bg, ASK_STRINGS.bg);
 Object.assign(STRINGS.en, SONG_AUDIO_STRINGS.en);
 Object.assign(STRINGS.bg, SONG_AUDIO_STRINGS.bg);
+Object.assign(STRINGS.en, SERVICE_STRINGS.en);
+Object.assign(STRINGS.bg, SERVICE_STRINGS.bg);
 
 export function tr(lang, key) {
   const dict = STRINGS[lang] || STRINGS.en;

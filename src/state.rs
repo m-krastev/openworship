@@ -9,6 +9,7 @@ use crate::db::Database;
 use crate::model::*;
 use crate::mpv::MpvController;
 use crate::pco::PcoClient;
+use crate::service_history::{Change, ServiceHistory, StepKind};
 
 const MAX_RECENT_SERVICES: usize = 8;
 
@@ -135,8 +136,9 @@ fn persist_loop(rx: mpsc::Receiver<PersistJob>, state_file: PathBuf, settings_fi
 }
 
 struct InnerState {
-    /// The service changed since it was last opened or saved (OpenLP's "*" in the title bar).
-    service_modified: bool,
+    /// Undo and redo of the service list, and whether it changed since it was last opened or
+    /// saved (OpenLP's "*" in the title bar).
+    history: ServiceHistory,
     /// `settings` changed since it was last queued for `openworship_settings.json`.
     settings_dirty: bool,
     version: u64,
@@ -221,7 +223,7 @@ impl AppState {
             };
             let loop_secs = settings.default_loop_interval_secs.clamp(1, 180);
             InnerState {
-                service_modified,
+                history: ServiceHistory::new(service_modified),
                 settings_dirty: false,
                 version: 1,
                 layers,
@@ -254,7 +256,7 @@ impl AppState {
             }
             let loop_secs = settings.default_loop_interval_secs.clamp(1, 180);
             InnerState {
-                service_modified: false,
+                history: ServiceHistory::new(false),
                 settings_dirty: false,
                 version: 1,
                 layers,
@@ -397,7 +399,9 @@ impl AppState {
             layers: st.layers.clone(),
             preview: st.preview.clone(),
             service: st.service.clone(),
-            service_modified: st.service_modified,
+            service_modified: st.history.modified(),
+            service_undo: st.history.undo_label(),
+            service_redo: st.history.redo_label(),
             active_service_index: st.active_service_index,
             stage: st.stage.clone(),
             macros: st.macros.clone(),
@@ -440,7 +444,7 @@ impl AppState {
             default_theme: st.settings.default_theme.clone(),
             all_caps: st.settings.all_caps,
             settings: st.settings.clone(),
-            service_modified: st.service_modified,
+            service_modified: st.history.modified(),
         };
         let settings_to_write = if st.settings_dirty {
             st.settings_dirty = false;
@@ -906,6 +910,7 @@ impl AppState {
         for item in &mut st.service {
             self.repaginate_bible_item(item, &settings);
         }
+        st.history.layout_changed();
     }
 
     /// A media item going Live starts playing in mpv (OpenLP's media items play when sent live).
@@ -1020,7 +1025,7 @@ impl AppState {
     /// The service was saved to a file.
     pub fn mark_service_saved(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        st.service_modified = false;
+        st.history.mark_saved();
         self.commit(&mut st)
     }
 
@@ -1052,6 +1057,7 @@ impl AppState {
         for item in &mut st.service {
             rename(&mut item.theme_name);
         }
+        st.history.theme_renamed(old, new);
         self.commit(&mut st);
     }
 
@@ -1162,6 +1168,7 @@ impl AppState {
         if !st.settings.update_service_on_song_edit {
             return self.build_snapshot(&st);
         }
+        let st = &mut *st;
         if let Some(ref f) = fresh {
             if let Some(ref mut live_item) = st.layers.slide.item {
                 if live_item.kind == ServiceItemKind::Song && live_item.source_id == Some(song_id) {
@@ -1177,7 +1184,7 @@ impl AppState {
                     prev_item.slides = f.slides.clone();
                 }
             }
-            for item in &mut st.service {
+            for item in st.service.iter_mut().chain(st.history.items_mut()) {
                 if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
                     item.title = f.title.clone();
                     item.theme_name = f.theme_name.clone();
@@ -1185,19 +1192,19 @@ impl AppState {
                 }
             }
         }
-        self.commit(&mut st)
+        self.commit(st)
     }
 
-    /// After a song's linked audio was edited: the service, Preview and Live name its files as they
-    /// are now. What is playing plays on. With "Update service from song edit" off they keep their
+    /// After a song's linked audio was edited: the service, Preview and Live (and what Undo brings
+    /// back) name its files as they are now. What is playing plays on. With "Update service from song edit" off they keep their
     /// own list, less the files that are gone.
     pub fn refresh_song_audio(&self, song_id: i64) {
         let Some(fresh) = self.db.songs.get_service_item(song_id).ok().flatten().map(|i| i.background_audio) else { return };
         let mut st = self.inner.lock().unwrap();
         let follow = st.settings.update_service_on_song_edit;
-        let InnerState { layers, preview, service, .. } = &mut *st;
+        let InnerState { layers, preview, service, history, .. } = &mut *st;
         let mut changed = false;
-        for item in layers.slide.item.iter_mut().chain(preview.item.iter_mut()).chain(service.iter_mut()) {
+        for item in layers.slide.item.iter_mut().chain(preview.item.iter_mut()).chain(service.iter_mut()).chain(history.items_mut()) {
             if item.kind != ServiceItemKind::Song || item.source_id != Some(song_id) {
                 continue;
             }
@@ -1292,25 +1299,44 @@ impl AppState {
 
     // --- Service Playlist ---
 
+    /// Every change to the list goes through here (or `replace_service`), so it can be undone and
+    /// the live mark stays on its row.
+    fn change_service(st: &mut InnerState, what: StepKind, title: &str, change: Change) {
+        st.history.change(&mut st.service, &mut st.active_service_index, what, title, change);
+    }
+
+    /// Another service in place of this one, as it is in its file (or empty): not "unsaved".
+    fn replace_service(st: &mut InnerState, what: StepKind, items: Vec<ServiceItem>) {
+        // New Service on an empty, untouched one: nothing to undo.
+        if !(st.service.is_empty() && items.is_empty() && !st.history.modified()) {
+            st.history.replace(&mut st.service, &mut st.active_service_index, what, items);
+        }
+    }
+
+    /// Undo or redo the last change to the service list. What is live stays as it is.
+    pub fn service_undo(&self, redo: bool) -> AppSnapshot {
+        let mut guard = self.inner.lock().unwrap();
+        let st = &mut *guard;
+        let live_id = st.layers.slide.item.as_ref().map(|i| i.id.as_str());
+        let (service, active) = (&mut st.service, &mut st.active_service_index);
+        let rows = if redo { st.history.redo(service, active, live_id) } else { st.history.undo(service, active, live_id) };
+        let Some(rows) = rows else { return self.build_snapshot(st) };
+        for item in st.service.get_mut(rows).unwrap_or_default() {
+            self.repaginate_bible_item(item, &st.settings);
+        }
+        self.commit(st)
+    }
+
     pub fn service_add(&self, item: ServiceItem) -> AppSnapshot {
-        let mut st = self.inner.lock().unwrap();
-        Self::record_recent_passage(&mut st, &item);
-        st.service.push(item);
-        st.service_modified = true;
-        self.commit(&mut st)
+        self.service_insert(usize::MAX, item)
     }
 
     pub fn service_insert(&self, index: usize, item: ServiceItem) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         Self::record_recent_passage(&mut st, &item);
-        let pos = index.min(st.service.len());
-        st.service.insert(pos, item);
-        if let Some(active) = st.active_service_index {
-            if pos <= active {
-                st.active_service_index = Some(active + 1);
-            }
-        }
-        st.service_modified = true;
+        let at = index.min(st.service.len());
+        let title = item.title.clone();
+        Self::change_service(&mut st, StepKind::Add, &title, Change::Splice { at, len: 0, items: vec![item] });
         self.commit(&mut st)
     }
 
@@ -1334,16 +1360,14 @@ impl AppState {
                 }
             }
             "service" => {
-                if let Some(idx) = service_index {
-                    if let Some(item) = st.service.get_mut(idx) {
-                        item.theme_name = cleaned;
+                if let Some((at, item)) = service_index.and_then(|at| Some((at, st.service.get(at)?))) {
+                    if item.theme_name != cleaned {
+                        let title = item.title.clone();
+                        Self::change_service(&mut st, StepKind::Theme, &title, Change::Theme { at, theme: cleaned });
                     }
                 }
             }
             _ => {}
-        }
-        if target == "service" {
-            st.service_modified = true;
         }
         self.repaginate_active_bibles(&mut st);
         self.commit(&mut st)
@@ -1351,69 +1375,53 @@ impl AppState {
 
     pub fn service_remove(&self, index: usize) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if index < st.service.len() {
-            st.service.remove(index);
-            if let Some(active) = st.active_service_index {
-                if active == index {
-                    st.active_service_index = None;
-                } else if active > index {
-                    st.active_service_index = Some(active - 1);
-                }
-            }
+        if let Some(title) = st.service.get(index).map(|i| i.title.clone()) {
+            Self::change_service(&mut st, StepKind::Remove, &title, Change::Splice { at: index, len: 1, items: Vec::new() });
         }
-        st.service_modified = true;
         self.commit(&mut st)
     }
 
     pub fn service_move(&self, from: usize, to: usize) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         if from < st.service.len() && to < st.service.len() && from != to {
-            let item = st.service.remove(from);
-            st.service.insert(to, item);
-            if st.active_service_index == Some(from) {
-                st.active_service_index = Some(to);
-            }
+            let title = st.service[from].title.clone();
+            Self::change_service(&mut st, StepKind::Move, &title, Change::Move { from, to });
         }
-        st.service_modified = true;
         self.commit(&mut st)
     }
 
     pub fn service_clear(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        st.service.clear();
-        st.active_service_index = None;
-        st.service_modified = false;
+        Self::replace_service(&mut st, StepKind::New, Vec::new());
         self.commit(&mut st)
     }
 
-    pub fn service_replace_or_append(&self, items: Vec<ServiceItem>, replace: bool) -> AppSnapshot {
+    /// Items from a file or Planning Center (`what`): the service (clean, as in the file), or
+    /// more at the end of this one (which modifies it).
+    pub fn service_replace_or_append(&self, items: Vec<ServiceItem>, replace: bool, what: StepKind) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         if replace {
-            st.service = items;
-            st.active_service_index = None;
-        } else {
-            st.service.extend(items);
+            Self::replace_service(&mut st, what, items);
+        } else if !items.is_empty() {
+            let at = st.service.len();
+            Self::change_service(&mut st, what, "", Change::Splice { at, len: 0, items });
         }
-        // Opening a file replaces the service (clean); appending to one modifies it.
-        st.service_modified = !replace;
         self.commit(&mut st)
     }
 
     pub fn service_set_notes(&self, index: usize, notes: String) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if let Some(item) = st.service.get_mut(index) {
-            item.notes = notes;
+        if let Some(title) = st.service.get(index).filter(|i| i.notes != notes).map(|i| i.title.clone()) {
+            Self::change_service(&mut st, StepKind::Note, &title, Change::Notes { at: index, notes });
         }
-        st.service_modified = true;
         self.commit(&mut st)
     }
 
     /// OpenLP's "Auto play slides" for a service item (Loop / Once / delay).
     pub fn service_set_auto_play(&self, index: usize, auto_play: AutoPlay) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if let Some(item) = st.service.get_mut(index) {
-            item.auto_play = auto_play;
-            st.service_modified = true;
+        if let Some(title) = st.service.get(index).filter(|i| i.auto_play != auto_play).map(|i| i.title.clone()) {
+            Self::change_service(&mut st, StepKind::AutoPlay, &title, Change::AutoPlay { at: index, auto_play });
         }
         self.commit(&mut st)
     }
@@ -1456,6 +1464,7 @@ impl AppState {
             .songs
             .quick_edit_verse(song_id, openlp_key, new_raw_text, original_raw_text)?;
         let mut st = self.inner.lock().unwrap();
+        let st = &mut *st;
         if let Some(ref fresh) = updated {
             // Refresh Live if same song
             if let Some(ref mut live_item) = st.layers.slide.item {
@@ -1470,13 +1479,13 @@ impl AppState {
                 }
             }
             // Refresh Service items
-            for item in &mut st.service {
+            for item in st.service.iter_mut().chain(st.history.items_mut()) {
                 if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
                     item.slides = fresh.slides.clone();
                 }
             }
         }
-        Ok(self.commit(&mut st))
+        Ok(self.commit(st))
     }
 
     pub fn create_macro(

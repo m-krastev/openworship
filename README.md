@@ -176,6 +176,7 @@ can't change the projector. Letter keys are matched by position when the layout 
 - `.` or `X` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (each toggles)
 - `Delete` — Remove the selected service item
 - `F7` — Alerts · `Ctrl/Cmd + K` — Quick search · `Ctrl/Cmd + Z` — Live undo
+- `Ctrl/Cmd + U` / `Ctrl/Cmd + Shift + U` — Undo / redo in the service list (never changes what is live)
 - `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + P` — Print service · `Ctrl/Cmd + ,` — Settings
 - `Esc` closes menus; editors close with Cancel and ask before discarding changes. With nothing open, `Esc` can be
   given to an action (OpenLP uses it for Show Desktop).
@@ -197,6 +198,8 @@ can't change the projector. Letter keys are matched by position when the layout 
   Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
   text) or turn downloading off.
 - **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides, images, presentations, videos and audio; songs re-link to the local library like OpenLP does, and a song that isn't in the library is added to it from the OpenLyrics copy inside the service, as OpenLP does by default; turn this off in Settings ▸ Songs ▸ "Import missing songs from service files". Opening the same service again never adds a song twice). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder. Videos and audio items travel inside the file too, as OpenLP's media items (a service file can be up to 4 GB); opened on another computer they are kept in `OpenWorship/service-files`, and on the computer where the same file still is, that one is used and nothing is copied. An item whose file is gone is left out and named. OpenLP's device and network streams aren't supported.
+- **Undo in the service**: the last 50 changes to the service list (adding, removing, moving, themes, notes, auto play, New
+  Service, opening a file, Planning Center), from any console or phone. It never touches what is live; Live has its own undo.
 - **Song import** (File → Import → Songs…): OpenLP's Song Import Wizard. Pick a format, choose files or a folder
   (the system dialog on the OpenWorship computer, or upload from a phone/tablet), check the preview, import. Formats:
   OpenLyrics / OpenLP-exported `.xml`, another OpenLP `songs.sqlite`, CCLI SongSelect (`.usr`, `.txt`), ChordPro,

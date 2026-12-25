@@ -155,6 +155,13 @@ mod tests {
         assert!(copy.with_file_name("Музика (2).mp3").exists());
         assert_eq!(state.snapshot().service[0].background_audio.len(), 2);
 
+        // Taken out of the service, its audio removed, and put back with Undo: without that file.
+        state.service_remove(0);
+        let one = json!({ "items": [{ "id": 1, "name": "Музика.mp3" }], "removed": [{ "id": 2, "name": "Музика (2).mp3" }] });
+        assert_eq!(call(&state, LOCAL, "PUT", &uri, Some(one)).await.0, StatusCode::OK);
+        assert_eq!(state.service_undo(false).service[0].background_audio, vec![copy.to_string_lossy().into_owned()]);
+        assert_eq!(call(&state, LOCAL, "PUT", &uri, Some(json!({ "items": [{ "id": 1, "name": "Музика.mp3" }, { "path": file }] }))).await.0, StatusCode::OK);
+
         // A saved service carries both (one file, named by its hash, as OpenLP does); opened here
         // again, the song has its own audio.
         let service = state.snapshot().service;

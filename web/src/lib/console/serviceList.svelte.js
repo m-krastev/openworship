@@ -25,6 +25,16 @@ export class ServiceList {
     if (this.selected === idx) this.selected = null;
   };
 
+  /** Undo (or redo) the last change to the list, whoever made it. Live stays as it is. */
+  undo = async (redo = false) => {
+    if (!(redo ? this.app.server.serviceRedo : this.app.server.serviceUndo)) return;
+    const id = this.app.server.service[this.selected]?.id;
+    const snap = await api.serviceUndo(redo);
+    // The rows moved: the same item stays selected, or none (Delete must not hit another one).
+    const at = id ? snap.service.findIndex((i) => i.id === id) : -1;
+    this.selected = at >= 0 ? at : null;
+  };
+
   // What the library adds to the service. Classic appends, as OpenLP does. Show puts it right
   // after the live service item (or the selected one when nothing from the service is live), so
   // it comes up next; adding more while the same item is live places each after the one added

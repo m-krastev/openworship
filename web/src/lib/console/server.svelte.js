@@ -34,6 +34,8 @@ export class Server {
   service = $derived(this.snap?.service || []);
   activeServiceIdx = $derived(this.snap?.active_service_index);
   serviceModified = $derived(this.snap?.service_modified ?? false);
+  serviceUndo = $derived(this.snap?.service_undo ?? null); // what Undo would take back: { what, title }
+  serviceRedo = $derived(this.snap?.service_redo ?? null);
   macros = $derived(this.snap?.macros || []);
   recentPassages = $derived(this.snap?.recent_passages || []);
   mpv = $derived(this.snap?.mpv);

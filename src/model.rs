@@ -1030,6 +1030,11 @@ pub struct AppSnapshot {
     pub service: Vec<ServiceItem>,
     #[serde(default)]
     pub service_modified: bool,
+    /// What Undo and Redo of the service list would do now (src/service_history.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_undo: Option<crate::service_history::StepLabel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_redo: Option<crate::service_history::StepLabel>,
     pub active_service_index: Option<usize>,
     pub stage: StageState,
     pub macros: Vec<MacroDef>,

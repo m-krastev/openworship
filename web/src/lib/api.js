@@ -151,6 +151,7 @@ export const api = {
   serviceMove: (from, to) =>
     req('/api/service/move', { method: 'POST', body: JSON.stringify({ from, to }) }),
   serviceClear: () => req('/api/service/clear', { method: 'POST' }),
+  serviceUndo: (redo = false) => req(`/api/service/${redo ? 'redo' : 'undo'}`, { method: 'POST' }),
   mediaLibrary: () => req('/api/media/library'),
   mediaPick: () => req('/api/media/pick', { method: 'POST' }),
   mediaAdd: (paths) => req('/api/media/add', { method: 'POST', body: JSON.stringify({ paths }) }),

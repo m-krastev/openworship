@@ -60,6 +60,8 @@ export class Keys {
       this.app.serviceList.remove(this.app.serviceList.selected);
       this.app.serviceList.selected = null;
     },
+    service_undo: () => this.app.serviceList.undo(),
+    service_redo: () => this.app.serviceList.undo(true),
     tag_c: () => api.liveJumpTag('C'),
     tag_b: () => api.liveJumpTag('B'),
     tag_p: () => api.liveJumpTag('P'),
@@ -102,6 +104,8 @@ export class Keys {
     if (this.#run(e)) return;
     // Printing the console page itself is never useful (Ctrl+P may be rebound or blocked by a dialog).
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyP') e.preventDefault();
+    // Nor is the browser's page source (Ctrl+U where Undo in the service doesn't run, e.g. behind a dialog).
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyU') e.preventDefault();
     // F5 / Shift+F5 come from presentation clickers ("start slideshow"): never reload the console.
     if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) e.preventDefault();
   };
