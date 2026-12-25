@@ -78,7 +78,7 @@ there; OpenWorship's own `/remote` page does those.
 
 ## The control API
 
-On OpenWorship's own port (4317 unless changed), always available:
+On OpenWorship's own port (4317 unless changed in Settings → Network access or taken by another program), always available:
 
 ```
 POST /api/control/<action>

@@ -6,7 +6,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { tr } from '../lib/i18n.js';
   import { ask } from '../lib/ask.js';
-  import { authApi } from '../lib/auth.js';
+  import { authApi, portError } from '../lib/auth.js';
   import { api } from '../lib/api.js';
   import Button from '../lib/ui/Button.svelte';
 
@@ -32,14 +32,20 @@
 
   let minLen = $derived(info?.min_password ?? 6);
 
-  // Port: GET /api/server/port ({ running, saved, default, fixed, problem }) and this computer's
-  // address on the network (for the phone remote).
+  // Port: GET /api/server/port ({ running, saved, default, fixed, problem: { port, message } }) and
+  // this computer's address on the network (for the phone remote).
   let port = $state(null);
   let portText = $state('');
   let remoteUrl = $state('');
   let portMsg = $state('');
   let portBad = $state(false);
+  let portSuggest = $state(null); // a port to use instead of a taken one
   const portErrors = { port_low: 'net_port_low', port_blocked: 'net_port_blocked', port_in_use: 'net_port_in_use' };
+  let portNext = $derived(port?.saved ?? port?.default);
+  // The wanted port could not be used at the start (and no other was chosen since).
+  let portElsewhere = $derived(!port?.fixed && !!port?.problem && port.problem.port === portNext);
+  // The port is at the bottom of the page: its message must not stay out of sight.
+  const reveal = (el) => el.scrollIntoView({ block: 'nearest' });
 
   async function loadPort() {
     port = await authApi.port().catch(() => null);
@@ -51,6 +57,7 @@
   async function savePort(value) {
     portMsg = '';
     portBad = false;
+    portSuggest = null;
     const n = value == null ? null : Number(value);
     if (n != null && !(Number.isInteger(n) && n >= 1 && n <= 65535)) {
       portMsg = t('net_port_low');
@@ -63,7 +70,12 @@
       portText = String(port.saved ?? port.default);
       portMsg = t('net_port_saved').replace('{n}', String(port.saved ?? port.default));
     } catch (e) {
-      portMsg = portErrors[e.message] ? t(portErrors[e.message]) : t('error_msg').replace('{msg}', e.message);
+      const { code, suggest } = portError(e.message);
+      portSuggest = suggest;
+      const text = suggest ? 'net_port_in_use_try' : portErrors[code];
+      portMsg = text
+        ? t(text).replace('{p}', String(n ?? port.default)).replace('{n}', String(suggest))
+        : t('error_msg').replace('{msg}', e.message);
       portBad = true;
     } finally {
       busy = false;
@@ -150,6 +162,13 @@
   }
 </script>
 
+{#if portElsewhere}
+  <p class="ow-banner warn">
+    {t(port.problem.message ? 'net_port_problem' : 'net_port_taken')
+      .replace('{saved}', String(port.problem.port)).replace('{msg}', port.problem.message).replace('{n}', String(port.running))}
+  </p>
+{/if}
+
 <h4 class="ow-sec">{t('qr_title')}</h4>
 <div class="ow-card ow-card-pad qr-row">
   <img src={`/api/qr.svg?k=${qrKey}`} alt={t('qr_code')} class="qr-small" />
@@ -220,7 +239,7 @@
       <div class="ow-row net-port-block">
         <div class="ow-row-text">
           <span class="ow-row-title">{t('net_port')}</span>
-          <span class="ow-row-hint">{t('net_port_hint')}</span>
+          <span class="ow-row-hint">{t('net_port_now').replace('{n}', String(port.running))} {t('net_port_hint')}</span>
         </div>
         <form class="port-form" onsubmit={(e) => { e.preventDefault(); savePort(portText); }}>
           <input class="ow-input port-num" type="number" min="1" max="65535" inputmode="numeric" aria-label={t('net_port')} bind:value={portText} />
@@ -235,15 +254,16 @@
 
   {#if port?.fixed}
     <p class="ow-banner warn">{t('net_port_fixed').replace('{n}', String(port.fixed))}</p>
-  {:else if port?.problem}
-    <p class="ow-banner warn">
-      {t('net_port_problem').replace('{saved}', String(port.saved)).replace('{msg}', port.problem).replace('{n}', String(port.running))}
-    </p>
-  {:else if port && (port.saved ?? port.default) !== port.running && !portMsg}
-    <p class="ow-banner ok">{t('net_port_pending').replace('{n}', String(port.saved ?? port.default))}</p>
+  {:else if port && !portElsewhere && portNext !== port.running && !portMsg}
+    <p class="ow-banner ok">{t('net_port_pending').replace('{n}', String(portNext))}</p>
   {/if}
   {#if portMsg}
-    <p class="ow-banner" class:warn={portBad} class:ok={!portBad} role="status">{portMsg}</p>
+    <p class="ow-banner" class:warn={portBad} class:ok={!portBad} role="status" use:reveal>
+      {portMsg}
+      {#if portSuggest}
+        <Button variant="secondary" size="sm" disabled={busy} onclick={() => savePort(portSuggest)}>{t('net_port_use').replace('{n}', String(portSuggest))}</Button>
+      {/if}
+    </p>
   {/if}
 
   <h4 class="ow-sec">{t('net_devices')}</h4>

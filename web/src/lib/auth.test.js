@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loginUrl, needsLogin, pageOf, safeNext, waitSeconds } from './auth.js';
+import { loginUrl, needsLogin, pageOf, portError, safeNext, waitSeconds } from './auth.js';
 
 test('after login only paths on this server', () => {
   assert.equal(safeNext('/remote'), '/remote');
@@ -28,6 +28,13 @@ test('which pages must log in', () => {
   assert.equal(needsLogin({ ...none, allow_viewers: false }, '/obs'), true);
   for (const access of ['local', 'open', 'device']) assert.equal(needsLogin({ access }, '/remote'), false);
   assert.equal(needsLogin(null, '/remote'), false, 'no answer: stay');
+});
+
+test('why a port was refused, and the one to use instead', () => {
+  assert.deepEqual(portError('port_in_use 4318'), { code: 'port_in_use', suggest: 4318 });
+  assert.deepEqual(portError('port_in_use'), { code: 'port_in_use', suggest: null });
+  assert.deepEqual(portError('port_low'), { code: 'port_low', suggest: null });
+  assert.deepEqual(portError('disk full 100'), { code: 'disk full 100', suggest: null });
 });
 
 test('page names and waits', () => {
