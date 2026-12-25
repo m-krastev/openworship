@@ -296,3 +296,8 @@ can't change the projector. Letter keys are matched by position when the layout 
 Not yet: presentation speaker notes and slide titles, Keynote and
 XPS/EPUB documents, OpenLP 2.x XML themes already in the themes folder (OpenLP converts those itself at start-up;
 `.otz` imports are converted), OpenLP 2 (`.osd`) service files.
+
+## Licence
+
+OpenWorship is free software under the GNU General Public License, version 3 or (at your option) any later version:
+see [`LICENSE`](LICENSE). The bundled mpv is a separate program under its own licence.
