@@ -1,5 +1,5 @@
-// Undo and redo of the service list, merged into the main dictionaries by i18n.js. The step_* texts
-// complete "Undo: …" (lib/serviceSteps.js).
+// Undo and redo of the service list, and service templates; merged into the main dictionaries by
+// i18n.js. The step_* texts complete "Undo: …" (lib/serviceSteps.js).
 export const SERVICE_STRINGS = {
   en: {
     service_undo: 'Undo in the service',
@@ -16,7 +16,27 @@ export const SERVICE_STRINGS = {
     step_auto_play: 'auto play of “{title}”',
     step_new: 'new service',
     step_open: 'open a service file',
-    step_pco: 'items from Planning Center'
+    step_template: 'new service from a template',
+    step_pco: 'items from Planning Center',
+
+    tpl_save: 'Save as Template…',
+    tpl_save_title: 'Save as template',
+    tpl_save_hint: 'New services can start from it: File > New from Template.',
+    tpl_name: 'Template name',
+    tpl_name_ph: 'e.g. Sunday morning',
+    tpl_new: 'New from Template',
+    tpl_none: 'No templates yet',
+    tpl_manage: 'Manage Templates…',
+    tpl_manage_title: 'Service templates',
+    tpl_rename: 'Rename',
+    tpl_delete: 'Delete template',
+    tpl_delete_confirm: 'Delete the template “{name}”? Services made from it stay as they are.',
+    tpl_exists: 'There already is a template “{name}”.',
+    tpl_replace_confirm: 'There already is a template “{name}”. Replace it with the current service?',
+    tpl_replace: 'Replace template',
+    tpl_new_confirm: 'The current service has {n} item(s). Start a new one from “{name}”? To keep this service, save it first.',
+    tpl_skipped: 'The template was saved without these items, because their files can\'t be found on this computer:',
+    tpl_failed: 'That didn\'t work'
   },
   bg: {
     service_undo: 'Отмяна в службата',
@@ -33,6 +53,26 @@ export const SERVICE_STRINGS = {
     step_auto_play: 'автоматично пускане на „{title}“',
     step_new: 'нова служба',
     step_open: 'отваряне на файл със служба',
-    step_pco: 'елементи от Planning Center'
+    step_template: 'нова служба от шаблон',
+    step_pco: 'елементи от Planning Center',
+
+    tpl_save: 'Запази като шаблон…',
+    tpl_save_title: 'Запазване като шаблон',
+    tpl_save_hint: 'От него се започват нови служби: Файл > Нова от шаблон.',
+    tpl_name: 'Име на шаблона',
+    tpl_name_ph: 'напр. Неделя сутрин',
+    tpl_new: 'Нова от шаблон',
+    tpl_none: 'Още няма шаблони',
+    tpl_manage: 'Управление на шаблоните…',
+    tpl_manage_title: 'Шаблони за служба',
+    tpl_rename: 'Преименувай',
+    tpl_delete: 'Изтрий шаблона',
+    tpl_delete_confirm: 'Да се изтрие ли шаблонът „{name}“? Службите, направени от него, остават.',
+    tpl_exists: 'Вече има шаблон „{name}“.',
+    tpl_replace_confirm: 'Вече има шаблон „{name}“. Да се замени ли с текущата служба?',
+    tpl_replace: 'Замени шаблона',
+    tpl_new_confirm: 'Текущата служба има {n} елемент(а). Да започне ли нова от „{name}“? Ако тази ви трябва, първо я запазете.',
+    tpl_skipped: 'Шаблонът е запазен без тези елементи, защото файловете им не са намерени на този компютър:',
+    tpl_failed: 'Не се получи'
   }
 };

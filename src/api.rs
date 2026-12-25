@@ -181,6 +181,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::overlays_api::routes())
         // Named outputs at /display/<id> (src/outputs_api.rs)
         .merge(crate::outputs_api::routes())
+        // File > New from Template (src/service_templates.rs)
+        .merge(crate::service_templates::routes())
         // Song favourites and team notes on slides (src/api_extras.rs)
         .merge(crate::api_extras::routes())
         // Embedded Svelte SPA

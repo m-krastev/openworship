@@ -1278,11 +1278,11 @@ impl AppState {
         st.history.change(&mut st.service, &mut st.active_service_index, what, title, change);
     }
 
-    /// Another service in place of this one, as it is in its file (or empty): not "unsaved".
-    fn replace_service(st: &mut InnerState, what: StepKind, items: Vec<ServiceItem>) {
+    /// Another service in place of this one; `saved`: it is as in its file.
+    fn replace_service(st: &mut InnerState, what: StepKind, items: Vec<ServiceItem>, saved: bool) {
         // New Service on an empty, untouched one: nothing to undo.
         if !(st.service.is_empty() && items.is_empty() && !st.history.modified()) {
-            st.history.replace(&mut st.service, &mut st.active_service_index, what, items);
+            st.history.replace(&mut st.service, &mut st.active_service_index, what, items, saved);
         }
     }
 
@@ -1365,7 +1365,7 @@ impl AppState {
 
     pub fn service_clear(&self) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        Self::replace_service(&mut st, StepKind::New, Vec::new());
+        Self::replace_service(&mut st, StepKind::New, Vec::new(), true);
         self.commit(&mut st)
     }
 
@@ -1374,11 +1374,18 @@ impl AppState {
     pub fn service_replace_or_append(&self, items: Vec<ServiceItem>, replace: bool, what: StepKind) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         if replace {
-            Self::replace_service(&mut st, what, items);
+            Self::replace_service(&mut st, what, items, true);
         } else if !items.is_empty() {
             let at = st.service.len();
             Self::change_service(&mut st, what, "", Change::Splice { at, len: 0, items });
         }
+        self.commit(&mut st)
+    }
+
+    /// A new service from a template: it is in no file yet, so it counts as unsaved.
+    pub fn service_from_template(&self, items: Vec<ServiceItem>) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        Self::replace_service(&mut st, StepKind::Template, items, false);
         self.commit(&mut st)
     }
 

@@ -46,6 +46,18 @@ pub fn export_to<W: Write + std::io::Seek>(
     service_theme: Option<&str>,
     out: W,
 ) -> Result<(W, Vec<String>)> {
+    export_with(db, items, service_theme, out, &|_, _| {})
+}
+
+/// [`export_to`], with something of our own added to each song's header (OpenLP reads the header
+/// keys it knows and ignores the rest).
+pub fn export_with<W: Write + std::io::Seek>(
+    db: &Database,
+    items: &[ServiceItem],
+    service_theme: Option<&str>,
+    out: W,
+    song_extra: &dyn Fn(&ServiceItem, &mut Value),
+) -> Result<(W, Vec<String>)> {
     let mut service: Vec<Value> = vec![json!({
         "openlp_core": {
             "lite-service": false,
@@ -82,6 +94,9 @@ pub fn export_to<W: Write + std::io::Seek>(
                         names.push(Value::String(name));
                     }
                     v["header"]["background_audio"] = Value::Array(names);
+                }
+                if item.kind == ServiceItemKind::Song {
+                    song_extra(item, &mut v["header"]);
                 }
                 add_slide_notes(db, item, &mut v);
                 service.push(json!({ "serviceitem": v }));
@@ -402,11 +417,25 @@ fn push_verse(x: &mut String, name: &str, raw: &str) {
 /// file is read from `reader` (an uploaded file on disk), never loaded whole.
 pub fn import<R: Read + std::io::Seek>(
     db: &Database,
+    reader: R,
+    layout: crate::model::BibleLayoutStyle,
+    metrics: &crate::db::bibles::SlideBoxMetrics,
+    add_missing_songs: bool,
+    allow_local_paths: bool,
+) -> Result<ImportedService> {
+    import_with(db, reader, layout, metrics, add_missing_songs, allow_local_paths, None)
+}
+
+/// [`import`]; with `library_song`, songs are what it finds for their header, title and theme
+/// included, and otherwise as they are in the file (never added to the library).
+pub fn import_with<R: Read + std::io::Seek>(
+    db: &Database,
     mut reader: R,
     layout: crate::model::BibleLayoutStyle,
     metrics: &crate::db::bibles::SlideBoxMetrics,
     add_missing_songs: bool,
     allow_local_paths: bool,
+    library_song: Option<&dyn Fn(&Value) -> Option<ServiceItem>>,
 ) -> Result<ImportedService> {
     let mut magic = [0u8; 2];
     let is_zip = reader.read_exact(&mut magic).is_ok() && &magic == b"PK";
@@ -477,7 +506,19 @@ pub fn import<R: Read + std::io::Seek>(
             .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
             .unwrap_or_default();
 
+        let mut from_library = false;
         let mut item = match name.as_str() {
+            "songs" if is_text && library_song.is_some() => match library_song.and_then(|find| find(h)) {
+                Some(it) => {
+                    from_library = true;
+                    it
+                }
+                None => {
+                    let mut it = text_item(ServiceItemKind::Song, &title, &data, footer.get(1).cloned(), SectionType::Verse);
+                    stored_song_credits(&mut it, h);
+                    it
+                }
+            },
             "songs" if is_text => {
                 let st = h["data"]["title"].as_str().unwrap_or("");
                 let authors = h["data"]["authors"].as_str().unwrap_or("");
@@ -571,9 +612,11 @@ pub fn import<R: Read + std::io::Seek>(
             item.background_audio = service_audio;
         }
         item.id = uuid::Uuid::new_v4().to_string();
-        item.title = if title.is_empty() { item.title } else { title };
-        if theme.is_some() {
-            item.theme_name = theme;
+        if !from_library {
+            item.title = if title.is_empty() { item.title } else { title };
+            if theme.is_some() {
+                item.theme_name = theme;
+            }
         }
         item.notes = notes;
         item.auto_play = crate::osz_pictures::auto_play_from_header(h);
@@ -675,6 +718,19 @@ fn service_audio_file<R: Read + std::io::Seek>(
     }
     // Lite service: the original file, if it's on this computer.
     as_path.is_absolute().then(|| as_path).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The credits a song that isn't in the library has in the file, for the slides' footer.
+fn stored_song_credits(item: &mut ServiceItem, h: &Value) {
+    let text = |key: &str| h["data"][key].as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+    item.authors = text("authors");
+    item.copyright = text("copyright");
+    item.ccli_number = text("ccli_number");
+    let ccli = item.ccli_number.as_ref().map(|n| format!("CCLI #{n}"));
+    let footer: Vec<String> = [item.authors.clone(), item.copyright.clone(), ccli].into_iter().flatten().collect();
+    for slide in &mut item.slides {
+        slide.footer = (!footer.is_empty()).then(|| footer.join(" · "));
+    }
 }
 
 /// Re-order a local song's slides to follow the verse tags stored in the service file.

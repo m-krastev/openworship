@@ -149,6 +149,14 @@ export const api = {
     req('/api/service/move', { method: 'POST', body: JSON.stringify({ from, to }) }),
   serviceClear: () => req('/api/service/clear', { method: 'POST' }),
   serviceUndo: (redo = false) => req(`/api/service/${redo ? 'redo' : 'undo'}`, { method: 'POST' }),
+  // Service templates (src/service_templates.rs), on this computer only.
+  serviceTemplates: () => req('/api/service-templates'),
+  saveServiceTemplate: (name, replace = false) =>
+    req('/api/service-templates', { method: 'POST', body: JSON.stringify({ name, replace }) }),
+  openServiceTemplate: (name) => req('/api/service-templates/open', { method: 'POST', body: JSON.stringify({ name }) }),
+  renameServiceTemplate: (name, to) =>
+    req('/api/service-templates/rename', { method: 'POST', body: JSON.stringify({ name, to }) }),
+  deleteServiceTemplate: (name) => req('/api/service-templates/delete', { method: 'POST', body: JSON.stringify({ name }) }),
   mediaLibrary: () => req('/api/media/library'),
   mediaPick: () => req('/api/media/pick', { method: 'POST' }),
   mediaAdd: (paths) => req('/api/media/add', { method: 'POST', body: JSON.stringify({ paths }) }),
