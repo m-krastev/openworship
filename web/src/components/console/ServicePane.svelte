@@ -4,6 +4,7 @@
   import { api } from '../../lib/api.js';
   import { sectionTone } from '../../lib/chords.js';
   import { stripOpenLpTags } from '../../lib/formatTags.js';
+  import { stepTip } from '../../lib/serviceSteps.js';
   import * as icons from '../../lib/icons.js';
   import { fitToolbar } from '../../lib/console/fitToolbar.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
@@ -22,9 +23,15 @@
   ondragleave={() => { if (drag.target === 'service') drag.target = null; }}
   ondrop={(e) => drag.dropOnService(e, null)}
 >
-  <div class="deck-head">
+  <div class="deck-head service-head" {@attach fitToolbar}>
     <strong title={server.serviceModified ? t('service_unsaved') : ''}>{t('service')} ({server.service.length}){server.serviceModified ? ' *' : ''}</strong>
     <div class="row-gap">
+      <button class="icon-btn" aria-label={t('service_undo')} title={keys.tip(stepTip(t, server.serviceUndo), 'service_undo')} disabled={!server.serviceUndo} onclick={() => serviceList.undo()}>
+        <Icon path={icons.mdiUndo} size={15} />
+      </button>
+      <button class="icon-btn" aria-label={t('service_redo')} title={keys.tip(stepTip(t, server.serviceRedo, true), 'service_redo')} disabled={!server.serviceRedo} onclick={() => serviceList.undo(true)}>
+        <Icon path={icons.mdiRedo} size={15} />
+      </button>
       <button class="icon-btn" title={t('new_service')} onclick={serviceFile.startNew}>
         <Icon path={icons.mdiFilePlusOutline} size={15} />
       </button>
@@ -34,7 +41,7 @@
       <button class="icon-btn" title={t('save_service')} onclick={serviceFile.save}>
         <Icon path={icons.mdiContentSaveOutline} size={15} />
       </button>
-      <button class="icon-btn" title={keys.tip(t('print_service'), 'print_service')} onclick={dialogs.openPrint}>
+      <button class="icon-btn if-room" title={keys.tip(t('print_service'), 'print_service')} onclick={dialogs.openPrint}>
         <Icon path={icons.mdiPrinterOutline} size={15} />
       </button>
       {#if pco.status?.linked_plan}
@@ -161,6 +168,27 @@
 <style>
   @import './console.css';
 
+  /* Seven buttons beside the title on a 1280 px laptop: closer together, and when that isn't
+     enough Print is left to the File menu and its key. */
+  .service-head {
+    padding-right: 6px;
+  }
+  .service-head strong {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .service-head .row-gap {
+    gap: 2px;
+  }
+  .service-head:global(.tight) .row-gap {
+    gap: 0;
+  }
+  .service-head:global(.tight) .icon-btn {
+    width: 26px;
+  }
+  .service-head:global(.icons-only) .if-room {
+    display: none;
+  }
   .svc-caret {
     width: 14px;
     flex-shrink: 0;

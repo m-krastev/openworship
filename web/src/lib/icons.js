@@ -14,6 +14,7 @@ export {
   mdiContentCopy,
   mdiRefresh,
   mdiUndo,
+  mdiRedo,
   mdiPlay,
   mdiPause,
   mdiStop,

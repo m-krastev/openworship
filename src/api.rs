@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 use crate::model::*;
+use crate::service_history::StepKind;
 use crate::state::AppState;
 use crate::web::serve_spa;
 
@@ -84,6 +85,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/service/remove/{index}", post(service_remove))
         .route("/api/service/move", post(service_move))
         .route("/api/service/clear", post(service_clear))
+        .route("/api/service/undo", post(service_undo))
+        .route("/api/service/redo", post(service_redo))
         .route("/api/media/library", get(media_library))
         .route("/api/media/pick", post(media_pick))
         .route("/api/media/add", post(media_add))
@@ -902,7 +905,7 @@ async fn service_import_osz(
     }
     let count = imported.items.len();
     let replace = p.mode.as_deref() != Some("append");
-    state.service_replace_or_append(imported.items, replace);
+    state.service_replace_or_append(imported.items, replace, StepKind::Open);
     Ok(Json(json!({
         "imported": count,
         "skipped": imported.skipped,
@@ -963,7 +966,7 @@ async fn import_osz_from_local_path(
     .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
     let count = imported.items.len();
-    state.service_replace_or_append(imported.items, replace);
+    state.service_replace_or_append(imported.items, replace, StepKind::Open);
     state.record_recent_service(trimmed);
     Ok(json!({
         "cancelled": false,
@@ -1573,6 +1576,14 @@ async fn service_move(
 
 async fn service_clear(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
     Json(state.service_clear())
+}
+
+async fn service_undo(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.service_undo(false))
+}
+
+async fn service_redo(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.service_undo(true))
 }
 
 #[derive(Deserialize)]
@@ -2185,7 +2196,7 @@ async fn pco_sync(
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
 
-    let snapshot = state.service_replace_or_append(items, req.replace);
+    let snapshot = state.service_replace_or_append(items, req.replace, StepKind::Pco);
     Ok(Json(json!({
         "report": report,
         "status": state.pco.status(),
@@ -2213,7 +2224,7 @@ async fn pco_resync(
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
 
-    let snapshot = state.service_replace_or_append(items, true);
+    let snapshot = state.service_replace_or_append(items, true, StepKind::Pco);
     Ok(Json(json!({
         "report": report,
         "status": state.pco.status(),
