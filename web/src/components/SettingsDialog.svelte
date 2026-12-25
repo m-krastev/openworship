@@ -217,19 +217,6 @@
       .then((v) => (autostart = v))
       .catch(() => (autostart = null));
   });
-  // The package may have the light projector window (projector/): only then is there a switch.
-  let nativeProjector = $state(false);
-  let nativeFailed = $state(false); // it is on, but the browser had to take over
-  $effect(() => {
-    if (!open) return;
-    fetch('/api/display/launch')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((v) => {
-        nativeProjector = !!v?.native_available;
-        nativeFailed = !!v?.native_failed;
-      })
-      .catch(() => (nativeProjector = false));
-  });
   async function setAutostart(enabled) {
     autostartErr = '';
     try {
@@ -589,18 +576,6 @@
                   <span class="ow-row-hint">{autostartErr || t('settings_autostart_hint')}</span>
                 </span>
                 <input class="ow-switch" type="checkbox" checked={autostart.enabled} onchange={(e) => setAutostart(e.currentTarget.checked)} />
-              </label>
-            {/if}
-            {#if nativeProjector}
-              <label class="ow-row ow-row-click">
-                <span class="ow-row-text">
-                  <span class="ow-row-title">{t('settings_native_projector')}</span>
-                  <span class="ow-row-hint">{t('settings_native_projector_hint')}</span>
-                  {#if nativeFailed && draft.native_projector}
-                    <span class="ow-row-hint native-failed" role="status">{t('settings_native_projector_failed')}</span>
-                  {/if}
-                </span>
-                <input class="ow-switch" type="checkbox" bind:checked={draft.native_projector} />
               </label>
             {/if}
             <div class="ow-row ow-stack">
@@ -1092,10 +1067,6 @@
     display: grid;
     height: 300px;
     margin-bottom: 14px;
-  }
-
-  .native-failed {
-    color: var(--warn);
   }
 
   .dlg-body {

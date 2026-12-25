@@ -67,11 +67,7 @@ export const INTEGRATION_STRINGS = {
     int_actions: 'Actions',
 
     settings_low_power: 'Low-power mode (old computers)',
-    settings_low_power_hint: 'No shadows, fades or animations.',
-    settings_native_projector: 'Light projector window (old computers)',
-    settings_native_projector_hint: 'Shows the slides without Edge or Chrome. Video backgrounds and overlays are not shown.',
-    settings_native_projector_failed:
-      'It didn’t work on this computer, so the browser is showing the slides. OpenWorship tries it again the next time it starts.'
+    settings_low_power_hint: 'No shadows, fades or animations.'
   },
   bg: {
     int_local_only: 'Тези настройки може да се сменят само на компютъра, на който работи OpenWorship.',
@@ -139,10 +135,6 @@ export const INTEGRATION_STRINGS = {
     int_actions: 'Действия',
 
     settings_low_power: 'Икономичен режим (стари компютри)',
-    settings_low_power_hint: 'Без сенки, преливане и анимации.',
-    settings_native_projector: 'Лек прозорец за прожекцията (стари компютри)',
-    settings_native_projector_hint: 'Показва слайдовете без Edge или Chrome. Видео фоновете и надписите не се виждат.',
-    settings_native_projector_failed:
-      'На този компютър той не проработи и сега слайдовете се показват в браузъра. OpenWorship ще опита отново при следващото си стартиране.'
+    settings_low_power_hint: 'Без сенки, преливане и анимации.'
   }
 };
