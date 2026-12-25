@@ -103,6 +103,23 @@ FunctionEnd
     ExecWait '"$INSTDIR\${EXE}" --quit'
 !macroend
 
+; In earlier versions a second program could show the slides. --quit closes it too, but one left
+; over from a crash may still run: then it can't be deleted, and it would stay on the projector.
+!macro RemoveOldProjector
+  ${If} ${FileExists} "$INSTDIR\openworship-projector.exe"
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM openworship-projector.exe'
+    Pop $0
+    Delete "$INSTDIR\openworship-projector.exe"
+    ${If} ${FileExists} "$INSTDIR\openworship-projector.exe"
+      ; Windows lets go of its file a moment after it has ended.
+      Sleep 1000
+      Delete "$INSTDIR\openworship-projector.exe"
+    ${EndIf}
+    ; Still there: no reason to stop, nothing starts it any more.
+    ClearErrors
+  ${EndIf}
+!macroend
+
 Section "$(SecProgram)" SecProgram
   SectionIn RO
   !insertmacro StopRunning
@@ -110,6 +127,7 @@ Section "$(SecProgram)" SecProgram
   ; Remove PDFium left over from 0.1.x installs (PDFs now use built-in Windows.Data.Pdf).
   Delete "$INSTDIR\pdfium.dll"
   Delete "$INSTDIR\PDFIUM-LICENSE.txt"
+  !insertmacro RemoveOldProjector
   File /r "${SOURCE_DIR}\*"
   WriteUninstaller "$INSTDIR\Uninstall OpenWorship.exe"
   CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
@@ -141,7 +159,7 @@ Section "Uninstall"
   ; Only the files the installer put there, then the folder if it is empty: never a whole
   ; folder the user may have chosen.
   Delete "$INSTDIR\${EXE}"
-  Delete "$INSTDIR\openworship-projector.exe"
+  !insertmacro RemoveOldProjector
   Delete "$INSTDIR\mpv.exe"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\MPV-LICENSE.txt"
