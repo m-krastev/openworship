@@ -423,6 +423,13 @@
                 <option value="bg">Български (Bulgarian)</option>
               </select>
             </div>
+            <label class="ow-row ow-row-click">
+              <span class="ow-row-text">
+                <span class="ow-row-title">{t('settings_check_updates')}</span>
+                <span class="ow-row-hint">{t('settings_check_updates_hint')}</span>
+              </span>
+              <input class="ow-switch" type="checkbox" bind:checked={draft.check_updates} />
+            </label>
           </div>
 
           <h4 class="ow-sec">{t('settings_display_text')}</h4>

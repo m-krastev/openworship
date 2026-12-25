@@ -97,6 +97,8 @@ async fn credentials_and_the_audio_output_are_local_only() {
         ("POST", "/api/mpv/audio-device", Some(json!({ "name": "wasapi/{0.0.0.00000000}.{usb}" }))),
         ("POST", "/api/pco/config", Some(json!({ "app_id": "a", "secret": "b", "base_url": "http://127.0.0.1:9" }))),
         ("DELETE", "/api/pco/config", None),
+        ("POST", "/api/updates/check", Some(json!({ "by_hand": true }))),
+        ("POST", "/api/updates/dismiss", Some(json!({ "version": "9.9.9" }))),
     ] {
         let (status, _) = call(&e, LAN, method, uri, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");

@@ -20,6 +20,20 @@ export function pickFile(file) {
   fs.writeFileSync(path.join(dataDir(), '..', 'pick.txt'), file ? `${file}\n` : '');
 }
 
+/** What "GitHub" (e2e/server.mjs) says the latest release is: a release, `{ status, body }` for
+ * trouble, or null for 404. OpenWorship forgets that it asked today. */
+export function githubRelease(release) {
+  const dir = path.join(dataDir(), '..');
+  for (const f of ['release.json', 'release-requests.jsonl', 'app/updates.json']) fs.rmSync(path.join(dir, f), { force: true });
+  if (release) fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify(release.status ? release : { status: 200, body: JSON.stringify(release) }));
+}
+
+/** The requests "GitHub" got since then. */
+export function githubRequests() {
+  const file = path.join(dataDir(), '..', 'release-requests.jsonl');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+}
+
 export function makeApi(request) {
   const call = async (method, url, body) => {
     const r = await request.fetch(url, {

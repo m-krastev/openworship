@@ -9,6 +9,7 @@
   import Menu from '../../lib/ui/Menu.svelte';
   import MenuItem from '../../lib/ui/MenuItem.svelte';
   import SubMenu from '../../lib/ui/SubMenu.svelte';
+  import UpdateNotice from './UpdateNotice.svelte';
 
   const { t, layout, songs, serviceFile, dialogs, search, alerts, display, pco, keys } = useConsole();
 
@@ -126,6 +127,7 @@
   </div>
 
   <div class="menu-right">
+    <UpdateNotice />
     <span class="status-dot" class:online={$connected} title={$connected ? t('connected') : t('reconnecting')}></span>
     <span class="menu-meta">OpenWorship</span>
   </div>

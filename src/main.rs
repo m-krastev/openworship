@@ -63,6 +63,7 @@ mod sync;
 mod tray;
 #[cfg(target_os = "macos")]
 mod tray_mac;
+mod updates;
 mod web;
 mod webbible;
 mod xml;
