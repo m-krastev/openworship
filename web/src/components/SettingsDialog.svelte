@@ -19,6 +19,7 @@
   import NetworkAccessSettings from './NetworkAccessSettings.svelte';
   import BackupSettings from './BackupSettings.svelte';
   import AudioOutputSettings from './AudioOutputSettings.svelte';
+  import YouTubeSettings from './YouTubeSettings.svelte';
   import OutputsSettings from './OutputsSettings.svelte';
   import { mdiMonitorMultiple } from '@mdi/js';
   import { snapshot } from '../lib/ws.js';
@@ -57,6 +58,7 @@
     network: 'network',
     obs: 'integrations',
     pco: 'integrations',
+    youtube: 'integrations',
     integrations: 'integrations',
     backups: 'backups',
     outputs: 'outputs'
@@ -1018,6 +1020,8 @@
           <NetworkAccessSettings {lang} />
 
         {:else if activeTab === 'integrations'}
+          <YouTubeSettings />
+
           <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {lang} />
 
           <IntegrationsSettings bind:this={integrationsRef} {lang} {info} />

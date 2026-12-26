@@ -11,8 +11,9 @@
   import FolderLibrary from '../FolderLibrary.svelte';
   import PresentationSupport from '../PresentationSupport.svelte';
   import PlaylistsPanel from './PlaylistsPanel.svelte';
+  import YouTubeDownload from './YouTubeDownload.svelte';
 
-  const { t, server, library, media, serviceList, drag } = useConsole();
+  const { t, server, library, media, serviceList, drag, youtube } = useConsole();
 </script>
 
 <!-- One tab for everything that isn't text: videos and audio (mpv), music playlists, pictures, presentations. -->
@@ -44,8 +45,12 @@
   {#if server.mpv?.audio_device_missing}
     <div class="hint error-text">{missingDeviceText(t, server.mpv.audio_device_missing)}</div>
   {/if}
-  <Button variant="secondary" size="sm" class="btn" onclick={media.pickFiles}>{t('media_add_files')}</Button>
+  <div class="row-gap add-row">
+    <Button variant="secondary" size="sm" class="btn" onclick={media.pickFiles}>{t('media_add_files')}</Button>
+    <Button variant="secondary" size="sm" class="btn" aria-expanded={youtube.open} onclick={() => (youtube.open = !youtube.open)}>YouTube…</Button>
+  </div>
   {#if media.status}<div class="hint">{media.status}</div>{/if}
+  <YouTubeDownload />
   <Field size="sm" icon={icons.mdiMagnify} type="search" placeholder={t('media_filter')} bind:value={media.query} />
 </div>
 <div class="list compact-list media-list">
@@ -124,6 +129,9 @@
   }
   .media-list {
     max-height: 40vh;
+  }
+  .add-row > :global(.btn) {
+    flex: 1;
   }
 
   /* The Media tab's switch: videos and audio | images | presentations. */

@@ -103,6 +103,24 @@ system's). Only the computer running OpenWorship can change it. It is sent to mp
 every file it plays; if the chosen output is unplugged (a USB interface), mpv plays through the system default and
 the console says so until it is plugged in again.
 
+### Videos from YouTube
+Media → Video → YouTube… takes a link and downloads that video into the media library, where it is a file like any
+other: it plays without the internet and goes into services. It is taken as H.264 up to 1080p with AAC sound, which
+old computers play smoothly; where YouTube has only AV1 or VP9 the console says so and downloads nothing. The files are
+in the app-data folder (`OpenWorship/videos`) and are not part of the backups; a saved service carries the ones in it.
+Download only what your church may use: YouTube's terms and the video's rights are yours to keep.
+
+The work is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp), which OpenWorship doesn't bring along: Settings →
+Integrations → YouTube gets it, or a newer one, with one button (about 26 MB on Windows) and only when that button is
+pressed on this computer. It comes from yt-dlp's own release on GitHub together with
+[QuickJS-NG](https://github.com/quickjs-ng/quickjs), which it needs for YouTube; each file is checked against its
+published SHA-256 before it is started, and kept in `OpenWorship/youtube`. A yt-dlp next to OpenWorship's program or on
+the `PATH` is used too (`OPENWORSHIP_YTDLP` names one). YouTube changes often: when downloads stop working, press Update.
+
+YouTube keeps picture and sound apart. OpenWorship puts them into one MP4 itself, without changing either; an `ffmpeg`
+that is installed is tried when it can't. No accounts or cookies are used, so private and age-restricted videos don't
+work. Other devices may download only after logging in with the network password, and never get programs.
+
 ## OBS
 
 Two ways to put the live words into a live stream. Both follow the projector: nothing is shown
@@ -239,7 +257,8 @@ can't change the projector. Letter keys are matched by position when the layout 
   or down; a file that is gone is marked. As in OpenLP, saving copies a file into `songs/audio/<song id>` and removing it
   deletes that copy, but nothing outside that folder and never over a file of the same name. OpenLP itself takes one file per song.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
-  adds to the same library; media service items play when sent live, fullscreen on the video screen.
+  adds to the same library, YouTube… downloads a video into it; media service items play when sent live, fullscreen
+  on the video screen.
 - **Print Service**: File → Print Service… (or the printer button in the Service Manager, `Ctrl+P`) opens OpenLP's
   print dialog with a live A4 preview: title, service note text, slide text (song sections tagged V1, C1…, a section
   sung again shows only its tag), chords, page break before each text item, authors/copyright/CCLI, item notes and

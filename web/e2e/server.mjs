@@ -8,6 +8,7 @@
 // (Planning Center credentials) are switched off, the app data (login, backups) goes to the temp
 // folder too, and the projector window is never opened.
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -89,6 +90,25 @@ const github = http.createServer((req, res) => {
 });
 await new Promise((resolve) => github.listen(0, '127.0.0.1', resolve));
 env.OPENWORSHIP_UPDATES_URL = `http://127.0.0.1:${github.address().port}/latest`;
+
+// yt-dlp (src/youtube): a stand-in that "downloads" a test picture and tone (scripts/ytdlp_mock.py),
+// and a GitHub that has it, with a runtime, so no test asks the real ones. There is none on this
+// computer until a test gets it with the button.
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+const ytdlp = `#!/bin/sh\nexec python3 -I '${path.join(repo, 'scripts', 'ytdlp_mock.py')}' "$@"\n`;
+const qjs = '#!/bin/sh\necho 42\n';
+const releases = http.createServer((req, res) => {
+  const name = req.url.split('/').pop();
+  if (name === 'latest') return res.end('{"tag_name":"2026.12.12"}');
+  if (name === 'SHA2-256SUMS') return res.end(['yt-dlp.exe', 'yt-dlp_macos', 'yt-dlp_linux'].map((n) => `${sha256(ytdlp)}  ${n}\n`).join(''));
+  setTimeout(() => res.end(name.startsWith('qjs') ? qjs : ytdlp), 600);
+});
+await new Promise((resolve) => releases.listen(0, '127.0.0.1', resolve));
+Object.assign(env, {
+  OPENWORSHIP_YTDLP: path.join(root, 'none'),
+  OPENWORSHIP_YTDLP_RELEASES: `http://127.0.0.1:${releases.address().port}`,
+  OPENWORSHIP_QJS_SHA256: sha256(qjs)
+});
 
 const child = spawn(exe, ['--data-dir', data, '--port', port, '--host', '127.0.0.1', '--no-open', '--no-tray'], { env, stdio: 'inherit' });
 console.log(`[e2e] OpenWorship pid ${child.pid} on port ${port}, data ${data}`);
