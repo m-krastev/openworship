@@ -245,7 +245,7 @@ async fn ws_handler(
 /// Which notes a WebSocket gets. Team notes are for the band and the operators, not for the
 /// congregation: the projector and OBS (drawn for everybody) get none, the stage and chord
 /// screens only the live item's (what they show), consoles and phones all of them. A
-/// presentation's speaker notes are the speaker's own: /stage, and consoles.
+/// presentation's speaker notes go only to /stage, the one page that shows them.
 ///
 /// The role is whatever the page asked for, so the rule also looks at who is asking: a screen
 /// opened without logging in (`Viewer`) never gets more than the live team notes, whatever role
@@ -256,7 +256,6 @@ pub(crate) enum NotesFor {
     Live,
     /// The live team notes, and the speaker's.
     Stage,
-    AllButSpeaker,
     All,
 }
 
@@ -270,25 +269,24 @@ impl NotesFor {
             _ => NotesFor::All,
         };
         let most = match access {
-            Access::Local | Access::Device(_) => NotesFor::All,
-            Access::Open => NotesFor::AllButSpeaker,
+            Access::Local | Access::Device(_) | Access::Open => NotesFor::All,
             Access::Viewer => NotesFor::Live,
             Access::None => NotesFor::None,
         };
         match (wanted, most) {
             (NotesFor::None, _) | (_, NotesFor::None) => NotesFor::None,
-            (NotesFor::Live, _) | (_, NotesFor::Live) | (NotesFor::Stage, NotesFor::AllButSpeaker) => NotesFor::Live,
-            (NotesFor::Stage, _) => NotesFor::Stage,
-            (_, most) => most,
+            (NotesFor::Live, _) | (_, NotesFor::Live) => NotesFor::Live,
+            (NotesFor::Stage, _) if *access == Access::Open => NotesFor::Live,
+            (wanted, _) => wanted,
         }
     }
 
     pub(crate) fn apply(self, snap: &mut AppSnapshot) {
-        if matches!(self, NotesFor::Stage | NotesFor::All) {
+        if self == NotesFor::Stage {
             snap.team_notes.speaker_shown = snap.team_notes.speaker.take();
         }
         match self {
-            NotesFor::All | NotesFor::AllButSpeaker => {}
+            NotesFor::All => {}
             NotesFor::Live | NotesFor::Stage => {
                 snap.team_notes.preview.clear();
                 snap.team_notes.service.clear();

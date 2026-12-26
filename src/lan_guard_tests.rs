@@ -845,6 +845,28 @@ async fn read_only_screens_open_without_login_when_allowed() {
 }
 
 #[tokio::test]
+async fn only_the_lyrics_page_and_its_feed_need_no_login() {
+    let e = env();
+    with_password(&e);
+    // Off: there is nothing, however the address is typed.
+    for uri in ["/lyrics", "/lyrics/", "/lyrics/live"] {
+        assert_eq!(send(&e, LAN, "GET", uri, &[], None).await.status, StatusCode::NOT_FOUND, "{uri}");
+    }
+    e.state.switch_lyrics(true);
+    let page = send(&e, LAN, "GET", "/lyrics", &[], None).await;
+    let typed = send(&e, LAN, "GET", "/lyrics/", &[], None).await;
+    assert_eq!((page.status, typed.status), (StatusCode::OK, StatusCode::OK));
+    assert!(page.body == typed.body && String::from_utf8_lossy(&typed.body).contains("/lyrics/live"), "the page, not the console");
+    // Everything around them asks for the password.
+    for uri in ["/lyrics//", "/lyrics/live/", "/lyrics/x", "/lyrics/control", "//lyrics", "/lyric", "/Lyrics", "/lyrics%2F", "/"] {
+        assert_eq!(send(&e, LAN, "GET", uri, &[], None).await.status, StatusCode::SEE_OTHER, "{uri}");
+    }
+    for uri in ["/lyrics", "/lyrics/", "/lyrics/live"] {
+        assert_eq!(send(&e, LAN, "POST", uri, &[], None).await.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+}
+
+#[tokio::test]
 async fn other_websites_and_foreign_host_names_are_refused() {
     let e = env();
     let same = [("host", "127.0.0.1:4317"), ("origin", "http://127.0.0.1:4317")];

@@ -146,6 +146,8 @@
 
   const selItems = $derived(selected.filter((k) => k.startsWith('i:')).map((k) => Number(k.slice(2))));
   const selFolders = $derived(selected.filter((k) => k.startsWith('f:')).map((k) => Number(k.slice(2))));
+  /** A video or a song is shown or played by itself: a folder of them only goes to the service. */
+  const canShow = $derived(isMedia ? selItems.length > 0 : selected.length > 0);
   /** Folder new files go into: the selected folder, or the folder of the selected file. */
   const targetFolder = $derived.by(() => {
     const k = selected[selected.length - 1];
@@ -484,8 +486,8 @@
 {#if menu}
   {#key menu}
   <Menu class="lib-menu" at={menu} onClose={() => (menu = null)}>
-    <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
-    <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</MenuItem>
+    <MenuItem disabled={!canShow} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
+    <MenuItem disabled={!canShow} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</MenuItem>
     <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('service', selItems, selFolders); }}>{t('add_to_service')}</MenuItem>
     {#if backgroundPicture}
       <MenuItem disabled={!textLive} title={textLive ? undefined : t('pic_live_bg_off')} onclick={() => useAsBackground(backgroundPicture.id)}>{t('pic_live_bg')}</MenuItem>

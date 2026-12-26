@@ -43,6 +43,14 @@ test('media folders: make, fill, search, rename and delete', async ({ page, api,
   const db = await api.get('/api/media');
   expect(db.items.every((i) => i.folder_id === db.folders[0].id)).toBe(true);
 
+  // A folder isn't shown or played, only its files are.
+  await row(page, name).click({ button: 'right' });
+  const entry = (key) => page.locator('.lib-menu').getByText(t(key), { exact: true });
+  await expect(entry('preview')).toBeDisabled();
+  await expect(entry('send_live')).toBeDisabled();
+  await expect(entry('add_to_service')).toBeEnabled();
+  await page.keyboard.press('Escape');
+
   // Out of the folder with the right click menu, back in by dragging.
   await row(page, 'angels.mp4').click();
   await row(page, 'angels.mp4').click({ button: 'right' });
@@ -131,4 +139,16 @@ test('media thumbnails: made for the rows on screen, not while a video plays', a
   await expect(row(page, 'film 60.mp4').locator('.thumb img')).toHaveCount(0);
   await row(page, 'film 60.mp4').scrollIntoViewIfNeeded();
   await expect(row(page, 'film 60.mp4').locator('.thumb img')).toBeVisible();
+});
+
+test('media thumbnails: one that could not be made now is asked for again', async ({ page, api, lang, t }) => {
+  await api.post('/api/media/add', { paths: [film('held.mp4', [120, 200, 90])] });
+  let asked = 0;
+  await page.route('**/api/media/*/thumb?v=*', (route) =>
+    ++asked === 1 ? route.fulfill({ status: 503 }) : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>' })
+  );
+  await openConsole(page, lang);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await expect(row(page, 'held.mp4').locator('.thumb svg')).toBeVisible();
+  await expect(row(page, 'held.mp4').locator('.thumb img')).toBeVisible({ timeout: 10000 });
 });

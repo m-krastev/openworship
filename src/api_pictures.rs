@@ -127,7 +127,8 @@ async fn media_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, A
     blocking(move || Ok(Json(json!(state.db.media.list()?)))).await
 }
 
-/// A library video's small picture, by its id. 404: there is none; 503: not while a video plays.
+/// A library video's small picture, by its id. 404: there is none; 503: not now (a video plays, a
+/// file is held by another program).
 async fn media_thumb(State(state): State<Arc<AppState>>, Path(id): Path<i64>) -> axum::response::Response {
     use crate::video_thumbs::{Thumb, cache_dir, get};
     let st = Arc::clone(&state);

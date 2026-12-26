@@ -12,7 +12,7 @@
   } from '../lib/chords.js';
   import { renderOpenLpTags, stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
-  import { startLanguage } from '../lib/locales.js';
+  import { languageTag, startLanguage } from '../lib/locales.js';
   import { capsForItem } from '../lib/caps.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
 
@@ -376,7 +376,7 @@
   });
 
   let clockStr = $derived(
-    now.toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    now.toLocaleTimeString(languageTag(lang), { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
 
   // Countdown, countdown to a time of day, or elapsed (lib/timers.js): amber from 5 minutes
@@ -397,7 +397,7 @@
         <span class="counter">{slideIdx + 1} / {item.slides.length}</span>
       {/if}
       {#if mask !== 'normal'}
-        <span class="mask-badge">{mask.toUpperCase()}</span>
+        <span class="mask-badge">{t(`mask_${mask}`).toLocaleUpperCase(languageTag(lang))}</span>
       {/if}
     </div>
     <div class="chord-tools">

@@ -146,3 +146,24 @@ fn notes_go_with_the_pages_they_were_drawn_with() {
     std::fs::remove_file(&doc).unwrap();
     assert_eq!(load(Some(&doc), &pages), ["one", "two"]);
 }
+
+#[test]
+fn small_files_that_ask_for_a_lot_of_work_get_none() {
+    let dir = tempfile::tempdir().unwrap();
+    // One slide listed over and over.
+    let doc = dir.path().join("a.pptx");
+    let list = r#"<p:sldId id="256" r:id="rId2"/>"#.repeat(MAX_SLIDES + 1);
+    let deck = format!(r#"<p:presentation xmlns:r="{R}" xmlns:p="p"><p:sldIdLst>{list}</p:sldIdLst></p:presentation>"#);
+    zipped(&doc, &[("ppt/presentation.xml", deck)]);
+    let e = read(&doc, MAX_SLIDES + 1).unwrap_err().to_string();
+    assert!(e.contains("too many slides"), "{e}");
+
+    // Runs of spaces, each a few letters in the file and a hundred in the memory.
+    let mut page = Element::default();
+    let spaces = Element { name: "s".into(), attrs: vec![("c".into(), "100".into())], children: vec![] };
+    let p = Element { name: "p".into(), attrs: vec![], children: vec![Node::Element(spaces); 5000] };
+    page.children = vec![Node::Element(p); 5];
+    let mut out = String::new();
+    impress_text(&page, &mut out);
+    assert!(out.len() < 5 * MAX_CHARS, "{} bytes", out.len());
+}
