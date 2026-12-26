@@ -133,6 +133,7 @@ async fn credentials_and_the_audio_output_are_local_only() {
         ("POST", "/api/updates/dismiss", Some(json!({ "version": "9.9.9" }))),
         ("GET", "/api/youtube/program", None),
         ("POST", "/api/youtube/program", None),
+        ("POST", "/api/youtube/settings", Some(json!({ "options": "--proxy http://10.0.0.7:8080" }))),
     ] {
         let (status, _) = call(&e, LAN, method, uri, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
@@ -176,7 +177,7 @@ async fn youtube_downloads_are_for_this_computer_and_logged_in_devices() {
     assert_eq!(refused(send(&e, LOCAL, "POST", "/api/youtube", &[], Some(link.clone())).await), no_program);
 
     with_password(&e);
-    for (method, uri) in [("GET", "/api/youtube"), ("POST", "/api/youtube"), ("POST", "/api/youtube/cancel"), ("GET", "/api/youtube/program"), ("POST", "/api/youtube/program")] {
+    for (method, uri) in [("GET", "/api/youtube"), ("POST", "/api/youtube"), ("POST", "/api/youtube/cancel"), ("GET", "/api/youtube/program"), ("POST", "/api/youtube/program"), ("POST", "/api/youtube/settings")] {
         assert_eq!(send(&e, LAN, method, uri, &[], Some(link.clone())).await.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
     }
     let cookie = log_in(&e, LAN).await;
@@ -187,6 +188,11 @@ async fn youtube_downloads_are_for_this_computer_and_logged_in_devices() {
     for method in ["GET", "POST"] {
         assert_eq!(send(&e, LAN, method, "/api/youtube/program", &c, None).await.status, StatusCode::FORBIDDEN);
     }
+    // yt-dlp's options are this computer's alone, and a form on another website can't set them either.
+    let options = Some(json!({ "options": "-4" }));
+    assert_eq!(send(&e, LAN, "POST", "/api/youtube/settings", &c, options.clone()).await.status, StatusCode::FORBIDDEN);
+    let evil = [("host", "127.0.0.1:4317"), ("origin", "https://evil.example")];
+    assert_eq!(send(&e, LOCAL, "POST", "/api/youtube/settings", &evil, options).await.status, StatusCode::FORBIDDEN);
     // Another website's page can't start one in the operator's browser.
     let r = send(&e, LOCAL, "POST", "/api/youtube", &[("host", "127.0.0.1:4317"), ("origin", "https://evil.example")], Some(link)).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);

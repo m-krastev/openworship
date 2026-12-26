@@ -120,7 +120,7 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
     await new Promise((r) => site.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${site.address().port}/`;
     try {
-      let youtube = { ready: true, allowed: true, job: null };
+      let youtube = { ready: true, allowed: true, lines: 1080, job: null };
       await page.route('**/api/youtube', (r) => r.fulfill({ json: youtube }));
       await api.patchSettings({ language: id });
       const item = await api.post('/api/web/item', { url, window: false, title: '' });
@@ -167,6 +167,12 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await again({ job: { phase: 'failed', error: 'no_h264' } });
       await expect(job).toContainText(t.yt_err_no_h264);
       await check('youtube-no-h264', '.library-panel');
+      await again({ job: { phase: 'failed', error: 'offline', options: true } });
+      await expect(job).toContainText(t.yt_options_set);
+      await check('youtube-options-failed', '.library-panel');
+      await again({ job: { phase: 'done', title: 'Amazing Grace', path: '/a.mp4', kept: true } });
+      await expect(job).toContainText(t.yt_kept_hint);
+      await check('youtube-kept', '.library-panel');
       await again({ job: { phase: 'done', title: 'Amazing Grace', small: true, lines: 360 } });
       await expect(job).toContainText(t.yt_small.replace('{n}', '360'));
       await check('youtube-small', '.library-panel');
@@ -181,6 +187,17 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await expect(card).toContainText(t.yt_program_none);
       await card.scrollIntoViewIfNeeded();
       await check('youtube-settings', '.dlg-window');
+      const program = { found: { path: '/yt-dlp', version: '2026.12.12', old: false, runtime: true }, megabytes: 26, settings: { lines: 1080, options: '' } };
+      await page.route('**/api/youtube/program', (r) => r.fulfill({ json: program }));
+      await page.locator('.dlg-nav button[data-tab="network"]').click();
+      await page.locator('.dlg-nav button[data-tab="integrations"]').click();
+      await expect(card).toContainText(t.yt_options_hint);
+      await check('youtube-options', '.dlg-window');
+      await card.locator('input').fill('--cookies cookies.txt');
+      await card.locator('input').press('Enter');
+      await expect(card).toContainText(t.yt_opt_no_file.replace('{option}', '--cookies'));
+      await check('youtube-options-refused', '.dlg-window');
+      await card.locator('input').fill('');
       await page.locator('.dlg-nav button[data-tab="network"]').click();
       await page.getByTestId('lyrics-switch').click();
       await expect(page.getByText(t.lyr_qr_hint)).toBeVisible();

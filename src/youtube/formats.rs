@@ -5,8 +5,18 @@
 
 use serde_json::Value;
 
-/// The shorter side of the picture: a video filmed upright counts as wide as it is.
+/// The shorter side of the picture: a video filmed upright counts as wide as it is. More is never
+/// taken, and less when the operator wants less.
 const MAX_LINES: u64 = 1080;
+
+/// What the operator wants of a video.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Want {
+    /// Picture and sound, with this many lines at most.
+    Lines(u64),
+    /// The sound alone, as it is: AAC in an .m4a.
+    Sound,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
@@ -15,8 +25,8 @@ pub struct Choice {
     pub lines: u64,
     /// All of it, when YouTube says.
     pub bytes: Option<u64>,
-    /// Less than 720 lines, though YouTube has more of them in formats that aren't taken: said to
-    /// the operator, who may have expected better.
+    /// Less than 720 lines, or than the operator wants, though YouTube has more of them in formats
+    /// that aren't taken: said to the operator, who may have expected better.
     pub small: bool,
 }
 
@@ -48,7 +58,7 @@ fn is_file(f: &Value) -> bool {
 }
 
 /// Err: why there is none, as a code.
-pub fn choose(info: &Value) -> Result<Choice, &'static str> {
+pub fn choose(info: &Value, want: Want) -> Result<Choice, &'static str> {
     if matches!(text(info, "live_status"), "is_live" | "is_upcoming" | "post_live") {
         return Err("live");
     }
@@ -66,19 +76,31 @@ pub fn choose(info: &Value) -> Result<Choice, &'static str> {
         .filter(|f| is_file(f) && text(f, "ext") == "m4a" && text(f, "vcodec") == "none" && text(f, "acodec").starts_with("mp4a"))
         .max_by(|a, b| order(a).cmp(&order(b)).then(rate(a).total_cmp(&rate(b))));
 
+    let id = |f: &Value| text(f, "format_id").to_string();
+    // No picture at all is trouble with yt-dlp, not with the video.
+    let nothing = !all.iter().any(|f| !matches!(text(f, "vcodec"), "" | "none"));
+    let max = match want {
+        Want::Sound => {
+            let a = sound.ok_or(if nothing { "outdated" } else { "no_sound" })?;
+            return Ok(Choice { ids: vec![id(a)], lines: 0, bytes: bytes(a), small: false });
+        }
+        Want::Lines(n) => n,
+    };
+    // Rather more than was wanted than no video.
+    let least = pictures.first().map_or(0, |f| lines(f));
+    pictures.retain(|f| lines(f) <= max.max(least));
+
     let whole = pictures.iter().copied().rfind(|f| text(f, "acodec").starts_with("mp4a"));
     let silent = pictures.iter().copied().rfind(|f| text(f, "acodec") == "none");
-    let id = |f: &Value| text(f, "format_id").to_string();
     let most = all.iter().filter(|f| text(f, "vcodec") != "none").map(|f| lines(f)).max().unwrap_or(0);
-    let small = |f: &Value| lines(f) < 720.min(most);
+    let small = |f: &Value| lines(f) < 720.min(max).min(most);
     match (whole, silent, sound) {
         (Some(w), s, a) if a.is_none() || s.is_none_or(|s| lines(s) <= lines(w)) => Ok(Choice { ids: vec![id(w)], lines: lines(w), bytes: bytes(w), small: small(w) }),
         (_, Some(s), Some(a)) => {
             let bytes = bytes(s).zip(bytes(a)).map(|(s, a)| s.saturating_add(a));
             Ok(Choice { ids: vec![id(s), id(a)], lines: lines(s), bytes, small: small(s) })
         }
-        // No picture at all is trouble with yt-dlp, not with the video.
-        _ if !all.iter().any(|f| !matches!(text(f, "vcodec"), "" | "none")) => Err("outdated"),
+        _ if nothing => Err("outdated"),
         _ if h264.is_empty() => Err("no_h264"),
         _ => Err("stream_only"),
     }
@@ -99,7 +121,7 @@ mod tests {
         json!({ "format_id": "18", "ext": "mp4", "protocol": "https", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "width": 640, "height": 360, "tbr": 500 })
     }
     fn pick(formats: Value) -> Result<Choice, &'static str> {
-        choose(&json!({ "live_status": "not_live", "formats": formats }))
+        choose(&json!({ "live_status": "not_live", "formats": formats }), Want::Lines(1080))
     }
 
     #[test]
@@ -137,7 +159,35 @@ mod tests {
         assert_eq!(pick(json!([sound("140", 129.0, 0), stream])), Err("stream_only"));
         assert_eq!(pick(json!([])), Err("outdated"));
         assert_eq!(pick(Value::Null), Err("outdated"));
-        assert_eq!(choose(&json!({ "live_status": "is_live", "formats": [old_18()] })), Err("live"));
+        assert_eq!(choose(&json!({ "live_status": "is_live", "formats": [old_18()] }), Want::Lines(1080)), Err("live"));
+    }
+
+    #[test]
+    fn no_more_lines_than_the_operator_wants() {
+        let all = |formats: Value| json!({ "formats": formats });
+        let info = all(json!([
+            old_18(), sound("140", 129.0, 0), picture("135", "avc1.4d401f", 854, 480), picture("136", "avc1.4d401f", 1280, 720),
+            picture("137", "avc1.640028", 1920, 1080), picture("401", "av01.0.12M.08", 3840, 2160),
+        ]));
+        for (max, id) in [(1080, "137"), (720, "136"), (480, "135")] {
+            let got = choose(&info, Want::Lines(max)).unwrap();
+            assert_eq!((&got.ids[0][..], got.lines, got.small), (id, max, false), "what was wanted is not too small");
+        }
+        let info = all(json!([old_18(), sound("140", 129.0, 0), picture("397", "av01.0.04M.08", 854, 480)]));
+        assert!(choose(&info, Want::Lines(480)).unwrap().small);
+        let info = all(json!([sound("140", 129.0, 0), picture("136", "avc1.4d401f", 1280, 720), picture("137", "avc1.640028", 1920, 1080)]));
+        assert_eq!(choose(&info, Want::Lines(480)).unwrap().lines, 720, "the smallest there is, when there is none that small");
+    }
+
+    #[test]
+    fn the_sound_alone() {
+        let sound_of = |formats: Value| choose(&json!({ "formats": formats }), Want::Sound);
+        let vp9 = picture("248", "vp9", 1920, 1080);
+        let got = sound_of(json!([old_18(), sound("139", 48.0, 10), sound("140-1", 129.0, -1), sound("140", 129.0, 10), vp9])).unwrap();
+        assert_eq!(got, Choice { ids: vec!["140".into()], lines: 0, bytes: Some(500), small: false }, "whatever the picture is");
+        assert_eq!(sound_of(json!([old_18(), vp9])), Err("no_sound"));
+        assert_eq!(sound_of(json!([])), Err("outdated"));
+        assert_eq!(choose(&json!({ "live_status": "is_live" }), Want::Sound), Err("live"));
     }
 
     #[test]

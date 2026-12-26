@@ -8,7 +8,6 @@
 - **Primary surfaces:** `/control` (operator console), `/stage` & `/chords` (stage monitor), `/remote` (phone remote), settings and modal editors. *(The public download page `site/index.html` is a separate Persuade surface with its own brief in `.impeccable/surfaces/site-index-html.md`.)*
 - **Hardware floor:** ThinkPad X200s (Core 2 Duo, 4 GB RAM, Intel GMA 4500MHD, 1280×800 TN panel viewed off-axis, Windows 10).
 - **Language:** Bulgarian first (labels run ~30% longer than English and set layout widths); English second.
-- **Control in three steps:** (1) a default that works with nothing set; (2) the one or two choices that really change from one time to the next, right where the action is; (3) for a program we only drive (yt-dlp, mpv), one "extra options" field in Settings, for what we didn't think of. That field is read and written only on this computer, takes a list of options we know to be safe, names the one it refuses, and never keeps the program from starting in a service.
 - **Names:** a new label uses OpenLP's current English term when OpenLP has the same thing (look it up in its source or `resources/i18n`), so people who come from it find their way, unless ours is clearly plainer ("Next Service Item", "Set as Default Theme"). OpenLP's Bulgarian is followed case by case: it has gaps and mistakes. One thing has one name everywhere, on the phone and in the tray too. Commands say what to do ("Изтрий"); window titles name the action ("Импортиране на Библия"). American spelling in English, but "favourite", as in OpenLP.
 
 ## Visual World
@@ -96,7 +95,7 @@ Keep the default path 1-click and uncluttered without locking operators into a c
   1. **Sane zero-config default** — works immediately with no setup.
   2. **Per-action choices right where you act** — put the 1–2 choices that vary per item directly on the action instead of burying them in Settings (e.g., Video vs. Audio-only and quality override when downloading from YouTube; Zoom % and Live Reload for a web page).
   3. **Local-only Advanced / Extra options in Settings** — whenever OpenWorship wraps an external tool (`yt-dlp`, `mpv`, browsers) or hardware behaviour, expose its real knobs cleanly rather than hiding them in environment variables or hardcoded constants (e.g., `mpv` hardware decoding and extra flags, `yt-dlp` default quality and allowlisted flags, separate volume and fade defaults for background music vs. video).
-- **Safe escape hatches:** free-form CLI option fields use an explicit allowlist of safe flags, validate on save with plain feedback naming any refused option, stay local-only (`local_only`) and out of LAN snapshots and logs, and are flagged in failure messages whenever non-empty.
+- **Safe escape hatches:** free-form CLI option fields use an explicit allowlist of safe flags, validate on save with plain feedback naming any refused option, stay local-only (`local_only`) and out of LAN snapshots and logs, and are flagged in failure messages whenever non-empty. They never stop a service: a program that will not start with them is started without them, and the console says so.
 
 ## Where the console's code lives
 

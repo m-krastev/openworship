@@ -8,7 +8,9 @@ export class YouTube {
   /** The link field in the Media tab. */
   open = $state(false);
   link = $state('');
-  /** { ready, allowed, job } from the server. */
+  /** For the next download only: a number of lines, or 'sound'; null: as in Settings. */
+  want = $state(null);
+  /** { ready, allowed, lines, job } from the server. */
   status = $state.raw(null);
   /** Why something was not started: { code, programs }. Only this console knows. */
   refused = $state.raw(null);
@@ -70,9 +72,11 @@ export class YouTube {
   download = async () => {
     const link = this.link.trim();
     if (!link) return;
-    const id = await this.#start(false, () => api.youtubeDownload(link));
+    const what = this.want === 'sound' ? { link, sound: true } : { link, lines: this.want ?? undefined };
+    const id = await this.#start(false, () => api.youtubeDownload(what));
     if (id) {
       this.#mine = id;
+      this.want = null;
       if (this.link.trim() === link) this.link = '';
     }
     // Also when it was refused: something else may be going on.
