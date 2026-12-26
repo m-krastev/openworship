@@ -23,6 +23,15 @@ pub(super) fn next() -> Option<YouTube> {
     NEXT.take().or_else(|| Some(none()))
 }
 
+/// Waits while there is a file `name` in the videos' folder, which `of` is in a folder of: a slow
+/// computer, for the tests that stop something there.
+pub(super) fn hold(of: &Path, name: &str) {
+    let gate = of.parent().and_then(Path::parent).unwrap().join(name);
+    while gate.exists() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 struct Env {
     dir: tempfile::TempDir,
     state: Arc<AppState>,
@@ -85,7 +94,8 @@ impl Env {
     }
 
     async fn download(&self, id: &str) -> Value {
-        assert_eq!(self.ask(id).await.0, StatusCode::ACCEPTED);
+        let (status, said) = self.ask(id).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{said}");
         let job = self.until("done").await;
         // The turn is given back just after the last word.
         drop(self.state.youtube.turn.lock().await);
@@ -94,7 +104,7 @@ impl Env {
 
     fn in_videos(&self) -> Vec<String> {
         let list = std::fs::read_dir(self.at("videos")).into_iter().flatten().flatten();
-        let mut names: Vec<String> = list.map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != "beat").collect();
+        let mut names: Vec<String> = list.map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != "beat" && !n.starts_with("hold-")).collect();
         names.sort();
         names
     }
@@ -144,6 +154,14 @@ async fn a_small_video_is_said_to_be_small() {
 }
 
 #[tokio::test]
+async fn the_size_of_one_part_is_not_given_for_both() {
+    let e = env("2026.12.12");
+    let job = e.download("halfknownvd").await;
+    assert_eq!((&job["phase"], &job["total"]), (&json!("done"), &json!(0)), "{job}");
+    assert!(job["bytes"].as_u64().unwrap() > 20_000);
+}
+
+#[tokio::test]
 async fn trouble_has_a_reason_and_leaves_nothing_behind() {
     let e = env("2026.12.12");
     for (id, code) in [
@@ -158,6 +176,7 @@ async fn trouble_has_a_reason_and_leaves_nothing_behind() {
         ("huge_video_", "too_big"),
         ("forbid_vid_", "outdated"),
         ("diskfullvid", "disk_full"),
+        ("toolargevid", "too_big"),
         ("refused_vid", "not_joined"),
     ] {
         let job = e.download(id).await;
@@ -212,6 +231,72 @@ async fn cancel_stops_everything_it_started() {
     assert_eq!(e.download("good_video1").await["phase"], json!("done"));
 }
 
+/// For the consoles it is over at once; the files go, and the next one begins, when the work that has
+/// them open has ended.
+#[tokio::test]
+async fn cancel_while_picture_and_sound_are_joined() {
+    let e = env("2026.12.12");
+    std::fs::create_dir_all(e.at("videos")).unwrap();
+    std::fs::write(e.at("videos/hold-join"), "").unwrap();
+    assert_eq!(e.ask("good_video1").await.0, StatusCode::ACCEPTED);
+    assert_eq!(e.until("joining").await["phase"], json!("joining"));
+    e.call("POST", "/api/youtube/cancel", json!({})).await;
+    assert_eq!(e.job().await, Value::Null);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(e.in_videos(), [".part-good_video1"], "still in use");
+    assert!(e.state.youtube.turn.try_lock().is_err());
+    let next = async {
+        assert_eq!(e.ask("small_video").await.0, StatusCode::ACCEPTED);
+        assert_eq!(e.in_videos().iter().filter(|n| n.contains("good_video1")).count(), 0, "gone before the next one");
+        e.until("done").await
+    };
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::fs::remove_file(e.at("videos/hold-join")).unwrap();
+    };
+    let (job, ()) = tokio::join!(next, release);
+    assert_eq!((&job["phase"], e.in_videos()), (&json!("done"), vec!["small_video".to_string()]), "{job}");
+}
+
+#[tokio::test]
+async fn cancel_while_it_is_added_adds_nothing() {
+    let e = env("2026.12.12");
+    let stop_there = async |id: &str| {
+        std::fs::write(e.at("videos/hold-add"), "").unwrap();
+        assert_eq!(e.ask(id).await.0, StatusCode::ACCEPTED);
+        while !std::fs::read_dir(e.at("videos").join(id)).is_ok_and(|mut d| d.next().is_some()) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        e.call("POST", "/api/youtube/cancel", json!({})).await;
+        assert_eq!(e.job().await, Value::Null);
+        std::fs::remove_file(e.at("videos/hold-add")).unwrap();
+        drop(e.state.youtube.turn.lock().await);
+        assert_eq!(e.job().await, Value::Null);
+    };
+    std::fs::create_dir_all(e.at("videos")).unwrap();
+    stop_there("good_video1").await;
+    assert_eq!((e.in_videos(), e.state.db.media.list().unwrap().len()), (vec![], 0));
+    // One that was there before stays, with its place in the library.
+    assert_eq!(e.download("good_video1").await["phase"], json!("done"));
+    stop_there("good_video1").await;
+    assert_eq!((e.in_videos(), e.state.db.media.list().unwrap().len()), (vec!["good_video1".to_string()], 1));
+}
+
+#[tokio::test]
+async fn putting_away_an_old_message_stops_nothing_new() {
+    let e = env("2026.12.12");
+    let old = e.download("private_vid").await;
+    let (_, said) = e.ask("slow_video_").await;
+    let new: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(e.until("downloading").await["id"], new["id"]);
+    assert_ne!(old["id"], new["id"]);
+    e.call("POST", "/api/youtube/cancel", json!({ "id": old["id"] })).await;
+    assert_eq!(e.job().await["phase"], json!("downloading"));
+    e.call("POST", "/api/youtube/cancel", json!({ "id": new["id"] })).await;
+    assert_eq!(e.job().await, Value::Null);
+}
+
 #[tokio::test]
 async fn what_is_asked_is_checked_first() {
     let e = env("2026.12.12");
@@ -251,6 +336,20 @@ fn the_words_of_yt_dlp() {
     assert_eq!(progress_line(b"OW 137 1024 4096 NA"), Some(("137".into(), 1024, Some(4096))));
     assert_eq!(progress_line(b"OW 137 NA NA NA"), None);
     assert_eq!(progress_line(b"[download] Destination: 137.mp4"), None);
+}
+
+#[tokio::test]
+async fn all_a_program_prints_is_read_or_it_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().join("p");
+    let mut said = Vec::new();
+    // The words on stderr come between the two parts of the last line, which has no end.
+    script(&at, "echo one; printf tw; sleep .2; echo x >&2; sleep .2; printf o; sleep .2; echo x >&2; sleep .2");
+    process::run(&at, &[], dir.path(), Duration::from_secs(5), |l| Ok(said.push(l.to_vec()))).await.unwrap();
+    assert_eq!(said, [b"one", b"two"]);
+    script(&at, "exec yes 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789");
+    let endless = process::run(&at, &[], dir.path(), Duration::from_secs(60), |_| Ok(())).await;
+    assert_eq!(endless, Err(process::Trouble::Stopped("failed")));
 }
 
 // --- Getting the programs ---

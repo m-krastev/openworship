@@ -21,7 +21,7 @@ use std::io::ErrorKind;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{ConnectInfo, State};
 use axum::http::StatusCode;
@@ -47,6 +47,8 @@ const MAX_INFO: usize = 32 * 1024 * 1024;
 const SILENCE: Duration = Duration::from_secs(300);
 /// Folders of downloads that aren't finished.
 const PART: &str = ".part-";
+/// What was stopped has let go of its files by then (it may be writing out the last of a big one).
+const LET_GO: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,6 +64,8 @@ enum Phase {
 /// What is going on, or how the last thing ended.
 #[derive(Debug, Clone, Serialize)]
 struct Job {
+    /// So that a console stops or puts away the one it shows, and not the next one.
+    id: u64,
     /// The programs, not a video.
     programs: bool,
     phase: Phase,
@@ -82,7 +86,9 @@ struct Job {
 impl Job {
     fn new(programs: bool) -> Self {
         let phase = if programs { Phase::Downloading } else { Phase::Looking };
-        Self { programs, phase, title: String::new(), lines: 0, small: false, bytes: 0, total: 0, path: None, error: None, detail: None }
+        // Not a count from 1: a console that stays open knows the ones from before a restart.
+        let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        Self { id, programs, phase, title: String::new(), lines: 0, small: false, bytes: 0, total: 0, path: None, error: None, detail: None }
     }
 }
 
@@ -91,8 +97,10 @@ pub struct YouTube {
     source: Source,
     videos: PathBuf,
     job: Mutex<Option<Job>>,
-    /// Held while something is going on.
+    /// Held while something is going on, and until something that was stopped has let go of its
+    /// files: `job` is empty by then.
     turn: Arc<tokio::sync::Mutex<()>>,
+    /// Set with `job` locked, so a thing is either stopped or done.
     cancel: watch::Sender<bool>,
 }
 
@@ -209,12 +217,22 @@ impl Workshop {
         std::fs::create_dir_all(&dir)?;
         Ok(Self(dir))
     }
+
+    /// Windows keeps the files of a program that was just stopped for a moment, and a virus scanner
+    /// new ones.
+    async fn clear(self) {
+        let _ = tokio::task::spawn_blocking(move || gone(&self.0, |p| std::fs::remove_dir_all(p))).await;
+    }
 }
 
-impl Drop for Workshop {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+fn gone(path: &Path, remove: impl Fn(&Path) -> std::io::Result<()>) {
+    for _ in 0..50 {
+        match remove(path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => std::thread::sleep(Duration::from_millis(100)),
+            _ => return,
+        }
     }
+    tracing::warn!("{} could not be deleted", path.display());
 }
 
 /// One line of the progress template: (the file's name, bytes so far, all of them).
@@ -225,30 +243,6 @@ fn progress_line(line: &[u8]) -> Option<(String, u64, Option<u64>)> {
     let mut number = || words.next().and_then(|w| w.parse::<f64>().ok()).filter(|n| *n >= 0.0).map(|n| n as u64);
     let (got, total, guess) = (number()?, number(), number());
     Some((id, got, total.or(guess)))
-}
-
-/// Picture and sound into one file: our own way (mp4.rs) or, for files it refuses, an ffmpeg that
-/// is installed on this computer. All that is needed to put another program in its place is here.
-async fn put_together(programs: &Programs, dir: &Path, picture: &str, sound: &str, out: &str, cancel: watch::Receiver<bool>) -> Result<(), Failed> {
-    let [p, s, o] = [picture, sound, out].map(|f| dir.join(f));
-    let stop = cancel.clone();
-    let joined = tokio::task::spawn_blocking(move || mp4::join(&p, &s, &o, &mut || !*stop.borrow())).await;
-    let refused = match joined.map_err(|e| Failed("failed", Some(e.to_string())))? {
-        Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => e.to_string(),
-        other => return Ok(other?),
-    };
-    tracing::warn!("Picture and sound of a YouTube video: {refused}");
-    let _ = std::fs::remove_file(dir.join(out));
-    let ffmpeg = programs.ffmpeg().ok_or_else(|| Failed("not_joined", Some(refused)))?;
-    let args = ["-nostdin", "-v", "error", "-xerror", "-i", picture, "-i", sound, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy"];
-    let args: Vec<String> = args.into_iter().chain(["-movflags", "+faststart", "-f", "mp4", out]).map(String::from).collect();
-    process::run(&ffmpeg, &args, dir, Duration::from_secs(1800), |_| Ok(())).await.map_err(|t| match t {
-        Trouble::Failed(said) => {
-            let code = if explain(&said) == "disk_full" { "disk_full" } else { "not_joined" };
-            Failed(code, said.lines().last().map(|l| l.chars().take(300).collect()))
-        }
-        other => other.into(),
-    })
 }
 
 impl YouTube {
@@ -271,30 +265,44 @@ impl YouTube {
     }
 
     /// Our turn, with `job` to show for it; None while something else is going on.
-    fn begin(&self, job: Job) -> Option<OwnedMutexGuard<()>> {
-        let turn = Arc::clone(&self.turn).try_lock_owned().ok()?;
+    async fn begin(&self, job: Job) -> Option<OwnedMutexGuard<()>> {
+        let asked = Instant::now();
+        let turn = loop {
+            if let Ok(turn) = Arc::clone(&self.turn).try_lock_owned() {
+                break turn;
+            }
+            // Nothing to show: it was stopped, and only its files are still being let go of.
+            if self.job.lock().unwrap().is_some() || asked.elapsed() > LET_GO {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        let mut now = self.job.lock().unwrap();
         self.cancel.send_replace(false);
-        *self.job.lock().unwrap() = Some(job);
+        *now = Some(job);
         Some(turn)
     }
 
-    fn end(&self, result: Result<Option<PathBuf>, Failed>) {
+    /// The last word; false when the operator stopped it before, which needs no message.
+    fn end(&self, result: Result<Option<&Path>, Failed>) -> bool {
         let mut job = self.job.lock().unwrap();
-        match result {
-            // What the operator stopped needs no message.
-            Err(Failed("cancelled", _)) => *job = None,
-            Err(Failed(code, detail)) => {
-                tracing::warn!("YouTube: {code} {}", detail.as_deref().unwrap_or(""));
-                if let Some(j) = job.as_mut() {
+        if self.stopped() {
+            return false;
+        }
+        if let Some(j) = job.as_mut() {
+            match result {
+                Ok(path) => (j.phase, j.path) = (Phase::Done, path.map(|p| p.to_string_lossy().into_owned())),
+                Err(Failed(code, detail)) => {
+                    tracing::warn!("YouTube: {code} {}", detail.as_deref().unwrap_or(""));
                     (j.phase, j.error, j.detail) = (Phase::Failed, Some(code), detail);
                 }
             }
-            Ok(path) => {
-                if let Some(j) = job.as_mut() {
-                    (j.phase, j.path) = (Phase::Done, path.map(|p| p.to_string_lossy().into_owned()));
-                }
-            }
         }
+        true
+    }
+
+    fn stopped(&self) -> bool {
+        *self.cancel.borrow()
     }
 
     /// A video that was downloaded before.
@@ -319,17 +327,21 @@ impl YouTube {
 
     /// Download the video into the videos folder and say where it is.
     async fn download(&self, program: &Path, id: &str) -> Result<PathBuf, Failed> {
-        let version = self.programs.version(program).await.ok_or("cannot_run")?;
+        let version = self.unless_stopped(async { self.programs.version(program).await.ok_or("cannot_run".into()) }).await?;
         if program::too_old(&version) {
             return Err(Failed("too_old", Some(version)));
         }
         let work = Workshop::new(&self.videos, id)?;
-        let dir = &work.0;
+        let done = self.download_in(&work.0, program, id).await;
+        work.clear().await;
+        done
+    }
 
+    async fn download_in(&self, dir: &Path, program: &Path, id: &str) -> Result<PathBuf, Failed> {
         let mut args = self.options();
         args.extend(["-J".into(), "--".into(), link::watch_url(id)]);
         let mut info = Vec::new();
-        process::run(program, &args, dir, SILENCE, |line| {
+        self.run(program, &args, dir, SILENCE, |line| {
             if info.len() + line.len() > MAX_INFO {
                 return Err("failed");
             }
@@ -360,14 +372,20 @@ impl YouTube {
         args.extend(["-f".into(), choice.ids.join(","), "-o".into(), "%(format_id)s.%(ext)s".into(), "--progress-template".into()]);
         args.push("download:OW %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s".into());
         let mut each: HashMap<String, (u64, Option<u64>)> = HashMap::new();
-        process::run(program, &args, dir, SILENCE, |line| {
+        self.run(program, &args, dir, SILENCE, |line| {
+            // It then ends as if all were well, without the file.
+            if line.trim_ascii_start().starts_with(b"[download] File is larger than max-filesize") {
+                return Err("too_big");
+            }
             let Some((id, got, total)) = progress_line(line) else { return Ok(()) };
             each.insert(id, (got, total));
             let bytes = each.values().map(|v| v.0).sum();
             self.job(|j| {
                 j.bytes = bytes;
                 if choice.bytes.is_none() {
-                    j.total = if each.len() == choice.ids.len() { each.values().filter_map(|v| v.1).sum() } else { 0 };
+                    // Only when it is known of both: the size of one would be a wrong promise.
+                    let all = each.values().map(|v| v.1).sum::<Option<u64>>().filter(|_| each.len() == choice.ids.len());
+                    j.total = all.unwrap_or(0);
                 }
             });
             if bytes > MAX_VIDEO { Err("too_big") } else { Ok(()) }
@@ -381,13 +399,16 @@ impl YouTube {
                 if !dir.join(&picture).is_file() || !dir.join(&sound).is_file() {
                     return Err("outdated".into());
                 }
-                put_together(&self.programs, dir, &picture, &sound, "video.mp4", self.cancel.subscribe()).await?;
+                self.put_together(dir, &picture, &sound, "video.mp4").await?;
                 dir.join("video.mp4")
             }
             ids => dir.join(format!("{}.mp4", ids[0])),
         };
         if !ready.is_file() {
             return Err("outdated".into());
+        }
+        if self.stopped() {
+            return Err("cancelled".into());
         }
         // Into its place only now that it is whole.
         let home = self.videos.join(id);
@@ -398,14 +419,96 @@ impl YouTube {
         Ok(place)
     }
 
-    /// `work`, unless the operator stops it first.
-    async fn unless_cancelled<T>(&self, work: impl Future<Output = Result<T, Failed>>) -> Result<T, Failed> {
+    /// Picture and sound into one file: our own way (mp4.rs) or, for files it refuses, an ffmpeg that
+    /// is installed on this computer. All that is needed to put another program in its place is here.
+    async fn put_together(&self, dir: &Path, picture: &str, sound: &str, out: &str) -> Result<(), Failed> {
+        let [p, s, o] = [picture, sound, out].map(|f| dir.join(f));
+        let stop = self.cancel.subscribe();
+        // Waited for also when it is to stop, which it does soon: it has these files open.
+        let joined = tokio::task::spawn_blocking(move || {
+            #[cfg(all(test, unix))]
+            tests::hold(&o, "hold-join");
+            mp4::join(&p, &s, &o, &mut || !*stop.borrow())
+        });
+        let refused = match joined.await.map_err(|e| Failed("failed", Some(e.to_string())))? {
+            Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => e.to_string(),
+            other => return Ok(other?),
+        };
+        tracing::warn!("Picture and sound of a YouTube video: {refused}");
+        let _ = std::fs::remove_file(dir.join(out));
+        let ffmpeg = self.programs.ffmpeg().ok_or_else(|| Failed("not_joined", Some(refused)))?;
+        let args = ["-nostdin", "-v", "error", "-xerror", "-i", picture, "-i", sound, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy"];
+        let args: Vec<String> = args.into_iter().chain(["-movflags", "+faststart", "-f", "mp4", out]).map(String::from).collect();
+        let long = Duration::from_secs(1800);
+        self.unless_stopped(async {
+            process::run(&ffmpeg, &args, dir, long, |_| Ok(())).await.map_err(|t| match t {
+                Trouble::Failed(said) => {
+                    let code = if explain(&said) == "disk_full" { "disk_full" } else { "not_joined" };
+                    Failed(code, said.lines().last().map(|l| l.chars().take(300).collect()))
+                }
+                other => other.into(),
+            })
+        })
+        .await
+    }
+
+    async fn run(&self, program: &Path, args: &[String], dir: &Path, silence: Duration, line: impl FnMut(&[u8]) -> Result<(), &'static str>) -> Result<(), Failed> {
+        self.unless_stopped(async { Ok(process::run(program, args, dir, silence, line).await?) }).await
+    }
+
+    /// `work`, dropped when the operator stops it. Not for anything with a thread of its own: that
+    /// goes on after this.
+    async fn unless_stopped<T>(&self, work: impl Future<Output = Result<T, Failed>>) -> Result<T, Failed> {
         let mut cancel = self.cancel.subscribe();
         tokio::select! {
             done = work => done,
             _ = cancel.wait_for(|c| *c) => Err("cancelled".into()),
         }
     }
+}
+
+/// Download `id`, or take the one that is here, and put it into the media library. Stopped at any
+/// moment, it leaves nothing: neither the file nor a line in the library.
+async fn fetch_video(state: &AppState, program: &Path, id: &str) {
+    let yt = &state.youtube;
+    let kept = yt.kept(id);
+    let new = kept.is_none();
+    let path = match kept {
+        Some(p) => {
+            yt.job(|j| j.title = p.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            Ok(p)
+        }
+        None => yt.download(program, id).await,
+    };
+    let path = match path {
+        Ok(p) => p,
+        Err(e) => {
+            yt.end(Err(e));
+            return;
+        }
+    };
+    let (db, file) = (Arc::clone(&state.db), path.clone());
+    let added = tokio::task::spawn_blocking(move || {
+        #[cfg(all(test, unix))]
+        tests::hold(&file, "hold-add");
+        db.media.add_files(&[file.to_string_lossy().into_owned()], None)
+    });
+    let added = added.await.unwrap_or_else(|e| Err(e.into())).map_err(|e| Failed("not_added", Some(format!("{e:#}"))));
+    let ids = added.as_ref().map(Vec::clone).unwrap_or_default();
+    if yt.end(added.map(|_| Some(path.as_path()))) {
+        return;
+    }
+    let db = Arc::clone(&state.db);
+    let undone = tokio::task::spawn_blocking(move || {
+        if !ids.is_empty() && let Err(e) = db.media.delete_items(&ids) {
+            tracing::warn!("A stopped YouTube video is still in the library: {e:#}");
+        }
+        if new {
+            gone(&path, |p| std::fs::remove_file(p));
+            let _ = path.parent().map(std::fs::remove_dir);
+        }
+    });
+    let _ = undone.await;
 }
 
 // --- Routes ---
@@ -439,51 +542,53 @@ struct StartReq {
     link: String,
 }
 
-async fn start(State(state): State<Arc<AppState>>, Extension(access): Extension<Access>, Json(req): Json<StartReq>) -> Result<StatusCode, ApiError> {
+async fn start(State(state): State<Arc<AppState>>, Extension(access): Extension<Access>, Json(req): Json<StartReq>) -> Result<(StatusCode, Json<Value>), ApiError> {
     if !may_download(&access) {
         return Err(refuse(StatusCode::FORBIDDEN, "not_allowed"));
     }
     let id = link::video_id(&req.link).map_err(|code| refuse(StatusCode::BAD_REQUEST, code))?;
     let yt = &state.youtube;
     let program = yt.programs.ytdlp().ok_or_else(|| refuse(StatusCode::CONFLICT, "no_program"))?;
-    let turn = yt.begin(Job::new(false)).ok_or_else(|| refuse(StatusCode::CONFLICT, "busy"))?;
+    let job = Job::new(false);
+    let started = json!({ "id": job.id });
+    let turn = yt.begin(job).await.ok_or_else(|| refuse(StatusCode::CONFLICT, "busy"))?;
     let st = Arc::clone(&state);
     tokio::spawn(async move {
         let _turn = turn;
-        let yt = &st.youtube;
-        let work = async {
-            let path = match yt.kept(&id) {
-                Some(p) => {
-                    yt.job(|j| j.title = p.file_stem().unwrap_or_default().to_string_lossy().into_owned());
-                    p
-                }
-                None => yt.download(&program, &id).await?,
-            };
-            let (db, file) = (Arc::clone(&st.db), path.to_string_lossy().into_owned());
-            let added = tokio::task::spawn_blocking(move || db.media.add_files(&[file], None)).await;
-            match added {
-                Ok(Ok(_)) => Ok(Some(path)),
-                Ok(Err(e)) => Err(Failed("not_added", Some(format!("{e:#}")))),
-                Err(e) => Err(Failed("not_added", Some(e.to_string()))),
-            }
-        };
-        let done = yt.unless_cancelled(work).await;
-        yt.end(done);
+        fetch_video(&st, &program, &id).await;
     });
-    Ok(StatusCode::ACCEPTED)
+    Ok((StatusCode::ACCEPTED, Json(started)))
 }
 
-/// Stop what is going on, or put away what is said about the last thing.
-async fn cancel(State(state): State<Arc<AppState>>, ConnectInfo(peer): Peer, Extension(access): Extension<Access>) -> Result<StatusCode, ApiError> {
+#[derive(Deserialize)]
+struct CancelReq {
+    /// The one the console shows; without it, whatever is going on.
+    id: Option<u64>,
+}
+
+/// Stop what is going on, or put away what is said about the last thing. For the consoles it is
+/// over at once; `turn` is free when it really is.
+async fn cancel(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): Peer,
+    Extension(access): Extension<Access>,
+    req: Option<Json<CancelReq>>,
+) -> Result<StatusCode, ApiError> {
     if !may_download(&access) {
         return Err(refuse(StatusCode::FORBIDDEN, "not_allowed"));
     }
     let yt = &state.youtube;
-    if yt.job.lock().unwrap().as_ref().is_some_and(|j| j.programs) {
-        crate::api::local_only(&peer)?;
+    let which = req.and_then(|r| r.id);
+    let mut job = yt.job.lock().unwrap();
+    if let Some(j) = job.as_ref().filter(|j| which.is_none_or(|id| id == j.id)) {
+        if j.programs {
+            crate::api::local_only(&peer)?;
+        }
+        if !matches!(j.phase, Phase::Done | Phase::Failed) {
+            yt.cancel.send_replace(true);
+        }
+        *job = None;
     }
-    yt.cancel.send_replace(true);
-    yt.job.lock().unwrap().take_if(|j| matches!(j.phase, Phase::Done | Phase::Failed));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -503,16 +608,18 @@ async fn program_status(State(state): State<Arc<AppState>>, ConnectInfo(peer): P
 }
 
 /// Get yt-dlp and what it needs, or newer ones.
-async fn program_get(State(state): State<Arc<AppState>>, ConnectInfo(peer): Peer) -> Result<StatusCode, ApiError> {
+async fn program_get(State(state): State<Arc<AppState>>, ConnectInfo(peer): Peer) -> Result<(StatusCode, Json<Value>), ApiError> {
     crate::api::local_only(&peer)?;
-    let turn = state.youtube.begin(Job::new(true)).ok_or_else(|| refuse(StatusCode::CONFLICT, "busy"))?;
+    let job = Job::new(true);
+    let started = json!({ "id": job.id });
+    let turn = state.youtube.begin(job).await.ok_or_else(|| refuse(StatusCode::CONFLICT, "busy"))?;
     let st = Arc::clone(&state);
     tokio::spawn(async move {
         let _turn = turn;
         let yt = &st.youtube;
         let mut show = |bytes, total| yt.job(|j| (j.bytes, j.total) = (bytes, total));
-        let done = yt.unless_cancelled(async { Ok(yt.programs.get(&yt.source, &mut show).await?) }).await;
+        let done = yt.unless_stopped(async { Ok(yt.programs.get(&yt.source, &mut show).await?) }).await;
         yt.end(done.map(|()| None));
     });
-    Ok(StatusCode::ACCEPTED)
+    Ok((StatusCode::ACCEPTED, Json(started)))
 }
