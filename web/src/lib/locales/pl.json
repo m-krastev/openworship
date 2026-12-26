@@ -1771,6 +1771,7 @@
   "yt_small": "Obraz jest mały ({n}p): większe YouTube ma tylko jako AV1 lub VP9.",
   "yt_mb": "{n} MB",
   "yt_mb_of": "{n} z {all} MB",
+  "yt_again": "Ponów",
   "yt_set_up": "Skonfiguruj…",
   "yt_program_hint": "yt-dlp pobiera filmy z YouTube. Pochodzi z własnej strony na GitHubie, jest sprawdzany i przechowywany przy OpenWorship.",
   "yt_program_none": "Na tym komputerze nie ma yt-dlp",

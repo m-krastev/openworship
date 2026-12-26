@@ -39,8 +39,13 @@
       {/if}
     </div>
     {#if maybeOptions(ended)}<div class="row-muted">{t('yt_options_set')}</div>{/if}
-    {#if !inSettings && isLocalConsole && (needsSettings(code) || maybeOptions(ended))}
-      <Button variant="secondary" size="sm" onclick={() => dialogs.openSettings('youtube')}>{t('yt_set_up')}</Button>
+    {#if !inSettings && code}
+      <div class="yt-buttons">
+        {#if !refused && youtube.again}<Button variant="secondary" size="sm" disabled={youtube.asking} onclick={youtube.retry}>{t('yt_again')}</Button>{/if}
+        {#if isLocalConsole && (needsSettings(code) || maybeOptions(ended))}
+          <Button variant="secondary" size="sm" onclick={() => dialogs.openSettings('youtube')}>{t('yt_set_up')}</Button>
+        {/if}
+      </div>
     {/if}
     {#if !inSettings && ended?.path && (ended.id !== youtube.selected || ended.path !== media.path)}
       <Button variant="secondary" size="sm" onclick={youtube.select}>{t('yt_show')}</Button>
@@ -62,6 +67,17 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .yt-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .yt-buttons:empty {
+    display: none;
+  }
+  .yt-buttons > :global(*) {
+    flex: 1;
   }
   .yt-said {
     flex: 1;

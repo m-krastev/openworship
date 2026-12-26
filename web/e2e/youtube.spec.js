@@ -206,6 +206,63 @@ test('a video that comes leaves what was chosen meanwhile', async ({ page, api, 
   await api.del(`/api/media/folders/${folder}`);
 });
 
+test('the link stays until the video is here, and Try again is one press', async ({ page, api, lang, t, context }, ti) => {
+  await getProgram(api);
+  await openLink(page, lang, t);
+  const field = page.getByPlaceholder(t('yt_link'));
+  const want = page.getByRole('combobox', { name: t('yt_want') });
+  const again = job(page).getByRole('button', { name: t('yt_again') });
+  const asked = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/youtube')) asked.push(r.postDataJSON()); });
+
+  // Stopped.
+  await want.selectOption('480');
+  await ask(page, t, 'slow_video_');
+  await job(page).getByRole('button', { name: t('cancel') }).click();
+  await expect(field).toHaveValue(link('slow_video_'));
+  await expect(want).toHaveValue('480');
+
+  // Failed: again with one press, the same one in the same quality. Only here.
+  await want.selectOption('sound');
+  await ask(page, t, 'offline_vid');
+  await expect(job(page)).toContainText(t('yt_err_offline'));
+  await expect(field).toHaveValue(link('offline_vid'));
+  await expect(want).toHaveValue('sound');
+  await evidence(page, ti, 'youtube-again');
+  const second = await context.newPage();
+  await openConsole(second, lang);
+  await second.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await expect(job(second)).toContainText(t('yt_err_offline'));
+  await expect(job(second).getByRole('button', { name: t('yt_again') })).toHaveCount(0);
+  await second.close();
+  const { job: first } = await api.get('/api/youtube');
+  await again.click();
+  await expect.poll(async () => (await api.get('/api/youtube')).job.id).not.toBe(first.id);
+  await expect(job(page)).toContainText(t('yt_err_offline'));
+
+  // Something else typed since: that stays, and Try again is still about the one that failed.
+  await field.fill(link('good_video1'));
+  await again.click();
+  await expect.poll(() => asked.length).toBe(4);
+  expect(asked.slice(1)).toEqual(Array(3).fill({ link: link('offline_vid'), sound: true }));
+  await expect(job(page)).toContainText(t('yt_err_offline'));
+  await expect(field).toHaveValue(link('good_video1'));
+  await page.getByRole('button', { name: t('yt_download'), exact: true }).click();
+  await expect(job(page)).toContainText(t('yt_done').split('{title}')[1]);
+  await expect(field).toHaveValue('');
+  await expect(want).toHaveValue('1080');
+
+  // Of no use where the video itself is the reason; with the way to Settings where both may help.
+  for (const [id, buttons] of [['private_vid', 0], ['av1only_vid', 0], ['huge_video_', 0], ['strange_vid', 2]]) {
+    await ask(page, t, id);
+    await expect(job(page).getByTitle(t('close'))).toBeVisible();
+    await expect(job(page).locator('.yt-buttons button')).toHaveCount(buttons);
+    await expect(field).toHaveValue(link(id));
+  }
+  expect(await clippedIn(page, '.media-kinds ~ .panel-pad')).toEqual([]);
+  await evidence(page, ti, 'youtube-again-settings');
+});
+
 test('trouble is said in plain words', async ({ page, api, lang, t }, ti) => {
   await getProgram(api);
   await openLink(page, lang, t);

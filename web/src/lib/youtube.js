@@ -8,6 +8,10 @@ export const QUALITIES = [1080, 720, 480];
 const FOR_SETTINGS = ['no_program', 'too_old', 'outdated', 'cannot_run', 'failed', 'option'];
 export const needsSettings = (code) => FOR_SETTINGS.includes(code);
 
+/** Those that may be over the next time; the rest are about the video itself, or need Settings first. */
+const PASSING = ['offline', 'slow', 'bot', 'disk_full', 'outdated', 'failed', 'option', 'not_added', 'not_saved'];
+export const worthAgain = (code) => PASSING.includes(code);
+
 export const isRunning = (job) => ['looking', 'downloading', 'joining'].includes(job?.phase);
 
 /** The sentence for one of the server's codes; anything else it says is "could not be downloaded". */

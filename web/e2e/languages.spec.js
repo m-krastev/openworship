@@ -170,6 +170,11 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await again({ job: { phase: 'failed', error: 'offline', options: true } });
       await expect(job).toContainText(t.yt_options_set);
       await check('youtube-options-failed', '.library-panel');
+      youtube = { ...youtube, id: 1, job: { id: 1, phase: 'failed', error: 'failed', options: true } };
+      await page.getByPlaceholder(t.yt_link).fill('https://youtu.be/dQw4w9WgXcQ');
+      await page.getByRole('button', { name: t.yt_download, exact: true }).click();
+      await expect(job.getByRole('button', { name: t.yt_again })).toBeVisible();
+      await check('youtube-again', '.library-panel');
       await again({ job: { phase: 'done', title: 'Amazing Grace', path: '/a.mp4', kept: true } });
       await expect(job).toContainText(t.yt_kept_hint);
       await check('youtube-kept', '.library-panel');

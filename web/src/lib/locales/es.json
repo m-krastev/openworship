@@ -1763,6 +1763,7 @@
   "yt_small": "La imagen es pequeña ({n}p): YouTube solo tiene las más grandes en AV1 o VP9.",
   "yt_mb": "{n} MB",
   "yt_mb_of": "{n} de {all} MB",
+  "yt_again": "Reintentar",
   "yt_set_up": "Configurar…",
   "yt_program_hint": "yt-dlp descarga videos de YouTube. Viene de su propia página en GitHub, se comprueba y se guarda con OpenWorship.",
   "yt_program_none": "yt-dlp no está en este equipo",

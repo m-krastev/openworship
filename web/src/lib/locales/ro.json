@@ -1771,6 +1771,7 @@
   "yt_small": "Imaginea este mică ({n}p): YouTube le are pe cele mai mari doar ca AV1 sau VP9.",
   "yt_mb": "{n} MB",
   "yt_mb_of": "{n} din {all} MB",
+  "yt_again": "Reîncercare",
   "yt_set_up": "Configurare…",
   "yt_program_hint": "yt-dlp descarcă videoclipuri de pe YouTube. Vine de pe pagina sa de pe GitHub, este verificat și se păstrează la OpenWorship.",
   "yt_program_none": "yt-dlp nu este pe acest computer",

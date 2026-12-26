@@ -1779,6 +1779,7 @@
   "yt_small": "Картинка маленькая ({n}p): крупнее на YouTube есть только в AV1 или VP9.",
   "yt_mb": "{n} МБ",
   "yt_mb_of": "{n} из {all} МБ",
+  "yt_again": "Повторить",
   "yt_set_up": "Настроить…",
   "yt_program_hint": "yt-dlp скачивает видео с YouTube. Программа берётся с её страницы на GitHub, проверяется и хранится вместе с OpenWorship.",
   "yt_program_none": "На этом компьютере нет yt-dlp",
