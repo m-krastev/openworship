@@ -413,6 +413,8 @@ async fn where_the_page_is_is_known_and_no_way_back_means_the_first_page() {
     assert_eq!(at(&mut b, 0).await, spot("http://127.0.0.1:1/two", 0.0));
     b.event("Page.navigatedWithinDocument", json!({ "frameId": "T", "url": "http://127.0.0.1:1/two#b" })).await;
     assert_eq!(at(&mut b, 5).await, spot("http://127.0.0.1:1/two#b", 5.0));
+    b.event("Page.frameNavigated", json!({ "frame": { "id": "T", "url": "http://127.0.0.1:1/", "urlFragment": "#/give" } })).await;
+    assert_eq!(at(&mut b, 700).await, spot("http://127.0.0.1:1/#/give", 700.0), "some sites have their pages there");
     b.arrives("http://127.0.0.1:1/").await;
     assert_eq!(at(&mut b, 0).await, None, "the first page again");
 }
@@ -698,7 +700,7 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
     e.act(Act::Down);
     wait("its place", || e.state.web.spot().is_some_and(|s| s.y > 100.0)).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
-    let was = e.state.web.spot();
+    let was = e.state.web.spot().map(|s| Spot { url: format!("{}#/here", s.url), ..s });
     drop(control);
     drop(browser);
     let (homes, before) = (count("/"), count(&at("/two", 85, 853)) + count(&at("/two", 85, 854)));
@@ -708,6 +710,7 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
     wait("the place again", || count(&at("/two", 85, 853)) + count(&at("/two", 85, 854)) > before).await;
     wait("the controls again", || e.zoom() == Some(150)).await;
     assert_eq!(count("/"), homes, "without the first page");
+    wait("the whole address", || e.state.web.spot().is_some_and(|s| s.url.ends_with("/two#/here") && s.y > 100.0)).await;
     drop(control);
     drop(browser);
     assert_eq!(*e.own.lock().unwrap(), Vec::<String>::new());
