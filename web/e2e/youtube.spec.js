@@ -8,15 +8,18 @@ const app = () => path.join(dataDir(), '..', 'app');
 const job = (page) => page.locator('.media-kinds ~ .panel-pad .yt-job');
 const link = (id) => `https://www.youtube.com/watch?v=${id}&list=PLx`;
 
+/** As on a computer that has never had any of it: the other tests expect that. */
+async function clean(api) {
+  await api.post('/api/youtube/cancel');
+  for (const d of ['youtube', 'videos']) fs.rmSync(path.join(app(), d), { recursive: true, force: true });
+}
+
 test.beforeEach(async ({ api }, ti) => {
   test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
   test.skip(process.platform === 'win32', 'the stand-ins are scripts');
-  await api.post('/api/youtube/cancel');
-  for (const d of ['youtube', 'videos']) fs.rmSync(path.join(app(), d), { recursive: true, force: true });
+  await clean(api);
 });
-test.afterEach(async ({ api }) => {
-  await api.post('/api/youtube/cancel');
-});
+test.afterEach(({ api }) => clean(api));
 
 async function openLink(page, lang, t) {
   await openConsole(page, lang);
