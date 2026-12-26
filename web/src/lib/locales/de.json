@@ -1744,6 +1744,7 @@
   "video_decoding_dxva2": "Grafikchip, ältere Art",
   "video_decoding_software": "Nur Prozessor",
   "fade_out_time": "Dauer des sanften Stopps (Sekunden)",
+  "settings_advanced": "Erweiterte Einstellungen",
   "mpv_options": "Zusätzliche mpv-Optionen",
   "mpv_options_hint": "Wie auf der Befehlszeile, zum Beispiel --af=loudnorm. Sie gelten ab dem nächsten Video oder der nächsten Musik.",
   "mpv_options_failed": "mpv ist mit den zusätzlichen Optionen nicht gestartet oder hat sich beendet: Es läuft jetzt ohne sie. Ändern Sie sie unter Einstellungen > Allgemein.",

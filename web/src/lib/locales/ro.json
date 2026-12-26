@@ -1752,6 +1752,7 @@
   "video_decoding_dxva2": "Cipul grafic, modul mai vechi",
   "video_decoding_software": "Doar procesorul",
   "fade_out_time": "Durata stingerii line (secunde)",
+  "settings_advanced": "Setări avansate",
   "mpv_options": "Opțiuni mpv suplimentare",
   "mpv_options_hint": "Ca în linia de comandă, de exemplu --af=loudnorm. Se aplică de la următorul videoclip sau de la următoarea muzică.",
   "mpv_options_failed": "mpv nu a pornit cu opțiunile suplimentare sau s-a oprit: acum merge fără ele. Schimbați-le în Setări > General.",

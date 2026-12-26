@@ -107,6 +107,10 @@ test('mpv’s own options: refused by name, tried by mpv, and never in the way o
     await options.press('Enter');
   };
 
+  // Nothing is set: only who looks for it sees it.
+  await expect(options).toBeHidden();
+  await expect(card.getByLabel(t('video_decoding'))).toBeVisible();
+  await card.getByText(t('settings_advanced'), { exact: true }).click();
   await say('--deinterlace --script=x.lua');
   await expect(card.getByRole('alert')).toHaveText(t('opt_not_here').replace('{option}', '--script'));
   await expect(card).toContainText('--profile --af');
@@ -135,6 +139,7 @@ test('mpv’s own options: refused by name, tried by mpv, and never in the way o
   await expect(page.locator('.mpv-trouble')).toContainText(t('mpv_options_failed'));
   await evidence(page, ti, 'mpv-options-failed');
   await openSettings(page);
+  await expect(options).toBeVisible();
   await expect(card.getByRole('alert')).toHaveText(t('mpv_options_failed'));
   await say('--af=loudnorm');
   await expect(card.getByRole('alert')).toHaveCount(0);

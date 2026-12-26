@@ -108,7 +108,7 @@ Under it, **Videos and music** has:
 - **Video decoding**: Automatic, the graphics chip the older way (DXVA2, Windows only; for an old Intel GMA 4500 that has
   it but no Direct3D 11 decoding), or the processor only. `OPENWORSHIP_MPV_HWDEC=<mpv's name>` wins over it.
 - **Fade-out time**: how long the consoles' Fade out takes, 0 to 10 seconds.
-- **Extra mpv options**, such as `--af=loudnorm` (one loudness for all), `--deinterlace`, `--sub-font-size=50` or
+- **Advanced settings → Extra mpv options**, such as `--af=loudnorm` (one loudness for all), `--deinterlace`, `--sub-font-size=50` or
   `--profile=fast`. Taken are options for picture, sound, subtitles and reading files, by their whole names (the list is
   in [mpv_options.rs](src/mpv_options.rs)); what runs scripts, reads or writes files or is OpenWorship's business is
   refused. mpv tries them when they are saved. They stay on the OpenWorship computer, and only its own console shows them.

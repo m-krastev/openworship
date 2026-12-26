@@ -131,6 +131,8 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   await getProgram(api);
   await open();
   await expect(quality).toHaveValue('1080');
+  await expect(options).toBeHidden();
+  await card.getByText(t('settings_advanced'), { exact: true }).click();
   expect(await clippedIn(page, '[data-youtube]')).toEqual([]);
   await evidence(page, ti, 'youtube-options');
 
@@ -160,6 +162,7 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   await expect(job(page)).toContainText(t('yt_options_set'));
   await evidence(page, ti, 'youtube-options-failed');
   await job(page).getByRole('button', { name: t('yt_set_up') }).click();
+  await expect(options).toBeVisible();
   await options.fill('--impersonate chrome');
   await options.press('Enter');
   await expect.poll(settings).toEqual({ lines: 720, options: '--impersonate chrome' });

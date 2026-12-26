@@ -1752,6 +1752,7 @@
   "video_decoding_dxva2": "Układ graficzny, starszy sposób",
   "video_decoding_software": "Tylko procesor",
   "fade_out_time": "Czas łagodnego stopu (sekundy)",
+  "settings_advanced": "Ustawienia zaawansowane",
   "mpv_options": "Dodatkowe opcje mpv",
   "mpv_options_hint": "Jak w wierszu poleceń, na przykład --af=loudnorm. Działają od następnego filmu lub muzyki.",
   "mpv_options_failed": "mpv nie uruchomił się z dodatkowymi opcjami albo się zamknął: teraz działa bez nich. Zmień je w Ustawieniach > Ogólne.",

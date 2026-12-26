@@ -192,6 +192,7 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await page.locator('.dlg-nav button[data-tab="network"]').click();
       await page.locator('.dlg-nav button[data-tab="integrations"]').click();
       await expect(card).toContainText(t.yt_options_hint);
+      await card.getByText(t.settings_advanced, { exact: true }).click();
       await check('youtube-options', '.dlg-window');
       await card.locator('input').fill('--cookies cookies.txt');
       await card.locator('input').press('Enter');
