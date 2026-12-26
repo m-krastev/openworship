@@ -283,6 +283,9 @@ can't change the projector. Letter keys are matched by position when the layout 
     (`soffice --headless --convert-to pdf`, Windows/macOS/Linux; `OPENWORSHIP_SOFFICE` points at it). With neither
     installed only PDFs work. Slides play as still pages: no animations or embedded videos (OpenLP instead runs
     PowerPoint/Impress live).
+  - Speaker notes of `.pptx`, `.pptm`, `.ppsx` and `.odp` files can be shown large on `/stage` (Settings → Songs and
+    Bibles, off by default). They are never on the projector, in OBS or on `/chords`, and another device gets them only
+    after logging in with the password. If hidden slides make it unclear which notes belong to a page, none are shown.
   - `.osz`: presentations are saved as OpenLP presentation items (the document plus OpenLP's 360-pixel page
     thumbnails), so OpenLP opens them with its own PDF / PowerPoint / Impress support; presentations in OpenLP's
     service files are drawn the same way when opened here.

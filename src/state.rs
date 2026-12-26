@@ -186,6 +186,8 @@ pub struct AppState {
     pub overlays: crate::overlays::Overlays,
     /// Companion / OpenLP API / OBS scenes / MIDI / OSC (src/integrations), all off by default.
     pub integrations: crate::integrations::Integrations,
+    /// The speaker notes of presentations, for /stage (src/speaker_notes.rs).
+    pub speaker_notes: crate::speaker_notes::SpeakerNotes,
     /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
     pub outputs: crate::outputs::Outputs,
 }
@@ -306,6 +308,7 @@ impl AppState {
             overlays,
             integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
             outputs,
+            speaker_notes: Default::default(),
             db,
             mpv,
             pco,
@@ -430,6 +433,7 @@ impl AppState {
                 preview: st.preview.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),
                 live: st.layers.slide.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),
                 service: st.service.iter().map(|i| self.db.slide_notes.item_notes(i)).collect(),
+                speaker: st.settings.stage_speaker_notes.then(|| self.speaker_notes.live(&st.layers.slide, &self.me)).flatten(),
             },
         }
     }

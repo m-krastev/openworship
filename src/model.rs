@@ -706,6 +706,9 @@ pub struct AppSettings {
     /// The time of day in the corner of /stage (off by default: phones and watches have one).
     #[serde(default)]
     pub stage_show_clock: bool,
+    /// The speaker notes of a PowerPoint/Impress slide on /stage (src/speaker_notes.rs).
+    #[serde(default)]
+    pub stage_speaker_notes: bool,
     #[serde(default)]
     pub custom_format_tags: Vec<CustomFormatTag>,
     // View dock visibility (persisted just like OpenLP)
@@ -935,6 +938,7 @@ impl Default for AppSettings {
             add_song_from_service: true,
             stage_show_chords: false,
             stage_show_clock: false,
+            stage_speaker_notes: false,
             custom_format_tags: Vec::new(),
             show_library: true,
             show_preview: true,
@@ -1130,6 +1134,10 @@ pub struct TeamNotes {
     /// One map per service item, in service order.
     #[serde(default)]
     pub service: Vec<std::collections::BTreeMap<usize, String>>,
+    /// The live presentation page's speaker notes, when the setting is on. Only for those who are
+    /// logged in, and never for the hall (`NotesFor` in src/api.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
 }
 
 #[cfg(test)]

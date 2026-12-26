@@ -147,6 +147,9 @@
   // Team notes ("band repeats the chorus twice"): the stage shows them, the projector never.
   let liveNotes = $derived($snapshot?.team_notes?.live ?? {});
   let currentNote = $derived(liveNotes[slideIdx] || '');
+  // A presentation's page is a picture, without text for the stage: its speaker notes take the
+  // whole room (Settings > "Show speaker notes"; the server leaves them out if not logged in).
+  let speakerNote = $derived($snapshot?.team_notes?.speaker || '');
   let nextSlide = $derived(item?.slides?.[slideIdx + 1] ?? null);
   let mask = $derived(layers?.mask || 'normal');
   let allCaps = $derived(capsForItem($snapshot?.all_caps ?? false, item));
@@ -322,14 +325,16 @@
   });
 
   /**
-   * Shrinks a box's text until it fits (attachment): from its CSS size down to 30% of it. A phone
-   * held sideways has room for three lines at the CSS size, a slide has four. Runs again when the
+   * Shrinks a box's text until it fits (attachment): from its CSS size down to 30% of it (or
+   * data-fit-min, for a box that scrolls from there). A phone held sideways has room for three
+   * lines at the CSS size, a slide has four. Runs again when the
    * slide, the mode or the key changes (the arguments) and when the box changes size.
    */
   function fitText(...deps) {
     void deps;
     return (node) => {
       let raf = 0;
+      node.scrollTop = 0;
       const fits = () => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1;
       const run = () => {
         cancelAnimationFrame(raf);
@@ -337,7 +342,7 @@
           node.style.fontSize = '';
           if (!node.clientHeight || fits()) return;
           const base = parseFloat(getComputedStyle(node).fontSize) || 16;
-          let lo = base * 0.3;
+          let lo = base * (Number(node.dataset.fitMin) || 0.3);
           let hi = base;
           for (let k = 0; k < 7; k++) {
             const mid = (lo + hi) / 2;
@@ -461,7 +466,15 @@
     </div>
   {/snippet}
 
-  {#if showChords && view === 'song'}
+  {#if speakerNote}
+    <main class="stage-body one">
+      <section class="current-box">
+        <div class="box-label">{t('stage_speaker_notes')}</div>
+        <div class="current-text fit speaker" data-fit-min="0.6" {@attach fitText(speakerNote, currentNote)}>{speakerNote}</div>
+        {#if currentNote}<div class="team-note">{currentNote}</div>{/if}
+      </section>
+    </main>
+  {:else if showChords && view === 'song'}
     <main class="sheet" class:two={columns.length === 2} bind:this={sheetEl}>
       {#if !item}
         <div class="empty">—</div>
@@ -672,6 +685,10 @@
     min-height: 0;
   }
 
+  .stage-body.one {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
   .current-box,
   .next-box {
     background: #0d121d;
@@ -743,6 +760,13 @@
     flex: 1 1 0;
     min-height: 0;
     overflow: hidden;
+  }
+
+  .fit.speaker {
+    font-size: max(3vw, 2.8vh);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
   }
 
   .chord-line {

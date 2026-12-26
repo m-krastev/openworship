@@ -34,6 +34,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ow-e2e-'));
 const data = buildFixture(path.join(root, 'Data'));
 const appData = path.join(root, 'app');
 fs.mkdirSync(appData);
+fs.mkdirSync(path.join(root, 'home'));
 // Where the tests can find the folder (to check files the server wrote); the tests keep the
 // starting settings next to it.
 fs.writeFileSync(path.join(here, '.data-dir'), data);
@@ -43,6 +44,9 @@ const env = { ...process.env };
 for (const k of ['PCO_APP_ID', 'PCO_SECRET', 'PCO_BASE_URL', 'OPENWORSHIP_DATA_DIR', 'OPENWORSHIP_PORT']) delete env[k];
 Object.assign(env, {
   OPENWORSHIP_APP_DATA_DIR: appData,
+  // The caches (scaled pictures, pages, thumbnails) go to the temp folder as well.
+  HOME: path.join(root, 'home'),
+  XDG_CACHE_HOME: path.join(root, 'home', '.cache'),
   OPENWORSHIP_OPENLP_SETTINGS: 'off',
   // File > Open: what the system's file dialog "answers" (helpers.js, pickFile).
   OPENWORSHIP_TEST_PICKER: path.join(root, 'pick.txt'),
@@ -64,6 +68,14 @@ fs.writeFileSync(
   env.OPENWORSHIP_MPV,
   // One that writes a video's thumbnail to a file has no window or sound of its own.
   mpv ? `#!/bin/sh\ncase " $* " in *" --vo=image "*) exec "${mpv}" "$@";; esac\nexec "${mpv}" "$@" --no-config --vo=null --ao=null\n` : '#!/bin/sh\n[ "$1" = --version ]\n',
+  { mode: 0o755 }
+);
+
+// LibreOffice's stand-in: the PDF a test put next to its presentation ("talk.odp.pdf").
+env.OPENWORSHIP_SOFFICE = path.join(root, 'soffice.sh');
+fs.writeFileSync(
+  env.OPENWORSHIP_SOFFICE,
+  '#!/bin/sh\nfor a; do doc=$a; done\nwhile [ $# -gt 0 ]; do [ "$1" = --outdir ] && out=$2; shift; done\nname=$(basename "$doc")\ncp "$doc.pdf" "$out/${name%.*}.pdf"\n',
   { mode: 0o755 }
 );
 

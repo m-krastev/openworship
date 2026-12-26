@@ -17,6 +17,7 @@ import { BIBLE_IMPORT_STRINGS } from './i18n_bible_import.js';
 import { ASK_STRINGS } from './i18n_ask.js';
 import { SONG_AUDIO_STRINGS } from './i18n_song_audio.js';
 import { SERVICE_STRINGS } from './i18n_service.js';
+import { LYRICS_STRINGS } from './i18n_lyrics.js';
 import { UPDATE_STRINGS } from './i18n_updates.js';
 
 const STRINGS = {
@@ -1779,6 +1780,8 @@ Object.assign(STRINGS.en, SONG_AUDIO_STRINGS.en);
 Object.assign(STRINGS.bg, SONG_AUDIO_STRINGS.bg);
 Object.assign(STRINGS.en, SERVICE_STRINGS.en);
 Object.assign(STRINGS.bg, SERVICE_STRINGS.bg);
+Object.assign(STRINGS.en, LYRICS_STRINGS.en);
+Object.assign(STRINGS.bg, LYRICS_STRINGS.bg);
 Object.assign(STRINGS.en, UPDATE_STRINGS.en);
 Object.assign(STRINGS.bg, UPDATE_STRINGS.bg);
 

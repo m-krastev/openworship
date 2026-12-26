@@ -137,7 +137,9 @@ async fn media_thumb(State(state): State<Arc<AppState>>, Path(id): Path<i64>) ->
     let Ok(Some((key, path))) = film.await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match get(&state.mpv, &path, &key, &cache_dir()).await {
+    // A task of its own: a list that is scrolled on drops its request, not the work begun.
+    let made = tokio::spawn(async move { get(&state.mpv, &path, &key, &cache_dir()).await });
+    match made.await.unwrap_or(Thumb::Without) {
         Thumb::Ready(file) => crate::api::serve_file_asset(Some(file)).await,
         Thumb::Without => StatusCode::NOT_FOUND.into_response(),
         Thumb::Later => StatusCode::SERVICE_UNAVAILABLE.into_response(),

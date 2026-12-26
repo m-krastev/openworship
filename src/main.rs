@@ -59,6 +59,7 @@ mod playlists_api;
 mod presentations;
 mod print;
 mod songexport;
+mod speaker_notes;
 mod songimport;
 mod service_history;
 mod service_templates;

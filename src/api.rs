@@ -238,17 +238,21 @@ async fn ws_handler(
     ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access, notes, output))
 }
 
-/// Which team notes a WebSocket gets. They are for the band and the operators, not for the
+/// Which notes a WebSocket gets. Team notes are for the band and the operators, not for the
 /// congregation: the projector and OBS (drawn for everybody) get none, the stage and chord
-/// screens only the live item's (what they show), consoles and phones all of them.
+/// screens only the live item's (what they show), consoles and phones all of them. A
+/// presentation's speaker notes are the speaker's own: /stage, and consoles.
 ///
 /// The role is whatever the page asked for, so the rule also looks at who is asking: a screen
-/// opened without logging in (`Viewer`) never gets more than the live notes, whatever role it
-/// names.
+/// opened without logging in (`Viewer`) never gets more than the live team notes, whatever role
+/// it names. Without a password nobody on the network is known (`Open`): no speaker notes either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotesFor {
     None,
     Live,
+    /// The live team notes, and the speaker's.
+    Stage,
+    AllButSpeaker,
     All,
 }
 
@@ -257,27 +261,34 @@ impl NotesFor {
         use crate::auth::Access;
         let wanted = match role {
             Some("display" | "obs") => NotesFor::None,
-            Some("stage" | "chords") => NotesFor::Live,
+            Some("stage") => NotesFor::Stage,
+            Some("chords") => NotesFor::Live,
             _ => NotesFor::All,
         };
         let most = match access {
-            Access::Local | Access::Open | Access::Device(_) => NotesFor::All,
+            Access::Local | Access::Device(_) => NotesFor::All,
+            Access::Open => NotesFor::AllButSpeaker,
             Access::Viewer => NotesFor::Live,
             Access::None => NotesFor::None,
         };
         match (wanted, most) {
             (NotesFor::None, _) | (_, NotesFor::None) => NotesFor::None,
-            (NotesFor::Live, _) | (_, NotesFor::Live) => NotesFor::Live,
-            _ => NotesFor::All,
+            (NotesFor::Live, _) | (_, NotesFor::Live) | (NotesFor::Stage, NotesFor::AllButSpeaker) => NotesFor::Live,
+            (NotesFor::Stage, _) => NotesFor::Stage,
+            (_, most) => most,
         }
     }
 
     pub(crate) fn apply(self, snap: &mut AppSnapshot) {
         match self {
             NotesFor::All => {}
-            NotesFor::Live => {
+            NotesFor::AllButSpeaker => snap.team_notes.speaker = None,
+            NotesFor::Live | NotesFor::Stage => {
                 snap.team_notes.preview.clear();
                 snap.team_notes.service.clear();
+                if self == NotesFor::Live {
+                    snap.team_notes.speaker = None;
+                }
             }
             NotesFor::None => snap.team_notes = TeamNotes::default(),
         }
