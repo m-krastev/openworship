@@ -253,9 +253,9 @@ test('the link stays until the video is here, and Try again is one press', async
   await expect(want).toHaveValue('1080');
 
   // Of no use where the video itself is the reason; with the way to Settings where both may help.
-  for (const [id, buttons] of [['private_vid', 0], ['av1only_vid', 0], ['huge_video_', 0], ['strange_vid', 2]]) {
+  for (const [id, code, buttons] of [['private_vid', 'private', 0], ['av1only_vid', 'no_h264', 0], ['huge_video_', 'too_big', 0], ['strange_vid', 'failed', 2]]) {
     await ask(page, t, id);
-    await expect(job(page).getByTitle(t('close'))).toBeVisible();
+    await expect(job(page)).toContainText(t(`yt_err_${code}`));
     await expect(job(page).locator('.yt-buttons button')).toHaveCount(buttons);
     await expect(field).toHaveValue(link(id));
   }
