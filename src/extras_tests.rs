@@ -289,7 +289,7 @@ fn item_notes_travel_in_the_service_file() {
 }
 
 /// A real server for `peer` (as if every connection came from that address), on a free port.
-async fn serve_as(e: &Env, peer: [u8; 4]) -> u16 {
+pub(crate) async fn serve_as(e: &Env, peer: [u8; 4]) -> u16 {
     let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((peer, 50000))));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

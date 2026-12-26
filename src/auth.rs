@@ -84,13 +84,16 @@ struct Store {
     /// Display, stage, OBS and chord pages open without logging in (read-only).
     #[serde(default = "yes")]
     allow_viewers: bool,
+    /// The public page /lyrics is on (src/lyrics.rs).
+    #[serde(default)]
+    lyrics: bool,
     #[serde(default)]
     devices: Vec<Device>,
 }
 
 impl Default for Store {
     fn default() -> Self {
-        Store { password: None, allow_viewers: true, devices: Vec::new() }
+        Store { password: None, allow_viewers: true, lyrics: false, devices: Vec::new() }
     }
 }
 
@@ -477,6 +480,15 @@ impl Auth {
 
     pub fn allow_viewers(&self) -> bool {
         self.store.lock().unwrap().allow_viewers
+    }
+
+    /// The public page /lyrics is on.
+    pub fn lyrics(&self) -> bool {
+        self.store.lock().unwrap().lyrics
+    }
+
+    pub fn set_lyrics(&self, on: bool) -> Result<(), String> {
+        self.commit(false, |store| store.lyrics = on)
     }
 
     pub fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {

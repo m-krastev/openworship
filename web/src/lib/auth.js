@@ -84,6 +84,7 @@ export const authApi = {
   },
   setPassword: (password, logout_all = false) =>
     must('/api/auth/password', { method: 'POST', body: JSON.stringify({ password, logout_all }) }),
+  setLyrics: (on) => must('/api/auth/lyrics', { method: 'PUT', body: JSON.stringify({ on }) }),
   setViewers: (allow) => must('/api/auth/viewers', { method: 'PUT', body: JSON.stringify({ allow }) }),
   renameDevice: (id, label) =>
     must(`/api/auth/devices/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ label }) }),

@@ -173,6 +173,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::api_pictures::routes())
         // Network access: login, pairing, devices (src/auth_api.rs)
         .merge(crate::auth_api::routes())
+        // The public page with the words on the screen (src/lyrics.rs)
+        .merge(crate::lyrics::routes())
         .merge(crate::server_port::routes())
         .merge(crate::autostart::routes())
         .merge(crate::updates::routes())
@@ -435,12 +437,20 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
             "stage": stage_url,
             "obs": obs_url,
             "remote": format!("{base}/remote"),
+            "lyrics": format!("{base}{}", crate::lyrics::PAGE),
         }
     }))
 }
 
+#[derive(Deserialize)]
+struct QrQuery {
+    /// "lyrics": the public page, else the phone remote.
+    page: Option<String>,
+}
+
 async fn get_qr_svg(
     State(state): State<Arc<AppState>>,
+    Query(q): Query<QrQuery>,
     axum::extract::ConnectInfo(peer): Peer,
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
@@ -453,7 +463,11 @@ async fn get_qr_svg(
     let same_origin = headers
         .get("sec-fetch-site")
         .is_none_or(|v| matches!(v.to_str().unwrap_or(""), "same-origin" | "none"));
-    let url = crate::auth_api::remote_url(&state, &peer, &crate::server_port::base_url(&ip, state.port), same_origin);
+    let base = crate::server_port::base_url(&ip, state.port);
+    let url = match q.page.as_deref() {
+        Some("lyrics") => format!("{base}{}", crate::lyrics::PAGE),
+        _ => crate::auth_api::remote_url(&state, &peer, &base, same_origin),
+    };
     let svg_str = QrCode::new(url.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()

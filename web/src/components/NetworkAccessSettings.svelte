@@ -37,6 +37,7 @@
   let port = $state(null);
   let portText = $state('');
   let remoteUrl = $state('');
+  let lyricsUrl = $state('');
   let portMsg = $state('');
   let portBad = $state(false);
   let portSuggest = $state(null); // a port to use instead of a taken one
@@ -52,6 +53,7 @@
     if (port) portText = String(port.saved ?? port.default);
     const i = await api.info().catch(() => null);
     remoteUrl = i?.urls?.remote || '';
+    lyricsUrl = i?.urls?.lyrics || '';
   }
 
   async function savePort(value) {
@@ -266,6 +268,36 @@
     </p>
   {/if}
 
+  <h4 class="ow-sec">{t('lyr_title')}</h4>
+  {#if info.lyrics && !info.password_set}
+    <p class="ow-banner warn">{t('lyr_no_password')}</p>
+  {/if}
+  <div class="ow-card">
+    <label class="ow-row ow-row-click">
+      <span class="ow-row-text">
+        <span class="ow-row-title">{t('lyr_switch')}</span>
+        <span class="ow-row-hint">{t('lyr_switch_hint')}</span>
+      </span>
+      <input
+        class="ow-switch"
+        type="checkbox"
+        checked={info.lyrics}
+        disabled={busy}
+        data-testid="lyrics-switch"
+        onchange={(e) => run(() => authApi.setLyrics(e.currentTarget.checked))}
+      />
+    </label>
+    {#if info.lyrics}
+      <div class="ow-row qr-row lyrics-qr">
+        <img src="/api/qr.svg?page=lyrics" alt={t('qr_code')} class="qr-small" />
+        <div class="qr-text">
+          <span>{t('lyr_qr_hint')}</span>
+          {#if lyricsUrl}<code class="ow-kv-code">{lyricsUrl}</code>{/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+
   <h4 class="ow-sec">{t('net_devices')}</h4>
   <div class="ow-card">
     {#if info.devices.length === 0}
@@ -320,6 +352,9 @@
     display: flex;
     align-items: center;
     gap: 16px;
+  }
+  .lyrics-qr {
+    justify-content: flex-start;
   }
   .qr-small {
     width: 116px;

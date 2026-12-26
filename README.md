@@ -8,6 +8,7 @@ Fast, lightweight Rust + Svelte church presentation engine with zero-migration O
 - `/display` — 4-Layer Projector Output (double-click for fullscreen; Smart Reflow + readability scrim + next-slide preloading)
 - `/stage` — High-contrast Stage Monitor (Current + Next + Clock + Preacher Countdown + Private Messages + ChordPro toggle)
 - `/obs` — Transparent lower third for an OBS Browser Source (see [OBS](#obs))
+- `/lyrics` — For people in the hall, on their phones: the words on the screen with their footer, following along (text size, light/dark, whole song). Off by default; Settings → Network access switches it on and shows its address and QR code. No login needed, up to 300 phones, and it gets nothing but those words: no notes, service list, alerts or previews, and nothing while the screen is black, shows the desktop or has its text hidden. Set a password first, so that phones on the same Wi-Fi can't open the console
 
 ## Build & Run
 ```bash
