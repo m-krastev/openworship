@@ -34,6 +34,16 @@ for (const { id, name } of own) {
   });
 }
 
+test('the page /lyrics speaks every language of the list', () => {
+  const page = fs.readFileSync(new URL('../../lyrics.html', import.meta.url), 'utf8');
+  const table = new Function(`return ${page.match(/const TEXTS = (\{[\s\S]*?\n  \});/)[1]}`)();
+  assert.deepEqual(Object.keys(table).sort(), LANGUAGES.map((l) => l.id).sort());
+  for (const [id, texts] of Object.entries(table)) {
+    assert.deepEqual(Object.keys(texts), Object.keys(table.en), id);
+    assert.ok(Object.values(texts).every(Boolean), id);
+  }
+});
+
 test('a text that a language lacks is in English', () => {
   assert.equal(tr('de', 'menu_file'), BUILT_IN.en.menu_file, 'its file is not loaded here');
   assert.equal(tr('xx', 'menu_file'), BUILT_IN.en.menu_file);

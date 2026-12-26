@@ -1,6 +1,7 @@
 // The languages with a file of their own (web/src/lib/locales/): the console, Settings, the song editor,
 // the phone remote, the login page and the stage view have room for their texts. Every other test runs in English and Bulgarian.
 import fs from 'node:fs';
+import http from 'node:http';
 import { test, expect, chooseLayout, clippedIn, evidence, openMenu } from './helpers.js';
 
 const texts = (id) => JSON.parse(fs.readFileSync(new URL(`../src/lib/locales/${id}.json`, import.meta.url), 'utf8'));
@@ -19,6 +20,10 @@ const alsoCut = (page, root) =>
       }
       for (const el of r.querySelectorAll('button')) {
         if (el.clientHeight && el.scrollHeight > el.clientHeight + 2) bad.add(`button "${el.textContent.trim()}": too tall`);
+      }
+      // Shortened with "…" and a tooltip: fine for a song's title, not for the tabs themselves.
+      for (const el of r.querySelectorAll('.media-kinds *')) {
+        if (!el.children.length && el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis') bad.add(`"${el.textContent.trim()}": shortened`);
       }
     }
     return [...bad];
@@ -95,6 +100,105 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
     await page.goto('/stage');
     await expect(page.locator('body')).toContainText('Amazing grace');
     await check('stage');
+    expect(bad).toEqual({});
+  });
+}
+
+for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
+  test(`${id}: nothing cut off about YouTube, web pages and /lyrics`, async ({ page, api }, ti) => {
+    const t = texts(id);
+    const bad = {};
+    const check = async (where, root) => {
+      const found = [...(await clippedIn(page, root)), ...(await alsoCut(page, root))];
+      if (found.length) bad[where] = found;
+      await evidence(page, ti, `${id}-${where}`);
+    };
+    // A site that doesn't let its page be shown in the slides: the most there is to say.
+    const site = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY' }).end('<title>Page</title>');
+    });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${site.address().port}/`;
+    try {
+      let youtube = { ready: true, allowed: true, job: null };
+      await page.route('**/api/youtube', (r) => r.fulfill({ json: youtube }));
+      await api.patchSettings({ language: id });
+      const item = await api.post('/api/web/item', { url, window: false, title: '' });
+      await api.post('/api/live', { item, slide_index: 0 });
+      await page.goto('/control');
+      await expect(page.locator('.live-panel .web-notice')).toContainText(t.web_why_refuses);
+      await check('web-live', '.live-panel');
+
+      await page.locator('.library-panel').getByTitle(t.custom_slides, { exact: true }).click();
+      await check('web-new', '.library-panel');
+      await page.locator('.web-page-new').click();
+      const dialog = page.locator('.web-dialog');
+      const twoLines = async (what) => {
+        const [h, line] = await dialog.locator('.web-says').evaluate((el) => [el.offsetHeight, parseFloat(getComputedStyle(el).lineHeight)]);
+        if (h > 2 * line + 1) bad[what] = [`${Math.round(h / line)} lines: what is below moves`];
+      };
+      await dialog.locator('input').first().fill(url);
+      await page.route('**/api/web/check', (r) => r.fulfill({ json: { url, title: '', status: 403, embeds: null, why: null } }), { times: 1 });
+      await dialog.locator('.web-check').click();
+      await expect(dialog.locator('.web-says')).toHaveText(t.web_found_refused.replace('{status}', '403'));
+      await twoLines('web_found_refused');
+      await dialog.locator('.web-check').click();
+      await expect(dialog.locator('.web-says')).toHaveText(t.web_found_window);
+      await twoLines('web_found_window');
+      await check('web-dialog', '.web-dialog');
+      await dialog.getByRole('button', { name: t.web_way_slides, exact: true }).click();
+      await expect(dialog.locator('.hint')).toHaveText(t.web_way_slides_refused);
+      await page.keyboard.press('Escape');
+
+      const media = page.locator('.library-panel').getByTitle(t.media_tab, { exact: true });
+      const again = async (next) => {
+        youtube = { ...youtube, ...next };
+        await page.locator('.library-panel .tabs button').first().click();
+        await media.click();
+      };
+      await media.click();
+      await page.getByRole('button', { name: 'YouTube…' }).click();
+      await expect(page.getByPlaceholder(t.yt_link)).toBeVisible();
+      await check('youtube-link', '.library-panel');
+      const job = page.locator('.library-panel .yt-job');
+      await again({ job: { phase: 'failed', error: 'failed' } });
+      await expect(job).toContainText(t.yt_err_failed);
+      await check('youtube-failed', '.library-panel');
+      await again({ job: { phase: 'failed', error: 'no_h264' } });
+      await expect(job).toContainText(t.yt_err_no_h264);
+      await check('youtube-no-h264', '.library-panel');
+      await again({ job: { phase: 'done', title: 'Amazing Grace', small: true, lines: 360 } });
+      await expect(job).toContainText(t.yt_small.replace('{n}', '360'));
+      await check('youtube-small', '.library-panel');
+      await again({ job: { phase: 'downloading', title: 'Amazing Grace', bytes: 112e6, total: 245e6 } });
+      await expect(job).toContainText(t.yt_mb_of.replace('{n}', '112').replace('{all}', '245'));
+      await check('youtube-running', '.library-panel');
+      youtube = { ready: false, allowed: true, job: null };
+
+      await page.keyboard.press('Control+Comma');
+      await page.locator('.dlg-nav button[data-tab="integrations"]').click();
+      const card = page.locator('[data-youtube]');
+      await expect(card).toContainText(t.yt_program_none);
+      await card.scrollIntoViewIfNeeded();
+      await check('youtube-settings', '.dlg-window');
+      await page.locator('.dlg-nav button[data-tab="network"]').click();
+      await page.getByTestId('lyrics-switch').click();
+      await expect(page.getByText(t.lyr_qr_hint)).toBeVisible();
+      await page.getByText(t.lyr_qr_hint).scrollIntoViewIfNeeded();
+      await check('lyrics-settings', '.dlg-window');
+
+      // The page for the hall has a small table of its own (web/lyrics.html).
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/lyrics');
+      await expect(page.locator('html')).toHaveAttribute('lang', id);
+      await expect(page.locator('#words .wait')).not.toHaveText('The words appear here when they are on the screen.');
+      await check('lyrics', 'body');
+    } finally {
+      site.closeAllConnections();
+      site.close();
+      await api.put('/api/auth/lyrics', { on: false });
+      await api.post('/api/live/clear').catch(() => {});
+    }
     expect(bad).toEqual({});
   });
 }
