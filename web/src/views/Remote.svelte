@@ -308,7 +308,7 @@
       {#if $snapshot?.web?.controls}
         <div class="web-controls" role="group" aria-label={t('web_title')}>
           {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
-            <button class="pill" title={t(`web_${act}_hint`)} onclick={() => api.actOnWebPage($snapshot.web.item_id, { do: act }).catch(() => {})}><Icon path={icon} size={18} />{t(`web_${act}`)}</button>
+            <button class="pill" title={t(`web_${act}_hint`)} onclick={() => api.actOnWebPage('live', $snapshot.web.item_id, { do: act }).catch(() => {})}><Icon path={icon} size={18} />{t(`web_${act}`)}</button>
           {/each}
         </div>
       {/if}

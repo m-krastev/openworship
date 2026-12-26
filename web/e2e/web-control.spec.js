@@ -64,7 +64,7 @@ test('an old picture is dimmed and takes no clicks; a click shows, and the point
   await expect(page.locator('.live-panel .web-mark')).toHaveCount(0);
 
   await page.route('**/api/web/picture*', (r) => r.abort());
-  await api.post('/api/web/act', { item: (await api.state()).web.item_id, do: 'down' });
+  await api.post('/api/web/act', { of: 'live', item: (await api.state()).web.item_id, do: 'down' });
   await expect(picture).toHaveClass(/old/);
   await expect(page.locator('.live-panel .web-old')).toHaveText(t('web_picture_old'));
   await evidence(page, info, 'old');
@@ -201,6 +201,75 @@ for (const layout of ['classic', 'show']) {
       await expect(live.locator('.web-picture')).toBeVisible({ timeout: 20_000 });
       await expect(live.locator('.web-percent')).toHaveText('200%');
       expect((await api.state()).service[0].web).toEqual({ url: `${site}/`, window: true, zoom: 200 });
+    });
+  });
+}
+
+for (const layout of ['classic', 'show']) {
+  test.describe(`Preview, ${layout}`, () => {
+    test.use({ layout });
+
+    test('the page itself is in Preview, and goes live where it was brought there', async ({ page, api, context, lang, t }, info) => {
+      await openConsole(page, lang);
+      const item = await makeItem(api, { window: true });
+      await api.post('/api/service/add', item);
+      await api.post('/api/preview', { item, slide_index: 0 });
+      const preview = page.locator(layout === 'show' ? '.show-preview' : '.deck-panel:not(.live-panel)');
+      const live = page.locator('.live-panel');
+      const picture = preview.locator('.web-picture');
+      await expect(picture).toBeVisible({ timeout: 20_000 });
+      await expect(preview.locator('.web-caption')).toHaveText(t('web_scroll_preview'));
+      await expect(live.locator('.web-picture')).toHaveCount(0);
+      await evidence(page, info, `${layout}-in-preview`);
+      const button = (panel, key) => panel.getByRole('button', { name: t(key), exact: true });
+      await button(preview, 'web_zoom_in').click();
+      await expect(preview.locator('.web-percent')).toHaveText('125%');
+      const box = await picture.boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.2);
+      await expect.poll(() => places('/program').length).toBeGreaterThan(0);
+      await button(preview, 'web_down').click();
+      await scrolledTo('/program', 85);
+      await page.waitForTimeout(500);
+      // Nothing of it was on the projector.
+      expect((await api.state()).web).toBeUndefined();
+
+      const seen = places('/program').length;
+      await button(preview, 'send_live').click();
+      await expect(live.locator('.web-picture')).toBeVisible({ timeout: 20_000 });
+      await expect(live.locator('.web-percent')).toHaveText('125%');
+      await expect.poll(() => places('/program').length).toBeGreaterThan(seen);
+      await scrolledTo('/program', 85);
+      // Both at once; a click goes only where it was made.
+      await expect(picture).toBeVisible();
+      await page.waitForTimeout(1500);
+      await evidence(page, info, `${layout}-preview-and-live`);
+      for (const panel of [preview, live]) await expect(panel.locator('.web-caption')).toBeInViewport({ ratio: 1 });
+      expect(await clippedIn(page, layout === 'show' ? '.show-preview' : '.deck-panel:not(.live-panel)')).toEqual([]);
+      expect(await clippedIn(page, '.live-panel')).toEqual([]);
+      const acts = [];
+      page.on('request', (r) => r.url().endsWith('/api/web/act') && r.postDataJSON().do !== 'look' && acts.push(r.postDataJSON()));
+      await button(preview, 'web_top').click();
+      await button(live, 'web_up').click();
+      await expect.poll(() => acts.map((a) => `${a.of} ${a.do}`)).toEqual(['preview top', 'live up']);
+      expect(requests).not.toContain('/own');
+
+      // Another item in Preview: its page is gone from there, not from the projector.
+      await api.post('/api/preview', { item: { ...item, id: 'other', kind: 'custom', web: null }, slide_index: 0 });
+      await expect(picture).toHaveCount(0);
+      await expect(live.locator('.web-picture')).toBeVisible();
+    });
+
+    test('without a browser that answers Preview has the title and address', async ({ page, api, lang }, info) => {
+      const broken = path.join(dataDir(), '..', 'broken.sh');
+      fs.writeFileSync(broken, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      fs.writeFileSync(real(), broken);
+      await openConsole(page, lang);
+      await api.post('/api/preview', { item: await makeItem(api, {}), slide_index: 0 });
+      await api.waitState((s) => s.web_preview?.state === 'failed', 'the end of it');
+      const preview = page.locator(layout === 'show' ? '.show-preview' : '.deck-panel:not(.live-panel)');
+      await expect(preview).toContainText('Дарения');
+      await expect(preview.locator('.web-picture, .web-controls')).toHaveCount(0);
+      await evidence(page, info, `${layout}-preview-failed`);
     });
   });
 }

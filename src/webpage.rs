@@ -30,6 +30,7 @@ use crate::model::{AppSnapshot, SectionType, ServiceItem, ServiceItemKind, Slide
 use crate::state::AppState;
 use crate::sync::Mutex;
 use crate::web_control::{Link, News, Spot, Visit};
+use crate::web_preview::Reached;
 use crate::web_window::WebWindow;
 
 type ApiError = (StatusCode, String);
@@ -515,9 +516,15 @@ pub struct Controls {
 
 /// The page that is to be on the projector.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Wanted {
-    item_id: String,
-    page: WebPage,
+pub struct Wanted {
+    pub item_id: String,
+    pub page: WebPage,
+}
+
+impl Wanted {
+    pub fn of(item: &ServiceItem) -> Option<Self> {
+        Some(Self { item_id: item.id.clone(), page: item.web.clone()? })
+    }
 }
 
 #[derive(Default)]
@@ -580,8 +587,9 @@ impl LivePage {
     }
 
     /// `live`: the live item. `visible`: nothing is over it (Black, Theme, Desktop, the logo).
-    pub fn follow(&self, live: Option<&ServiceItem>, visible: bool) {
-        let live = live.and_then(|i| Some(Wanted { item_id: i.id.clone(), page: i.web.clone()? }));
+    /// `reached`: where its page is in Preview.
+    pub fn follow(&self, live: Option<&ServiceItem>, visible: bool, reached: Option<Reached>) {
+        let live = live.and_then(Wanted::of);
         let now = &mut *self.now.lock().unwrap();
         #[cfg(test)]
         if now.pretended {
@@ -591,13 +599,30 @@ impl LivePage {
             now.good = None;
         }
         if now.live != live {
-            (now.zoom, now.spot) = (None, None);
+            (now.zoom, now.spot) = reached.map_or((None, None), |r| (Some(r.zoom), r.spot));
             now.live = live.clone();
         }
         let wanted = live.filter(|_| visible);
         if wanted != now.wanted {
             now.wanted = wanted;
             self.begin(now);
+        }
+    }
+
+    /// `item` was sent live, and its page was brought to `spot` in Preview. If it is live already,
+    /// it goes there too.
+    pub fn go(&self, item: &ServiceItem, spot: Option<Spot>) {
+        let now = &mut *self.now.lock().unwrap();
+        let sent = Wanted::of(item);
+        if now.live != sent || !sent.is_some_and(|s| s.page.window) || Spot::same(spot.as_ref(), now.spot.as_ref()) {
+            return;
+        }
+        match &now.link {
+            Some(link) => link.go(spot),
+            None => {
+                now.spot = spot;
+                self.begin(now);
+            }
         }
     }
 
@@ -636,7 +661,7 @@ impl LivePage {
         if wanted.page.window {
             let zoom = now.zoom.unwrap_or(wanted.page.zoom);
             let page = WebPage { zoom, ..wanted.page.clone() };
-            self.window.want(Some((now.ask, Visit { page, spot: now.spot.clone() })));
+            self.window.want(Some((now.ask, Visit { page, spot: now.spot.clone(), hidden: false })));
         }
     }
 
@@ -683,10 +708,10 @@ impl LivePage {
         *status != before
     }
 
-    /// The live page, if it can be controlled (and is the item `id`).
-    pub fn link(&self, id: Option<&str>) -> Option<Arc<Link>> {
+    /// The live page, if it can be controlled and is the item `id`.
+    pub fn link(&self, id: &str) -> Option<Arc<Link>> {
         let now = self.now.lock().unwrap();
-        now.link.clone().filter(|_| id.is_none_or(|id| now.wanted.as_ref().is_some_and(|w| w.item_id == id)))
+        now.link.clone().filter(|_| now.wanted.as_ref().is_some_and(|w| w.item_id == id))
     }
 
     #[cfg(test)]
@@ -694,14 +719,15 @@ impl LivePage {
         self.now.lock().unwrap().spot.clone()
     }
 
-    /// As if `page` were live and in its window, whatever is. The number of that request.
+    /// As if `item` were live and in its window, whatever is. The number of that request.
     #[cfg(test)]
-    pub fn pretend(&self, page: WebPage) -> u64 {
+    pub fn pretend(&self, item: &ServiceItem) -> u64 {
         let now = &mut *self.now.lock().unwrap();
         now.ask += 1;
         now.pretended = true;
-        now.wanted = Some(Wanted { item_id: "it".into(), page });
-        now.status = Some(PageStatus { item_id: "it".into(), state: PageState::Shown, why: None, controls: None, unreachable: false });
+        now.live = Wanted::of(item);
+        now.wanted = now.live.clone();
+        now.status = Some(PageStatus { item_id: item.id.clone(), state: PageState::Shown, why: None, controls: None, unreachable: false });
         now.ask
     }
 
@@ -974,13 +1000,13 @@ mod tests {
         let ask = || web.now.lock().unwrap().ask;
         let there = Some(Spot { url: "https://example.org/there".into(), y: 700.0, wide: 1280.0, tall: 3000.0 });
         let opens = || web.window.wanted().map(|v| v.spot);
-        web.follow(Some(&page), true);
+        web.follow(Some(&page), true, None);
         assert!(web.settle(ask(), Ok(())));
         assert_eq!(opens(), Some(None), "the first time at its own address");
         assert!(!web.hear(ask(), News::At(there.clone())), "nothing the consoles need to know");
-        web.follow(Some(&page), false);
+        web.follow(Some(&page), false, None);
         assert_eq!(opens(), None);
-        web.follow(Some(&page), true);
+        web.follow(Some(&page), true, None);
         assert_eq!(opens(), Some(there.clone()));
         assert!(!web.hear(ask() - 1, News::At(None)), "from the window before");
         // It can't be opened there: the item's own address, at once.
@@ -994,12 +1020,12 @@ mod tests {
         web.hear(ask(), News::At(there.clone()));
         // Another item, or another address for this one.
         let other = item(&address("https://example.org/").unwrap(), "", true, 125);
-        web.follow(Some(&other), true);
+        web.follow(Some(&other), true, None);
         assert_eq!(web.spot(), None);
         web.settle(ask(), Ok(()));
         web.hear(ask(), News::At(there));
-        web.follow(None, true);
-        web.follow(Some(&other), true);
+        web.follow(None, true, None);
+        web.follow(Some(&other), true, None);
         assert_eq!(web.spot(), None, "nor when it goes live anew");
         web.stop();
     }

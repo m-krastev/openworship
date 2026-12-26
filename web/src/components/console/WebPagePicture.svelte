@@ -1,14 +1,16 @@
 <script>
-  // The live web page as it is on the projector: a click in it is a click on the page, the wheel
-  // scrolls it. (No focus and no keys: those stay the console's.)
+  // A web page as it is on the projector (`of`: 'live') or in Preview ('preview'): a click in it is
+  // a click on that page, the wheel scrolls it. (No focus and no keys: those stay the console's.)
   import { onMount } from 'svelte';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import { pointOnPicture } from '../../lib/webPage.js';
 
-  const { t, webPages } = useConsole();
+  let { of, item } = $props();
+  const { t, server, webPages } = useConsole();
   let src = $state('');
   /** No new picture comes, so what is here may be long gone: nothing to click on. */
-  let old = $state(false);
+  let failing = $state(false);
+  const old = $derived(failing || !server.webPages[of]?.controls);
   /** Where the last click was, until the picture shows what it did. */
   let mark = $state(null);
 
@@ -26,7 +28,7 @@
         try {
           // (It answers within 20 s, also when nothing has changed.)
           const signal = AbortSignal.any([over.signal, AbortSignal.timeout(25_000)]);
-          const res = await fetch(`/api/web/picture?after=${after}`, { signal });
+          const res = await fetch(`/api/web/picture?of=${of}&item=${encodeURIComponent(item)}&after=${after}`, { signal });
           if (res.status === 204) {
             await wait(500);
             continue;
@@ -37,11 +39,11 @@
           after = Number(res.headers.get('x-ow-picture'));
           URL.revokeObjectURL(src);
           src = URL.createObjectURL(picture);
-          old = false;
+          failing = false;
           mark = null;
         } catch {
           if (over.signal.aborted) break;
-          [after, old] = [0, true];
+          [after, failing] = [0, true];
           await wait(1000);
         }
       }
@@ -56,7 +58,7 @@
 
   // Under the pointer it is never older than a moment.
   let looking;
-  const look = () => !document.hidden && webPages.act({ do: 'look' });
+  const look = () => !document.hidden && webPages.act(of, { do: 'look' });
   function onpointerenter() {
     clearInterval(looking);
     looking = setInterval(look, 2000);
@@ -68,7 +70,7 @@
   function onclick(e) {
     const at = !old && pointOnPicture(e.currentTarget, e);
     if (!at) return;
-    webPages.act({ do: 'click', ...at });
+    webPages.act(of, { do: 'click', ...at });
     const box = e.currentTarget.getBoundingClientRect();
     mark = { left: e.clientX - box.left, top: e.clientY - box.top };
     clearTimeout(marked);
@@ -89,14 +91,14 @@
     sending ??= setTimeout(() => {
       const dy = Math.max(-5000, Math.min(5000, turned));
       [turned, sending] = [0, null];
-      if (dy) webPages.act({ do: 'wheel', ...at, dy });
+      if (dy) webPages.act(of, { do: 'wheel', ...at, dy });
     }, 120);
   }
 </script>
 
 {#if src}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <img class={['web-picture', { old }]} {src} alt={t('web_picture')} title={t(old ? 'web_picture_old' : 'web_picture')} draggable="false" onmousedown={(e) => e.preventDefault()} {onclick} {onwheel} {onpointerenter} {onpointerleave} />
+  <img class={['web-picture', of, { old }]} {src} alt={t('web_picture')} title={t(old ? 'web_picture_old' : 'web_picture')} draggable="false" onmousedown={(e) => e.preventDefault()} {onclick} {onwheel} {onpointerenter} {onpointerleave} />
   {#if mark}<span class="web-mark" style="left: {mark.left}px; top: {mark.top}px;"></span>{/if}
   {#if old}<span class="web-old" role="status">{t('web_picture_old')}</span>{/if}
 {/if}
@@ -111,6 +113,15 @@
     object-fit: contain;
     background: #000;
     cursor: pointer;
+  }
+  /* At a glance: which one is on the projector. */
+  .web-picture.live {
+    outline: 2px solid var(--live);
+    outline-offset: -2px;
+  }
+  .web-picture.preview {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .web-picture.old {
     filter: brightness(0.35);

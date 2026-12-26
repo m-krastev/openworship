@@ -8,6 +8,8 @@
   import Icon from '../Icon.svelte';
   import SlideGrid from '../SlideGrid.svelte';
   import PreviewActions from './PreviewActions.svelte';
+  import PreviewMonitor from './PreviewMonitor.svelte';
+  import WebPageControls from './WebPageControls.svelte';
 
   const { t, server, show, drag, dialogs } = useConsole();
 </script>
@@ -34,6 +36,12 @@
       </button>
     </div>
   </div>
+  {#if server.webPreview && server.webPreview.state !== 'failed'}
+    <div class="show-web">
+      <PreviewMonitor />
+      <WebPageControls of="preview" />
+    </div>
+  {:else}
   <SlideGrid
     item={server.preview?.item}
     index={server.preview?.slide_index ?? 0}
@@ -54,6 +62,7 @@
     markHint={t('le_has_layout')}
     notes={server.previewNotes}
   />
+  {/if}
 </section>
 
 <style>
@@ -64,6 +73,33 @@
   }
   .show-preview.drop-active {
     border-color: var(--accent);
+  }
+  /* The page as large as it fits, its buttons beside it. */
+  .show-web {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    background: var(--bg);
+  }
+  .show-web > :global(.monitor-wrap) {
+    flex: 1;
+    min-width: 0;
+    margin: 8px 0 8px 8px;
+    padding: 0;
+    container-type: size;
+  }
+  .show-web :global(.monitor-box) {
+    width: min(100cqw, 100cqh * 16 / 9);
+  }
+  .show-web > :global(.web-controls) {
+    width: 176px;
+    padding: 8px;
+  }
+  .show-web :global(.web-words) {
+    grid-template-columns: 1fr;
+  }
+  .show-web :global(.web-tools) {
+    flex-wrap: wrap;
   }
   .show-preview-bar {
     border-top: none;

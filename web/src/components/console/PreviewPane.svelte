@@ -8,10 +8,11 @@
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Chip from '../../lib/ui/Chip.svelte';
   import Icon from '../Icon.svelte';
-  import SlideCanvas from '../SlideCanvas.svelte';
   import SlideGrid from '../SlideGrid.svelte';
   import SlideViewToggle from '../SlideViewToggle.svelte';
   import PreviewActions from './PreviewActions.svelte';
+  import PreviewMonitor from './PreviewMonitor.svelte';
+  import WebPageControls from './WebPageControls.svelte';
 
   const { t, server, layout, drag, dialogs } = useConsole();
 </script>
@@ -106,26 +107,8 @@
     </div>
   </div>
 
-  <div class="monitor-wrap">
-    <div class="monitor-box">
-      <SlideCanvas
-        slide={server.previewSlide}
-        page={server.previewPage}
-        theme={server.previewTheme}
-        media={server.layers?.media}
-        propsLayer={null}
-        mask="normal"
-        allCaps={server.allCaps}
-        customFormatTags={server.customFormatTags}
-        animate={false}
-        showProps={false}
-        imageBackground={server.settings?.image_background_color}
-        slideItems={server.previewSlideItems}
-        balanceLines={server.settings?.balance_lines ?? false}
-        slideNumber={server.settings?.include_slide_number_in_footer && server.preview?.item?.slides?.length ? `${(server.preview.slide_index ?? 0) + 1}/${server.preview.item.slides.length}` : null}
-      />
-    </div>
-  </div>
+  <PreviewMonitor />
+  <WebPageControls of="preview" />
 </section>
 
 <style>

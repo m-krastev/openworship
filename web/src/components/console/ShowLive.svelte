@@ -50,7 +50,7 @@
       <Icon path={icons.mdiLaptop} size={16} /><span>{t('mask_desktop')}</span>
     </button>
   </div>
-  <WebPageControls />
+  <WebPageControls of="live" />
 
   <div class="deck-toolbar">
     <div class="row-gap">

@@ -164,28 +164,39 @@ async fn web_pages_from_the_network_are_on_the_internet() {
 }
 
 #[tokio::test]
-async fn the_live_web_page_is_seen_and_steered_only_from_a_console() {
+async fn a_web_page_is_seen_and_steered_only_from_a_console() {
     let e = env();
-    let act = || Some(json!({ "item": "x", "do": "down" }));
-    let picture = "/api/web/picture?after=0";
-    // Without a password the network is open; there is no page, so nothing to see or do.
-    assert_eq!(send(&e, LAN, "GET", picture, &[], None).await.status, StatusCode::NO_CONTENT);
-    assert_eq!(send(&e, LAN, "POST", "/api/web/act", &[], act()).await.status, StatusCode::CONFLICT);
+    let page = crate::webpage::item(&"http://192.0.2.1/".parse().unwrap(), "x", true, 100);
+    e.state.set_preview(page.clone(), 0);
+    let requests = |of: &str| {
+        let (picture, act) = (format!("/api/web/picture?of={of}&item={}&after=0", page.id), json!({ "of": of, "item": page.id, "do": "down" }));
+        [("GET", picture.clone(), None), ("HEAD", picture.clone(), None), ("GET", picture.replace("picture?", "picture/?"), None), ("POST", "/api/web/act".into(), Some(act))]
+    };
+    let [(_, picture, _), .., (_, _, act)] = requests("live");
+    // Without a password the network is open; nothing is live, so nothing to see or do there.
+    assert_eq!(send(&e, LAN, "GET", &picture, &[], None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(send(&e, LAN, "POST", "/api/web/act", &[], act.clone()).await.status, StatusCode::CONFLICT);
+    assert_eq!(send(&e, LAN, "GET", "/api/web/picture?after=0", &[], None).await.status, StatusCode::BAD_REQUEST, "which page is always said");
     // Not from another website's page.
     let foreign = [("origin", "http://evil.example"), ("host", "127.0.0.1:4316")];
-    assert_eq!(send(&e, LOCAL, "POST", "/api/web/act", &foreign, act()).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(send(&e, LOCAL, "POST", "/api/web/act", &foreign, act.clone()).await.status, StatusCode::FORBIDDEN);
 
     with_password(&e);
     assert!(e.state.auth.allow_viewers());
     e.state.switch_lyrics(true);
-    for (method, uri, body) in [("GET", picture, None), ("HEAD", picture, None), ("GET", "/api/web/picture/", None), ("POST", "/api/web/act", act())] {
-        let status = send(&e, LAN, method, uri, &[], body).await.status;
+    for (method, uri, body) in requests("live").into_iter().chain(requests("preview")) {
+        let status = send(&e, LAN, method, &uri, &[], body).await.status;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}: a screen without a login gets nothing");
     }
+    assert_eq!(e.state.web_preview.wanted(), None, "nor does it start a browser");
     let cookie = log_in(&e, LAN).await;
     let logged_in = [("cookie", cookie.as_str())];
-    assert_eq!(send(&e, LAN, "GET", picture, &logged_in, None).await.status, StatusCode::NO_CONTENT);
-    assert_eq!(send(&e, LAN, "POST", "/api/web/act", &logged_in, act()).await.status, StatusCode::CONFLICT);
+    assert_eq!(send(&e, LAN, "GET", &picture, &logged_in, None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(send(&e, LAN, "POST", "/api/web/act", &logged_in, act).await.status, StatusCode::CONFLICT);
+    assert_eq!(e.state.web_preview.wanted(), None);
+    let [(_, picture, _), ..] = requests("preview");
+    assert_eq!(send(&e, LAN, "GET", &picture, &logged_in, None).await.status, StatusCode::NO_CONTENT, "not there yet");
+    assert!(e.state.web_preview.wanted().is_some());
 }
 
 /// Downloading a video fills this computer's disk and starts a program on it: from the network only

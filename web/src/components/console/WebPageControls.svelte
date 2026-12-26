@@ -1,33 +1,37 @@
 <script>
-  // Under the picture of a live web page: scrolling, going back and zooming. In the slides none of
-  // that is possible (the page is locked in there), so there the way to its own window.
+  // Under the picture of a web page, live or in Preview (`of`): scrolling, going back and zooming.
+  // Live in the slides none of that is possible (the page is locked in there), so there the way to
+  // its own window.
   import * as icons from '../../lib/icons.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import { ZOOMS } from '../../lib/webPage.js';
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../Icon.svelte';
 
+  let { of } = $props();
   const id = $props.id();
   const { t, server, webPages } = useConsole();
-  const page = $derived(server.live?.item?.web);
-  const controls = $derived(server.webPage?.controls);
+  const live = $derived(of === 'live');
+  const page = $derived((live ? server.live : server.preview)?.item?.web);
+  const now = $derived(server.webPages[of]);
+  const controls = $derived(now?.controls);
   const zoom = $derived(controls?.zoom ?? page?.zoom ?? 100);
 </script>
 
 {#snippet tool(act, icon, label, disabled = false)}
-  <button type="button" class="icon-btn web-{act}" title={t(label)} aria-label={t(label)} disabled={!controls || disabled} onclick={() => webPages.act({ do: act })}><Icon path={icon} size={16} /></button>
+  <button type="button" class="icon-btn web-{act}" title={t(label)} aria-label={t(label)} disabled={!controls || disabled} onclick={() => webPages.act(of, { do: act })}><Icon path={icon} size={16} /></button>
 {/snippet}
 
-{#if server.webPage?.unreachable}
+{#if now?.unreachable}
   <div class="web-controls web-unreachable" role="status">{t('web_unreachable')}</div>
-{:else if page?.window}
+{:else if live ? page?.window : now && now.state !== 'failed'}
   <!-- (Also before it can be controlled and while it is closed, so that nothing here moves.) -->
   <div class="web-controls" role="group" aria-labelledby={id}>
     <!-- (Not the arrows of the slides, which are near.) -->
-    <div class="web-caption" {id}><span class="live-dot"></span>{t('web_scroll_live')}</div>
+    <div class="web-caption" {id}><span class={live ? 'live-dot' : 'preview-dot'}></span>{t(`web_scroll_${of}`)}</div>
     <div class="web-words">
       {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
-        <Button size="sm" class="web-{act}" {icon} disabled={!controls} title={t(`web_${act}_hint`)} onclick={() => webPages.act({ do: act })}>{t(`web_${act}`)}</Button>
+        <Button size="sm" class="web-{act}" {icon} disabled={!controls} title={t(`web_${act}_hint`)} onclick={() => webPages.act(of, { do: act })}>{t(`web_${act}`)}</Button>
       {/each}
     </div>
     <div class="web-tools">
@@ -41,7 +45,7 @@
       </span>
     </div>
   </div>
-{:else if page && server.webPage?.state === 'shown'}
+{:else if live && page && now?.state === 'shown'}
   <div class="web-controls web-locked">
     <span>{t('web_locked')}</span>
     <Button size="sm" onclick={webPages.liveInWindow}>{t('web_in_window')}</Button>
@@ -71,6 +75,13 @@
     font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-2);
+  }
+  .preview-dot {
+    width: 9px;
+    height: 9px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--accent);
   }
   .web-words {
     display: grid;
