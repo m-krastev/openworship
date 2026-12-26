@@ -410,9 +410,11 @@ async fn speaker_notes_reach_only_the_stage_of_a_known_device() {
     assert!(!String::from_utf8_lossy(&state).contains("For the speaker"), "nor the API");
     let cookie = phone_logged_in(&e).await;
     assert_eq!(speaker(ws_first(lan, "role=stage", Some(&cookie)).await), note);
-    for role in ["display", "obs", "chords"] {
+    for role in ["display", "obs", "chords", "control", "remote"] {
         for (port, cookie) in [(local, None), (lan, Some(cookie.as_str())), (lan, None)] {
-            assert_eq!(speaker(ws_first(port, &format!("role={role}"), cookie).await), None, "{role}");
+            // (The console isn't there without a login.)
+            let Ok(first) = ws_first(port, &format!("role={role}"), cookie).await else { continue };
+            assert_eq!(speaker(Ok(first)), None, "{role}");
         }
     }
     let r = ws_first(lan, "role=stage", None).await;

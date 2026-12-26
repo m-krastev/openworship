@@ -11,7 +11,7 @@
 //! OBS, screens opened without logging in and /lyrics never do.
 
 use anyhow::{Result, anyhow, bail};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -29,6 +29,9 @@ const PART_MAX: u64 = 32 * MB;
 const TOTAL_MAX: u64 = 256 * MB;
 const MAX_ENTRIES: usize = 50_000;
 const MAX_CHARS: usize = 10_000;
+/// As many slides as a PDF may have pages (src/pdf.rs): with more, no notes are read. A small file
+/// can list a million slides, all of them the same one.
+const MAX_SLIDES: usize = 2000;
 
 /// A slide as the document has it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -110,13 +113,16 @@ fn powerpoint(parts: &mut Parts) -> Result<Vec<SlideNotes>> {
     let mut slides = Vec::new();
     let deck = parts.xml(&main)?;
     // The order they are shown in, which the files' numbers don't tell.
+    if deck.child("sldIdLst").is_some_and(|l| l.children_named("sldId").count() > MAX_SLIDES) {
+        bail!("too many slides");
+    }
     for s in deck.child("sldIdLst").into_iter().flat_map(|l| l.children_named("sldId")) {
         // Two attributes: "id", a number, and "r:id", the one that names the part.
         let part = s.attrs.iter().filter(|(k, _)| k == "id").find_map(|(_, v)| relations.get(v));
         let part = part.ok_or_else(|| anyhow!("a slide without a file"))?;
         let hidden = matches!(parts.xml(part)?.attr("show"), Some("0" | "false"));
         let notes = match parts.relations(part)?.into_iter().find(|(_, kind, _)| kind == "notesSlide") {
-            Some((_, _, notes)) => powerpoint_notes(&parts.xml(&notes)?),
+            Some((_, _, notes)) => tidy(&powerpoint_notes(&parts.xml(&notes)?)),
             None => String::new(),
         };
         slides.push(SlideNotes { hidden, notes });
@@ -162,7 +168,7 @@ fn powerpoint_notes(page: &Element) -> String {
 
 fn impress(parts: &mut Parts) -> Result<Vec<SlideNotes>> {
     let doc = parts.xml("content.xml")?;
-    let hidden: Vec<&str> = doc
+    let hidden: HashSet<&str> = doc
         .child("automatic-styles")
         .into_iter()
         .flat_map(|s| s.children_named("style"))
@@ -178,7 +184,7 @@ fn impress(parts: &mut Parts) -> Result<Vec<SlideNotes>> {
             for f in frames.filter(|f| f.attr("class") == Some("notes") && f.attr("placeholder") != Some("true")) {
                 impress_text(f, &mut notes);
             }
-            SlideNotes { hidden: page.attr("style-name").is_some_and(|s| hidden.contains(&s)), notes }
+            SlideNotes { hidden: page.attr("style-name").is_some_and(|s| hidden.contains(s)), notes: tidy(&notes) }
         })
         .collect())
 }
@@ -188,6 +194,7 @@ fn impress_text(e: &Element, out: &mut String) {
         for n in &e.children {
             match n {
                 Node::Text(t) => out.push_str(t),
+                Node::Element(_) if out.len() > 4 * MAX_CHARS => return,
                 Node::Element(c) => match c.name.as_str() {
                     // A number written in the file decides how many: not more than a line holds.
                     "s" => out.push_str(&" ".repeat(c.attr("c").and_then(|v| v.parse().ok()).unwrap_or(1).min(100))),
@@ -200,6 +207,10 @@ fn impress_text(e: &Element, out: &mut String) {
         }
     }
     for c in e.elements() {
+        // More than is ever shown (a letter has at most 4 bytes): don't fill the memory with it.
+        if out.len() > 4 * MAX_CHARS {
+            return;
+        }
         if matches!(c.name.as_str(), "p" | "h") {
             line(c, out);
             out.push('\n');
@@ -219,7 +230,7 @@ fn tidy(notes: &str) -> String {
 fn for_pages(slides: Vec<SlideNotes>, pages: usize) -> Option<Vec<String>> {
     let shown: Vec<SlideNotes> =
         if slides.len() == pages { slides } else { slides.into_iter().filter(|s| !s.hidden).collect() };
-    (shown.len() == pages).then(|| shown.iter().map(|s| tidy(&s.notes)).collect())
+    (shown.len() == pages).then(|| shown.into_iter().map(|s| s.notes).collect())
 }
 
 fn read(doc: &Path, pages: usize) -> Result<Vec<String>> {
