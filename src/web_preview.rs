@@ -32,6 +32,8 @@ struct Now {
     /// Goes up with every browser, so what comes late is known to be about another one.
     ask: u64,
     wanted: Option<Wanted>,
+    /// The item's zoom when it came to Preview.
+    came_with: u16,
     /// The browser is there, or on its way.
     open: bool,
     /// It didn't start or didn't last: not tried again for this item.
@@ -92,7 +94,8 @@ impl PreviewPage {
         let now = &mut *self.now.lock().unwrap();
         if now.wanted != wanted {
             self.close(now);
-            *now = Now { ask: now.ask, wanted, ..Now::default() };
+            let came_with = wanted.as_ref().map_or(100, |w| w.page.zoom);
+            *now = Now { ask: now.ask, wanted, came_with, ..Now::default() };
         }
     }
 
@@ -201,8 +204,11 @@ impl PreviewPage {
     /// Where the page of `item` was brought in Preview, if it is the one there.
     pub fn reached(&self, item: &ServiceItem) -> Option<Reached> {
         let now = self.now.lock().unwrap();
-        let wanted = now.wanted.as_ref().filter(|w| w.item_id == item.id && item.web.as_ref().is_some_and(|p| p.url == w.page.url))?;
-        Some(Reached { spot: now.spot.clone(), zoom: wanted.page.zoom, moved: now.moved })
+        let page = item.web.as_ref()?;
+        let wanted = now.wanted.as_ref().filter(|w| w.item_id == item.id && w.page.url == page.url)?;
+        // (Unless it was given another one since, in its dialog.)
+        let zoom = if page.zoom == now.came_with { wanted.page.zoom } else { page.zoom };
+        Some(Reached { spot: now.spot.clone(), zoom, moved: now.moved })
     }
 
     /// The live page is where this one is.

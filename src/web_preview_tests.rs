@@ -179,6 +179,13 @@ fn a_zoom_in_preview_goes_with_the_item_and_keeps_the_browser() {
     let live = snap.layers.slide.item.unwrap().web.unwrap();
     assert_eq!((live.zoom, live.window, live.url.as_str()), (150, false, "http://192.0.2.1/give"));
     assert!(acts.try_recv().is_err());
+
+    // From the service, too; but what is chosen in the dialog counts.
+    let zoom = |item: &ServiceItem| e.preview().reached(item).unwrap().zoom;
+    let mut one = one;
+    assert_eq!(zoom(&one), 150);
+    one.web.as_mut().unwrap().zoom = 200;
+    assert_eq!(zoom(&one), 200);
 }
 
 #[tokio::test]
