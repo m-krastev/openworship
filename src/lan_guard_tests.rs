@@ -139,6 +139,25 @@ async fn credentials_and_the_audio_output_are_local_only() {
     assert_eq!(e.state.get_settings().audio_device, "auto");
 }
 
+/// A web page can be added from a tablet, but the address is not a way to look at this computer or
+/// the church's network (more in webpage_tests.rs).
+#[tokio::test]
+async fn web_pages_from_the_network_are_on_the_internet() {
+    let e = env();
+    for host in ["127.0.0.1:9", "192.168.88.1", "[fe80::1]"] {
+        let url = format!("http://{host}/");
+        let (status, body) = call(&e, LAN, "POST", "/api/web/check", Some(json!({ "url": url }))).await;
+        assert_eq!((status, serde_json::from_slice::<Value>(&body).unwrap()["why"].clone()), (StatusCode::OK, json!("private")), "{host}");
+        for uri in ["/api/web/item", "/api/web/change"] {
+            assert_eq!(call(&e, LAN, "POST", uri, Some(json!({ "url": url }))).await.0, StatusCode::FORBIDDEN, "{uri} {host}");
+        }
+        let lite = json!([{ "serviceitem": { "header": { "name": "custom", "type": 1, "title": "x", "openworship_web": { "url": url } }, "data": [] } }]);
+        let (_, body) = call(&e, LAN, "POST", "/api/service/import-osz", Some(lite)).await;
+        assert!(contains(&body, b"\"imported\":0"), "{}", String::from_utf8_lossy(&body));
+    }
+    assert!(e.state.snapshot().service.is_empty());
+}
+
 /// The audio output is chosen on the computer running OpenWorship (its own sound cards); a
 /// settings object saved from anywhere (a phone, or the Settings dialog's OK) leaves it alone.
 #[tokio::test]

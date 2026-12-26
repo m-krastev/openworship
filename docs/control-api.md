@@ -122,7 +122,7 @@ feedback:
 ```
 
 `live.n` is the item's place in the service (null when it went live from the library);
-`kind` is `song`, `bible`, `custom`, `video`, `image` or `presentation`.
+`kind` is `song`, `bible`, `custom`, `video`, `image`, `presentation` or `web`.
 
 Examples:
 

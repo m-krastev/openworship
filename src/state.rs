@@ -190,6 +190,8 @@ pub struct AppState {
     pub lyrics: crate::lyrics::Lyrics,
     /// The speaker notes of presentations, for /stage (src/speaker_notes.rs).
     pub speaker_notes: crate::speaker_notes::SpeakerNotes,
+    /// The live web page (src/webpage.rs).
+    pub web: crate::webpage::LivePage,
     /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
     pub outputs: crate::outputs::Outputs,
     /// Nobody chose a language yet: the first start with this data folder.
@@ -220,6 +222,10 @@ impl AppState {
             let mut stage = p.stage;
             stage.show_chords = settings.stage_show_chords;
             let mut layers = p.layers;
+            // Like a video, a web page doesn't start by itself the next time.
+            if layers.slide.item.as_ref().is_some_and(|i| i.kind == ServiceItemKind::Web) {
+                layers.slide = SlideLayer::default();
+            }
             if settings.show_logo_on_startup {
                 layers.props.logo_visible = true;
             }
@@ -317,6 +323,7 @@ impl AppState {
             backup,
             overlays,
             integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
+            web: crate::webpage::LivePage::new(me.clone()),
             outputs,
             speaker_notes: Default::default(),
             db,
@@ -426,6 +433,7 @@ impl AppState {
             macros: st.macros.clone(),
             recent_passages: st.recent_passages.clone(),
             mpv: self.mpv.status(),
+            web: self.web.status(),
             song_usage_tracking: st.settings.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
             next_preload_media,
@@ -453,6 +461,8 @@ impl AppState {
     fn commit(&self, st: &mut InnerState) -> AppSnapshot {
         st.version += 1;
         crate::screens::set_mask(st.layers.mask);
+        let logo = st.layers.props.logo_visible && st.settings.logo_image.is_some();
+        self.web.follow(st.layers.slide.item.as_ref(), st.layers.mask == MaskMode::Normal && !logo);
         let snap = self.build_snapshot(st);
         let persisted = PersistedState {
             layers: st.layers.clone(),
@@ -1505,6 +1515,31 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         if let Some(title) = st.service.get(index).filter(|i| i.notes != notes).map(|i| i.title.clone()) {
             Self::change_service(&mut st, StepKind::Note, &title, Change::Notes { at: index, notes });
+        }
+        self.commit(&mut st)
+    }
+
+    /// Web page item `id` becomes `new` (which keeps its place, id, note and theme) in the service,
+    /// Preview and Live.
+    pub fn change_web_item(&self, id: &str, new: ServiceItem) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        let is_it = |i: &ServiceItem| i.id == id && i.kind == ServiceItemKind::Web;
+        let change = |old: &ServiceItem| ServiceItem {
+            id: old.id.clone(),
+            notes: old.notes.clone(),
+            theme_name: old.theme_name.clone(),
+            auto_play: old.auto_play.clone(),
+            ..new.clone()
+        };
+        if let Some(at) = st.service.iter().position(is_it) {
+            let item = change(&st.service[at]);
+            Self::change_service(&mut st, StepKind::Edit, &new.title, Change::Item { at, item: Box::new(item) });
+        }
+        let InnerState { preview, layers, .. } = &mut *st;
+        for shown in [&mut preview.item, &mut layers.slide.item] {
+            if let Some(item) = shown.as_mut().filter(|i| is_it(i)) {
+                *item = change(item);
+            }
         }
         self.commit(&mut st)
     }

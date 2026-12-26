@@ -97,6 +97,7 @@ export class Dialogs {
       alerts: this.app.alerts.open,
       screens: !!this.app.display.picker,
       item_theme: !!this.itemTheme,
+      web_page: !!this.app.webPages.draft,
       playlist: !!this.app.playlists.naming || !!this.app.playlists.picking,
       save_template: this.app.templates.saving != null,
       templates: this.app.templates.manageOpen,

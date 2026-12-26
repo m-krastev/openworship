@@ -244,6 +244,7 @@ pub struct ObsScenes {
     pub video: String,
     pub image: String,
     pub presentation: String,
+    pub web: String,
     /// Black, theme or desktop screen, or nothing live.
     pub blank: String,
 }

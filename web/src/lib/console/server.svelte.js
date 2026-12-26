@@ -40,10 +40,15 @@ export class Server {
   macros = $derived(this.snap?.macros || []);
   recentPassages = $derived(this.snap?.recent_passages || []);
   mpv = $derived(this.snap?.mpv);
+  /** The live web page: { state: 'checking' | 'shown' | 'failed', why }, or null. */
+  webPage = $derived(this.snap?.web ?? null);
   mask = $derived(this.layers?.mask || 'normal');
-  /** The projector doesn't show the live slide (black, theme only, desktop): the live marks turn
-      amber and the badge names what is on instead of saying the slide is on the screen. */
-  offAir = $derived(this.mask !== 'normal');
+  /** The projector doesn't show the live slide (black, theme only, desktop, a web page that didn't
+      open): the live marks turn amber and the badge names what is on instead of saying the slide
+      is on the screen. */
+  offAir = $derived(this.mask !== 'normal' || (!!this.webPage && this.webPage.state !== 'shown'));
+  /** The text for that badge. */
+  offAirKey = $derived(this.mask !== 'normal' ? `mask_${this.mask}` : 'web_off');
   canUndo = $derived(this.snap?.can_undo || false);
   stage = $derived(this.snap?.stage);
   defaultTheme = $derived(this.snap?.default_theme ?? null);
@@ -55,6 +60,9 @@ export class Server {
   autoLoop = $derived(this.snap?.auto_loop ?? { enabled: false, interval_secs: 8 });
   previewSlide = $derived(this.preview?.item?.slides?.[this.preview?.slide_index ?? 0] ?? null);
   liveSlide = $derived(this.live?.item?.slides?.[this.live?.slide_index ?? 0] ?? null);
+  /** The live web page for the Live picture (a stand-in: the page itself is on the projector only). */
+  livePage = $derived(this.live?.item?.web ? { url: this.live.item.web.url, title: this.live.item.title, shown: this.webPage?.state === 'shown' } : null);
+  previewPage = $derived(this.preview?.item?.web ? { url: this.preview.item.web.url, title: this.preview.item.title, shown: true } : null);
   /** A picture is in place of the live theme's background (OpenLP's "Replace Background"). */
   liveBackground = $derived(this.live?.background ?? null);
   /** What is live has text over a background, so its background can be replaced. */

@@ -8,7 +8,7 @@
   import Icon from '../Icon.svelte';
 
   let { labelled = false } = $props();
-  const { t, server, custom, serviceList, dialogs, editors } = useConsole();
+  const { t, server, custom, webPages, serviceList, dialogs, editors } = useConsole();
 </script>
 
 <!-- The Preview's actions: Classic's Preview toolbar (icons) and Show's preview area
@@ -57,6 +57,10 @@
     </button>
   {:else if server.preview.item.kind === 'custom' && server.preview.item.source_id}
     <button class="icon-btn" title={t('edit_custom')} onclick={() => custom.edit(server.preview.item.source_id)}>
+      <Icon path={icons.mdiPencilOutline} size={16} />
+    </button>
+  {:else if server.preview.item.kind === 'web'}
+    <button class="icon-btn" title={t('web_edit')} onclick={() => webPages.edit(server.preview.item)}>
       <Icon path={icons.mdiPencilOutline} size={16} />
     </button>
   {/if}

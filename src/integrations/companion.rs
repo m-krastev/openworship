@@ -49,6 +49,7 @@ pub fn kind_name(kind: ServiceItemKind) -> &'static str {
         ServiceItemKind::Media => "video",
         ServiceItemKind::Image => "image",
         ServiceItemKind::Presentation => "presentation",
+        ServiceItemKind::Web => "web",
     }
 }
 

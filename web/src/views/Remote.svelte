@@ -110,7 +110,8 @@
       bible: icons.mdiBookOpenPageVariantOutline,
       media: icons.mdiFilmstrip,
       image: icons.mdiImageMultipleOutline,
-      presentation: icons.mdiPresentation
+      presentation: icons.mdiPresentation,
+      web: icons.mdiWeb
     })[k] || icons.mdiTextBoxOutline;
   const move = (from, to) => run(() => api.serviceMove(from, to));
   async function remove(idx) {
@@ -301,9 +302,10 @@
     {#if tab === 'live'}
       {#if showPreview}
         <div class="preview">
-          <SlideCanvas slide={liveSlide} theme={$snapshot?.live_theme ?? null} media={layers?.media} liveBackground={layers?.slide?.background} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
+          <SlideCanvas slide={liveSlide} page={liveItem?.web ? { url: liveItem.web.url, title: liveItem.title, shown: $snapshot?.web?.state === 'shown' } : null} theme={$snapshot?.live_theme ?? null} media={layers?.media} liveBackground={layers?.slide?.background} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
         </div>
       {/if}
+      {#if $snapshot?.web?.state === 'failed'}<p class="web-failed" role="status">{t('web_failed')} {t(`web_why_${$snapshot.web.why}`)}</p>{/if}
       {#if liveItem}
         <div class="slides" bind:this={slideListEl}>
           {#each liveItem.slides as sl, i (sl.id + i)}
@@ -854,6 +856,13 @@
   .verse {
     margin: 6px 0;
     line-height: 1.4;
+  }
+  .web-failed {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--warn-line);
+    border-radius: var(--r-sm);
+    background: var(--warn-tint);
   }
   .empty {
     color: var(--muted);

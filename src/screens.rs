@@ -189,11 +189,12 @@ pub fn duplicated() -> bool {
 pub fn set_mask(_mask: crate::model::MaskMode) {}
 
 #[cfg(windows)]
-pub use win::{back_to_work, duplicated, list, list_named, open, set_mask, show, shown, start, stop};
+pub use win::{PageWindow, back_to_work, duplicated, list, list_named, open, page_place, set_mask, show, shown, start, stop};
 
 #[cfg(windows)]
 mod win {
     use super::{Rect, Screen, choose, assigned, is_console_window, is_page_title, shown_on, video_rect, wait_to_reopen, PROJECTOR_TITLE, STAGE_TITLE};
+    use crate::display_launch::Place;
     use crate::model::{AppSettings, SavedScreen};
     use crate::state::AppState;
     use crate::sync::Mutex;
@@ -212,9 +213,9 @@ mod win {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
     use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+        EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
         GetWindowThreadProcessId, HWND_TOP, HWND_TOPMOST, IsWindow, IsWindowVisible, MONITORINFOF_PRIMARY, PostMessageW, SW_HIDE,
-        SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+        SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
         ShowWindowAsync, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
 
@@ -787,6 +788,99 @@ mod win {
         }
     }
 
+    /// The screen the slides are on.
+    fn projector<'a>(on: &[(&'a Screen, &str)], screens: &'a [Screen], settings: &AppSettings) -> Option<&'a Screen> {
+        let slides = on.iter().find(|(s, v)| v.is_empty() && !s.primary).map(|(s, _)| *s);
+        slides.or_else(|| choose(screens, settings.display_screen.as_ref()))
+    }
+
+    /// The same for a web page's window (src/web_window.rs), which never fills the main screen.
+    fn page_screen(state: &AppState) -> Option<Screen> {
+        real_pixels();
+        let (screens, settings) = (list(), state.get_settings());
+        let on = if WANTED.load(SeqCst) { in_use(state, &screens, &settings) } else { Vec::new() };
+        projector(&on, &screens, &settings).filter(|s| !s.primary).cloned()
+    }
+
+    /// Where a web page opens: over the slides, or with no projector in a corner, as videos do.
+    pub fn page_place(state: &AppState) -> Option<Place> {
+        if let Some(s) = page_screen(state) {
+            return Some(Place { left: s.left, top: s.top, width: s.width, height: s.height, kiosk: true });
+        }
+        let (left, top, width, height) = video_rect(&list(), 0, None)?;
+        Some(Place { left, top, width, height, kiosk: false })
+    }
+
+    /// Is a projector window above `w`?
+    fn slides_above(w: HWND) -> bool {
+        let slides = WINDOWS.lock().unwrap().clone();
+        let mut above = w;
+        for _ in 0..1000 {
+            above = unsafe { GetWindow(above, GW_HWNDPREV) };
+            if above.is_null() {
+                return false;
+            }
+            if slides.contains(&(above as usize)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The window with a web page, kept over the slides like a projector window on its monitor.
+    #[derive(Default)]
+    pub struct PageWindow {
+        window: Option<usize>,
+        /// It was on a projector, not in a corner of the only screen.
+        over_slides: bool,
+        focus_until: Option<Instant>,
+        quiet_tries: u32,
+    }
+
+    impl PageWindow {
+        /// `pid`: its browser. True: something is still moving, look again soon. `None`: the
+        /// projector it was on is gone.
+        pub fn keep(&mut self, pid: u32, state: &AppState) -> Option<bool> {
+            if state.get_settings().display_custom_geometry {
+                return Some(false);
+            }
+            let Some(s) = page_screen(state) else { return (!self.over_slides).then_some(false) };
+            let Some(w) = self.window.map(|w| w as HWND) else {
+                self.over_slides = true;
+                // (By its program: the title is the page's own. This one is nobody's.)
+                if let Some(w) = find_window(pid, "\0", &[]) {
+                    self.window = Some(w as usize);
+                    self.focus_until = Some(Instant::now() + FOCUS_WATCH);
+                    self.quiet_tries = 3;
+                }
+                return Some(true);
+            };
+            let mut moving = !place(w, &s);
+            if !moving && slides_above(w) {
+                unsafe { SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+            }
+            let had_focus = HAD_FOCUS.load(SeqCst) as HWND;
+            if let Some(until) = self.focus_until {
+                if give_focus_back(w, had_focus, false) || Instant::now() > until {
+                    self.focus_until = None;
+                } else {
+                    moving = true;
+                }
+            } else {
+                // Somebody clicked in the page: the console's keys must go on working.
+                if unsafe { GetForegroundWindow() } == w {
+                    give_focus_back(w, had_focus, false);
+                    moving = true;
+                }
+                if self.quiet_tries > 0 && !out_of_the_way(w) {
+                    self.quiet_tries -= 1;
+                    moving = true;
+                }
+            }
+            Some(moving)
+        }
+    }
+
     /// Watch the monitors for as long as the program runs. `auto_open`: show the slides on their
     /// screens by itself, and keep them there.
     pub fn start(state: Arc<AppState>, auto_open: bool) {
@@ -866,8 +960,7 @@ mod win {
                 *WINDOWS.lock().unwrap() = kept.iter().filter_map(|k| k.window).collect();
 
                 // Videos go with the slides: not over the musicians' chords.
-                let slides = on.iter().find(|(s, v)| v.is_empty() && !s.primary).map(|(s, _)| *s);
-                let projector = slides.or_else(|| choose(&screens, settings.display_screen.as_ref()));
+                let projector = projector(&on, &screens, &settings);
                 crate::video_surface::set_rect(video_rect(&screens, settings.video_screen, projector));
                 std::thread::park_timeout(if moving { TICK_PLACING } else { TICK });
             }

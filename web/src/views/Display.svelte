@@ -12,6 +12,8 @@
   let item = $derived(layers?.slide?.item);
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
   let liveSlide = $derived(item?.slides?.[slideIdx] ?? null);
+  // A web page: here only on the projector itself, and only once the server has seen that it answers.
+  let page = $derived(item?.web ? { url: item.web.url, title: item.title, shown: !look.title && !item.web.window && $snapshot?.web?.state === 'shown' } : null);
   let slide = $derived(liveSlide && !look.footer && liveSlide.footer ? { ...liveSlide, footer: '' } : liveSlide);
   let slideNumber = $derived(
     look.footer && settings?.include_slide_number_in_footer && item?.slides?.length
@@ -62,6 +64,7 @@
   <div class="display-frame" style={look.frameStyle}>
   <SlideCanvas
     {slide}
+    {page}
     theme={liveTheme}
     media={layers?.media}
     liveBackground={layers?.slide?.background}

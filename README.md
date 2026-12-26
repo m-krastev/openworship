@@ -308,6 +308,19 @@ or open an issue that says what is wrong and what it should be:
   - `.osz`: presentations are saved as OpenLP presentation items (the document plus OpenLP's 360-pixel page
     thumbnails), so OpenLP opens them with its own PDF / PowerPoint / Impress support; presentations in OpenLP's
     service files are drawn the same way when opened here.
+- **Web pages**: the Custom Slides tab ▸ Web page… adds one to the service by its address (a donations page, a
+  live map). OpenWorship first looks at the page: whether it answers, what it is called and how it can be shown.
+  - *In the slides*: the page is part of the projector page, so alerts and overlays stay visible over it. It can't use the
+    camera, microphone or location, open windows or leave its place, and mouse and keyboard don't reach it.
+  - *In its own window*: for sites that don't let themselves be shown inside other pages. The projector's browser opens the
+    page over the slides, with alerts and overlays hidden behind it. Black, Theme, Desktop, Clear All, another item, the logo
+    or quitting OpenWorship closes it.
+  - A page loads when it goes live and is gone as soon as it isn't. If it doesn't answer, the projector keeps the
+    background and the Live panel says why, with buttons to try again or show it anyway.
+  - The console, the phone and the stage view show its title and address instead of a second copy of the page; OBS, the
+    named outputs and the text files show nothing.
+  - From another device only addresses on the internet can be added. A saved `.osz` keeps the page; OpenLP opens it as a
+    text slide with the title and address.
 - **Replace the live background** (OpenLP's Replace Background): while a song, a Bible passage or a custom slide is
   live, right-click a picture in Media → Images → "Use as live background". It shows behind the text on the
   projector at once and the theme isn't changed. As in OpenLP it stays for the slides of that item and goes when

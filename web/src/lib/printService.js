@@ -245,7 +245,7 @@ export function buildServiceSheet(service, o, ctx) {
   const customTags = ctx.customTags || [];
   const lengths = ctx.lengths || {};
   const title = (o.title || '').trim() || t('print_default_title');
-  const kindLabel = { song: t('print_kind_song'), bible: t('print_kind_bible'), custom: t('print_kind_custom'), media: t('print_kind_media'), image: t('print_kind_image'), presentation: t('print_kind_presentation') };
+  const kindLabel = { song: t('print_kind_song'), bible: t('print_kind_bible'), custom: t('print_kind_custom'), media: t('print_kind_media'), image: t('print_kind_image'), presentation: t('print_kind_presentation'), web: t('print_kind_web') };
 
   const h = [];
   const x = [];
@@ -272,7 +272,7 @@ export function buildServiceSheet(service, o, ctx) {
     );
     x.push(`${num} ${item.title}`);
 
-    if (item.kind === 'bible' && item.subtitle) {
+    if ((item.kind === 'bible' || item.kind === 'web') && item.subtitle) {
       h.push(`<div class="itemMeta">${escapeHtml(item.subtitle)}</div>`);
       x.push(`   ${item.subtitle}`);
     }

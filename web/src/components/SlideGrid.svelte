@@ -7,7 +7,7 @@
   // blur or big shadows per card; pictures are the server's small cached copies, loaded lazily.
   // Clicks and keys call the same handlers the list uses.
   import { untrack } from 'svelte';
-  import { mdiPlay, mdiViewDashboardEditOutline } from '@mdi/js';
+  import { mdiPlay, mdiViewDashboardEditOutline, mdiWeb } from '@mdi/js';
   import Icon from './Icon.svelte';
   import { pictureUrl } from '../lib/api.js';
   import { sectionColor } from '../lib/chords.js';
@@ -76,11 +76,12 @@
   let lastFor = null;
   let cards = $derived.by(() => {
     const slides = item?.slides ?? [];
-    const media = item?.kind === 'media';
+    // One card without words of its own: a video, or a web page (never loaded for a card).
+    const media = item?.kind === 'media' ? mdiPlay : item?.kind === 'web' ? mdiWeb : null;
     // Cards are kept per item: another item gets new cards (a reused card would show the last
     // item's picture until the new one loads), the same item keeps them across state updates.
     const itemKey = item?.id ?? '';
-    const mediaName = media ? mediaLabel(item.media_path, item.title) || item.title : '';
+    const mediaName = media ? (item.media_path && mediaLabel(item.media_path, item.title)) || item.title : '';
     const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.mediaName === mediaName;
     const prev = sameItem ? lastCards : [];
     // Another item (or none) always gives new cards, even an empty list.
@@ -235,7 +236,7 @@
           {#if c.picture}
             <img src={c.picture} alt="" loading="lazy" decoding="async" draggable="false" />
           {:else if c.media}
-            <Icon path={mdiPlay} size={22} />
+            <Icon path={c.media} size={22} />
           {:else}
             <span class="sg-text" style="font-size: {cardFontSize(c.lens, textBox)}cqw"><span class="sg-lines">{#each c.parts as p}{#if p.sup}<sup>{p.t}</sup>{:else}{p.t}{/if}{/each}</span></span>
           {/if}

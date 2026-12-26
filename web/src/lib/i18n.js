@@ -20,6 +20,7 @@ import { SERVICE_STRINGS } from './i18n_service.js';
 import { LYRICS_STRINGS } from './i18n_lyrics.js';
 import { UPDATE_STRINGS } from './i18n_updates.js';
 import { localeText, pluralKey } from './locales.js';
+import { WEB_STRINGS } from './i18n_web.js';
 
 const STRINGS = {
   en: {
@@ -1785,6 +1786,8 @@ Object.assign(STRINGS.en, LYRICS_STRINGS.en);
 Object.assign(STRINGS.bg, LYRICS_STRINGS.bg);
 Object.assign(STRINGS.en, UPDATE_STRINGS.en);
 Object.assign(STRINGS.bg, UPDATE_STRINGS.bg);
+Object.assign(STRINGS.en, WEB_STRINGS.en);
+Object.assign(STRINGS.bg, WEB_STRINGS.bg);
 
 /** The languages written here, next to the code. The others are files of their own (lib/locales.js). */
 export const BUILT_IN = STRINGS;

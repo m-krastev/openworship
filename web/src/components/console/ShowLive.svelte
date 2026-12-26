@@ -8,6 +8,7 @@
   import PlayerBar from '../PlayerBar.svelte';
   import SlideGrid from '../SlideGrid.svelte';
   import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
+  import WebPageNotice from './WebPageNotice.svelte';
   import LiveMonitor from './LiveMonitor.svelte';
   import LoopControls from './LoopControls.svelte';
   import SectionBar from './SectionBar.svelte';
@@ -26,7 +27,7 @@
   <div class="deck-head live-head">
     <div class="row-gap deck-title">
       <Icon path={icons.mdiMonitor} size={15} />
-      {#if server.live?.item}<span class="live-dot" title={t(server.offAir ? `mask_${server.mask}` : 'live')}></span>{/if}
+      {#if server.live?.item}<span class="live-dot" title={t(server.offAir ? server.offAirKey : 'live')}></span>{/if}
       <strong title={server.live?.item?.title || ''}>{server.live?.item?.title || t('live')}</strong>
     </div>
   </div>
@@ -98,6 +99,7 @@
     {/if}
   </div>
   <LiveBackgroundNotice />
+  <WebPageNotice />
   <OverlayPanel
     compact
     lang={server.lang}

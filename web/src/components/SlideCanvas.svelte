@@ -4,6 +4,7 @@
   import { pictureUrl } from '../lib/api.js';
   import { cssUrl } from '../lib/cssUrl.js';
   import ItemLayer from './ItemLayer.svelte';
+  import WebPageLayer from './WebPageLayer.svelte';
   import { footerAlignCss } from '../lib/themeAlign.js';
   import { renderBalancedLines } from '../lib/balancedLines.js';
   import { capsForSlide } from '../lib/caps.js';
@@ -40,6 +41,9 @@
     /** Uploaded logo filename (served from /api/settings/logo) and its background color. */
     logoImage = null,
     logoBackground = '#000000',
+    /** The slide is a web page: { url, title, shown }. The projector loads it, every other canvas
+        draws its name and address. Not `shown`: only the background. */
+    page = null,
     /** A named output's own background (src/outputs.rs): 'transparent' or a colour instead of
         the theme's, also under Black. null = the theme's, as always. */
     background = null
@@ -381,8 +385,10 @@
       <div class="scrim-layer" style="background: rgba(0, 0, 0, {media.dim});"></div>
     {/if}
 
+    {#if showText && page}
+      {#if page.shown}<WebPageLayer {page} {isOutput} {scale} />{/if}
     <!-- Layer 2a: Picture slide (Images / Presentations) -->
-    {#if showText && isPicture}
+    {:else if showText && isPicture}
       {#if shownPicture}
         {#key shownPicture}
           <img class="slide-picture" class:animated={animate} src={shownPicture} alt="" />

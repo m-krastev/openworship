@@ -95,6 +95,19 @@ pub enum ServiceItemKind {
     /// A PDF/PowerPoint/Impress document shown as one picture per page; `media_path` is the
     /// document (OpenLP's Presentations plugin).
     Presentation,
+    /// A web page (`ServiceItem::web`, src/webpage.rs). Its one slide holds the title and the
+    /// address, for every screen but the projector.
+    Web,
+}
+
+/// The page of a web page item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebPage {
+    pub url: String,
+    /// In a browser window of its own over the slides, for a site that doesn't let itself be shown
+    /// inside another page; else in the projector page (`/display`).
+    #[serde(default)]
+    pub window: bool,
 }
 
 /// OpenLP's per-item "Auto play slides" (service item context menu): play the slides in a
@@ -144,6 +157,9 @@ pub struct ServiceItem {
     /// OpenLP "Auto play slides" for this item.
     #[serde(default, skip_serializing_if = "AutoPlay::is_off")]
     pub auto_play: AutoPlay,
+    /// Web pages: what to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebPage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1088,6 +1104,9 @@ pub struct AppSnapshot {
     pub macros: Vec<MacroDef>,
     pub recent_passages: Vec<RecentPassage>,
     pub mpv: MpvStatus,
+    /// How the live web page is doing (absent: none is to be on the projector).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<crate::webpage::PageStatus>,
     pub song_usage_tracking: bool,
     pub can_undo: bool,
     pub next_preload_media: Option<String>,
