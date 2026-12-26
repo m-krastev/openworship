@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn knows_the_book_names_of_other_languages() {
-        for (id, name) in [(1, "1. Mose"), (7, "Juízes"), (43, "Иоанна"), (43, "João"), (46, "I List do Koryntian"), (11, "1 Împăraţi"), (66, "Apocalypse")] {
+        for (id, name) in [(1, "1. Mose"), (7, "Juízes"), (18, "Jó"), (43, "Иоанна"), (43, "João"), (46, "I List do Koryntian"), (11, "1 Împăraţi"), (66, "Apocalypse")] {
             assert_eq!(resolve_book_ref_id(name), Some(id), "{name}");
         }
         let all: std::collections::BTreeMap<String, std::collections::BTreeMap<i64, String>> =
