@@ -87,7 +87,7 @@ def download(about, ids, output, template):
         if vid == 'refused_vid':
             data = data.replace(b'mfhd', b'mfhx')
         print(f'[download] Destination: {name}')
-        steps = {'slow_video_': 200, 'steady_vid_': 25}.get(vid, 4)
+        steps = {'slow_video_': 200, 'steady_vid_': 25, 'shorter_vid': 12}.get(vid, 4)
         with open(name + '.part', 'wb') as f:
             for i in range(steps):
                 f.write(data[len(data) * i // steps:len(data) * (i + 1) // steps])

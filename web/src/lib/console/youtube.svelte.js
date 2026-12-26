@@ -19,10 +19,12 @@ export class YouTube {
   /** The message put away here: a console that may not download can't do that for the others. */
   hidden = $state.raw(null);
   job = $derived(this.status?.job && this.status.job.id !== this.hidden ? this.status.job : null);
-  /** The last video that came: { path, mine }. The Media tab's list looks at it. */
+  /** A file that came: { path, select }. The Media tab's list looks at it. */
   arrived = $state.raw(null);
   running = $derived(isRunning(this.job));
-  /** The download asked for here. */
+  /** The job whose file is selected in the Media tab, or was. */
+  selected = $state(null);
+  /** The download asked for here: its id, and Media.changes at that moment. */
   #mine = null;
   #looks = 0;
 
@@ -40,17 +42,27 @@ export class YouTube {
       this.refused = null;
       this.timer = setTimeout(this.look, POLL_MS);
     } else if (next && wasRunning && this.job?.path) {
-      this.#arrived(this.job.path, this.job.id === this.#mine);
+      this.#arrived(this.job);
     }
   };
 
-  async #arrived(path, mine) {
-    const { media } = this.app;
-    this.arrived = { path, mine };
-    // Chosen for the one who asked for it; on the other consoles something else may be.
-    if (mine) media.path = path;
+  /** Selected for the one who asked for it, unless something else was chosen here meanwhile, or is
+      about to be: Play would start the wrong one. */
+  async #arrived(job) {
+    const { media, drag } = this.app;
+    const typing = !!document.activeElement?.matches('.media-path, .lib-search input');
+    if (job.id === this.#mine?.id && media.changes === this.#mine.changes && !drag.payload && !typing) this.select();
+    else this.arrived = { path: job.path, select: false };
     media.list = await api.mediaLibrary().catch(() => media.list);
   }
+
+  /** The finished file, in the Media tab. */
+  select = () => {
+    const { id, path } = this.job;
+    this.selected = id;
+    this.app.media.path = path;
+    this.arrived = { path, select: true };
+  };
 
   async #start(programs, ask) {
     if (this.asking || this.running) return null;
@@ -73,9 +85,10 @@ export class YouTube {
     const link = this.link.trim();
     if (!link) return;
     const what = this.want === 'sound' ? { link, sound: true } : { link, lines: this.want ?? undefined };
+    const { changes } = this.app.media;
     const id = await this.#start(false, () => api.youtubeDownload(what));
     if (id) {
-      this.#mine = id;
+      this.#mine = { id, changes };
       this.want = null;
       if (this.link.trim() === link) this.link = '';
     }

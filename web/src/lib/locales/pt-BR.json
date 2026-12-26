@@ -1757,6 +1757,7 @@
   "yt_looking": "Verificando o vídeo…",
   "yt_joining": "Juntando imagem e som…",
   "yt_done": "“{title}” está na biblioteca.",
+  "yt_show": "Mostrar na biblioteca",
   "yt_kept": "“{title}” já estava aqui.",
   "yt_kept_hint": "Para outra qualidade, tire-o primeiro da biblioteca.",
   "yt_small": "A imagem é pequena ({n}p): o YouTube só tem as maiores em AV1 ou VP9.",

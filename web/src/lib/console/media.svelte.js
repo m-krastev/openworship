@@ -6,6 +6,8 @@ import { isAudioFile } from '../player.js';
 export class Media {
   // mpv state
   path = $state('');
+  /** Counts what the operator does to the Media tab's choice: file, search, folders, kind of media. */
+  changes = 0;
   /** The library in one list, for choosing files for a playlist. */
   list = $state([]);
   status = $state('');

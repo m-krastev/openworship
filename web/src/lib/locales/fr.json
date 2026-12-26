@@ -1757,6 +1757,7 @@
   "yt_looking": "Vérification de la vidéo…",
   "yt_joining": "Assemblage de l’image et du son…",
   "yt_done": "« {title} » est dans la bibliothèque.",
+  "yt_show": "Afficher dans la bibliothèque",
   "yt_kept": "« {title} » était déjà là.",
   "yt_kept_hint": "Pour une autre qualité, retirez-la d’abord de la bibliothèque.",
   "yt_small": "L’image est petite ({n}p) : YouTube n’a les plus grandes qu’en AV1 ou VP9.",

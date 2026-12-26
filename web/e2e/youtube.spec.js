@@ -107,6 +107,105 @@ test('progress, seen from two consoles, and stopping it', async ({ page, api, la
   await expect(page.getByPlaceholder(t('yt_link'))).toBeVisible();
 });
 
+test('a video that comes leaves what was chosen meanwhile', async ({ page, api, lang, t }, ti) => {
+  test.slow(); // one download after the other
+  await getProgram(api);
+  const dir = fs.mkdtempSync(path.join(dataDir(), 'yt-'));
+  const own = ['first.mp4', 'second.mp4'].map((n) => path.join(dir, n));
+  for (const f of own) fs.writeFileSync(f, 'x');
+  await api.post('/api/media/add', { paths: own });
+  await openLink(page, lang, t);
+  const chosen = page.getByPlaceholder(t('media_path'), { exact: true });
+  const search = page.locator('.lib-search input');
+  const selected = page.locator('.lib-list .lib-row.selected');
+  const show = job(page).getByRole('button', { name: t('yt_show') });
+  const kind = (k) => page.locator('.media-kinds').getByText(t(k), { exact: true }).click();
+  const row = (n) => page.locator('.lib-row', { hasText: n });
+  const came = () => expect(job(page)).toContainText(t('yt_done').split('{title}')[1], { timeout: 15_000 });
+  const start = async (id = 'shorter_vid') => {
+    // Out of the library, so that it is downloaded again and takes its time.
+    const old = (await api.get('/api/media/library')).filter((m) => m.path.includes('videos') && m.path.includes(id));
+    await api.post('/api/media/delete', { ids: old.map((m) => m.id) });
+    await ask(page, t, id);
+    await expect(job(page).locator('progress')).toBeVisible();
+  };
+
+  // Another file.
+  await row('first.mp4').click();
+  await start();
+  await row('second.mp4').click();
+  await came();
+  await expect(chosen).toHaveValue(own[1]);
+  await expect(selected).toContainText('second.mp4');
+  expect(await clippedIn(page, '.media-kinds ~ .panel-pad')).toEqual([]);
+  await evidence(page, ti, 'youtube-show');
+  await show.click();
+  await expect(chosen).toHaveValue(/shorter_vid.*\.mp4$/);
+  await expect(selected).toContainText('Велик е Бог');
+  await expect(show).toHaveCount(0);
+
+  // A search, which stays; pressing the button takes it away.
+  await start();
+  await search.fill('first');
+  await came();
+  await expect(search).toHaveValue('first');
+  await expect(row('second.mp4')).toHaveCount(0);
+  await show.click();
+  await expect(search).toHaveValue('');
+  await expect(selected).toContainText('Велик е Бог');
+
+  // The other kind of media, and back.
+  await row('first.mp4').click();
+  await start();
+  await kind('media_kind_music');
+  await expect.poll(async () => (await api.get('/api/youtube')).job.phase, { timeout: 15_000 }).toBe('done');
+  await page.waitForTimeout(1200);
+  await kind('media_kind_video');
+  await expect(show).toBeVisible();
+  await expect(chosen).toHaveValue(own[0]);
+
+  // A path half typed, and a field that is about to be typed in.
+  await start();
+  await chosen.fill('/half/a pa');
+  await came();
+  await expect(chosen).toHaveValue('/half/a pa');
+  await start();
+  await search.focus();
+  await came();
+  await expect(chosen).toHaveValue('/half/a pa');
+  await expect(show).toBeVisible();
+
+  // The chosen file while it is dragged.
+  await row('first.mp4').click();
+  await start();
+  const data = await page.evaluateHandle(() => new DataTransfer());
+  await row('first.mp4').dispatchEvent('dragstart', { dataTransfer: data });
+  await came();
+  await expect(chosen).toHaveValue(own[0]);
+  await expect(selected).toContainText('first.mp4');
+  await row('first.mp4').dispatchEvent('dragend', { dataTransfer: data });
+
+  // Nothing touched, also with another tab open for a while: selected as ever.
+  await start();
+  await page.locator('.library-panel .tabs button').first().click();
+  await expect.poll(async () => (await api.get('/api/youtube')).job.phase, { timeout: 15_000 }).toBe('done');
+  await page.waitForTimeout(1200);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await expect(selected).toContainText('Велик е Бог');
+  await expect(chosen).toHaveValue(/shorter_vid.*\.mp4$/);
+  await expect(show).toHaveCount(0);
+
+  // Also in a folder that is closed.
+  const { id: folder } = await api.post('/api/media/folders', { name: 'Closed', parent_id: null });
+  const video = (await api.get('/api/media/library')).find((m) => m.path.includes('shorter_vid'));
+  await api.post('/api/media/move', { ids: [video.id], folder_id: folder });
+  await ask(page, t, 'shorter_vid');
+  await expect(job(page)).toContainText(t('yt_kept').split('{title}')[1]);
+  await expect(selected).toContainText('Велик е Бог');
+  await api.post('/api/media/delete', { ids: (await api.get('/api/media/library')).map((m) => m.id) });
+  await api.del(`/api/media/folders/${folder}`);
+});
+
 test('trouble is said in plain words', async ({ page, api, lang, t }, ti) => {
   await getProgram(api);
   await openLink(page, lang, t);
@@ -238,6 +337,7 @@ test('what one console does with its messages leaves the other alone', async ({ 
   await expect(job(page).locator('progress')).toBeVisible();
   await expect(job(page)).toHaveText(new RegExp(t('yt_done').split('{title}')[1]), { timeout: 15_000 });
   await expect(page.getByPlaceholder(t('media_path'), { exact: true })).toHaveValue('');
+  await expect(job(page).getByRole('button', { name: t('yt_show') })).toBeVisible();
   await expect(page.getByPlaceholder(t('yt_link'))).toHaveValue(link('good_video1'));
 
   // A device that may not download can't put a message away for all, but it can for itself.

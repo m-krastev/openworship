@@ -1765,6 +1765,7 @@
   "yt_looking": "Se verifică videoclipul…",
   "yt_joining": "Se unesc imaginea și sunetul…",
   "yt_done": "„{title}” este în bibliotecă.",
+  "yt_show": "Arată în bibliotecă",
   "yt_kept": "„{title}” era deja aici.",
   "yt_kept_hint": "Pentru altă calitate, scoateți-l întâi din bibliotecă.",
   "yt_small": "Imaginea este mică ({n}p): YouTube le are pe cele mai mari doar ca AV1 sau VP9.",

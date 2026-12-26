@@ -32,6 +32,8 @@
     videoPlaying = false,
     /** Media: the one file selected. */
     onSelect = null,
+    /** The operator chose or opened something in the list, or searched in it. */
+    onChange = () => {},
     /** Media: show or play a file ((item, live) => …), as the controls under the list are set. */
     onOpen = null,
     /** Media: a double click goes live, not to Preview. */
@@ -60,6 +62,15 @@
   $effect(() => thumbs.hold(videoPlaying));
   onDestroy(() => thumbs.hold(true));
 
+  // What the list shows, and what of it was last told of: opening the tab and `reload` are not the operator.
+  const shown = $derived(JSON.stringify([query, selected, expanded]));
+  let known = untrack(() => shown);
+  $effect(() => {
+    if (shown === known) return;
+    known = shown;
+    untrack(onChange);
+  });
+
   /** `path`: the file to select then. */
   export async function reload(path = null) {
     try {
@@ -69,6 +80,9 @@
         query = '';
         selected = [`i:${item.id}`];
         anchor = selected[0];
+        // Also when it is in a folder that is closed.
+        for (let f = item.folder_id; f != null && !expanded[f]; f = folderById.get(f)?.parent_id) expanded = { ...expanded, [f]: true };
+        known = shown;
         tick().then(() => listEl?.querySelector('.lib-row.selected')?.scrollIntoView({ block: 'nearest' }));
       }
     } catch (e) {

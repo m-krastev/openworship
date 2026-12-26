@@ -9,7 +9,7 @@
   import Button from '../../lib/ui/Button.svelte';
 
   let { inSettings = false } = $props();
-  const { t, youtube, dialogs } = useConsole();
+  const { t, youtube, dialogs, media } = useConsole();
 
   const job = $derived(youtube.job);
   // What this console was refused comes before how the last thing ended; each in its own place.
@@ -41,6 +41,9 @@
     {#if maybeOptions(ended)}<div class="row-muted">{t('yt_options_set')}</div>{/if}
     {#if !inSettings && isLocalConsole && (needsSettings(code) || maybeOptions(ended))}
       <Button variant="secondary" size="sm" onclick={() => dialogs.openSettings('youtube')}>{t('yt_set_up')}</Button>
+    {/if}
+    {#if !inSettings && ended?.path && (ended.id !== youtube.selected || ended.path !== media.path)}
+      <Button variant="secondary" size="sm" onclick={youtube.select}>{t('yt_show')}</Button>
     {/if}
     {#if youtube.running}<progress value={fraction(job)}></progress>{/if}
     {#if ended?.kept && !isAudioFile(ended.path)}<div class="row-muted">{t('yt_kept_hint')}</div>{/if}

@@ -1765,6 +1765,7 @@
   "yt_looking": "Sprawdzanie filmu…",
   "yt_joining": "Łączenie obrazu i dźwięku…",
   "yt_done": "„{title}” jest w bibliotece.",
+  "yt_show": "Pokaż w bibliotece",
   "yt_kept": "„{title}” już tu było.",
   "yt_kept_hint": "Aby pobrać w innej jakości, najpierw usuń go z biblioteki.",
   "yt_small": "Obraz jest mały ({n}p): większe YouTube ma tylko jako AV1 lub VP9.",
