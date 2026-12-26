@@ -44,6 +44,56 @@ const places = (p) => requests.filter((r) => r.startsWith(`/at?${p},`)).map((r) 
 const scrolledTo = (p, y) => expect.poll(() => places(p).at(-1)?.[0] ?? -1, `${p} at ${y}`).toBeGreaterThan(y - 4);
 const makeItem = (api, page) => api.post('/api/web/item', { url: `${site}/`, title: 'Дарения', ...page });
 
+test('an old picture is dimmed and takes no clicks; a click shows, and the pointer brings a new one', async ({ page, api, lang, t }, info) => {
+  await openConsole(page, lang);
+  await api.post('/api/service/add', await makeItem(api, { window: true }));
+  await api.goLive(0);
+  const picture = page.locator('.live-panel .web-picture');
+  await expect(picture).toBeVisible({ timeout: 20_000 });
+  const acts = [];
+  page.on('request', (r) => r.url().endsWith('/api/web/act') && acts.push(r.postDataJSON().do));
+  await page.waitForTimeout(2000);
+  await picture.hover({ position: { x: 5, y: 80 } });
+  await page.waitForTimeout(2500);
+  expect(acts.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(acts)).toEqual(new Set(['look']));
+  // Beside the links nothing changes, so the mark stays a while.
+  await picture.click({ position: { x: 5, y: 80 } });
+  await expect(page.locator('.live-panel .web-mark')).toBeVisible();
+  await evidence(page, info, 'mark');
+  await expect(page.locator('.live-panel .web-mark')).toHaveCount(0);
+
+  await page.route('**/api/web/picture*', (r) => r.abort());
+  await api.post('/api/web/act', { item: (await api.state()).web.item_id, do: 'down' });
+  await expect(picture).toHaveClass(/old/);
+  await expect(page.locator('.live-panel .web-old')).toHaveText(t('web_picture_old'));
+  await evidence(page, info, 'old');
+  const clicks = () => acts.filter((a) => a === 'click').length;
+  const before = clicks();
+  await picture.click({ position: { x: 100, y: 30 } });
+  await page.waitForTimeout(300);
+  expect(clicks()).toBe(before);
+  await page.unroute('**/api/web/picture*');
+  await expect(picture).not.toHaveClass(/old/);
+});
+
+test('a page that is open but cannot be controlled: that is said, not while it still connects', async ({ page, api, lang, t }, info) => {
+  // A browser that names a port where nobody answers, after a while.
+  const deaf = path.join(dataDir(), '..', 'deaf.sh');
+  fs.writeFileSync(deaf, `#!/bin/sh\nfor a; do case "$a" in --user-data-dir=*) dir="\${a#*=}";; esac; done\nsleep 3\nprintf '9\\n/devtools/browser/x' > "$dir/DevToolsActivePort"\nexec sleep 300\n`, { mode: 0o755 });
+  fs.writeFileSync(real(), deaf);
+  await openConsole(page, lang);
+  await api.post('/api/service/add', await makeItem(api, { window: true }));
+  await api.goLive(0);
+  await api.waitState((s) => s.web?.state === 'shown', 'the window');
+  const said = page.locator('.live-panel .web-unreachable');
+  await page.waitForTimeout(500);
+  await expect(said).toHaveCount(0);
+  await expect(said).toHaveText(t('web_unreachable'), { timeout: 15_000 });
+  expect((await api.state()).web.state).toBe('shown');
+  await evidence(page, info, 'unreachable');
+});
+
 for (const layout of ['classic', 'show']) {
   test.describe(layout, () => {
     test.use({ layout });
@@ -51,10 +101,17 @@ for (const layout of ['classic', 'show']) {
     test('a page in its own window is scrolled, clicked and zoomed from its picture', async ({ page, api, lang, t }, info) => {
       await openConsole(page, lang);
       await api.post('/api/service/add', await makeItem(api, { window: true, zoom: 125 }));
-      await api.goLive(0);
+      // Black, Theme and Desktop are where they always are, whatever the page does.
       const live = page.locator('.live-panel');
+      const row = async () => (await live.locator(layout === 'show' ? '.mask-row' : '.deck-toolbar').boundingBox()).y;
+      const usual = await row();
+      await api.goLive(0);
       const picture = live.locator('.web-picture');
+      await expect(live.locator('.web-controls')).toBeVisible();
+      const connecting = await row();
       await expect(picture).toBeVisible({ timeout: 20_000 });
+      expect(await row()).toBe(connecting);
+      if (layout === 'show') expect(connecting).toBe(usual);
       await expect(live.locator('.web-percent')).toHaveText('125%');
       await expect.poll(() => places('/').at(-1)?.[1]).toBe(960 / 1.25);
       expect(await clippedIn(page, '.live-panel')).toEqual([]);
@@ -102,13 +159,26 @@ for (const layout of ['classic', 'show']) {
       await expect(live.locator('.web-percent')).toHaveText('150%');
       await evidence(page, info, `${layout}-zoomed`);
 
-      // Black closes it at once; it comes back as large as it was.
+      // Black closes it at once; it comes back as large as it was, and where it was.
+      await click(0.2);
+      await expect.poll(() => places('/program').at(-1)[1]).toBeLessThan(700);
+      await button('web_down').click();
+      await scrolledTo('/program', 85);
+      await page.waitForTimeout(400);
+      homes = requests.filter((r) => r === '/').length;
+      const seen = places('/program').length;
       await api.mask('black');
       await expect(picture).toHaveCount(0);
-      await expect(live.locator('.web-controls')).toHaveCount(0);
+      await expect(button('web_down')).toBeDisabled();
       await api.mask('normal');
       await expect(picture).toBeVisible({ timeout: 20_000 });
       await expect(live.locator('.web-percent')).toHaveText('150%');
+      await expect.poll(() => places('/program').length).toBeGreaterThan(seen);
+      await scrolledTo('/program', 85);
+      // (One is the server's own look before it goes live; the window doesn't open it.)
+      expect(requests.filter((r) => r === '/').length - homes).toBeLessThanOrEqual(1);
+      await button('web_home').click();
+      await expect.poll(() => requests.filter((r) => r === '/').length).toBeGreaterThan(homes);
     });
 
     test('in the slides it can only be zoomed; one button gives it a window', async ({ page, api, context, lang, t }, info) => {

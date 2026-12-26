@@ -13,10 +13,9 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use crate::display_launch::{self, Place};
-use crate::model::WebPage;
 use crate::state::AppState;
 use crate::sync::Mutex;
-use crate::web_control;
+use crate::web_control::{self, News, Visit};
 use crate::webpage::Why;
 
 /// The page's browser: its name among the windows we opened, and so its profile's.
@@ -30,19 +29,21 @@ const TICK_PLACING: Duration = Duration::from_millis(150);
 const STARTING: Duration = Duration::from_secs(10);
 
 type Gone = Box<dyn Fn(u64, Why) + Send + Sync>;
+type Hear = Arc<dyn Fn(u64, News) + Send + Sync>;
 
 struct Inner {
     name: String,
     state: Weak<AppState>,
     /// Another program than the projector's browser, for tests.
     browser: Option<PathBuf>,
-    /// Which request the window is for, and the page.
-    want: Mutex<Option<(u64, WebPage)>>,
+    /// Which request the window is for, and what to show.
+    want: Mutex<Option<(u64, Visit)>>,
     /// Held while a window is opened or closed.
     busy: Mutex<()>,
     quitting: AtomicBool,
     /// The window ended without being asked to, or could not be opened.
     gone: Gone,
+    hear: Hear,
 }
 
 pub struct WebWindow {
@@ -52,13 +53,13 @@ pub struct WebWindow {
 }
 
 impl WebWindow {
-    pub fn new(state: Weak<AppState>, gone: impl Fn(u64, Why) + Send + Sync + 'static) -> Self {
+    pub fn new(state: Weak<AppState>, gone: impl Fn(u64, Why) + Send + Sync + 'static, hear: impl Fn(u64, News) + Send + Sync + 'static) -> Self {
         // Unit tests never open the browser that is on this computer.
         let browser = cfg!(test).then(|| PathBuf::from("/usr/bin/true"));
-        Self::with(NAME, state, browser, gone)
+        Self::with(NAME, state, browser, gone, hear)
     }
 
-    fn with(name: &str, state: Weak<AppState>, browser: Option<PathBuf>, gone: impl Fn(u64, Why) + Send + Sync + 'static) -> Self {
+    fn with(name: &str, state: Weak<AppState>, browser: Option<PathBuf>, gone: impl Fn(u64, Why) + Send + Sync + 'static, hear: impl Fn(u64, News) + Send + Sync + 'static) -> Self {
         let inner = Inner {
             name: name.into(),
             state,
@@ -67,12 +68,13 @@ impl WebWindow {
             busy: Mutex::new(()),
             quitting: AtomicBool::new(false),
             gone: Box::new(gone),
+            hear: Arc::new(hear),
         };
         Self { inner: Arc::new(inner), worker: OnceLock::new() }
     }
 
     /// The page to show (and the number `gone` gets), or none. Returns at once.
-    pub fn want(&self, page: Option<(u64, WebPage)>) {
+    pub fn want(&self, page: Option<(u64, Visit)>) {
         if page.is_none() && self.worker.get().is_none() {
             return;
         }
@@ -84,6 +86,11 @@ impl WebWindow {
                 std::thread::Builder::new().name("web window".into()).spawn(run).expect("a thread for the web page").thread().clone()
             })
             .unpark();
+    }
+
+    #[cfg(test)]
+    pub fn wanted(&self) -> Option<Visit> {
+        self.inner.want.lock().unwrap().as_ref().map(|(_, v)| v.clone())
     }
 
     /// Quitting: the window is closed when this returns, and none is opened again.
@@ -134,8 +141,8 @@ impl Worker {
             if self.up.as_ref().map(|u| u.ask) != want.as_ref().map(|(ask, _)| *ask) {
                 if self.up.take().is_some() {
                     self.inner.close();
-                } else if let Some((ask, page)) = want {
-                    self.up = Some(self.open(ask, page));
+                } else if let Some((ask, visit)) = want {
+                    self.up = Some(self.open(ask, visit));
                 }
                 // Something else may be wanted by now.
                 continue;
@@ -147,9 +154,9 @@ impl Worker {
         }
     }
 
-    fn open(&self, ask: u64, page: WebPage) -> Up {
+    fn open(&self, ask: u64, visit: Visit) -> Up {
         let place = self.inner.state.upgrade().map_or(CORNER, |s| place(&s));
-        let opened = self.inner.open(&page, place);
+        let opened = self.inner.open(&visit, place);
         if let Err(e) = &opened {
             tracing::warn!("Could not open the web page's window: {e:#}");
             (self.inner.gone)(ask, Why::NoBrowser);
@@ -157,9 +164,12 @@ impl Worker {
         Up {
             ask,
             gone: opened.is_err(),
-            pid: *opened.as_ref().unwrap_or(&0),
             missing: None,
-            control: opened.map(|_| web_control::start(display_launch::profile_dir(&self.inner.name), ask, page, self.inner.state.clone())).ok(),
+            control: opened.is_ok().then(|| {
+                let hear = Arc::clone(&self.inner.hear);
+                web_control::start(display_launch::profile_dir(&self.inner.name), visit, self.inner.state.clone(), move |news| hear(ask, news))
+            }),
+            pid: opened.unwrap_or(0),
             #[cfg(windows)]
             window: crate::screens::PageWindow::new(place.kiosk),
         }
@@ -204,17 +214,18 @@ impl Worker {
 }
 
 impl Inner {
-    fn open(&self, page: &WebPage, place: Place) -> anyhow::Result<u32> {
+    fn open(&self, visit: &Visit, place: Place) -> anyhow::Result<u32> {
         // Only an address that was looked at: never something the browser takes for a file or an option.
-        let url = crate::webpage::address(&page.url).ok_or_else(|| anyhow::anyhow!("not a web address"))?;
+        let url = crate::webpage::address(&visit.page.url).ok_or_else(|| anyhow::anyhow!("not a web address"))?;
         let _busy = self.busy.lock().unwrap();
         anyhow::ensure!(!self.quitting.load(SeqCst), "OpenWorship is quitting");
         close_browser(&self.name);
-        web_control::prepare(&display_launch::profile_dir(&self.name), page.zoom);
+        web_control::prepare(&display_launch::profile_dir(&self.name), visit.page.zoom);
         let state = self.state.upgrade();
         let own = state.as_ref().map(|s| crate::webpage::own_hosts(s)).unwrap_or_default();
         let args = web_control::browser_args(&own, state.map_or(0, |s| s.port), place.kiosk);
-        display_launch::launch_page(&self.name, url.as_str(), place, args, self.browser.as_deref())
+        let first = if visit.starts_empty() { web_control::EMPTY_PAGE } else { url.as_str() };
+        display_launch::launch_page(&self.name, first, place, args, self.browser.as_deref())
     }
 
     fn close(&self) {
@@ -345,8 +356,8 @@ mkdir -p "$profile"
 perl -e 'sleep 60' -- "$@" >/dev/null 2>&1 &
 ln -sfn "host-$!" "$profile/SingletonLock""#;
 
-    fn page(url: &str) -> WebPage {
-        WebPage { url: url.into(), window: true, zoom: 100 }
+    fn page(url: &str) -> Visit {
+        Visit { page: crate::model::WebPage { url: url.into(), window: true, zoom: 100 }, spot: None }
     }
 
     impl Browser {
@@ -360,7 +371,7 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
         }
 
         fn window(&self, gone: impl Fn(u64, Why) + Send + Sync + 'static) -> WebWindow {
-            WebWindow::with(&self.name, Weak::new(), Some(self.dir.path().join("browser")), gone)
+            WebWindow::with(&self.name, Weak::new(), Some(self.dir.path().join("browser")), gone, |_, _| {})
         }
 
         /// The command lines so far: process id and arguments.

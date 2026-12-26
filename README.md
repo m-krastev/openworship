@@ -374,7 +374,8 @@ or open an issue that says what is wrong and what it should be:
     camera, microphone or location, open windows or leave its place, and mouse and keyboard don't reach it.
   - *In its own window*: for sites that don't let themselves be shown inside other pages. The projector's browser opens the
     page over the slides, with alerts and overlays hidden behind it. Black, Theme, Desktop, Clear All, another item, the logo
-    or quitting OpenWorship closes it.
+    or quitting OpenWorship closes it. After Black, Theme, Desktop or the logo it opens again where it was: the page you had
+    gone to, scrolled as far.
   - While such a window is live, the Live panel shows a small picture of the page: a click in it is a click on the page, and
     the mouse wheel scrolls it. Buttons go up and down by most of a screen, to the top, back, to the item's first page, load the
     page again and zoom. The phone remote has up, down and back. Links that ask for a new window open in the same one;

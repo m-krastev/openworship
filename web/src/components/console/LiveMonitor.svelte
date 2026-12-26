@@ -2,7 +2,6 @@
   // What the projector shows, small.
   import { useConsole } from '../../lib/console/console.svelte.js';
   import SlideCanvas from '../SlideCanvas.svelte';
-  import WebPageControls from './WebPageControls.svelte';
   import WebPagePicture from './WebPagePicture.svelte';
 
   const { server } = useConsole();
@@ -37,7 +36,6 @@
     {/if}
   </div>
 </div>
-<WebPageControls />
 
 <style>
   @import './console.css';

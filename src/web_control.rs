@@ -11,6 +11,9 @@
 //! the item itself is there. (The browser can't reach OpenWorship anyway: [`browser_args`]. That
 //! holds also before we are connected, and for all that isn't a page.)
 //!
+//! Closed (Black) and opened again, a page is where it was: [`Spot`]. That address has to pass the
+//! same rules, so the browser starts with an empty page and goes there once it asks us first.
+//!
 //! A picture is taken only while a console asks for one: after something was done, when a page
 //! has loaded, and every few seconds otherwise.
 
@@ -34,13 +37,19 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::model::WebPage;
 use crate::state::AppState;
+use crate::sync::Mutex;
 use crate::webpage::{Place, place_of};
 
 /// How long a slow laptop's browser may take to start.
 const CONNECT: Duration = Duration::from_secs(60);
+/// The same while the projector is dark for it. Then the item's own address is opened.
+const CONNECT_DARK: Duration = Duration::from_secs(20);
 const TICK: Duration = Duration::from_millis(100);
 /// A new picture although nothing was done: the page may move by itself.
 const SELDOM: Duration = Duration::from_secs(10);
+/// The same for a while after something was done. ([`Act::Look`]: the pointer is over the picture.)
+const OFTEN: Duration = Duration::from_secs(2);
+const BUSY: Duration = Duration::from_secs(30);
 /// A picture that doesn't come is asked for again.
 const LOST: Duration = Duration::from_secs(5);
 /// A page that says nothing for so long waits for an answer itself.
@@ -50,6 +59,11 @@ const WAIT: Duration = Duration::from_secs(20);
 /// Big enough for the largest Live picture of the console.
 const PICTURE: (u32, u32) = (800, 600);
 const MAX_WHEEL: f64 = 5000.0;
+
+/// Where the page is, is looked at this often without a reason: it may move by itself.
+const WHERE: Duration = Duration::from_secs(3);
+/// A page that was scrolled gets so long to become as tall again.
+const RESTORE: Duration = Duration::from_secs(8);
 
 /// The zooms there are, in percent.
 pub const ZOOMS: [u16; 4] = [100, 125, 150, 200];
@@ -68,6 +82,8 @@ pub enum Act {
     Top,
     Back,
     Reload,
+    /// Nothing but a new picture.
+    Look,
     /// The item's own address.
     Home,
     ZoomIn,
@@ -90,6 +106,8 @@ struct Picture {
     /// Counts on from page to page, so "after the one I have" is always clear. 0: none yet.
     n: u64,
     jpeg: Arc<Vec<u8>>,
+    /// The page gives no new one, so nobody knows whether it still looks like this.
+    old: bool,
 }
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
@@ -98,55 +116,92 @@ static PICTURES: AtomicU64 = AtomicU64::new(0);
 pub struct Link {
     acts: mpsc::Sender<Act>,
     picture: watch::Sender<Picture>,
+    /// When somebody last waited for a picture.
+    seen: Mutex<Instant>,
 }
 
 impl Link {
     fn new() -> (Arc<Self>, mpsc::Receiver<Act>) {
         let (acts, rx) = mpsc::channel(16);
-        (Arc::new(Self { acts, picture: watch::Sender::new(Picture::default()) }), rx)
+        (Arc::new(Self { acts, picture: watch::Sender::new(Picture::default()), seen: Mutex::new(Instant::now()) }), rx)
     }
 
     fn put(&self, jpeg: Vec<u8>) {
         self.picture.send_if_modified(|p| {
             // The same picture isn't sent to anybody again.
-            let new = *p.jpeg != jpeg;
+            let new = p.old || *p.jpeg != jpeg;
             if new {
-                *p = Picture { n: PICTURES.fetch_add(1, SeqCst) + 1, jpeg: Arc::new(jpeg) };
+                *p = Picture { n: PICTURES.fetch_add(1, SeqCst) + 1, jpeg: Arc::new(jpeg), old: false };
             }
             new
         });
     }
 
-    /// Does a console wait for a picture?
-    fn is_watched(&self) -> bool {
-        self.picture.receiver_count() > 0
+    fn is_old(&self) {
+        self.picture.send_if_modified(|p| !std::mem::replace(&mut p.old, true));
     }
+
+    /// Does a console wait for a picture, or was it just given one?
+    fn is_watched(&self) -> bool {
+        self.picture.receiver_count() > 0 || self.seen.lock().unwrap().elapsed() < Duration::from_secs(3)
+    }
+}
+
+/// Where somebody went on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spot {
+    pub url: String,
+    /// How far down. How wide and tall all of it was: with another width it is laid out otherwise.
+    pub y: f64,
+    pub wide: f64,
+    pub tall: f64,
+}
+
+/// What a browser is to show.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Visit {
+    /// The item's page. Its address decides what the rules allow, wherever the page goes.
+    pub page: WebPage,
+    pub spot: Option<Spot>,
+}
+
+impl Visit {
+    /// It starts with an empty page, and goes on when we are connected.
+    pub fn starts_empty(&self) -> bool {
+        self.spot.is_some()
+    }
+}
+
+/// Black, like the projector around it.
+pub const EMPTY_PAGE: &str = "data:text/html,<body bgcolor=black>";
+
+/// What is heard about a page.
+pub enum News {
+    /// It can be controlled now, or has another zoom.
+    Controls(Arc<Link>, u16),
+    /// `None`: where its address leads by itself.
+    At(Option<Spot>),
+    /// No controls, or no longer.
+    Lost,
 }
 
 /// The connection to one page's browser. It ends when this is dropped, whatever it is doing.
 pub struct Control(#[allow(dead_code)] oneshot::Sender<()>);
 
-/// Connect to the browser with the profile folder `profile`, just started for the request `ask`.
-pub fn start(profile: PathBuf, ask: u64, page: WebPage, state: Weak<AppState>) -> Control {
+/// Connect to the browser with the profile folder `profile`, which was just started for `visit`.
+pub fn start(profile: PathBuf, visit: Visit, state: Weak<AppState>, tell: impl Fn(News) + Send + 'static) -> Control {
     let (control, ended) = oneshot::channel();
     let run = move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-        let tell = |link: Option<(Arc<Link>, u16)>| {
-            if let Some(state) = state.upgrade()
-                && state.web.controlled(ask, link)
-            {
-                state.broadcast_now();
-            }
-        };
         let work = async {
-            let ws = find(&profile).await?;
-            follow(&ws, &page, state.clone(), &tell).await
+            let ws = find(&profile, if visit.starts_empty() { CONNECT_DARK } else { CONNECT }).await?;
+            follow(&ws, &visit, state.clone(), &tell).await
         };
         rt.block_on(async {
             tokio::select! {
                 end = work => {
                     tracing::info!("The web page has no controls: {}", end.err().unwrap_or_default());
-                    tell(None);
+                    tell(News::Lost);
                 }
                 _ = ended => {}
             }
@@ -195,8 +250,8 @@ pub fn browser_args(own: &[String], port: u16, kiosk: bool) -> Vec<String> {
     args
 }
 
-async fn find(profile: &Path) -> Result<String, String> {
-    let until = Instant::now() + CONNECT;
+async fn find(profile: &Path, patience: Duration) -> Result<String, String> {
+    let until = Instant::now() + patience;
     while Instant::now() < until {
         if let Some(address) = std::fs::read_to_string(profile.join(PORT_FILE)).ok().and_then(|t| read_port_file(&t)) {
             return Ok(address);
@@ -243,6 +298,9 @@ fn next_zoom(now: u16, bigger: bool) -> u16 {
 /// bounce at their end, clicks would miss for a while.)
 const TO_TOP: &str = "for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e; e = e.parentElement) e.scrollTop = 0; scrollTo({ top: 0, behavior: 'instant' })";
 
+/// `e`: what scrolls in the middle of the page, or the page.
+const SCROLLS: &str = "(() => { let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); while (e && !(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; e ??= document.scrollingElement ?? document.documentElement;";
+
 /// Into every document before its own scripts. Nobody is at the projector to answer what these
 /// open: the print dialog and the system's file dialogs. And a second window never flashes up on
 /// the projector: after a click its address opens in this one.
@@ -288,6 +346,10 @@ enum Reply {
     /// Its size, at the start: is it as large as it should be?
     FirstSize,
     History,
+    /// How far down the page is.
+    Where,
+    /// Is it where it was?
+    Restored,
 }
 
 /// Why it was asked where an address leads.
@@ -305,6 +367,17 @@ struct Page<'a, S> {
     /// The item itself is in the church's network.
     near: bool,
     steered: bool,
+    /// Nothing was loaded before we were asked.
+    strict: bool,
+    /// The address on its way after an empty page.
+    opening: Option<(String, Instant)>,
+    /// Where the page is to be. Taken when it is opened.
+    spot: Option<Spot>,
+    /// How far down it is to be, and since when that is tried.
+    restoring: Option<(Spot, Instant)>,
+    /// Its address now, and the one that the item's own led to by itself.
+    at: String,
+    landed: String,
     next_id: u64,
     replies: HashMap<u64, Reply>,
     /// The page's session and target; empty until it is found.
@@ -328,13 +401,19 @@ struct Page<'a, S> {
     due: Vec<Instant>,
     taking: Option<Instant>,
     taken: Option<Instant>,
+    /// When something was last done.
+    acted: Option<Instant>,
+    /// When to look where the page is.
+    look_where: Vec<Instant>,
+    looked_where: Instant,
 }
 
-async fn follow(address: &str, page: &WebPage, state: Weak<AppState>, tell: &impl Fn(Option<(Arc<Link>, u16)>)) -> Result<(), String> {
+async fn follow(address: &str, visit: &Visit, state: Weak<AppState>, tell: &impl Fn(News)) -> Result<(), String> {
     let (ws, _) = tokio::time::timeout(LOST, tokio_tungstenite::connect_async(address))
         .await
         .map_err(|_| "its browser doesn't answer")?
         .map_err(|e| e.to_string())?;
+    let page = &visit.page;
     let home = crate::webpage::address(&page.url).ok_or("not a web address")?;
     let at = place_of(&*state.upgrade().ok_or("quitting")?, &home).await;
     let (verdicts, mut found) = mpsc::unbounded_channel();
@@ -345,6 +424,12 @@ async fn follow(address: &str, page: &WebPage, state: Weak<AppState>, tell: &imp
         home: &page.url,
         near: at == Place::Near,
         steered: false,
+        strict: visit.starts_empty(),
+        opening: None,
+        spot: visit.spot.clone(),
+        restoring: None,
+        at: String::new(),
+        landed: String::new(),
         next_id: 0,
         replies: HashMap::new(),
         session: String::new(),
@@ -361,6 +446,9 @@ async fn follow(address: &str, page: &WebPage, state: Weak<AppState>, tell: &imp
         due: Vec::new(),
         taking: None,
         taken: None,
+        acted: None,
+        look_where: Vec::new(),
+        looked_where: Instant::now(),
     };
     p.send("Browser.setDownloadBehavior", json!({ "behavior": "deny" }), "").await?;
     p.attach("page", "").await?;
@@ -378,10 +466,14 @@ async fn follow(address: &str, page: &WebPage, state: Weak<AppState>, tell: &imp
             Some(act) = acts.recv() => p.act(act).await?,
             _ = tick.tick() => p.look().await?,
         }
-        if p.link.is_none() && p.guarded && p.framed && p.unsure == 0 {
-            p.link = Some(Arc::clone(&link));
-            tell(Some((Arc::clone(&link), p.zoom)));
-            p.ask("Runtime.evaluate", size(), Reply::FirstSize).await?;
+        if p.guarded && p.framed && p.unsure == 0 {
+            if p.strict && p.opening.is_none() && p.at.is_empty() {
+                p.open_first().await?;
+            } else if p.link.is_none() && p.opening.is_none() {
+                p.link = Some(Arc::clone(&link));
+                tell(News::Controls(Arc::clone(&link), p.zoom));
+                p.ask("Runtime.evaluate", size(), Reply::FirstSize).await?;
+            }
         }
     }
 }
@@ -470,7 +562,8 @@ where
 
     async fn judge(&mut self, asked: Asked, site: String, place: Place) -> Result<(), String> {
         let known = self.known.get(&site) == Some(&place);
-        let go = may_go(place, self.near, self.steered, known);
+        // (The way back to a spot is like the item's own first steps.)
+        let go = may_go(place, self.near, self.steered && self.opening.is_none(), known);
         if go {
             self.known.insert(site, place);
         }
@@ -478,13 +571,45 @@ where
             Asked::Request { session, id, main } => {
                 // A public page that leads itself into the network is shown as without controls;
                 // it only loses them, below.
-                let as_before = main && !self.steered && place == Place::Near;
-                self.answer(&session, &id, go || as_before).await
+                let as_before = main && !self.strict && !self.steered && place == Place::Near;
+                self.answer(&session, &id, go || as_before).await?;
+                match &self.opening {
+                    Some((url, _)) if main && !go && *url != self.home => self.open(self.home.to_string()).await,
+                    Some(_) if main && !go => Err("its address may not be opened".into()),
+                    _ => Ok(()),
+                }
             }
             Asked::Frame => {
                 self.unsure -= 1;
                 if go { Ok(()) } else { Err("it is in the church's network, but its address isn't".into()) }
             }
+        }
+    }
+
+    /// After the empty page: the spot, or the item's own address.
+    async fn open_first(&mut self) -> Result<(), String> {
+        let url = match &self.spot {
+            Some(spot) => spot.url.clone(),
+            None => self.home.to_string(),
+        };
+        self.open(url).await
+    }
+
+    async fn open(&mut self, url: String) -> Result<(), String> {
+        self.opening = Some((url.clone(), Instant::now()));
+        self.tell_page("Page.navigate", json!({ "url": url })).await
+    }
+
+    /// The page itself has another address.
+    fn arrived(&mut self, url: &str) {
+        self.at = url.to_string();
+        if self.landed.is_empty() && !self.steered && self.spot.is_none() {
+            self.landed = url.to_string();
+        }
+        let Some((asked, _)) = self.opening.take() else { return };
+        if let Some(spot) = self.spot.take().filter(|s| s.url == asked) {
+            self.steered = true;
+            self.restoring = Some((spot, Instant::now()));
         }
     }
 
@@ -497,7 +622,7 @@ where
         self.send("Fetch.failRequest", json!({ "requestId": id, "errorReason": "Aborted" }), session).await.map(drop)
     }
 
-    async fn heard(&mut self, m: Value, tell: &impl Fn(Option<(Arc<Link>, u16)>)) -> Result<(), String> {
+    async fn heard(&mut self, m: Value, tell: &impl Fn(News)) -> Result<(), String> {
         if let Some(id) = m["id"].as_u64() {
             return match self.replies.remove(&id) {
                 Some(reply) => self.replied(reply, &m, tell).await,
@@ -530,8 +655,16 @@ where
                 self.send("Fetch.continueWithAuth", no, session).await?;
             }
             "Page.frameNavigated" => {
+                if session == self.session && d["frame"]["parentId"].is_null() {
+                    self.arrived(&text(&d["frame"]["url"]));
+                }
                 self.find_out(Asked::Frame, &text(&d["frame"]["url"])).await?;
                 self.picture_in(400);
+                self.where_in(400);
+            }
+            "Page.navigatedWithinDocument" if d["frameId"] == *self.target => {
+                self.at = text(&d["url"]);
+                self.where_in(200);
             }
             "Page.loadEventFired" => {
                 self.picture_in(200);
@@ -564,7 +697,7 @@ where
         Ok(())
     }
 
-    async fn replied(&mut self, reply: Reply, m: &Value, tell: &impl Fn(Option<(Arc<Link>, u16)>)) -> Result<(), String> {
+    async fn replied(&mut self, reply: Reply, m: &Value, tell: &impl Fn(News)) -> Result<(), String> {
         let r = &m["result"];
         match reply {
             Reply::Guarded if m["error"].is_object() => return Err("its browser is too old".into()),
@@ -572,6 +705,9 @@ where
             Reply::Frames => {
                 (self.framed, self.asked_first) = (true, None);
                 let mut trees = vec![&r["frameTree"]];
+                if let Some(url) = r["frameTree"]["frame"]["url"].as_str().filter(|u| self.at.is_empty() && origin(u).is_some()) {
+                    self.arrived(url);
+                }
                 while let Some(t) = trees.pop() {
                     self.find_out(Asked::Frame, t["frame"]["url"].as_str().unwrap_or("")).await?;
                     trees.extend(t["childFrames"].as_array().into_iter().flatten());
@@ -610,13 +746,26 @@ where
                         let browser = f64::from(self.started) / 100.0;
                         self.set_zoom(zoom, w * browser, h * browser).await?;
                         if let Some(link) = &self.link {
-                            tell(Some((Arc::clone(link), zoom)));
+                            tell(News::Controls(Arc::clone(link), zoom));
                         }
                     }
-                    Act::Top | Act::Back | Act::Reload | Act::Home => {}
+                    Act::Top | Act::Back | Act::Reload | Act::Home | Act::Look => {}
                 }
                 self.after_act();
             }
+            Reply::Where => {
+                let v = &r["result"]["value"];
+                if let (Some(y), Some(wide), Some(tall), None) = (v[0].as_f64(), v[1].as_f64(), v[2].as_f64(), &self.restoring) {
+                    let moved = y >= 1.0 || ![&self.landed, self.home].contains(&&*self.at);
+                    let spot = Spot { url: self.at.clone(), y, wide, tall };
+                    tell(News::At(Some(spot).filter(|_| moved && origin(&self.at).is_some())));
+                }
+            }
+            Reply::Restored if r["result"]["value"] == true => {
+                self.restoring = None;
+                self.after_act();
+            }
+            Reply::Restored => {}
             Reply::History => {
                 let before = r["currentIndex"].as_u64().and_then(|i| r["entries"].get(i.checked_sub(1)? as usize));
                 if let Some(e) = before.filter(|e| origin(e["url"].as_str().unwrap_or("")).is_some()) {
@@ -629,10 +778,16 @@ where
     }
 
     async fn act(&mut self, act: Act) -> Result<(), String> {
-        if self.unsure > 0 {
+        if self.unsure > 0 && act != Act::Look {
             return Ok(());
         }
+        if act == Act::Look {
+            self.picture_in(0);
+            return Ok(());
+        }
+        self.acted = Some(Instant::now());
         self.steered |= !matches!(act, Act::ZoomIn | Act::ZoomOut);
+        self.restoring = None;
         match act {
             Act::Back => self.ask("Page.getNavigationHistory", json!({}), Reply::History).await,
             Act::Top | Act::Reload | Act::Home => {
@@ -669,9 +824,16 @@ where
         self.due.push(Instant::now() + Duration::from_millis(ms));
     }
 
+    fn where_in(&mut self, ms: u64) {
+        self.look_where.push(Instant::now() + Duration::from_millis(ms));
+    }
+
     fn after_act(&mut self) {
         self.picture_in(150);
         self.picture_in(1000);
+        self.where_in(150);
+        self.where_in(500);
+        self.where_in(1000);
     }
 
     /// Take a picture if it is time and somebody is looking.
@@ -684,10 +846,44 @@ where
             self.tell_page("Page.navigate", json!({ "url": self.home })).await?;
             return self.ask("Page.getFrameTree", json!({}), Reply::Frames).await;
         }
-        let Some(link) = &self.link else { return Ok(()) };
-        let time = self.due.iter().any(|t| *t <= now) || self.taken.is_none_or(|t| now - t > SELDOM);
-        if !time || !link.is_watched() || self.taking.is_some_and(|t| now - t < LOST) {
+        if self.opening.as_ref().is_some_and(|(_, t)| now - *t > CONNECT_DARK) {
+            return Err("its address doesn't open".into());
+        }
+        if self.link.is_none() {
             return Ok(());
+        }
+        if self.look_where.iter().any(|t| *t <= now) || now - self.looked_where > WHERE {
+            self.look_where.retain(|t| *t > now);
+            self.looked_where = now;
+            match &self.restoring {
+                Some((_, since)) if now - *since > RESTORE => self.restoring = None,
+                Some((spot, _)) => {
+                    let back = format!(
+                        "{SCROLLS} const same = innerWidth === {}, y = {} * (same ? 1 : e.scrollHeight / {}); e.scrollTo({{ top: y, behavior: 'instant' }}); return Math.abs(e.scrollTop - y) < 2 && (same || document.readyState === 'complete'); }})()",
+                        spot.wide,
+                        spot.y,
+                        spot.tall.max(1.0)
+                    );
+                    self.ask("Runtime.evaluate", json!({ "expression": back, "returnByValue": true }), Reply::Restored).await?;
+                    self.where_in(300);
+                }
+                None => {}
+            }
+            if self.restoring.is_none() {
+                let place = format!("{SCROLLS} return [e.scrollTop, innerWidth, e.scrollHeight]; }})()");
+                self.ask("Runtime.evaluate", json!({ "expression": place, "returnByValue": true }), Reply::Where).await?;
+            }
+        }
+        let Some(link) = &self.link else { return Ok(()) };
+        let often = if self.acted.is_some_and(|t| now - t < BUSY) { OFTEN } else { SELDOM };
+        let time = self.due.iter().any(|t| *t <= now) || self.taken.is_none_or(|t| now - t > often);
+        if !time && self.taking.is_none() || !link.is_watched() {
+            return Ok(());
+        }
+        match self.taking {
+            Some(t) if now - t < LOST => return Ok(()),
+            Some(_) => link.is_old(),
+            None => {}
         }
         self.due.retain(|t| *t > now);
         (self.taking, self.taken) = (Some(now), Some(now));
@@ -741,14 +937,22 @@ pub struct PictureReq {
 
 pub const PICTURE_NUMBER: HeaderName = HeaderName::from_static("x-ow-picture");
 
-/// The next picture of the live page, as soon as there is one. While somebody waits here, and only
-/// then, pictures are taken.
+/// The next picture of the live page, as soon as there is one; 503 while the page gives none. While
+/// somebody waits here, and only then, pictures are taken.
 pub async fn picture(State(state): State<Arc<AppState>>, Extension(access): Extension<crate::auth::Access>, Query(req): Query<PictureReq>) -> Response {
     let Some(link) = state.web.link(None) else { return StatusCode::NO_CONTENT.into_response() };
     let mut pictures = link.picture.subscribe();
-    drop(link);
-    let next = tokio::time::timeout(WAIT, pictures.wait_for(|p| p.n > req.after)).await;
-    let Ok(Ok(next)) = next.map(|p| p.map(|p| p.clone())) else { return StatusCode::NO_CONTENT.into_response() };
+    *link.seen.lock().unwrap() = Instant::now();
+    let link = Arc::downgrade(&link);
+    let next = tokio::time::timeout(WAIT, pictures.wait_for(|p| p.n > req.after || p.old)).await;
+    let next = next.map(|p| p.map(|p| p.clone()));
+    if let Some(link) = link.upgrade() {
+        *link.seen.lock().unwrap() = Instant::now();
+    }
+    let Ok(Ok(next)) = next else { return StatusCode::NO_CONTENT.into_response() };
+    if next.old {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     if !state.auth.still_allowed(&access) {
         return StatusCode::UNAUTHORIZED.into_response();
     }

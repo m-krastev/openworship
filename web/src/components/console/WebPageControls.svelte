@@ -7,19 +7,27 @@
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../Icon.svelte';
 
+  const id = $props.id();
   const { t, server, webPages } = useConsole();
+  const page = $derived(server.live?.item?.web);
   const controls = $derived(server.webPage?.controls);
+  const zoom = $derived(controls?.zoom ?? page?.zoom ?? 100);
 </script>
 
 {#snippet tool(act, icon, label, disabled = false)}
-  <button type="button" class="icon-btn web-{act}" title={t(label)} aria-label={t(label)} {disabled} onclick={() => webPages.act({ do: act })}><Icon path={icon} size={16} /></button>
+  <button type="button" class="icon-btn web-{act}" title={t(label)} aria-label={t(label)} disabled={!controls || disabled} onclick={() => webPages.act({ do: act })}><Icon path={icon} size={16} /></button>
 {/snippet}
 
-{#if controls}
-  <div class="web-controls" role="group" aria-label={t('web_title')}>
+{#if server.webPage?.unreachable}
+  <div class="web-controls web-unreachable" role="status">{t('web_unreachable')}</div>
+{:else if page?.window}
+  <!-- (Also before it can be controlled and while it is closed, so that nothing here moves.) -->
+  <div class="web-controls" role="group" aria-labelledby={id}>
+    <!-- (Not the arrows of the slides, which are near.) -->
+    <div class="web-caption" {id}><span class="live-dot"></span>{t('web_scroll_live')}</div>
     <div class="web-words">
       {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
-        <Button size="sm" class="web-{act}" {icon} title={t(`web_${act}_hint`)} onclick={() => webPages.act({ do: act })}>{t(`web_${act}`)}</Button>
+        <Button size="sm" class="web-{act}" {icon} disabled={!controls} title={t(`web_${act}_hint`)} onclick={() => webPages.act({ do: act })}>{t(`web_${act}`)}</Button>
       {/each}
     </div>
     <div class="web-tools">
@@ -27,13 +35,13 @@
       {@render tool('reload', icons.mdiRefresh, 'web_reload')}
       {@render tool('home', icons.mdiHomeOutline, 'web_home')}
       <span class="web-zoom">
-        {@render tool('zoom_out', icons.mdiMagnifyMinusOutline, 'web_zoom_out', controls.zoom <= ZOOMS[0])}
-        <span class="web-percent">{controls.zoom}%</span>
-        {@render tool('zoom_in', icons.mdiMagnifyPlusOutline, 'web_zoom_in', controls.zoom >= ZOOMS.at(-1))}
+        {@render tool('zoom_out', icons.mdiMagnifyMinusOutline, 'web_zoom_out', zoom <= ZOOMS[0])}
+        <span class="web-percent">{zoom}%</span>
+        {@render tool('zoom_in', icons.mdiMagnifyPlusOutline, 'web_zoom_in', zoom >= ZOOMS.at(-1))}
       </span>
     </div>
   </div>
-{:else if server.webPage?.state === 'shown' && server.live?.item?.web && !server.live.item.web.window}
+{:else if page && server.webPage?.state === 'shown'}
   <div class="web-controls web-locked">
     <span>{t('web_locked')}</span>
     <Button size="sm" onclick={webPages.liveInWindow}>{t('web_in_window')}</Button>
@@ -51,6 +59,18 @@
     padding: 0 8px 8px;
     background: var(--bg);
     font-size: var(--text-sm);
+  }
+  /* (Under the Black row.) */
+  :global(.show-side) .web-controls {
+    padding-top: 6px;
+  }
+  .web-caption {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-2);
   }
   .web-words {
     display: grid;
@@ -74,6 +94,9 @@
     text-align: center;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
+  }
+  .web-unreachable {
+    color: var(--text-2);
   }
   .web-locked {
     align-items: flex-start;
