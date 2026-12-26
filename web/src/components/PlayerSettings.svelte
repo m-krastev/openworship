@@ -58,7 +58,7 @@
         {t(info?.mpv_hwdec_env ? 'video_decoding_env' : 'video_decoding_hint')} (hwdec={info?.mpv_hwdec_env ?? HWDEC[decoding]})
       </span>
     </span>
-    <select class="ow-input ow-select" disabled={!!info?.mpv_hwdec_env} bind:value={decoding}>
+    <select class="ow-input ow-select" style="max-width: 330px" disabled={!!info?.mpv_hwdec_env} bind:value={decoding}>
       {#each choices as d (d)}<option value={d}>{t(`video_decoding_${d}`)}</option>{/each}
     </select>
   </label>

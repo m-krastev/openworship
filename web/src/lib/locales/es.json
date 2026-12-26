@@ -1741,7 +1741,7 @@
   "video_decoding_hint": "Si los videos van a tirones o se quedan en negro, pruebe otra. Vale desde el próximo video.",
   "video_decoding_env": "En este equipo está definida OPENWORSHIP_MPV_HWDEC, y ella decide.",
   "video_decoding_auto": "Automática",
-  "video_decoding_dxva2": "Chip gráfico, modo antiguo",
+  "video_decoding_dxva2": "Chip gráfico (para equipos antiguos)",
   "video_decoding_software": "Solo el procesador",
   "fade_out_time": "Duración de «Bajar y parar» (segundos)",
   "settings_advanced": "Ajustes avanzados",

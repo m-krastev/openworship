@@ -15,7 +15,7 @@ export const PLAYER_STRINGS = {
     video_decoding_hint: 'If videos stutter or stay black, try another one. It counts from the next video on.',
     video_decoding_env: 'OPENWORSHIP_MPV_HWDEC is set on this computer, and it decides.',
     video_decoding_auto: 'Automatic',
-    video_decoding_dxva2: 'Graphics chip, the older way',
+    video_decoding_dxva2: 'Graphics chip (for older computers)',
     video_decoding_software: 'Processor only',
     fade_out_time: 'Fade-out time (seconds)',
     settings_advanced: 'Advanced settings',
@@ -32,8 +32,8 @@ export const PLAYER_STRINGS = {
     opt_not_saved: 'The options could not be saved.'
   },
   bg: {
-    volume_music: 'Звук на музиката',
-    volume_video: 'Звук на видеото',
+    volume_music: 'Сила на звука – музика',
+    volume_video: 'Сила на звука – видео',
     player_continue: 'Продължи',
     player_fading: 'Плавно спиране…',
     not_played_missing: 'Файлът липсва: {name}',
@@ -45,7 +45,7 @@ export const PLAYER_STRINGS = {
     video_decoding_hint: 'Ако видеата насичат или остават черни, опитайте друго. Важи от следващото видео.',
     video_decoding_env: 'На този компютър е зададена OPENWORSHIP_MPV_HWDEC и тя решава.',
     video_decoding_auto: 'Автоматично',
-    video_decoding_dxva2: 'Видеокартата, по стария начин',
+    video_decoding_dxva2: 'Видеокартата (за по-стари компютри)',
     video_decoding_software: 'Само процесорът',
     fade_out_time: 'Време за плавно спиране (секунди)',
     settings_advanced: 'Разширени настройки',

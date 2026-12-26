@@ -1749,7 +1749,7 @@
   "video_decoding_hint": "Jeśli filmy się zacinają lub ekran jest czarny, wybierz inne. Działa od następnego filmu.",
   "video_decoding_env": "Na tym komputerze ustawiono OPENWORSHIP_MPV_HWDEC i to ona decyduje.",
   "video_decoding_auto": "Automatyczne",
-  "video_decoding_dxva2": "Układ graficzny, starszy sposób",
+  "video_decoding_dxva2": "Układ graficzny (dla starszych komputerów)",
   "video_decoding_software": "Tylko procesor",
   "fade_out_time": "Czas łagodnego stopu (sekundy)",
   "settings_advanced": "Ustawienia zaawansowane",

@@ -67,10 +67,15 @@ test('music and videos: the slider is for what plays', async ({ page, api, lang,
 });
 
 test('the decoder and the fade-out time', async ({ page, api, lang, t }, ti) => {
+  // Brought from the church's Windows computer: the longest of the names, shown whole.
+  await api.patchSettings({ video_decoding: 'dxva2' });
   await openConsole(page, lang);
   const card = await openSettings(page);
   expect(await clippedIn(page, '[data-player]')).toEqual([]);
   await evidence(page, ti, 'player-settings');
+  await page.keyboard.press('Escape');
+  await api.patchSettings({ video_decoding: 'auto' });
+  await openSettings(page);
   const decoding = card.getByLabel(t('video_decoding'));
   await expect(decoding).toHaveValue('auto');
   await expect(card).toContainText('hwdec=auto-safe');

@@ -1749,7 +1749,7 @@
   "video_decoding_hint": "Dacă videoclipurile sacadează sau rămân negre, încercați alta. Se aplică de la următorul videoclip.",
   "video_decoding_env": "Pe acest computer este setată OPENWORSHIP_MPV_HWDEC și ea decide.",
   "video_decoding_auto": "Automată",
-  "video_decoding_dxva2": "Cipul grafic, modul mai vechi",
+  "video_decoding_dxva2": "Cipul grafic (pentru calculatoare mai vechi)",
   "video_decoding_software": "Doar procesorul",
   "fade_out_time": "Durata stingerii line (secunde)",
   "settings_advanced": "Setări avansate",

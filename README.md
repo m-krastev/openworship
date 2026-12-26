@@ -105,7 +105,7 @@ every file it plays; if the chosen output is unplugged (a USB interface), mpv pl
 the console says so until it is plugged in again.
 
 Under it, **Videos and music** has:
-- **Video decoding**: Automatic, the graphics chip the older way (DXVA2, Windows only; for an old Intel GMA 4500 that has
+- **Video decoding**: Automatic, the graphics chip for older computers (DXVA2, Windows only; for an old Intel GMA 4500 that has
   it but no Direct3D 11 decoding), or the processor only. `OPENWORSHIP_MPV_HWDEC=<mpv's name>` wins over it.
 - **Fade-out time**: how long the consoles' Fade out takes, 0 to 10 seconds.
 - **Advanced settings → Extra mpv options**, such as `--af=loudnorm` (one loudness for all), `--deinterlace`, `--sub-font-size=50` or
@@ -143,8 +143,8 @@ the `PATH` is used too (`OPENWORSHIP_YTDLP` names one). YouTube changes often: w
 YouTube keeps picture and sound apart. OpenWorship puts them into one MP4 itself, without changing either; an `ffmpeg`
 that is installed is tried when it can't. Other devices may download only after logging in with the network password, and never get programs.
 
-Under it are the quality the choice starts from (a video that is in the library already stays as it is) and a field for
-yt-dlp's own options, as on a command line. The options stay on this computer: only the console here shows them. Taken
+Under it are the quality the choice starts from (a video that is in the library already stays as it is) and, under
+Advanced settings, a field for yt-dlp's own options, as on a command line. The options stay on this computer: only the console here shows them. Taken
 are the ones for how yt-dlp connects and what it tells YouTube, by their whole names; what runs programs, chooses files or
 changes them is refused, and so are passwords:
 

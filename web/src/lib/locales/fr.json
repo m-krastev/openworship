@@ -1741,7 +1741,7 @@
   "video_decoding_hint": "Si les vidéos saccadent ou restent noires, essayez-en un autre. Valable dès la prochaine vidéo.",
   "video_decoding_env": "OPENWORSHIP_MPV_HWDEC est définie sur cet ordinateur, et c’est elle qui décide.",
   "video_decoding_auto": "Automatique",
-  "video_decoding_dxva2": "Puce graphique, ancienne méthode",
+  "video_decoding_dxva2": "Puce graphique (pour ordinateurs anciens)",
   "video_decoding_software": "Processeur seul",
   "fade_out_time": "Durée du fondu sortant (secondes)",
   "settings_advanced": "Réglages avancés",

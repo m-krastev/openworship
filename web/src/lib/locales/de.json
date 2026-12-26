@@ -1741,7 +1741,7 @@
   "video_decoding_hint": "Wenn Videos ruckeln oder schwarz bleiben, versuchen Sie eine andere. Gilt ab dem nächsten Video.",
   "video_decoding_env": "Auf diesem Computer ist OPENWORSHIP_MPV_HWDEC gesetzt und entscheidet.",
   "video_decoding_auto": "Automatisch",
-  "video_decoding_dxva2": "Grafikchip, ältere Art",
+  "video_decoding_dxva2": "Grafikchip (für ältere Computer)",
   "video_decoding_software": "Nur Prozessor",
   "fade_out_time": "Dauer des sanften Stopps (Sekunden)",
   "settings_advanced": "Erweiterte Einstellungen",
