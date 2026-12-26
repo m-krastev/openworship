@@ -54,7 +54,7 @@ fn folder(state: &AppState) -> PathBuf {
 
 /// A name as a file name on Windows, macOS and Linux: no separators, no "..", nothing Windows
 /// keeps for itself. None when nothing is left of it.
-fn clean_name(raw: &str) -> Option<String> {
+pub(crate) fn clean_name(raw: &str) -> Option<String> {
     let spaced: String = raw
         .chars()
         .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { ' ' } else { c })

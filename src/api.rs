@@ -179,6 +179,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::server_port::routes())
         .merge(crate::autostart::routes())
         .merge(crate::updates::routes())
+        .merge(crate::youtube::routes())
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
         // (src/overlays_api.rs)
         .merge(crate::overlays_api::routes())

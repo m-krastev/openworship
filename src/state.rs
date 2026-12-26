@@ -188,6 +188,8 @@ pub struct AppState {
     pub integrations: crate::integrations::Integrations,
     /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
     pub outputs: crate::outputs::Outputs,
+    /// Videos downloaded from YouTube (src/youtube).
+    pub youtube: crate::youtube::YouTube,
 }
 
 impl AppState {
@@ -306,6 +308,7 @@ impl AppState {
             overlays,
             integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
             outputs,
+            youtube: crate::youtube::YouTube::here(),
             db,
             mpv,
             pco,

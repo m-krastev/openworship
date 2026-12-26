@@ -73,6 +73,7 @@ mod updates;
 mod web;
 mod webbible;
 mod xml;
+mod youtube;
 mod zip_limits;
 
 use anyhow::Context;

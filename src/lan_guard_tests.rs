@@ -99,12 +99,46 @@ async fn credentials_and_the_audio_output_are_local_only() {
         ("DELETE", "/api/pco/config", None),
         ("POST", "/api/updates/check", Some(json!({ "by_hand": true }))),
         ("POST", "/api/updates/dismiss", Some(json!({ "version": "9.9.9" }))),
+        ("GET", "/api/youtube/program", None),
+        ("POST", "/api/youtube/program", None),
     ] {
         let (status, _) = call(&e, LAN, method, uri, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
     }
     assert!(!e.data.join("openworship_pco.json").exists());
     assert_eq!(e.state.get_settings().audio_device, "auto");
+}
+
+/// Downloading a video fills this computer's disk and starts a program on it: from the network only
+/// a device that has logged in may, and getting that program is for this computer alone.
+#[tokio::test]
+async fn youtube_downloads_are_for_this_computer_and_logged_in_devices() {
+    let e = env();
+    let link = json!({ "link": "https://youtu.be/dQw4w9WgXcQ" });
+    let refused = |r: Resp| (r.status, String::from_utf8(r.body).unwrap());
+    let forbidden = (StatusCode::FORBIDDEN, "not_allowed".to_string());
+    // Past the guard: there is no yt-dlp in the tests.
+    let no_program = (StatusCode::CONFLICT, "no_program".to_string());
+    assert_eq!(refused(send(&e, LAN, "POST", "/api/youtube", &[], Some(link.clone())).await), forbidden);
+    assert_eq!(refused(send(&e, LAN, "POST", "/api/youtube/cancel", &[], None).await), forbidden);
+    assert_eq!(send(&e, LAN, "GET", "/api/youtube", &[], None).await.json()["allowed"], false);
+    assert_eq!(refused(send(&e, LOCAL, "POST", "/api/youtube", &[], Some(link.clone())).await), no_program);
+
+    with_password(&e);
+    for (method, uri) in [("GET", "/api/youtube"), ("POST", "/api/youtube"), ("POST", "/api/youtube/cancel"), ("GET", "/api/youtube/program"), ("POST", "/api/youtube/program")] {
+        assert_eq!(send(&e, LAN, method, uri, &[], Some(link.clone())).await.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+    let cookie = log_in(&e, LAN).await;
+    let c = [("cookie", cookie.as_str())];
+    assert_eq!(send(&e, LAN, "GET", "/api/youtube", &c, None).await.json()["allowed"], true);
+    assert_eq!(refused(send(&e, LAN, "POST", "/api/youtube", &c, Some(link.clone())).await), no_program);
+    assert_eq!(send(&e, LAN, "POST", "/api/youtube/cancel", &c, None).await.status, StatusCode::NO_CONTENT);
+    for method in ["GET", "POST"] {
+        assert_eq!(send(&e, LAN, method, "/api/youtube/program", &c, None).await.status, StatusCode::FORBIDDEN);
+    }
+    // Another website's page can't start one in the operator's browser.
+    let r = send(&e, LOCAL, "POST", "/api/youtube", &[("host", "127.0.0.1:4317"), ("origin", "https://evil.example")], Some(link)).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
 }
 
 /// The audio output is chosen on the computer running OpenWorship (its own sound cards); a
