@@ -96,7 +96,6 @@
           <MenuItem checked={layout.showPreview} onclick={() => layout.toggle('show_preview')}>{t('view_preview')}</MenuItem>
           <MenuItem checked={layout.showLive} onclick={() => layout.toggle('show_live')}>{t('view_live')}</MenuItem>
           <MenuItem checked={layout.showService} onclick={() => layout.toggle('show_service')}>{t('view_service')}</MenuItem>
-          <MenuItem checked={layout.showThemes} onclick={() => layout.toggle('show_themes')}>{t('view_themes')}</MenuItem>
           <div class="ow-menu-sep"></div>
           {/if}
           <MenuItem onclick={() => { dialogs.openMenu = null; display.openPicker(); }}>{t('show_display_on')}…</MenuItem>

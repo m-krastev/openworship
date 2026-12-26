@@ -714,10 +714,6 @@
                 <input class="ow-switch" type="checkbox" bind:checked={draft.show_service} />
                 <span>{t('view_service')}</span>
               </label>
-              <label class="panel-toggle">
-                <input class="ow-switch" type="checkbox" bind:checked={draft.show_themes} />
-                <span>{t('view_themes')}</span>
-              </label>
             </div>
           </div>
 

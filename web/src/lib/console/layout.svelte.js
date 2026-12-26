@@ -20,7 +20,6 @@ export class Layout {
   showPreview = $derived(this.app.server.settings?.show_preview ?? true);
   showLive = $derived(this.app.server.settings?.show_live ?? true);
   showService = $derived(this.app.server.settings?.show_service ?? true);
-  showThemes = $derived(this.app.server.settings?.show_themes ?? false);
 
   toggle = async (key) => {
     this.app.dialogs.openMenu = null;

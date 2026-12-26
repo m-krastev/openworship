@@ -1,8 +1,8 @@
 import { api } from '../api.js';
 
-/** Dragging songs, slides, verses, service rows and themes between the panels. */
+/** Dragging songs, slides, verses, and service rows between the panels. */
 export class Drag {
-  payload = $state(null); // { type: 'song'|'custom'|'bible_recent'|'bible_hit'|'service'|'theme', ... }
+  payload = $state(null); // { type: 'song'|'custom'|'bible_recent'|'bible_hit'|'service', ... }
   target = $state(null); // 'preview' | 'live' | 'service' | 'service-row-<idx>'
 
   start = (e, payload) => {
@@ -52,10 +52,6 @@ export class Drag {
     const p = this.payload;
     this.end();
     if (!p) return;
-    if (p.type === 'theme') {
-      await api.applyItemTheme('preview', p.name);
-      return;
-    }
     const item = await this.#resolve(p);
     if (item) await api.setPreview(item, 0);
   };
@@ -65,10 +61,6 @@ export class Drag {
     const p = this.payload;
     this.end();
     if (!p) return;
-    if (p.type === 'theme') {
-      await api.applyItemTheme('live', p.name);
-      return;
-    }
     if (p.type === 'service') {
       await api.serviceSelect(p.index, true);
       return;
@@ -83,10 +75,6 @@ export class Drag {
     const p = this.payload;
     this.end();
     if (!p) return;
-    if (p.type === 'theme') {
-      if (insertAt != null) await api.applyItemTheme('service', p.name, insertAt);
-      return;
-    }
     if (p.type === 'service') {
       const target = insertAt != null ? insertAt : this.app.server.service.length - 1;
       if (p.index !== target && target >= 0 && target < this.app.server.service.length) {

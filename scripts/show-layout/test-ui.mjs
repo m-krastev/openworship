@@ -615,12 +615,12 @@ try {
   // ------------------------------------------------------------ Classic: Service and Themes hidden
   {
     const cur = await api('/api/settings');
-    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...cur, show_service: false, show_themes: false }) });
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...cur, show_service: false }) });
     await page.waitForFunction(() => !document.querySelector('.workspace .service-panel'), null, { timeout: 5000 }).catch(() => {});
     check('Classic: with Service and Themes hidden the overlays stay', await page.locator('.workspace .right-col .ov-panel').isVisible());
     check('Classic: ... and their list is whole', (await page.locator('.workspace .right-col .ov-row').count()) >= 4);
     const now = await api('/api/settings');
-    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...now, show_service: cur.show_service ?? true, show_themes: cur.show_themes ?? true }) });
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ ...now, show_service: cur.show_service ?? true }) });
     await page.waitForSelector('.workspace .service-panel');
   }
   await page.reload();

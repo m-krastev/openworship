@@ -13,7 +13,8 @@ async function openSettings(page) {
   await expect(page.locator(DLG)).toBeVisible();
 }
 
-test('settings: seven tabs, nothing cut off, screenshots', async ({ page, lang }, ti) => {
+test('settings: seven tabs, nothing cut off, screenshots', async ({ page, api, lang }, ti) => {
+  await api.post('/api/backup/now'); // so that Backups says when the last one was, whatever ran before
   await openConsole(page, lang);
   await openSettings(page);
   await expect(page.locator(`${DLG} .dlg-nav button`)).toHaveCount(7);
@@ -36,7 +37,7 @@ test('settings: seven tabs, nothing cut off, screenshots', async ({ page, lang }
   }
 });
 
-test('the pages for other devices, and the themes next to the service', async ({ page, api, context, lang, t }, ti) => {
+test('the pages for other devices', async ({ page, context, lang, t }, ti) => {
   test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
   await openConsole(page, lang);
   await openSettings(page);
@@ -47,11 +48,6 @@ test('the pages for other devices, and the themes next to the service', async ({
   expect(new URL((await opened).url()).pathname).toBe('/stage');
   await page.keyboard.press('Escape');
   await expect(page.locator(DLG)).toHaveCount(0);
-
-  const dd = await openMenu(page, 1);
-  await dd.locator('button', { hasText: t('view_themes') }).click();
-  await expect(page.locator('.right-col .themes-panel')).toBeVisible();
-  expect((await api.settings()).show_themes).toBe(true);
 });
 
 test.describe('OpenLP parity settings', () => {

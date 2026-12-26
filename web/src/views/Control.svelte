@@ -28,7 +28,6 @@
   import StageDialog from '../components/console/StageDialog.svelte';
   import TemplateDialogs from '../components/console/TemplateDialogs.svelte';
   import WebPageDialog from '../components/console/WebPageDialog.svelte';
-  import ThemesPane from '../components/console/ThemesPane.svelte';
   import ToolDialogs from '../components/console/ToolDialogs.svelte';
 
   const app = createConsole({ snapshot: () => $snapshot, question: () => $question });
@@ -65,15 +64,14 @@
       {#if layout.showPreview}<PreviewPane />{/if}
       {#if layout.showLive}<LivePane />{/if}
 
-      <!-- The overlays always show (they have no View toggle), so hiding Service and Themes leaves
-           the column to them. -->
+      <!-- The overlays always show (they have no View toggle), so hiding Service leaves the
+           column to them. -->
       <section
         class="right-col"
-        class:overlays-only={!layout.showService && !layout.showThemes}
-        style="grid-template-rows: {layout.showService && layout.showThemes ? '1fr 1fr auto' : layout.showService || layout.showThemes ? '1fr auto' : 'minmax(0, 1fr)'};"
+        class:overlays-only={!layout.showService}
+        style="grid-template-rows: {layout.showService ? '1fr auto' : 'minmax(0, 1fr)'};"
       >
         {#if layout.showService}<ServicePane />{/if}
-        {#if layout.showThemes}<ThemesPane />{/if}
         <OverlayPanel
           lang={server.lang}
           active={server.activeOverlayIds}
@@ -146,7 +144,7 @@
     min-height: 0;
   }
 
-  /* Service and Themes hidden: the overlays have the whole column. */
+  /* Service hidden: the overlays have the whole column. */
   .right-col.overlays-only :global(.ov-panel) {
     max-height: 100%;
     align-self: start;
