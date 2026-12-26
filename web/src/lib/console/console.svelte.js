@@ -24,6 +24,7 @@ import { Alerts } from './alerts.svelte.js';
 import { Display } from './display.svelte.js';
 import { Pco } from './pco.svelte.js';
 import { Updates } from './updates.svelte.js';
+import { YouTube } from './youtube.svelte.js';
 import { Keys } from './keys.svelte.js';
 
 /** The control console's state, split by subject: one store a file, each reaching the others through
@@ -65,6 +66,7 @@ class Console {
     this.display = new Display(this);
     this.pco = new Pco(this);
     this.updates = new Updates(this);
+    this.youtube = new YouTube(this);
     this.keys = new Keys(this);
   }
 

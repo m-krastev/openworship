@@ -33,8 +33,9 @@ pub enum Thumb {
     Later,
 }
 
+/// (Not "videos": on Windows that is the folder of the videos from YouTube, src/youtube.)
 pub fn cache_dir() -> PathBuf {
-    crate::pictures::cache_dir().with_file_name("videos")
+    crate::pictures::cache_dir().with_file_name("video-pictures")
 }
 
 /// The picture of `film`, named `key` in `dir`: the one made before, or a new one.
@@ -158,6 +159,8 @@ mod tests {
         assert_eq!(get(&mpv, &film, "once", &cache).await, done);
         assert_eq!(runs(dir.path()), 1);
         assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1, "nothing else is left behind");
+        // On Windows the cache and the app-data folder are one.
+        assert_ne!(cache_dir().file_name(), crate::pictures::service_dir("videos").file_name());
     }
 
     #[tokio::test]

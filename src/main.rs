@@ -81,6 +81,7 @@ mod webbible;
 mod webpage;
 mod web_window;
 mod xml;
+mod youtube;
 mod zip_limits;
 
 use anyhow::Context;

@@ -22,6 +22,8 @@
     endDrag = () => {},
     /** Optional block under the toolbar (e.g. PDF support status). */
     header = null,
+    /** Optional buttons at the end of the toolbar. */
+    tools = null,
     /** Adds one item to the service where the console's layout puts it (Show: after the live one). */
     addToService = (item) => api.serviceAdd(item),
     /** Images: something with text is live, so a picture can go behind it. */
@@ -58,15 +60,23 @@
   $effect(() => thumbs.hold(videoPlaying));
   onDestroy(() => thumbs.hold(true));
 
-  export async function reload() {
+  /** `path`: the file to select then. */
+  export async function reload(path = null) {
     try {
       tree = await api.libTree(kind);
+      const item = path && tree.items.find((i) => i.path === path);
+      if (item) {
+        query = '';
+        selected = [`i:${item.id}`];
+        anchor = selected[0];
+        tick().then(() => listEl?.querySelector('.lib-row.selected')?.scrollIntoView({ block: 'nearest' }));
+      }
     } catch (e) {
       status = e.message;
     }
     loaded = true;
   }
-  onMount(reload);
+  onMount(() => reload());
 
   const folderById = $derived(new Map(tree.folders.map((f) => [f.id, f])));
   const itemById = $derived(new Map(tree.items.map((i) => [i.id, i])));
@@ -379,6 +389,10 @@
   <button class="icon-btn" title={t('add_to_service')} disabled={!selected.length || busy} onclick={() => act('service', selItems, selFolders)}>
     <Icon path={icons.mdiPlaylistPlay} size={17} />
   </button>
+  {/if}
+  {#if tools}
+    <span class="tb-sep"></span>
+    {@render tools()}
   {/if}
 </div>
 {#if header}{@render header()}{/if}

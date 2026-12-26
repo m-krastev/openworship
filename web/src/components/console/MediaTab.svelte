@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { mediaItem } from '../../lib/items.js';
   import { MPV_FILES, bundledMissingText, missingDeviceText } from '../../lib/media.js';
@@ -9,10 +10,18 @@
   import FolderLibrary from '../FolderLibrary.svelte';
   import PresentationSupport from '../PresentationSupport.svelte';
   import PlaylistsPanel from './PlaylistsPanel.svelte';
+  import YouTubeDownload from './YouTubeDownload.svelte';
 
-  const { t, server, library, media, serviceList, drag } = useConsole();
+  const { t, server, library, media, serviceList, drag, youtube } = useConsole();
   let files = $state(null);
   let tree = $state({ folders: [], items: [] });
+  // A video from YouTube is in the library now; selected for the console that asked for it.
+  $effect(() => {
+    const got = youtube.arrived;
+    if (!got || !files) return;
+    youtube.arrived = null;
+    untrack(() => files.reload(got.mine ? got.path : null));
+  });
 </script>
 
 <!-- One tab for everything that isn't text: videos and audio (mpv), music playlists, pictures, presentations. -->
@@ -45,7 +54,15 @@
     <div class="hint error-text">{missingDeviceText(t, server.mpv.audio_device_missing)}</div>
   {/if}
 </div>
+{#snippet youtubeButton()}
+  <Button variant="ghost" size="sm" aria-expanded={youtube.open} onclick={() => (youtube.open = !youtube.open)}>YouTube…</Button>
+{/snippet}
+{#snippet youtubeDownload()}
+  <div class="panel-pad yt-box"><YouTubeDownload /></div>
+{/snippet}
 <FolderLibrary
+  tools={youtubeButton}
+  header={youtubeDownload}
   bind:this={files}
   bind:tree
   kind="media"
@@ -110,6 +127,9 @@
   }
   .mpv-trouble:has(.hint) {
     padding: 8px;
+  }
+  .yt-box:not(:has(> :global(*))) {
+    display: none;
   }
 
   /* The Media tab's switch: videos and audio | images | presentations. */

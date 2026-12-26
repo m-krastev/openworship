@@ -175,6 +175,11 @@ export const api = {
     req('/api/service-templates/rename', { method: 'POST', body: JSON.stringify({ name, to }) }),
   deleteServiceTemplate: (name) => req('/api/service-templates/delete', { method: 'POST', body: JSON.stringify({ name }) }),
   mediaLibrary: () => req('/api/media/library'),
+  youtube: () => req('/api/youtube'),
+  youtubeDownload: (link) => req('/api/youtube', { method: 'POST', body: JSON.stringify({ link }) }),
+  youtubeCancel: () => req('/api/youtube/cancel', { method: 'POST' }),
+  youtubeProgram: () => req('/api/youtube/program'),
+  youtubeGetProgram: () => req('/api/youtube/program', { method: 'POST' }),
   mediaAdd: (paths) => req('/api/media/add', { method: 'POST', body: JSON.stringify({ paths }) }),
   // Alerts (OpenLP alerts.sqlite)
   listAlerts: () => req('/api/alerts'),

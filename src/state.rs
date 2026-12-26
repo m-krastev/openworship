@@ -196,6 +196,8 @@ pub struct AppState {
     pub outputs: crate::outputs::Outputs,
     /// Nobody chose a language yet: the first start with this data folder.
     language_open: std::sync::atomic::AtomicBool,
+    /// Videos downloaded from YouTube (src/youtube).
+    pub youtube: crate::youtube::YouTube,
 }
 
 impl AppState {
@@ -326,6 +328,7 @@ impl AppState {
             web: crate::webpage::LivePage::new(me.clone()),
             outputs,
             speaker_notes: Default::default(),
+            youtube: crate::youtube::YouTube::here(),
             db,
             mpv,
             pco,
