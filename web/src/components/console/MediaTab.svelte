@@ -8,6 +8,7 @@
   import Button from '../../lib/ui/Button.svelte';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import FolderLibrary from '../FolderLibrary.svelte';
+  import NotPlayed from '../NotPlayed.svelte';
   import PresentationSupport from '../PresentationSupport.svelte';
   import PlaylistsPanel from './PlaylistsPanel.svelte';
   import YouTubeDownload from './YouTubeDownload.svelte';
@@ -43,6 +44,7 @@
   />
 </div>
 {#if library.mediaKind === 'music'}
+  <div class="mpv-trouble"><NotPlayed mpv={server.mpv} {t} /></div>
   <PlaylistsPanel />
 {:else if library.mediaKind === 'images'}
   <FolderLibrary kind="images" {t} startDrag={drag.start} endDrag={drag.end} addToService={serviceList.add} textLive={server.liveHasText} />
@@ -60,6 +62,7 @@
   {#if server.mpv?.audio_device_missing}
     <div class="hint error-text">{missingDeviceText(t, server.mpv.audio_device_missing)}</div>
   {/if}
+  <NotPlayed mpv={server.mpv} item={server.live?.item} {t} />
   {#if server.mpv?.options_failed}<div class="hint error-text">{t('mpv_options_failed')}</div>{/if}
 </div>
 {#snippet youtubeButton()}
@@ -134,7 +137,7 @@
   .error-text {
     color: #f87171;
   }
-  .mpv-trouble:has(.hint) {
+  .mpv-trouble:has(> :global(*)) {
     padding: 8px;
   }
   .yt-box {

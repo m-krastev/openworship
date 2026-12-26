@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 
-use crate::model::{MpvStatus, PlaylistStatus, VideoDecoding};
+use crate::model::{MpvStatus, NotPlayed, PlaylistStatus, VideoDecoding};
 use crate::mpv_options::Extra;
 use crate::overlays::now_ms;
 
@@ -72,6 +72,7 @@ pub struct MpvController {
     /// mpv's number for the file it started last (`playlist_entry_id`). It is never used twice,
     /// so late news from what played before can't be taken for a track of the playlist.
     entry: AtomicU64,
+    files: Mutex<Files>,
     fading: AtomicBool,
     /// What was asked for last is music (sound only) and not a video: its volume is the one meant.
     for_music: AtomicBool,
@@ -202,6 +203,7 @@ impl MpvController {
             gate: tokio::sync::Mutex::new(()),
             queue: Mutex::new(None),
             entry: AtomicU64::new(0),
+            files: Mutex::new(Files::default()),
             fading: AtomicBool::new(false),
             for_music: AtomicBool::new(false),
             fade: Mutex::new(None),
@@ -254,6 +256,7 @@ impl MpvController {
     pub fn status(&self) -> MpvStatus {
         let mut st = self.status.lock().unwrap().clone();
         st.volume = *st.volume_of(self.for_music.load(Ordering::SeqCst));
+        st.not_played = self.files.lock().unwrap().not_played.clone();
         if st.playing {
             st.playlist = self.queue.lock().unwrap().as_ref().and_then(|q| q.status(self.entry.load(Ordering::SeqCst)));
         }
@@ -521,6 +524,9 @@ impl MpvController {
                 }
             }
         }
+        if let Some((entry, failed)) = ended_entry(&msg) {
+            changed |= self.files.lock().unwrap().ended(entry, failed);
+        }
         if changed {
             self.changed();
         }
@@ -637,6 +643,7 @@ impl MpvController {
         if !self.newest(request) {
             return Ok(false);
         }
+        *self.files.lock().unwrap() = Files::default();
         // What plays goes first when it is heard at another volume than what comes: neither may be
         // heard at the other's, not even for a moment. Two videos follow each other without a gap.
         let faded = self.fade.lock().unwrap().take_if(|f| f.request != request).is_some();
@@ -708,7 +715,15 @@ impl MpvController {
     /// mpv's `loadfile`. Returns mpv's number for the new entry in its list.
     async fn load(&self, path: &str, flags: &str) -> Result<Option<u64>> {
         match self.query_ipc(json!(["loadfile", path, flags])).await {
-            Ok(data) => Ok(data.get("playlist_entry_id").and_then(Value::as_u64)),
+            Ok(data) => {
+                let entry = data.get("playlist_entry_id").and_then(Value::as_u64);
+                if let Some(entry) = entry
+                    && self.files.lock().unwrap().given(entry, path)
+                {
+                    self.changed();
+                }
+                Ok(entry)
+            }
             Err(e) if e.downcast_ref::<Refused>().is_some() => {
                 tracing::debug!("mpv: loadfile {path} -> {e}");
                 Ok(None)
@@ -752,6 +767,7 @@ impl MpvController {
         if !self.prepare(request, false, queue.repeat, true, screen).await? {
             return Ok(self.status());
         }
+        self.files.lock().unwrap().not_played = queue.missing.iter().map(|p| NotPlayed { path: p.clone(), missing: true }).collect();
         self.send_ipc(json!({ "command": ["stop"] })).await?;
         for t in &mut queue.tracks {
             if !self.newest(request) {
@@ -886,6 +902,7 @@ impl MpvController {
             let _ = self.send_ipc(json!({ "command": ["stop"] })).await;
         }
         *self.queue.lock().unwrap() = None;
+        *self.files.lock().unwrap() = Files::default();
         ended(&mut self.status.lock().unwrap(), now_ms());
     }
 
@@ -1206,6 +1223,8 @@ pub struct Queue {
     pub repeat: bool,
     /// The place it was started from.
     pub first: usize,
+    /// Tracks left out because their files aren't there.
+    pub missing: Vec<String>,
 }
 
 impl Queue {
@@ -1239,6 +1258,53 @@ impl Queue {
         }
         done
     }
+}
+
+/// The files mpv was given since the last request, by its numbers for them, and which it didn't
+/// play. The numbers are never used twice: late news of what played before is of no file here.
+#[derive(Debug, Default)]
+struct Files {
+    given: Vec<(u64, String)>,
+    /// mpv may say that a file failed before it has said which number that file has.
+    failed: Vec<u64>,
+    not_played: Vec<NotPlayed>,
+}
+
+impl Files {
+    /// True when there is news for the consoles; the same goes for `ended`.
+    fn given(&mut self, entry: u64, path: &str) -> bool {
+        self.given.push((entry, path.to_string()));
+        self.failed.contains(&entry) && self.add(entry)
+    }
+
+    /// A file ended. When it did play, the ones passed over before it are old news.
+    fn ended(&mut self, entry: u64, failed: bool) -> bool {
+        if failed {
+            if !self.failed.contains(&entry) {
+                self.failed.push(entry);
+            }
+            return self.add(entry);
+        }
+        let news = !self.not_played.is_empty() && self.given.iter().any(|(e, _)| *e == entry);
+        if news {
+            self.not_played.clear();
+        }
+        news
+    }
+
+    fn add(&mut self, entry: u64) -> bool {
+        let Some((_, path)) = self.given.iter().find(|(e, _)| *e == entry) else { return false };
+        if self.not_played.iter().any(|n| n.path == *path) {
+            return false;
+        }
+        self.not_played.push(NotPlayed { path: path.clone(), missing: !Path::new(path).exists() });
+        true
+    }
+}
+
+/// mpv's number for the file that ended, in its "end-file" event, and whether it couldn't play it.
+fn ended_entry(msg: &Value) -> Option<(u64, bool)> {
+    (msg.get("event")?.as_str()? == "end-file").then(|| Some((msg.get("playlist_entry_id")?.as_u64()?, msg.get("reason")?.as_str()? == "error")))?
 }
 
 /// mpv's number for the file it begins, in its "start-file" event.
@@ -1608,6 +1674,33 @@ mod tests {
             assert!(!mpv.follow_with(changed()), "{entry}");
             assert_eq!(start(&mpv, 7), vec![json!({ "command": ["playlist-remove", 0] })]);
         }
+    }
+
+    #[test]
+    fn a_playlist_says_which_files_it_skipped() {
+        let mpv = MpvController::new();
+        let told = Arc::new(AtomicU64::new(0));
+        let n = Arc::clone(&told);
+        mpv.on_change(move || drop(n.fetch_add(1, Ordering::SeqCst)));
+        let end = |entry: u64, reason: &str| {
+            mpv.take_line(&json!({ "event": "end-file", "playlist_entry_id": entry, "reason": reason }).to_string());
+        };
+        let skipped = || mpv.status().not_played.iter().map(|n| n.path.clone()).collect::<Vec<_>>();
+        let given = |entry, path| mpv.files.lock().unwrap().given(entry, path);
+        // mpv failed before its number for the file was known, and before that something older did.
+        end(2, "error");
+        end(4, "error");
+        assert_eq!((skipped().len(), told.load(Ordering::SeqCst)), (0, 0));
+        assert!(!given(3, "/m/a.mp3") && given(4, "/m/x.mp3") && !given(5, "/m/y.mp3") && !given(6, "/m/b.mp3"));
+        assert_eq!(skipped(), ["/m/x.mp3"]);
+        end(5, "error");
+        end(5, "error");
+        assert_eq!((skipped(), told.load(Ordering::SeqCst)), (vec!["/m/x.mp3".into(), "/m/y.mp3".into()], 1));
+        // An old file's end is no news; once one of ours has played they are.
+        end(1, "eof");
+        assert_eq!(skipped().len(), 2);
+        end(6, "eof");
+        assert_eq!((skipped().len(), told.load(Ordering::SeqCst)), (0, 2));
     }
 
     #[tokio::test]

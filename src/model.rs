@@ -436,6 +436,16 @@ pub struct MpvStatus {
     /// The music playlist that plays, if it is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist: Option<PlaylistStatus>,
+    /// Files of what was started last that didn't play. A playlist goes on without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_played: Vec<NotPlayed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotPlayed {
+    pub path: String,
+    /// It isn't there; otherwise mpv can't play it.
+    pub missing: bool,
 }
 
 /// Where a music playlist is. No paths: it goes to phones and screens too.
@@ -508,6 +518,7 @@ impl Default for MpvStatus {
             audio_device: default_audio_device(),
             audio_device_missing: None,
             playlist: None,
+            not_played: Vec::new(),
         }
     }
 }

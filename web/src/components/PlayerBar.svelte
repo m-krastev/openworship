@@ -7,6 +7,7 @@
   import { playerPosition, playerSubject, playerTime, volumeOf } from '../lib/player.js';
   import { useConsole } from '../lib/console/console.svelte.js';
   import Icon from './Icon.svelte';
+  import NotPlayed from './NotPlayed.svelte';
   import { Button } from '../lib/ui/index.js';
   import * as icons from '../lib/icons.js';
 
@@ -74,8 +75,10 @@
   <Button variant="ghost" size="sm" iconOnly class="pb-stop" icon={icons.mdiStop} title={t('remote_stop')} disabled={!playing} onclick={() => api.mpvStop()} />
 {/snippet}
 
-{#if subject}
+{#if subject || mpv?.not_played}
   <div class="player-bar" role="group" aria-label={t('player_label')}>
+    <NotPlayed {mpv} {item} {t} />
+    {#if subject}
     <div class="pb-row">
       <Icon path={subject.audio ? icons.mdiMusicNote : icons.mdiFilmstrip} size={15} />
       <span class="pb-name" title={subject.title}>{subject.name}{#if subject.more}<span class="pb-more">{` (+${subject.more})`}</span>{/if}</span>
@@ -138,6 +141,7 @@
           onpointerup={release}
         />
       </div>
+    {/if}
     {/if}
   </div>
 {/if}

@@ -269,6 +269,26 @@ async fn mpv_starts_whatever_the_options_are() {
     assert!(e.mpv.status().playing);
 }
 
+#[tokio::test]
+async fn a_file_that_does_not_play_is_named_until_something_else_is_started() {
+    let e = env();
+    let said = || e.mpv.status().not_played.into_iter().map(|n| (n.path, n.missing)).collect::<Vec<_>>();
+    let there = e._dir.path().join("broken.mp4").to_string_lossy().into_owned();
+    std::fs::write(&there, "no video").unwrap();
+    for (path, missing) in [(there.as_str(), false), ("/m/broken and gone.mp4", true)] {
+        e.mpv.play(e.mpv.ask_to_play(false), path, false, false, 1).await.unwrap();
+        until("said", || !said().is_empty() && !e.mpv.status().playing).await;
+        assert_eq!(said(), [(path.to_string(), missing)]);
+    }
+    e.video().await;
+    assert_eq!(said(), []);
+    // A song goes live after one that failed: that was long ago.
+    e.mpv.play(e.mpv.ask_to_play(false), &there, false, false, 1).await.unwrap();
+    until("said again", || !said().is_empty()).await;
+    e.mpv.stop(e.mpv.ask_for()).await.unwrap();
+    assert_eq!(said(), []);
+}
+
 // --- "Audio only" and "Loop" of an item, on every way to Live ---
 
 use crate::model::{PlayChoices, ServiceItem, SlideWrapMode};

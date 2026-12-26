@@ -122,6 +122,9 @@ for what plays, and its name says which. Both are 100% when OpenWorship starts.
 and templates (OpenLP opens those files and passes over the two). Icons beside the title show them; right-click the item
 in the service to change them, also while it plays. Of an item with Audio only nothing is shown on the projector.
 
+When a file is gone or mpv can't play it, the Media tab and the player say so with its name until something else plays; a
+playlist goes on to the next track and says which it skipped.
+
 ### Videos from YouTube
 Media → Video → YouTube… takes a link and downloads that video into the media library, where it is a file like any
 other: it plays without the internet and goes into services. It is taken as H.264 up to 1080p with AAC sound, which

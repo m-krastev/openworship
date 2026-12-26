@@ -4,6 +4,10 @@ export const PLAYER_STRINGS = {
   en: {
     volume_music: 'Music volume',
     volume_video: 'Video volume',
+    not_played_missing: 'File not found: {name}',
+    not_played_broken: 'Can’t be played: {name}',
+    skipped_missing: 'Skipped, file not found: {name}',
+    skipped_broken: 'Skipped, can’t be played: {name}',
     settings_player: 'Videos and music',
     video_decoding: 'Video decoding',
     video_decoding_hint: 'If videos stutter or stay black, try another one. It counts from the next video on.',
@@ -27,6 +31,10 @@ export const PLAYER_STRINGS = {
   bg: {
     volume_music: 'Звук на музиката',
     volume_video: 'Звук на видеото',
+    not_played_missing: 'Файлът липсва: {name}',
+    not_played_broken: 'Не може да се пусне: {name}',
+    skipped_missing: 'Пропуснат, защото липсва: {name}',
+    skipped_broken: 'Пропуснат, защото не може да се пусне: {name}',
     settings_player: 'Видео и музика',
     video_decoding: 'Декодиране на видео',
     video_decoding_hint: 'Ако видеата насичат или остават черни, опитайте друго. Важи от следващото видео.',

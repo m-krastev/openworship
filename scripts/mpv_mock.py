@@ -5,7 +5,8 @@ down how it was started and what it was told, one JSON list a line.
     mpv_mock.py LOG [mpv's options]
 
 --sub-font=ends: it ends at once. --sub-font=mute: it opens the socket and ends when it is asked
-something. --sub-font=crashes: it ends when it gets a file.
+something. --sub-font=crashes: it ends when it gets a file. A file with "broken" in its name can't
+be played.
 """
 import json
 import os
@@ -63,6 +64,9 @@ def serve(c):
         c.sendall((json.dumps({"request_id": asked.get("request_id"), "error": "success", "data": data}) + "\n").encode())
         if command[0] == "loadfile" and command[2] == "replace":
             tell({"event": "start-file", "playlist_entry_id": entry})
+            if "broken" in command[1]:
+                tell({"event": "end-file", "reason": "error", "playlist_entry_id": entry, "file_error": "loading failed"})
+                tell({"event": "idle"})
         if command[0] == "stop":
             tell({"event": "idle"})
         if command[0] == "quit":

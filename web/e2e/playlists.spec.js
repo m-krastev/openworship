@@ -153,6 +153,22 @@ test('playlists: go on without a console, past missing and broken files, to the 
   expect((await api.state()).mpv.playlist).toBeUndefined();
 });
 
+test('playlists: the skipped tracks are named while the next one plays', async ({ page, api, lang, t }, ti) => {
+  const [bad, gone, a, b] = [file('Тиха нощ.mp3', 'no music'), sound('Радост на света.wav', 1), sound('c.wav', 4), sound('d.wav', 60)];
+  const id = await playlist(api, 'Преди службата', [bad, gone, a, b]);
+  fs.unlinkSync(gone);
+  await openConsole(page, lang);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await page.getByRole('button', { name: t('media_kind_music'), exact: true }).click();
+  await api.post(`/api/playlists/${id}/play`);
+  const said = page.locator('.live-panel .player-bar .not-played');
+  await expect(said).toHaveText([t('skipped_missing').replace('{name}', 'Радост на света.wav'), t('skipped_broken').replace('{name}', 'Тиха нощ.mp3')]);
+  expect(title(await api.state())).toBe('c.wav');
+  await evidence(page, ti, 'playlist-skipped');
+  await api.waitState((x) => title(x) === 'd.wav', 'the next');
+  await expect(said).toHaveCount(0);
+});
+
 test('playlists: repeat starts again; with nothing but broken files it stops', async ({ api }) => {
   const ok = await playlist(api, 'Кратък', [sound('k1.wav', 1), sound('k2.wav', 1)], { repeat: true });
   await api.post(`/api/playlists/${ok}/play`);
