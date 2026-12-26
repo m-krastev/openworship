@@ -4,8 +4,8 @@ export function mediaLabel(path, title) {
   return /^[0-9a-f]{64}(\.|$)/i.test(name) && title ? title : name;
 }
 
-/** A service item for a media file: it plays in mpv when it goes live. */
-export function mediaItem(path) {
+/** A service item for a media file: it plays in mpv when it goes live, as chosen here. */
+export function mediaItem(path, { audioOnly = false, loop = false } = {}) {
   const clean = path.trim();
   const name = clean.split(/[\\/]/).pop();
   return {
@@ -23,6 +23,7 @@ export function mediaItem(path) {
     copyright: null,
     ccli_number: null,
     media_path: clean,
-    macro_id: null
+    macro_id: null,
+    ...(audioOnly || loop ? { play: { audio_only: audioOnly, loop } } : {})
   };
 }

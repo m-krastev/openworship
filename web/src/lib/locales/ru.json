@@ -1664,6 +1664,7 @@
   "step_theme": "тема для «{title}»",
   "step_note": "заметка к «{title}»",
   "step_auto_play": "автопоказ «{title}»",
+  "step_play": "воспроизведение «{title}»",
   "step_new": "новое служение",
   "step_open": "открытие файла служения",
   "step_template": "новое служение из шаблона",

@@ -4,7 +4,7 @@
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import { formatSecs } from '../lib/timers.js';
-  import { isAudioFile, playerPosition, playerSubject, playerTime, volumeOf } from '../lib/player.js';
+  import { playerPosition, playerSubject, playerTime, volumeOf } from '../lib/player.js';
   import { useConsole } from '../lib/console/console.svelte.js';
   import Icon from './Icon.svelte';
   import { Button } from '../lib/ui/index.js';
@@ -43,10 +43,8 @@
     }
   }
 
-  function playAgain() {
-    if (subject.replay === 'song') return api.replayBackgroundAudio();
-    return api.mpvPlay(subject.replay, !!mpv?.loop_file, isAudioFile(subject.replay));
-  }
+  // Not playing: as the live item will be when it is started again.
+  let loops = $derived(!!(playing || !subject?.replay ? mpv?.loop_file : item?.play?.loop));
 
   let fading = $state(false);
   let fadeSecs = $derived(server.settings?.fade_out_secs ?? 3);
@@ -71,7 +69,7 @@
   {#if playing}
     <Button variant="ghost" size="sm" iconOnly class="pb-play" icon={mpv.paused ? icons.mdiPlay : icons.mdiPause} title={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => api.mpvTogglePause()} />
   {:else}
-    <Button variant="ghost" size="sm" iconOnly class="pb-play" icon={icons.mdiPlay} title={t('remote_play')} disabled={!subject.replay} onclick={playAgain} />
+    <Button variant="ghost" size="sm" iconOnly class="pb-play" icon={icons.mdiPlay} title={t('remote_play')} disabled={!subject.replay} onclick={() => api.replayLiveMedia()} />
   {/if}
   <Button variant="ghost" size="sm" iconOnly class="pb-stop" icon={icons.mdiStop} title={t('remote_stop')} disabled={!playing} onclick={() => api.mpvStop()} />
 {/snippet}
@@ -124,7 +122,7 @@
           <Button variant="ghost" size="sm" iconOnly class="pb-repeat" icon={icons.mdiRepeat} title={t('pl_repeat_list')} active={pl.repeat} aria-pressed={pl.repeat} onclick={() => api.playlistChange(pl.id, { repeat: !pl.repeat })} />
         {:else}
           {@render playStop()}
-          <Button variant="ghost" size="sm" iconOnly class="pb-loop" icon={icons.mdiRepeat} title={t('media_loop')} active={!!mpv?.loop_file} aria-pressed={!!mpv?.loop_file} onclick={() => api.mpvLoop(!mpv?.loop_file)} />
+          <Button variant="ghost" size="sm" iconOnly class="pb-loop" icon={icons.mdiRepeat} title={t('media_loop')} active={loops} aria-pressed={loops} onclick={() => api.mpvLoop(!loops)} />
         {/if}
         <span class="pb-gap"></span>
         <Icon path={icons.mdiVolumeHigh} size={16} />

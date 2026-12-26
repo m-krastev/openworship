@@ -846,6 +846,7 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+        play: Default::default(),
         web: None,
     }
 }

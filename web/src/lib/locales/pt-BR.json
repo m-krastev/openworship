@@ -1648,6 +1648,7 @@
   "step_theme": "tema de “{title}”",
   "step_note": "anotação em “{title}”",
   "step_auto_play": "avanço automático de “{title}”",
+  "step_play": "reprodução de “{title}”",
   "step_new": "novo culto",
   "step_open": "abrir um arquivo de culto",
   "step_template": "novo culto de um modelo",

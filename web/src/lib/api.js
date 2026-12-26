@@ -131,10 +131,10 @@ export const api = {
   setPreview: (item, slide_index = 0) =>
     previewed(req('/api/preview', { method: 'POST', body: JSON.stringify({ item, slide_index }) })),
   setPreviewSlide: (index) => req(`/api/preview/slide/${index}`, { method: 'POST' }),
-  setLive: (item, slide_index = 0, service_index = null, loop_media = false) =>
+  setLive: (item, slide_index = 0, service_index = null) =>
     req('/api/live', {
       method: 'POST',
-      body: JSON.stringify({ item, slide_index, service_index, loop_media })
+      body: JSON.stringify({ item, slide_index, service_index })
     }),
   previewToLive: () => req('/api/live/from-preview', { method: 'POST' }),
   liveSelectSlide: (index) => req(`/api/live/slide/${index}`, { method: 'POST' }),
@@ -235,7 +235,7 @@ export const api = {
     }),
   mpvTogglePause: () => req('/api/mpv/toggle-pause', { method: 'POST' }),
   /** Start the live song's background audio again (after Stop). */
-  replayBackgroundAudio: () => req('/api/live/background-audio', { method: 'POST' }),
+  replayLiveMedia: () => req('/api/live/background-audio', { method: 'POST' }),
   mpvStop: () => req('/api/mpv/stop', { method: 'POST' }),
   mpvVolume: (volume, kind) =>
     req('/api/mpv/volume', { method: 'POST', body: JSON.stringify({ volume, kind }) }),
@@ -371,6 +371,8 @@ export const api = {
   /** OpenLP "Auto play slides" for a service item: mode 'off' | 'loop' | 'once'. */
   serviceAutoPlay: (index, mode, interval_secs = 0) =>
     req(`/api/service/${index}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) }),
+  /** How a video or audio in the service is played: { audio_only, loop }. */
+  servicePlay: (index, play) => req(`/api/service/${index}/play`, { method: 'PUT', body: JSON.stringify(play) }),
   /** Upload or clear the startup/blank logo image. */
   uploadLogo: async (file) => {
     const res = await fetch(`/api/settings/logo?name=${encodeURIComponent(file.name || 'logo.png')}`, {

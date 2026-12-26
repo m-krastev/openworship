@@ -1656,6 +1656,7 @@
   "step_theme": "motyw „{title}”",
   "step_note": "notatka do „{title}”",
   "step_auto_play": "automatyczne slajdy „{title}”",
+  "step_play": "odtwarzanie „{title}”",
   "step_new": "nowy plan",
   "step_open": "otwarcie pliku planu",
   "step_template": "nowy plan z szablonu",

@@ -11,6 +11,7 @@
   import Chip from '../../lib/ui/Chip.svelte';
   import EmptyState from '../../lib/ui/EmptyState.svelte';
   import Icon from '../Icon.svelte';
+  import MediaMarks from '../MediaMarks.svelte';
 
   const { t, server, layout, show, serviceList, serviceFile, drag, dialogs, editors, pco, keys } = useConsole();
 </script>
@@ -77,6 +78,7 @@
         <span class="svc-caret" title={serviceList.expanded[item.id] ? t('collapse') : t('expand')} onclick={(e) => serviceList.toggleExpand(item, e)}>{serviceList.expanded[item.id] ? '▾' : '▸'}</span>
         <span class="kind-dot {item.kind}"></span>
         <span class="svc-title">{item.title}</span>
+        <MediaMarks {item} {t} />
         {#if item.theme_name}
           <span class="row-muted svc-theme">{item.theme_name}</span>
         {/if}

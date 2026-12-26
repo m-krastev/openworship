@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{AutoPlay, ServiceItem};
+use crate::model::{AutoPlay, PlayChoices, ServiceItem};
 
 /// How many steps can be undone.
 const MAX_STEPS: usize = 50;
@@ -31,6 +31,8 @@ pub enum StepKind {
     Theme,
     Note,
     AutoPlay,
+    /// "Audio only" or "Loop" of a video or audio.
+    Play,
     /// A web page's address or title.
     Edit,
     /// New Service.
@@ -61,6 +63,7 @@ pub enum Change {
     Theme { at: usize, theme: Option<String> },
     Notes { at: usize, notes: String },
     AutoPlay { at: usize, auto_play: AutoPlay },
+    Play { at: usize, play: PlayChoices },
     /// Another version of the same item.
     Item { at: usize, item: Box<ServiceItem> },
 }
@@ -118,6 +121,12 @@ impl Change {
                     std::mem::swap(&mut item.auto_play, &mut auto_play);
                 }
                 Change::AutoPlay { at, auto_play }
+            }
+            Change::Play { at, mut play } => {
+                if let Some(item) = service.get_mut(at) {
+                    std::mem::swap(&mut item.play, &mut play);
+                }
+                Change::Play { at, play }
             }
             Change::Item { at, mut item } => {
                 if let Some(now) = service.get_mut(at) {

@@ -2,6 +2,7 @@
   // The right-click menu (OpenLP style), for whatever was clicked.
   import { api } from '../../lib/api.js';
   import { slideRefFor } from '../../lib/layoutItems.js';
+  import { isAudioFile, soundOnly } from '../../lib/player.js';
   import { delayLabel } from '../../lib/console/serviceList.svelte.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Menu from '../../lib/ui/Menu.svelte';
@@ -44,11 +45,17 @@
         <MenuItem onclick={() => { const { item } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; webPages.edit(item); }}>{t('web_edit')}…</MenuItem>
       {/if}
       <MenuItem onclick={() => { const { item } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; serviceList.toggleExpand(item); }}>{serviceList.expanded[dialogs.ctxMenu.target.item.id] ? t('collapse') : t('expand')}</MenuItem>
-      <!-- OpenLP's "Auto play slides" submenu, flattened -->
       <div class="ow-menu-sep"></div>
+      {#if dialogs.ctxMenu.target.item.kind === 'media'}
+        <MenuItem checked={soundOnly(dialogs.ctxMenu.target.item)} disabled={isAudioFile(dialogs.ctxMenu.target.item.media_path)} onclick={() => { const { item, idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.servicePlay(idx, { ...item.play, audio_only: !item.play?.audio_only }); }}>{t('media_audio_only')}</MenuItem>
+        <MenuItem checked={!!dialogs.ctxMenu.target.item.play?.loop} onclick={() => { const { item, idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.servicePlay(idx, { ...item.play, loop: !item.play?.loop }); }}>{t('media_loop')}</MenuItem>
+        <div class="ow-menu-sep"></div>
+      {:else}
+      <!-- OpenLP's "Auto play slides" submenu, flattened -->
       <MenuItem checked={dialogs.ctxMenu.target.item.auto_play?.mode === 'loop'} onclick={() => { const { item, idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; serviceList.setAutoPlay(idx, item, 'loop'); }}>{t('auto_play_loop')}</MenuItem>
       <MenuItem checked={dialogs.ctxMenu.target.item.auto_play?.mode === 'once'} onclick={() => { const { item, idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; serviceList.setAutoPlay(idx, item, 'once'); }}>{t('auto_play_once')}</MenuItem>
       <MenuItem onclick={() => { const { item, idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; serviceList.setAutoPlayDelay(idx, item); }}>{t('auto_play_delay')}{delayLabel(dialogs.ctxMenu.target.item)}…</MenuItem>
+      {/if}
       <MenuItem disabled={dialogs.ctxMenu.target.idx <= 0} onclick={() => { const { idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.serviceMove(idx, idx - 1); serviceList.selected = idx - 1; }}>{t('move_up')}</MenuItem>
       <MenuItem disabled={dialogs.ctxMenu.target.idx >= server.service.length - 1} onclick={() => { const { idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.serviceMove(idx, idx + 1); serviceList.selected = idx + 1; }}>{t('move_down')}</MenuItem>
       <div class="ow-menu-sep"></div>

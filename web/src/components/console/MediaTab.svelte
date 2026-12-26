@@ -1,7 +1,6 @@
 <script>
   import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
-  import { mediaItem } from '../../lib/items.js';
   import { MPV_FILES, bundledMissingText, missingDeviceText } from '../../lib/media.js';
   import { isAudioFile, volumeOf } from '../../lib/player.js';
   import { MEDIA_KINDS } from '../../lib/console/library.svelte.js';
@@ -75,6 +74,7 @@
   bind:this={files}
   bind:tree
   kind="media"
+  itemOf={media.item}
   {t}
   startDrag={drag.start}
   endDrag={drag.end}
@@ -113,7 +113,7 @@
     <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(10)}>+10s</Button>
     <Button variant="secondary" size="sm" class="btn" title={t('pl_fade_hint').replace('{n}', fadeSecs)} onclick={() => api.mpvFadeOut(fadeSecs * 1000)}>{t('media_fade_out')}</Button>
     <Button variant="danger" size="sm" class="btn danger" onclick={() => api.mpvStop()}>■ {t('media_stop')}</Button>
-    <Button variant="secondary" size="sm" class="btn" disabled={!media.path.trim()} onclick={() => serviceList.add(mediaItem(media.path))}>+ {t('add_to_service')}</Button>
+    <Button variant="secondary" size="sm" class="btn" disabled={!media.path.trim()} onclick={() => serviceList.add(media.item(media.path))}>+ {t('add_to_service')}</Button>
   </div>
   <label class="col-gap">
     <span class="sub-label">{t(volume.label)}: {volume.value}%</span>

@@ -68,6 +68,7 @@ pub fn item(kind: ServiceItemKind, id: &str, tags: &[&str]) -> ServiceItem {
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+        play: Default::default(),
         web: None,
     }
 }

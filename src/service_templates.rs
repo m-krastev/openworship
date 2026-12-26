@@ -347,7 +347,7 @@ async fn delete_template(State(state): State<Arc<AppState>>, ConnectInfo(addr): 
 mod tests {
     use super::*;
     use crate::extras_tests::{Env, env, phone_logged_in, send};
-    use crate::model::{AutoPlay, AutoPlayMode, ServiceItemKind};
+    use crate::model::{AutoPlay, AutoPlayMode, PlayChoices, ServiceItemKind};
 
     const LOCAL: [u8; 4] = [127, 0, 0, 1];
     const LAN: [u8; 4] = [192, 168, 1, 50];
@@ -418,8 +418,14 @@ mod tests {
         s.auto_play = AutoPlay { mode: AutoPlayMode::Loop, interval_secs: 7 };
         let mut custom = e.state.db.custom.get_service_item(5).unwrap().unwrap();
         custom.notes = "Поздрав".into();
-        let back = round_trip(&e, &[s.clone(), custom.clone()], || {});
-        assert_eq!(back.len(), 2);
+        let film = e._dir.path().join("film.mp4");
+        std::fs::write(&film, b"x").unwrap();
+        let mut video = custom.clone();
+        (video.kind, video.source_id, video.media_path) = (ServiceItemKind::Media, None, Some(film.to_string_lossy().into_owned()));
+        video.play = PlayChoices { audio_only: true, repeat: true };
+        let back = round_trip(&e, &[s.clone(), custom.clone(), video.clone()], || {});
+        assert_eq!(back.len(), 3);
+        assert_eq!((back[2].play, &back[2].media_path), (video.play, &video.media_path));
         assert_ne!(back[0].id, s.id, "a new item, not the same one twice");
         for (b, was) in back.iter().zip([&s, &custom]) {
             assert_eq!((&b.title, &b.notes, &b.theme_name, &b.auto_play), (&was.title, &was.notes, &was.theme_name, &was.auto_play));

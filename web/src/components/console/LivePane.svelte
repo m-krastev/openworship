@@ -8,6 +8,7 @@
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Chip from '../../lib/ui/Chip.svelte';
   import Icon from '../Icon.svelte';
+  import MediaMarks from '../MediaMarks.svelte';
   import PlayerBar from '../PlayerBar.svelte';
   import SlideGrid from '../SlideGrid.svelte';
   import SlideViewToggle from '../SlideViewToggle.svelte';
@@ -33,6 +34,7 @@
       <Icon path={icons.mdiMonitor} size={15} />
       {#if server.live?.item}<span class="live-dot" title={t(server.offAir ? server.offAirKey : 'live')}></span>{/if}
       <strong title={server.live?.item?.title || ''}>{server.live?.item?.title || t('live')}</strong>
+      <MediaMarks item={server.live?.item} {t} />
     </div>
     <SlideViewToggle panel="live" bind:view={layout.liveView} bind:size={layout.liveCardSize} lang={server.lang} />
   </div>

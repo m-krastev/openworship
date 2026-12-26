@@ -26,6 +26,9 @@ export class Media {
   loop = $state(false);
   audioOnly = $state(false);
 
+  /** The file as an item for Preview, Live or the service, with what is ticked here. */
+  item = (path) => mediaItem(path, { audioOnly: this.audioOnly, loop: this.loop });
+
   open = async (path, goLive = false) => {
     const clean = path?.trim();
     if (!clean) return;
@@ -35,12 +38,9 @@ export class Media {
       await api.mpvPlay(clean, this.loop, true);
       return;
     }
-    const item = mediaItem(clean);
-    if (goLive) {
-      await api.setLive(item, 0, null, this.loop);
-    } else {
-      await api.setPreview(item, 0);
-    }
+    const item = this.item(clean);
+    if (goLive) await api.setLive(item, 0);
+    else await api.setPreview(item, 0);
   };
 
   constructor(app) {

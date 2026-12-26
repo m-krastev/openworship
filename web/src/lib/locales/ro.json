@@ -1656,6 +1656,7 @@
   "step_theme": "tema pentru „{title}”",
   "step_note": "nota pentru „{title}”",
   "step_auto_play": "redarea automată pentru „{title}”",
+  "step_play": "redare pentru „{title}”",
   "step_new": "serviciu nou",
   "step_open": "deschidere fișier de serviciu",
   "step_template": "serviciu nou din șablon",

@@ -1051,15 +1051,32 @@ impl AppState {
         });
     }
 
-    /// "Play" for the live song's audio after it was stopped: start its tracks again.
-    pub fn replay_background_audio(&self) -> bool {
+    /// "Play" for the live item after it was stopped: its video or audio, or the song's own audio.
+    pub fn replay_live_media(&self) -> bool {
         let st = self.inner.lock().unwrap();
-        let Some(item) = st.layers.slide.item.as_ref().filter(|i| !i.background_audio.is_empty()) else {
+        let has = |i: &&ServiceItem| i.kind == ServiceItemKind::Media || !i.background_audio.is_empty();
+        let Some(item) = st.layers.slide.item.as_ref().filter(has) else {
             return false;
         };
+        let screen = st.settings.effective_video_screen();
         *self.background_audio_for.lock().unwrap() = Some(item.id.clone());
-        self.spawn_tracks(item.background_audio.clone(), false, st.settings.effective_video_screen());
+        if item.kind == ServiceItemKind::Media {
+            self.start_media_if_needed(item, screen);
+        } else {
+            self.spawn_tracks(item.background_audio.clone(), false, screen);
+        }
         true
+    }
+
+    /// Loop was switched in the player: the live video or audio does so until it is sent live again.
+    pub fn live_media_loops(&self, repeat: bool) {
+        let mut st = self.inner.lock().unwrap();
+        let mpv = self.mpv.status();
+        if let Some(item) = st.layers.slide.item.as_mut().filter(|i| i.kind == ServiceItemKind::Media)
+            && (!mpv.playing || mpv.file == item.media_path)
+        {
+            item.play.repeat = repeat;
+        }
     }
 
     fn start_media_if_needed(&self, item: &ServiceItem, screen: u32) {
@@ -1068,9 +1085,7 @@ impl AppState {
         }
         if let Some(path) = item.media_path.clone().filter(|p| !p.is_empty()) {
             let mpv = Arc::clone(&self.mpv);
-            let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-            let loop_file = self.mpv.take_loop_next();
-            let audio_only = matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "wma" | "opus");
+            let (loop_file, audio_only) = (item.play.repeat, item.sound_only());
             let request = mpv.ask_to_play(audio_only);
             let me = self.me.clone();
             tokio::spawn(async move {
@@ -1424,6 +1439,7 @@ impl AppState {
         for item in st.service.get_mut(rows).unwrap_or_default() {
             self.repaginate_bible_item(item, &st.settings);
         }
+        self.follow_play_choices(st);
         self.commit(st)
     }
 
@@ -1557,6 +1573,37 @@ impl AppState {
             Self::change_service(&mut st, StepKind::AutoPlay, &title, Change::AutoPlay { at: index, auto_play });
         }
         self.commit(&mut st)
+    }
+
+    /// "Audio only" and "Loop" for a video or audio in the service.
+    pub fn service_set_play(&self, index: usize, play: PlayChoices) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        let is_it = |i: &&ServiceItem| i.kind == ServiceItemKind::Media && i.play != play;
+        if let Some(title) = st.service.get(index).filter(is_it).map(|i| i.title.clone()) {
+            Self::change_service(&mut st, StepKind::Play, &title, Change::Play { at: index, play });
+            self.follow_play_choices(&mut st);
+        }
+        self.commit(&mut st)
+    }
+
+    /// The service's videos in Preview, in Live and in what "Undo live" brings back are to be played
+    /// as it now says there: a video that is only to be heard must not show its picture from a copy.
+    fn follow_play_choices(&self, st: &mut InnerState) {
+        let InnerState { service, preview, layers, undo_stack, .. } = st;
+        let change = |copy: &mut Option<ServiceItem>| {
+            let copy = copy.as_mut().filter(|i| i.kind == ServiceItemKind::Media)?;
+            let play = service.iter().find(|i| i.id == copy.id).map(|i| i.play).filter(|p| *p != copy.play)?;
+            copy.play = play;
+            Some(copy.clone())
+        };
+        change(&mut preview.item);
+        undo_stack.iter_mut().for_each(|l| drop(change(&mut l.item)));
+        if let Some(live) = change(&mut layers.slide.item) {
+            let mpv = Arc::clone(&self.mpv);
+            tokio::spawn(async move {
+                mpv.change_choices(live.media_path.as_deref().unwrap_or_default(), live.play.repeat, live.sound_only()).await;
+            });
+        }
     }
 
     /// A picture shown by an item in the service, Preview or Live (so it may be served).

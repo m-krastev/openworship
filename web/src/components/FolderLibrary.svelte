@@ -32,6 +32,8 @@
     videoPlaying = false,
     /** Media: the one file selected. */
     onSelect = null,
+    /** Media: a file as a service item (for dragging and "Add to service"). */
+    itemOf = mediaItem,
     /** Media: show or play a file ((item, live) => …), as the controls under the list are set. */
     onOpen = null,
     /** Media: a double click goes live, not to Preview. */
@@ -191,7 +193,7 @@
     }
     // A presentation (a video, a song) is one document; a folder brings each document in it.
     const docIds = [...new Set([...ids, ...tree.items.filter((i) => folderIds.includes(i.folder_id)).map((i) => i.id)])];
-    if (isMedia) return docIds.map((id) => mediaItem(itemById.get(id).path));
+    if (isMedia) return docIds.map((id) => itemOf(itemById.get(id).path));
     const out = [];
     for (const id of docIds) {
       const name = itemById.get(id)?.name || '';

@@ -8,6 +8,7 @@
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Chip from '../../lib/ui/Chip.svelte';
   import Icon from '../Icon.svelte';
+  import MediaMarks from '../MediaMarks.svelte';
   import SlideCanvas from '../SlideCanvas.svelte';
   import SlideGrid from '../SlideGrid.svelte';
   import SlideViewToggle from '../SlideViewToggle.svelte';
@@ -28,6 +29,7 @@
     <div class="row-gap deck-title">
       <Icon path={icons.mdiMagnify} size={15} />
       <strong title={server.preview?.item?.title || ''}>{server.preview?.item?.title || t('preview')}</strong>
+      <MediaMarks item={server.preview?.item} {t} />
     </div>
     <SlideViewToggle panel="preview" bind:view={layout.previewView} bind:size={layout.previewCardSize} lang={server.lang} />
   </div>

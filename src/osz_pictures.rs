@@ -28,6 +28,9 @@ use serde_json::{Value, json};
 
 use crate::model::{AutoPlay, AutoPlayMode, ServiceItem, ServiceItemKind};
 
+/// Ours, in the header of a video or audio item; OpenLP ignores it.
+const PLAY_KEY: &str = "openworship_play";
+
 const CAN_PREVIEW: i64 = 1;
 const CAN_MAINTAIN: i64 = 3;
 const CAN_LOOP: i64 = 5;
@@ -295,7 +298,7 @@ pub fn export_media_item(item: &ServiceItem, files: &mut Vec<(String, ZipEntry)>
     }
     let folder = path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let (once, looped, interval) = auto_play_header(&item.auto_play);
-    let header = json!({
+    let mut header = json!({
         "name": "media",
         "plugin": "media",
         "theme": -1,
@@ -330,6 +333,9 @@ pub fn export_media_item(item: &ServiceItem, files: &mut Vec<(String, ZipEntry)>
         "display_title": null,
         "notes": null
     }]);
+    if !item.play.is_default() {
+        header[PLAY_KEY] = json!(item.play);
+    }
     Some(json!({ "header": header, "data": data }))
 }
 
@@ -420,6 +426,7 @@ fn import_media_item<R: Read + Seek>(
         None => return Err("media file missing".into()),
     };
     let mut item = media_item(&path, if title.is_empty() { &file_name } else { &title });
+    item.play = serde_json::from_value(header[PLAY_KEY].clone()).unwrap_or_default();
     item.notes = header["notes"].as_str().unwrap_or("").to_string();
     item.auto_play = auto_play_from_header(header);
     Ok(item)
@@ -590,6 +597,7 @@ fn import_image_item_to<R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::PlayChoices;
     use std::io::Write;
 
     #[test]
@@ -738,6 +746,7 @@ mod tests {
         std::fs::write(&video, b"not really a video").unwrap();
         let mut item = media_item(&video, "Поздрав за Коледа.MP4");
         item.notes = "след проповедта".into();
+        item.play = PlayChoices { audio_only: true, repeat: true };
         let mut files = Vec::new();
         let v = export_media_item(&item, &mut files).unwrap();
         let hash = crate::db::media::sha256_file(&video).unwrap();
@@ -764,6 +773,16 @@ mod tests {
         let back = import_media_item(h, data, Some(&mut zip_of(&files)), &out, false).unwrap();
         assert_eq!(back.kind, ServiceItemKind::Media);
         assert_eq!((back.title.as_str(), back.notes.as_str()), ("Поздрав за Коледа.MP4", "след проповедта"));
+        assert_eq!(back.play, item.play);
+        // Without the choices the file is as OpenLP writes it; what isn't ours to read is left.
+        item.play = PlayChoices::default();
+        let plain = export_media_item(&item, &mut Vec::new()).unwrap();
+        assert_eq!(plain["header"][PLAY_KEY], Value::Null);
+        for odd in [Value::Null, json!("x"), json!({ "audio_only": 3 })] {
+            let mut h = h.clone();
+            h[PLAY_KEY] = odd;
+            assert!(import_media_item(&h, data, Some(&mut zip_of(&files)), &out, false).unwrap().play.is_default());
+        }
         assert_eq!((back.slides.len(), back.slides[0].tag.as_str(), &back.slides[0].image), (1, "▶", &None));
         assert_eq!(std::fs::read(back.media_path.as_deref().unwrap()).unwrap(), b"not really a video");
         // Saved again from there, the file keeps its own name and not the hash.

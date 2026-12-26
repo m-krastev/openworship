@@ -51,8 +51,6 @@ struct AudioChoice {
 
 pub struct MpvController {
     ipc_path: String,
-    /// "Loop" was ticked for the media item that goes live next (`loop_next`).
-    loop_next: AtomicBool,
     binary: Option<PathBuf>,
     child: Mutex<Option<Child>>,
     status: Mutex<MpvStatus>,
@@ -193,7 +191,6 @@ impl MpvController {
 
         Arc::new_cyclic(|me| Self {
             ipc_path,
-            loop_next: AtomicBool::new(false),
             binary,
             child: Mutex::new(None),
             status: Mutex::new(status),
@@ -605,16 +602,6 @@ impl MpvController {
         let _ = std::fs::remove_file(&self.ipc_path);
     }
 
-    /// Whether the media item about to go live repeats. Said before it does: a "loop" sent after
-    /// it is lost while mpv is still starting, because `play` sets it too.
-    pub fn loop_next(&self, on: bool) {
-        self.loop_next.store(on, Ordering::SeqCst);
-    }
-
-    pub fn take_loop_next(&self) -> bool {
-        self.loop_next.swap(false, Ordering::SeqCst)
-    }
-
     /// True when mpv is currently playing a video (not audio-only).
     pub fn is_playing_video(&self) -> bool {
         let st = self.status.lock().unwrap();
@@ -936,6 +923,28 @@ impl MpvController {
         }
         self.status.lock().unwrap().loop_file = loop_file;
         Ok(self.status())
+    }
+
+    /// "Audio only" or "Loop" was changed for `path`, which may be what plays: its picture goes (or
+    /// comes) at once, and it is heard at the volume of music (or of videos).
+    pub async fn change_choices(&self, path: &str, loop_file: bool, audio_only: bool) {
+        let _gate = self.gate.lock().await;
+        {
+            let mut st = self.status.lock().unwrap();
+            if !st.playing || st.file.as_deref() != Some(path) || self.queue.lock().unwrap().is_some() {
+                return;
+            }
+            st.loop_file = loop_file;
+            st.audio_only = audio_only;
+        }
+        self.for_music.store(audio_only, Ordering::SeqCst);
+        #[cfg(windows)]
+        crate::video_surface::set_active(!audio_only);
+        for (name, value) in [("vid", if audio_only { "no" } else { "auto" }), ("loop-file", if loop_file { "inf" } else { "no" })] {
+            self.send_ipc(json!({ "command": ["set_property", name, value] })).await.ok();
+        }
+        self.apply_volume().await;
+        self.changed();
     }
 
     pub async fn seek(&self, seconds: f64) -> Result<MpvStatus> {

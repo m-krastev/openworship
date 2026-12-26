@@ -1648,6 +1648,7 @@
   "step_theme": "Design von „{title}“",
   "step_note": "Notiz zu „{title}“",
   "step_auto_play": "Folienautomatik von „{title}“",
+  "step_play": "Wiedergabe von „{title}“",
   "step_new": "neuer Ablauf",
   "step_open": "Ablaufdatei öffnen",
   "step_template": "neuer Ablauf aus einer Vorlage",

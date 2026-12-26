@@ -7,13 +7,14 @@
   // blur or big shadows per card; pictures are the server's small cached copies, loaded lazily.
   // Clicks and keys call the same handlers the list uses.
   import { untrack } from 'svelte';
-  import { mdiPlay, mdiViewDashboardEditOutline, mdiWeb } from '@mdi/js';
+  import { mdiMusicNote, mdiPlay, mdiViewDashboardEditOutline, mdiWeb } from '@mdi/js';
   import Icon from './Icon.svelte';
   import { pictureUrl } from '../lib/api.js';
   import { sectionColor } from '../lib/chords.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { tr } from '../lib/i18n.js';
   import { mediaLabel } from '../lib/items.js';
+  import { soundOnly } from '../lib/player.js';
   import {
     CARD_PICTURE_WIDTH,
     cardBackground,
@@ -77,12 +78,12 @@
   let cards = $derived.by(() => {
     const slides = item?.slides ?? [];
     // One card without words of its own: a video, or a web page (never loaded for a card).
-    const media = item?.kind === 'media' ? mdiPlay : item?.kind === 'web' ? mdiWeb : null;
+    const media = item?.kind === 'media' ? (soundOnly(item) ? mdiMusicNote : mdiPlay) : item?.kind === 'web' ? mdiWeb : null;
     // Cards are kept per item: another item gets new cards (a reused card would show the last
     // item's picture until the new one loads), the same item keeps them across state updates.
     const itemKey = item?.id ?? '';
     const mediaName = media ? (item.media_path && mediaLabel(item.media_path, item.title)) || item.title : '';
-    const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.mediaName === mediaName;
+    const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.media === media && lastFor.mediaName === mediaName;
     const prev = sameItem ? lastCards : [];
     // Another item (or none) always gives new cards, even an empty list.
     let changed = !sameItem || prev.length !== slides.length;
@@ -105,7 +106,7 @@
         num
       };
     });
-    lastFor = { itemKey, tags: customFormatTags, mediaName };
+    lastFor = { itemKey, tags: customFormatTags, media, mediaName };
     if (!changed) return lastCards;
     lastCards = out;
     return out;

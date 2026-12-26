@@ -1648,6 +1648,7 @@
   "step_theme": "thème de « {title} »",
   "step_note": "note de « {title} »",
   "step_auto_play": "défilement auto de « {title} »",
+  "step_play": "lecture de « {title} »",
   "step_new": "nouveau service",
   "step_open": "ouverture d’un service",
   "step_template": "nouveau service depuis un modèle",

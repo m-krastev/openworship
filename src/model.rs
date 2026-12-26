@@ -137,6 +137,22 @@ impl AutoPlay {
     }
 }
 
+/// How a video or audio item is to be played, as chosen in the Media tab or in the service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayChoices {
+    /// A video that is only to be heard: nothing of it reaches the projector.
+    pub audio_only: bool,
+    #[serde(rename = "loop")]
+    pub repeat: bool,
+}
+
+impl PlayChoices {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceItem {
     pub id: String,
@@ -159,9 +175,19 @@ pub struct ServiceItem {
     /// OpenLP "Auto play slides" for this item.
     #[serde(default, skip_serializing_if = "AutoPlay::is_off")]
     pub auto_play: AutoPlay,
+    /// Videos and audio.
+    #[serde(default, skip_serializing_if = "PlayChoices::is_default")]
+    pub play: PlayChoices,
     /// Web pages: what to show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<WebPage>,
+}
+
+impl ServiceItem {
+    /// Only the sound of its file is played: it is an audio file, or "Audio only" was chosen.
+    pub fn sound_only(&self) -> bool {
+        self.play.audio_only || self.media_path.as_deref().is_some_and(|p| crate::db::media::kind_of(p) == "audio")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
