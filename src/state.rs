@@ -1434,12 +1434,15 @@ impl AppState {
         let st = &mut *guard;
         let live_id = st.layers.slide.item.as_ref().map(|i| i.id.as_str());
         let (service, active) = (&mut st.service, &mut st.active_service_index);
+        let step = if redo { st.history.redo_label() } else { st.history.undo_label() };
         let rows = if redo { st.history.redo(service, active, live_id) } else { st.history.undo(service, active, live_id) };
         let Some(rows) = rows else { return self.build_snapshot(st) };
         for item in st.service.get_mut(rows).unwrap_or_default() {
             self.repaginate_bible_item(item, &st.settings);
         }
-        self.follow_play_choices(st);
+        if step.is_some_and(|s| s.what == StepKind::Play) {
+            self.follow_play_choices(st);
+        }
         self.commit(st)
     }
 

@@ -455,4 +455,7 @@ async fn the_choices_change_later_also_while_it_plays() {
     stopped(&e).await;
     ask(crate::api::router(Arc::clone(&state)), "POST", "/api/mpv/loop", json!({ "loop_file": false })).await;
     assert_eq!(choices().map(|p| p.repeat), [true, true, false]);
+    state.service_set_notes(1, "x".into());
+    state.service_undo(false);
+    assert_eq!(choices().map(|p| p.repeat), [true, true, false], "undoing something else leaves that alone");
 }
