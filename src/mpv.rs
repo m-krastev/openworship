@@ -139,6 +139,10 @@ async fn open_pipe(path: &str) -> std::io::Result<tokio::net::windows::named_pip
 impl MpvController {
     pub fn new() -> Arc<Self> {
         let (binary, problem) = find_mpv();
+        Self::with(binary, problem)
+    }
+
+    fn with(binary: Option<PathBuf>, problem: Option<(PathBuf, String)>) -> Arc<Self> {
         let pid = std::process::id();
         #[cfg(unix)]
         let ipc_path = format!("/tmp/openworship-mpv-{}.sock", pid);
@@ -177,6 +181,22 @@ impl MpvController {
             fading: AtomicBool::new(false),
             on_change: Mutex::new(None),
         })
+    }
+
+    #[cfg(test)]
+    pub fn with_binary(binary: &Path) -> Arc<Self> {
+        Self::with(Some(binary.to_path_buf()), None)
+    }
+
+    #[cfg(test)]
+    pub fn pretend_playing(&self, playing: bool, audio_only: bool) {
+        let mut st = self.status.lock().unwrap();
+        (st.playing, st.audio_only) = (playing, audio_only);
+    }
+
+    /// The mpv program, if there is one that runs.
+    pub fn binary(&self) -> Option<&Path> {
+        self.binary.as_deref()
     }
 
     /// What to do when mpv changed something by itself: tell the consoles.

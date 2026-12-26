@@ -239,7 +239,11 @@ can't change the projector. Letter keys are matched by position when the layout 
   or down; a file that is gone is marked. As in OpenLP, saving copies a file into `songs/audio/<song id>` and removing it
   deletes that copy, but nothing outside that folder and never over a file of the same name. OpenLP itself takes one file per song.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
-  adds to the same library; media service items play when sent live, fullscreen on the video screen.
+  adds to the same library; media service items play when sent live, fullscreen on the video screen. Files are kept in
+  OpenLP's own folders, as in Images: add, rename and remove them, drag files into them, and search in all of them (by
+  a folder's name too). Videos have a small picture in the list. mpv makes it the first time the video is on
+  screen in the list, one at a time and never while a video plays, and it is kept in the user's cache folder
+  (`OpenWorship/videos`).
 - **Print Service**: File → Print Service… (or the printer button in the Service Manager, `Ctrl+P`) opens OpenLP's
   print dialog with a live A4 preview: title, service note text, slide text (song sections tagged V1, C1…, a section
   sung again shows only its tag), chords, page break before each text item, authors/copyright/CCLI, item notes and

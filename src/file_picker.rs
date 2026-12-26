@@ -21,13 +21,8 @@ pub const THEME_EXTENSIONS: &[&str] = &["otz"];
 /// Service files (File > Open Service): OpenLP's, and OpenWorship's own .json.
 pub const SERVICE_EXTENSIONS: &[&str] = &["osz", "oszl", "osj", "json"];
 
-/// Show the dialog and return the chosen files; an empty list when it was cancelled.
-pub async fn pick_files(title: &str, extensions: &[&str]) -> Result<Vec<String>> {
-    pick_files_labeled(title, "Media", extensions).await
-}
-
-/// Like [`pick_files`], with the name of the file type shown in the dialog's filter list
-/// (e.g. "OpenLP Themes (*.otz)").
+/// Show the dialog and return the chosen files; an empty list when it was cancelled. `label` names
+/// the file type in the dialog's filter list (e.g. "OpenLP Themes (*.otz)").
 pub async fn pick_files_labeled(title: &str, label: &str, extensions: &[&str]) -> Result<Vec<String>> {
     pick_paths(title, label, extensions, false).await
 }

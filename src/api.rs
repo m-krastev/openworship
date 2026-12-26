@@ -89,9 +89,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/service/clear", post(service_clear))
         .route("/api/service/undo", post(service_undo))
         .route("/api/service/redo", post(service_redo))
-        .route("/api/media/library", get(media_library))
-        .route("/api/media/pick", post(media_pick))
-        .route("/api/media/add", post(media_add))
         .route("/api/alerts", get(list_alerts).post(save_alert))
         .route("/api/alerts/{id}", axum::routing::delete(delete_alert))
         .route("/api/alerts/show", post(show_alert))
@@ -172,7 +169,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         // File > Import > Songs & Bibles
         .merge(crate::songimport::api::routes())
         .merge(crate::bibleimport::api::routes())
-        // Images and Presentations libraries (api_pictures.rs)
+        // Images, Presentations and media libraries (api_pictures.rs)
         .merge(crate::api_pictures::routes())
         // Network access: login, pairing, devices (src/auth_api.rs)
         .merge(crate::auth_api::routes())
@@ -682,53 +679,6 @@ async fn quit_app(
     }
     state.quit.notify_one();
     StatusCode::NO_CONTENT
-}
-
-async fn media_library(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!(state.db.media.list().unwrap_or_default()))
-}
-
-/// Show the system "open files" dialog on this computer and add the chosen files to OpenLP's
-/// media library. Only for the computer running OpenWorship: the dialog appears on its screen.
-async fn media_pick(
-    State(state): State<Arc<AppState>>,
-    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
-    let title = if state.get_settings().language == "bg" { "Добавяне на медия" } else { "Add media" };
-    let paths = crate::file_picker::pick_files(title, crate::file_picker::MEDIA_EXTENSIONS)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let added = add_media(&state, paths.clone()).await?;
-    Ok(Json(json!({ "paths": paths, "added": added })))
-}
-
-#[derive(Deserialize)]
-struct MediaAddReq {
-    paths: Vec<String>,
-}
-
-/// Add files by path (a typed path, or files dropped from somewhere that knows paths).
-async fn media_add(
-    State(state): State<Arc<AppState>>,
-    axum::extract::ConnectInfo(addr): Peer,
-    Json(req): Json<MediaAddReq>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    local_only(&addr)?;
-    let added = add_media(&state, req.paths).await?;
-    Ok(Json(json!({ "added": added })))
-}
-
-async fn add_media(state: &Arc<AppState>, paths: Vec<String>) -> Result<usize, (StatusCode, String)> {
-    if paths.is_empty() {
-        return Ok(0);
-    }
-    let st = Arc::clone(state);
-    // Hashing a long video takes a moment: keep it off the async workers.
-    tokio::task::spawn_blocking(move || st.db.media.add_files(&paths))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 async fn list_alerts(State(state): State<Arc<AppState>>) -> Json<Value> {

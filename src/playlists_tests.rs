@@ -43,7 +43,7 @@ async fn a_playlist_takes_only_audio_from_the_library_and_tells_no_paths() {
             p.to_string_lossy().into_owned()
         })
         .collect();
-    db.media.add_files(&files).unwrap();
+    db.media.add_files(&files, None).unwrap();
     let ids: Vec<i64> = db.media.list().unwrap().iter().map(|m| m.id).collect();
     let state = AppState::new(db, crate::mpv::MpvController::new(), 0);
     assert_eq!(state.snapshot().playlists_version, 0);

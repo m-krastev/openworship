@@ -19,7 +19,6 @@ use self::custom::CustomStore;
 use self::favourites::Favourites;
 use self::library::FolderLibrary;
 use self::slide_notes::SlideNotes;
-use self::media::MediaLibrary;
 use self::playlists::Playlists;
 use self::songs::SongStore;
 use self::themes::ThemeStore;
@@ -33,7 +32,8 @@ pub struct Database {
     pub usage: UsageStore,
     pub themes: ThemeStore,
     pub alerts: AlertStore,
-    pub media: MediaLibrary,
+    /// OpenLP's media library (media/media.sqlite): videos and audio.
+    pub media: FolderLibrary,
     /// OpenLP's Images library (images/images.sqlite).
     pub images: FolderLibrary,
     /// OpenLP's Presentations library (presentations/presentations.sqlite).
@@ -54,7 +54,7 @@ impl Database {
         let usage = UsageStore::open(&data_dir.join("songusage").join("songusage.sqlite"))?;
         let themes = ThemeStore::open(&data_dir.join("themes"))?;
         let alerts = AlertStore::open(&data_dir.join("alerts").join("alerts.sqlite"));
-        let media = MediaLibrary::open(&data_dir.join("media").join("media.sqlite"));
+        let media = FolderLibrary::open(&data_dir.join("media").join("media.sqlite"), &data_dir, None);
         let images = FolderLibrary::open(&data_dir.join("images").join("images.sqlite"), &data_dir, Some(4));
         let presentations =
             FolderLibrary::open(&data_dir.join("presentations").join("presentations.sqlite"), &data_dir, None);

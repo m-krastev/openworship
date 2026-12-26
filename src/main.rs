@@ -70,6 +70,7 @@ mod tray;
 #[cfg(target_os = "macos")]
 mod tray_mac;
 mod updates;
+mod video_thumbs;
 mod web;
 mod webbible;
 mod xml;

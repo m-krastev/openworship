@@ -1,141 +1,52 @@
-//! OpenLP's media library (`Data/media/media.sqlite`: `item(id, name, file_path, folder_id)` and
-//! `folder(id, name, parent_id)`). OpenWorship lists and plays what OpenLP knows, and adds files
-//! the way OpenLP's "Load new media" does (full path as name and file_path, SHA-256 file hash).
+//! OpenLP's media library, `Data/media/media.sqlite`: videos and audio in folders, in the same
+//! schema as the Images library, so it is a `FolderLibrary` (src/db/library.rs) too. Here is only
+//! what is different about media: the kind of a file, and the flat list the phone page, the
+//! playlists and a song's audio choose from.
 
 use anyhow::Result;
-use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use super::library::FolderLibrary;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MediaEntry {
     pub id: i64,
     pub name: String,
     pub path: String,
+    /// "Christmas / 2024", or none at the top level.
     pub folder: Option<String>,
     /// The file exists on this computer (OpenLP libraries often hold paths from another PC).
     pub exists: bool,
     /// "video" or "audio", from the extension.
-    pub kind: String,
-}
-
-pub struct MediaLibrary {
-    db_path: PathBuf,
+    pub kind: &'static str,
 }
 
 pub const AUDIO_EXT: &[&str] = &["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "wma", "opus"];
 
-impl MediaLibrary {
-    pub fn open(db_path: &Path) -> Self {
-        Self { db_path: db_path.to_path_buf() }
-    }
+/// "video" or "audio", from the file name.
+pub fn kind_of(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if AUDIO_EXT.contains(&ext.as_str()) { "audio" } else { "video" }
+}
 
-    /// Add files to the library (skipping ones already in it). Returns how many were added.
-    /// Creates media.sqlite with OpenLP's schema when it doesn't exist yet.
-    pub fn add_files(&self, paths: &[String]) -> Result<usize> {
-        if let Some(dir) = self.db_path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let conn = Connection::open(&self.db_path)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS folder (
-                id INTEGER NOT NULL, name VARCHAR(255) NOT NULL, parent_id INTEGER,
-                PRIMARY KEY (id), FOREIGN KEY(parent_id) REFERENCES folder (id));
-             CREATE INDEX IF NOT EXISTS ix_folder_name ON folder (name);
-             CREATE TABLE IF NOT EXISTS item (
-                id INTEGER NOT NULL, name VARCHAR(255) NOT NULL, file_path VARCHAR(255),
-                file_hash VARCHAR(255), folder_id INTEGER,
-                PRIMARY KEY (id), FOREIGN KEY(folder_id) REFERENCES folder (id));
-             CREATE INDEX IF NOT EXISTS ix_item_name ON item (name);",
-        )?;
-        let mut added = 0;
-        for path in paths {
-            let path = path.trim();
-            if path.is_empty() || !Path::new(path).is_file() {
-                continue;
-            }
-            let exists: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM item WHERE file_path = ?1 OR name = ?1",
-                [path],
-                |r| r.get(0),
-            )?;
-            if exists > 0 {
-                continue;
-            }
-            let hash = sha256_file(Path::new(path)).unwrap_or_default();
-            conn.execute(
-                "INSERT INTO item (name, file_path, file_hash, folder_id) VALUES (?1, ?1, ?2, NULL)",
-                rusqlite::params![path, hash],
-            )?;
-            added += 1;
-        }
-        Ok(added)
-    }
-
+impl FolderLibrary {
+    /// Every file in one list, each with the folder it is in.
     pub fn list(&self) -> Result<Vec<MediaEntry>> {
-        if !self.db_path.exists() {
-            return Ok(Vec::new());
-        }
-        let conn = Connection::open_with_flags(&self.db_path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-        let mut folders: HashMap<i64, (String, Option<i64>)> = HashMap::new();
-        if let Ok(mut st) = conn.prepare("SELECT id, name, parent_id FROM folder") {
-            let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))?;
-            for (id, name, parent) in rows.filter_map(|r| r.ok()) {
-                folders.insert(id, (name, parent));
-            }
-        }
-        let folder_path = |mut id: Option<i64>| -> Option<String> {
-            let mut parts = Vec::new();
-            let mut guard = 0;
-            while let Some(fid) = id {
-                let (name, parent) = folders.get(&fid)?;
-                parts.push(name.clone());
-                id = *parent;
-                guard += 1;
-                if guard > 32 {
-                    break;
-                }
-            }
-            parts.reverse();
-            (!parts.is_empty()).then(|| parts.join(" / "))
-        };
-        let mut st = conn.prepare("SELECT id, name, COALESCE(file_path, name), folder_id FROM item ORDER BY name COLLATE NOCASE")?;
-        let rows: Vec<(i64, String, String, Option<i64>)> = st
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-            .filter_map(|r| r.ok())
-            .collect();
-        Ok(rows
-            .into_iter()
-            .map(|(id, name, path, folder_id)| {
-                // OpenLP may store a JSON-encoded Path ({"parts": [...]}) or a plain string.
-                let path = decode_openlp_path(&path);
-                let file_name = path.rsplit(['/', '\\']).next().unwrap_or(&name).to_string();
-                let ext = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-                MediaEntry {
-                    id,
-                    name: file_name,
-                    exists: Path::new(&path).exists(),
-                    kind: if AUDIO_EXT.contains(&ext.as_str()) { "audio" } else { "video" }.to_string(),
-                    folder: folder_path(folder_id),
-                    path,
-                }
+        let tree = self.tree()?;
+        Ok(tree
+            .items
+            .iter()
+            .map(|i| MediaEntry {
+                id: i.id,
+                name: i.name.clone(),
+                path: i.path.clone(),
+                folder: tree.folder_path(i.folder_id),
+                exists: i.exists,
+                kind: kind_of(&i.name),
             })
             .collect())
     }
-}
-
-fn decode_openlp_path(raw: &str) -> String {
-    if raw.trim_start().starts_with('{') {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
-            if let Some(parts) = v.get("parts").and_then(|p| p.as_array()) {
-                let parts: Vec<&str> = parts.iter().filter_map(|p| p.as_str()).collect();
-                return PathBuf::from_iter(parts).to_string_lossy().into_owned();
-            }
-        }
-    }
-    raw.to_string()
 }
 
 /// OpenLP's `sha256_file_hash`: SHA-256 of the file contents, read in blocks.
@@ -158,15 +69,20 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
+
+    fn library(dir: &Path) -> FolderLibrary {
+        FolderLibrary::open(&dir.join("media").join("media.sqlite"), dir, None)
+    }
 
     #[test]
     fn adds_files_like_openlp() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("song.mp3");
         std::fs::write(&file, b"abc").unwrap();
-        let lib = MediaLibrary::open(&dir.path().join("media").join("media.sqlite"));
+        let lib = library(dir.path());
         let p = file.to_string_lossy().to_string();
-        assert_eq!(lib.add_files(&[p.clone(), p.clone()]).unwrap(), 1);
+        assert_eq!(lib.add_files(&[p.clone(), p.clone()], None).unwrap().len(), 1);
         let list = lib.list().unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].path, p);
@@ -175,5 +91,47 @@ mod tests {
         let hash: String = conn.query_row("SELECT file_hash FROM item", [], |r| r.get(0)).unwrap();
         // sha256("abc")
         assert_eq!(hash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        // OpenLP's media database has no version row to look after.
+        assert!(conn.prepare("SELECT * FROM metadata").is_err());
+    }
+
+    #[test]
+    fn says_which_folder_a_file_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("intro.mp4");
+        std::fs::write(&file, b"abc").unwrap();
+        let lib = library(dir.path());
+        let christmas = lib.add_folder("Christmas", None).unwrap();
+        let year = lib.add_folder("2024", Some(christmas)).unwrap();
+        lib.add_files(&[file.to_string_lossy().into()], Some(year)).unwrap();
+        let list = lib.list().unwrap();
+        assert_eq!((list[0].folder.as_deref(), list[0].kind), (Some("Christmas / 2024"), "video"));
+    }
+
+    /// A database without the folder table, the folder column and the hash: still listed, and the
+    /// first change adds what OpenLP 3 has.
+    #[test]
+    fn an_older_database_gets_its_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("old.mp4");
+        std::fs::write(&file, b"abc").unwrap();
+        std::fs::create_dir_all(dir.path().join("media")).unwrap();
+        let conn = Connection::open(dir.path().join("media").join("media.sqlite")).unwrap();
+        conn.execute_batch("CREATE TABLE item (id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(255) NOT NULL, file_path VARCHAR(255));").unwrap();
+        conn.execute("INSERT INTO item (name, file_path) VALUES (?1, ?1), ('networkstream:Live&&rtsp://10.0.0.5/1', NULL)", [file.to_string_lossy()])
+            .unwrap();
+        let lib = library(dir.path());
+        let list = lib.list().unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().any(|m| m.name == "old.mp4" && m.exists && m.folder.is_none()));
+        // An address is not a file in the Data folder.
+        assert!(list.iter().any(|m| m.path == "networkstream:Live&&rtsp://10.0.0.5/1" && !m.exists));
+        let id = list.iter().find(|m| m.exists).unwrap().id;
+        assert_eq!(lib.get(id).unwrap().unwrap().folder_id, None);
+
+        let folder = lib.add_folder("Films", None).unwrap();
+        lib.move_items(&[id], Some(folder)).unwrap();
+        assert_eq!(lib.get(id).unwrap().unwrap().folder_id, Some(folder));
+        assert_eq!(lib.list().unwrap().iter().find(|m| m.id == id).unwrap().folder.as_deref(), Some("Films"));
     }
 }

@@ -1,18 +1,18 @@
 <script>
   import { api } from '../../lib/api.js';
-  import * as icons from '../../lib/icons.js';
   import { mediaItem } from '../../lib/items.js';
   import { MPV_FILES, bundledMissingText, missingDeviceText } from '../../lib/media.js';
   import { MEDIA_KINDS } from '../../lib/console/library.svelte.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Button from '../../lib/ui/Button.svelte';
-  import Field from '../../lib/ui/Field.svelte';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import FolderLibrary from '../FolderLibrary.svelte';
   import PresentationSupport from '../PresentationSupport.svelte';
   import PlaylistsPanel from './PlaylistsPanel.svelte';
 
   const { t, server, library, media, serviceList, drag } = useConsole();
+  let files = $state(null);
+  let tree = $state({ folders: [], items: [] });
 </script>
 
 <!-- One tab for everything that isn't text: videos and audio (mpv), music playlists, pictures, presentations. -->
@@ -36,7 +36,7 @@
   {/snippet}
   <FolderLibrary kind="presentations" {t} startDrag={drag.start} endDrag={drag.end} addToService={serviceList.add} header={presHeader} />
 {:else}
-<div class="panel-pad col-gap">
+<div class="mpv-trouble">
   {#if server.mpv && !server.mpv.available && !server.mpv.error}
     <div class="hint error-text">{bundledMissingText(t, 'mpv_missing_help', server.mpv.expected_files, MPV_FILES)}</div>
   {/if}
@@ -44,48 +44,37 @@
   {#if server.mpv?.audio_device_missing}
     <div class="hint error-text">{missingDeviceText(t, server.mpv.audio_device_missing)}</div>
   {/if}
-  <Button variant="secondary" size="sm" class="btn" onclick={media.pickFiles}>{t('media_add_files')}</Button>
-  {#if media.status}<div class="hint">{media.status}</div>{/if}
-  <Field size="sm" icon={icons.mdiMagnify} type="search" placeholder={t('media_filter')} bind:value={media.query} />
 </div>
-<div class="list compact-list media-list">
-  {#each media.shown as m (m.id)}
-    <button
-      class="compact-row"
-      class:selected={media.path === m.path}
-      class:missing={!m.exists}
-      draggable="true"
-      title={m.exists ? m.path : `${t('media_missing_file')}: ${m.path}`}
-      onclick={() => (media.path = m.path)}
-      ondblclick={() => { media.path = m.path; media.open(m.path, !!server.settings?.double_click_to_live); }}
-      ondragstart={(e) => drag.start(e, { type: 'built', build: () => mediaItem(m.path) })}
-      ondragend={drag.end}
-      oncontextmenu={(e) => { e.preventDefault(); media.path = m.path; }}
-    >
-      <span>{m.kind === 'audio' ? '♪' : '▶'}</span>
-      {#if m.folder}<span class="row-muted">{m.folder} / </span>{/if}{m.name}
-    </button>
-  {/each}
-  {#if media.list.length === 0}
-    <div class="empty-hint">{t('media_empty')}</div>
-  {/if}
-</div>
+<FolderLibrary
+  bind:this={files}
+  bind:tree
+  kind="media"
+  {t}
+  startDrag={drag.start}
+  endDrag={drag.end}
+  addToService={serviceList.add}
+  videoPlaying={!!server.mpv?.playing && !server.mpv.audio_only}
+  openLive={!!server.settings?.double_click_to_live}
+  onSelect={(m) => (media.path = m.path)}
+  onOpen={(m, live) => { media.path = m.path; return media.open(m.path, live); }}
+/>
 <div class="panel-pad col-gap">
   <div class="row-gap">
     <input class="input" placeholder={t('media_path')} bind:value={media.path} />
     <Button variant="secondary" size="sm"
       class="btn"
       title={t('media_add_to_library')}
-      disabled={!media.path.trim() || media.list.some((m) => m.path === media.path.trim())}
+      disabled={!media.path.trim() || tree.items.some((m) => m.path === media.path.trim())}
       onclick={async () => {
         try {
           const r = await api.mediaAdd([media.path.trim()]);
-          media.list = await api.mediaLibrary();
+          await files.reload();
           media.status = r.added ? t('media_added').replace('{n}', String(r.added)) : t('media_not_added');
         } catch (e) { media.status = e.message; }
       }}
     >+</Button>
   </div>
+  {#if media.status}<div class="hint" role="status">{media.status}</div>{/if}
   <div class="row-gap">
     <label class="check"><input type="checkbox" bind:checked={media.audioOnly} /> {t('media_audio_only')}</label>
     <label class="check"><input type="checkbox" bind:checked={media.loop} /> {t('media_loop')}</label>
@@ -119,11 +108,8 @@
   .error-text {
     color: #f87171;
   }
-  .compact-row.missing {
-    opacity: 0.5;
-  }
-  .media-list {
-    max-height: 40vh;
+  .mpv-trouble:has(.hint) {
+    padding: 8px;
   }
 
   /* The Media tab's switch: videos and audio | images | presentations. */
