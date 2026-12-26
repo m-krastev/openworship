@@ -441,10 +441,20 @@ struct Page<'a, S> {
 }
 
 async fn follow(address: &str, visit: &Visit, state: Weak<AppState>, tell: &impl Fn(News)) -> Result<(), String> {
-    let (ws, _) = tokio::time::timeout(LOST, tokio_tungstenite::connect_async(address))
-        .await
-        .map_err(|_| "its browser doesn't answer")?
-        .map_err(|e| e.to_string())?;
+    // (A slow laptop's browser may still be busy starting.)
+    let mut tries = 0;
+    let ws = loop {
+        tries += 1;
+        let why = match tokio::time::timeout(LOST, tokio_tungstenite::connect_async(address)).await {
+            Ok(Ok((ws, _))) => break ws,
+            Ok(Err(e)) => e.to_string(),
+            Err(_) => "its browser doesn't answer".into(),
+        };
+        if tries == 4 {
+            return Err(why);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
     let page = &visit.page;
     let home = crate::webpage::address(&page.url).ok_or("not a web address")?;
     let at = place_of(&*state.upgrade().ok_or("quitting")?, &home).await;

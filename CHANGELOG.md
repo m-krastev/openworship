@@ -3,6 +3,10 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
+## 0.5.1
+
+- Added the page itself to Preview: scroll, click and zoom a web page before it goes live, where it opens at the same place
+
 ## 0.5.0 (2026-12-27)
 
 ### Features

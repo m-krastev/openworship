@@ -211,6 +211,7 @@ for (const layout of ['classic', 'show']) {
 
     test('the page itself is in Preview, and goes live where it was brought there', async ({ page, api, context, lang, t }, info) => {
       await openConsole(page, lang);
+      if (layout === 'show') await page.locator('.show-preview-btn').click();
       const item = await makeItem(api, { window: true });
       await api.post('/api/service/add', item);
       await api.post('/api/preview', { item, slide_index: 0 });
@@ -234,7 +235,7 @@ for (const layout of ['classic', 'show']) {
       expect((await api.state()).web).toBeUndefined();
 
       const seen = places('/program').length;
-      await button(preview, 'send_live').click();
+      await preview.locator(`button[title^="${t('send_live')}"]`).click();
       await expect(live.locator('.web-picture')).toBeVisible({ timeout: 20_000 });
       await expect(live.locator('.web-percent')).toHaveText('125%');
       await expect.poll(() => places('/program').length).toBeGreaterThan(seen);
@@ -257,6 +258,11 @@ for (const layout of ['classic', 'show']) {
       await api.post('/api/preview', { item: { ...item, id: 'other', kind: 'custom', web: null }, slide_index: 0 });
       await expect(picture).toHaveCount(0);
       await expect(live.locator('.web-picture')).toBeVisible();
+      // One for the slides is shown in the same way.
+      await api.post('/api/preview', { item: await makeItem(api, {}), slide_index: 0 });
+      await expect(picture).toBeVisible({ timeout: 20_000 });
+      await button(preview, 'web_down').click();
+      await scrolledTo('/', 85);
     });
 
     test('without a browser that answers Preview has the title and address', async ({ page, api, lang }, info) => {
@@ -264,6 +270,7 @@ for (const layout of ['classic', 'show']) {
       fs.writeFileSync(broken, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
       fs.writeFileSync(real(), broken);
       await openConsole(page, lang);
+      if (layout === 'show') await page.locator('.show-preview-btn').click();
       await api.post('/api/preview', { item: await makeItem(api, {}), slide_index: 0 });
       await api.waitState((s) => s.web_preview?.state === 'failed', 'the end of it');
       const preview = page.locator(layout === 'show' ? '.show-preview' : '.deck-panel:not(.live-panel)');
