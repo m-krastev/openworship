@@ -14,6 +14,7 @@
   import SectionBar from './SectionBar.svelte';
   import LoopControls from './LoopControls.svelte';
   import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
+  import WebPageControls from './WebPageControls.svelte';
   import WebPageNotice from './WebPageNotice.svelte';
   import LiveMonitor from './LiveMonitor.svelte';
 
@@ -126,6 +127,7 @@
   </div>
 
   <LiveMonitor />
+  <WebPageControls />
   <PlayerBar mpv={server.mpv} item={server.live?.item} clockOffset={server.clockOffset} lang={server.lang} />
 </section>
 

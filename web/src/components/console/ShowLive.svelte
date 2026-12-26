@@ -8,6 +8,7 @@
   import PlayerBar from '../PlayerBar.svelte';
   import SlideGrid from '../SlideGrid.svelte';
   import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
+  import WebPageControls from './WebPageControls.svelte';
   import WebPageNotice from './WebPageNotice.svelte';
   import LiveMonitor from './LiveMonitor.svelte';
   import LoopControls from './LoopControls.svelte';
@@ -49,6 +50,7 @@
       <Icon path={icons.mdiLaptop} size={16} /><span>{t('mask_desktop')}</span>
     </button>
   </div>
+  <WebPageControls />
 
   <div class="deck-toolbar">
     <div class="row-gap">

@@ -101,10 +101,17 @@ for (const layout of ['classic', 'show']) {
     test('a page in its own window is scrolled, clicked and zoomed from its picture', async ({ page, api, lang, t }, info) => {
       await openConsole(page, lang);
       await api.post('/api/service/add', await makeItem(api, { window: true, zoom: 125 }));
-      await api.goLive(0);
+      // Black, Theme and Desktop are where they always are, whatever the page does.
       const live = page.locator('.live-panel');
+      const row = async () => (await live.locator(layout === 'show' ? '.mask-row' : '.deck-toolbar').boundingBox()).y;
+      const usual = await row();
+      await api.goLive(0);
       const picture = live.locator('.web-picture');
+      await expect(live.locator('.web-controls')).toBeVisible();
+      const connecting = await row();
       await expect(picture).toBeVisible({ timeout: 20_000 });
+      expect(await row()).toBe(connecting);
+      if (layout === 'show') expect(connecting).toBe(usual);
       await expect(live.locator('.web-percent')).toHaveText('125%');
       await expect.poll(() => places('/').at(-1)?.[1]).toBe(960 / 1.25);
       expect(await clippedIn(page, '.live-panel')).toEqual([]);
@@ -162,7 +169,7 @@ for (const layout of ['classic', 'show']) {
       const seen = places('/program').length;
       await api.mask('black');
       await expect(picture).toHaveCount(0);
-      await expect(live.locator('.web-controls')).toHaveCount(0);
+      await expect(button('web_down')).toBeDisabled();
       await api.mask('normal');
       await expect(picture).toBeVisible({ timeout: 20_000 });
       await expect(live.locator('.web-percent')).toHaveText('150%');
