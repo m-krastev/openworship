@@ -24,16 +24,6 @@ const NOT_THE_OPTIONS = ['option', 'cannot_run', 'too_old', 'live', 'too_big', '
 /** The operator's own options are the first thing to suspect. */
 export const maybeOptions = (job) => job?.phase === 'failed' && !!job.options && !NOT_THE_OPTIONS.includes(job.error);
 
-/** Why the options in Settings weren't taken, from the server's { code, option, these }: `these` are the ones that are. */
-export function optionText(t, answer) {
-  try {
-    const { code, option, these } = JSON.parse(answer);
-    return { said: t(`yt_opt_${code}`).replace('{option}', () => option), these };
-  } catch {
-    return { said: t('yt_err_not_saved'), these: [] };
-  }
-}
-
 const mb = (bytes) => String(Math.round(bytes / 1e6));
 
 /** Beside the bar: "12 of 45 MB". */

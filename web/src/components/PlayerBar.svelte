@@ -4,17 +4,20 @@
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import { formatSecs } from '../lib/timers.js';
-  import { isAudioFile, playerPosition, playerSubject, playerTime } from '../lib/player.js';
+  import { isAudioFile, playerPosition, playerSubject, playerTime, volumeOf } from '../lib/player.js';
+  import { useConsole } from '../lib/console/console.svelte.js';
   import Icon from './Icon.svelte';
   import { Button } from '../lib/ui/index.js';
   import * as icons from '../lib/icons.js';
 
   let { mpv, item = null, clockOffset = 0, lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
+  const { server } = useConsole();
 
   let subject = $derived(playerSubject(mpv, item));
   let playing = $derived(!!mpv?.playing);
   let running = $derived(playing && !mpv.paused);
+  let volume = $derived(volumeOf(mpv, playing ? mpv.audio_only : subject?.audio));
   let duration = $derived(playing ? mpv.duration || 0 : 0);
 
   let now = $state(Date.now());
@@ -46,10 +49,11 @@
   }
 
   let fading = $state(false);
+  let fadeSecs = $derived(server.settings?.fade_out_secs ?? 3);
   async function fadeOut() {
     fading = true;
     try {
-      await api.mpvFadeOut(3000);
+      await api.mpvFadeOut(fadeSecs * 1000);
     } finally {
       fading = false;
     }
@@ -84,7 +88,7 @@
       <div class="pb-row">
         <span class="pb-name pb-list" title={subject.playlist.name}>{subject.playlist.name}</span>
         <span class="pb-time pb-place">{subject.playlist.position} / {subject.playlist.count}</span>
-        <Button variant="secondary" size="xs" class="pb-fade" title={t('pl_fade_hint')} disabled={fading} onclick={fadeOut}>{t('pl_fade')}</Button>
+        <Button variant="secondary" size="xs" class="pb-fade" title={t('pl_fade_hint').replace('{n}', fadeSecs)} disabled={fading} onclick={fadeOut}>{t('pl_fade')}</Button>
       </div>
     {/if}
     <input
@@ -129,10 +133,10 @@
           type="range"
           min="0"
           max="100"
-          value={mpv?.volume ?? 100}
-          aria-label={t('media_volume')}
-          title={`${t('media_volume')}: ${Math.round(mpv?.volume ?? 100)}%`}
-          oninput={(e) => api.mpvVolume(Number(e.currentTarget.value))}
+          value={volume.value}
+          aria-label={t(volume.label)}
+          title={`${t(volume.label)}: ${volume.value}%`}
+          oninput={(e) => api.mpvVolume(Number(e.currentTarget.value), volume.kind)}
           onpointerup={release}
         />
       </div>

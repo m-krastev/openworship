@@ -19,7 +19,7 @@ use axum::{Json, Router, routing::get};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::extra_options::{Refused, refused, split};
+use crate::extra_options::{self, Refused, split};
 use crate::state::AppState;
 
 /// The names are mpv 0.42's. Some exist only on Windows or only elsewhere: mpv itself is asked when
@@ -74,6 +74,19 @@ const NAMES: &[&str] = &[
     "demuxer-max-back-bytes", "demuxer-max-bytes", "demuxer-mkv-probe-start-time", "demuxer-mkv-probe-video-duration",
     "demuxer-mkv-subtitle-preroll", "demuxer-readahead-secs", "demuxer-seekable-cache", "demuxer-thread", "stream-buffer-size",
 ];
+
+/// The console shows these when one is refused; all of them would fill the window.
+const COMMON: &[&str] = &[
+    "--profile", "--af", "--audio-channels", "--audio-delay", "--audio-exclusive", "--audio-samplerate", "--audio-stream-silence", "--replaygain",
+    "--alang", "--slang", "--sid", "--sub-auto", "--sub-codepage", "--sub-color", "--sub-font", "--sub-font-size", "--sub-pos", "--deinterlace",
+    "--framedrop", "--video-sync", "--video-aspect-override", "--video-output-levels", "--video-rotate", "--panscan", "--brightness", "--contrast",
+    "--gamma", "--saturation", "--vo", "--gpu-api", "--gpu-context", "--scale", "--dither", "--deband", "--tone-mapping", "--vd-lavc-threads",
+    "--vd-lavc-skiploopfilter", "--cache", "--demuxer-max-bytes", "--demuxer-readahead-secs", "…",
+];
+
+fn refused<T>(code: &'static str, option: &str) -> Result<T, Refused> {
+    extra_options::refused(code, option, if code == "not_here" { COMMON.to_vec() } else { vec![] })
+}
 
 /// mpv's own profiles; one in somebody's mpv.conf could set anything.
 const PROFILES: &[&str] = &["fast", "high-quality", "sw-fast"];
@@ -255,7 +268,7 @@ async fn save(
     if let Some(mpv) = state.mpv.binary()
         && let Some(option) = not_taken(mpv, &args).await
     {
-        return Err(no(Refused { code: "not_taken", option }));
+        return Err(no(Refused { code: "not_taken", option, these: vec![] }));
     }
     state.mpv.use_options(req.options.trim(), args).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     state.broadcast_now();
@@ -307,6 +320,7 @@ mod tests {
             assert_eq!(parse(&format!("--scale=bilinear --{name}=x"), false), refused("not_here", &format!("--{name}")));
             assert_eq!(parse(&format!("--{name} x"), false), refused("not_here", &format!("--{name}")));
         }
+        assert!(COMMON.iter().all(|o| *o == "…" || o.strip_prefix("--").is_some_and(|n| NAMES.contains(&n))));
         for word in ["-vo", "-", "/film.mp4", "https://example.com/x", "x", "–deinterlace", "--Scale", "--scal", "--no-scal", "--{", "--}"] {
             assert_eq!(parse(word, false), refused("not_here", word));
         }
@@ -358,7 +372,7 @@ mod tests {
         let missing: Vec<&&str> = NAMES.iter().filter(|n| !known.contains(n)).collect();
         assert!(missing.iter().all(|n| n.starts_with("d3d11-") || **n == "opengl-dwmflush"), "{missing:?}");
         for filter in AUDIO_FILTERS {
-            let chain = if *filter == "pan" { "pan=mono|c0=c0" } else { filter };
+            let chain = if *filter == "pan" { "lavfi=[pan=mono|c0=c0]" } else { filter };
             assert_eq!(not_taken(&mpv, &args(&format!("--af='{chain}'"))).await, None, "{filter}");
         }
         assert_eq!(not_taken(&mpv, &args("--profile=fast --vo=gpu,direct3d --deinterlace --cache=no --sub-font-size=50 --vd-lavc-threads=2")).await, None);

@@ -21,6 +21,7 @@ import { LYRICS_STRINGS } from './i18n_lyrics.js';
 import { UPDATE_STRINGS } from './i18n_updates.js';
 import { localeText, pluralKey } from './locales.js';
 import { WEB_STRINGS } from './i18n_web.js';
+import { PLAYER_STRINGS } from './i18n_player.js';
 import { YOUTUBE_STRINGS } from './i18n_youtube.js';
 
 const STRINGS = {
@@ -563,7 +564,6 @@ const STRINGS = {
     media_play: 'Play',
     media_fade_out: 'Fade out',
     media_stop: 'Stop',
-    media_volume: 'Volume',
     show_display_on: 'Show display on screen',
     screen: 'Screen',
     screen_this: 'this screen',
@@ -1394,9 +1394,8 @@ const STRINGS = {
     media_audio_only: 'Само аудио',
     media_loop: 'Повторение',
     media_play: 'Пусни',
-    media_fade_out: 'Заглушаване',
+    media_fade_out: 'Плавно спиране',
     media_stop: 'Стоп',
-    media_volume: 'Звук',
     show_display_on: 'Покажи прожекцията на екран',
     screen: 'Екран',
     screen_this: 'този екран',
@@ -1789,6 +1788,8 @@ Object.assign(STRINGS.en, UPDATE_STRINGS.en);
 Object.assign(STRINGS.bg, UPDATE_STRINGS.bg);
 Object.assign(STRINGS.en, WEB_STRINGS.en);
 Object.assign(STRINGS.bg, WEB_STRINGS.bg);
+Object.assign(STRINGS.en, PLAYER_STRINGS.en);
+Object.assign(STRINGS.bg, PLAYER_STRINGS.bg);
 
 /** The languages written here, next to the code. The others are files of their own (lib/locales.js). */
 export const BUILT_IN = STRINGS;

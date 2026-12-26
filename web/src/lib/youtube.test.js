@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { YOUTUBE_STRINGS } from './i18n_youtube.js';
 import { tr } from './i18n.js';
-import { errorText, failedText, fraction, isRunning, maybeOptions, needsSettings, optionText, sizeText } from './youtube.js';
+import { errorText, failedText, fraction, isRunning, maybeOptions, needsSettings, sizeText } from './youtube.js';
 
 const t = (k) => tr('en', k);
 
@@ -26,17 +26,6 @@ test('every reason the server can give has a sentence', () => {
   const said = new Set(found.filter((c) => c !== 'cancelled' && c !== 'unsupported'));
   assert.ok(said.size > 20, [...said].join(' '));
   for (const c of said) assert.ok(`yt_err_${c}` in YOUTUBE_STRINGS.en, c);
-});
-
-test('the options in Settings: every refusal has a sentence with the option in it', () => {
-  const file = new URL('../../../src/youtube/options.rs', import.meta.url);
-  if (fs.existsSync(file)) {
-    const codes = new Set([...fs.readFileSync(file, 'utf8').matchAll(/refused\("(\w+)"/g)].map((m) => m[1]));
-    assert.deepEqual([...codes].sort(), ['no_file', 'no_value', 'not_here', 'quote']);
-    for (const c of codes) assert.ok(`yt_opt_${c}` in YOUTUBE_STRINGS.en, c);
-  }
-  assert.deepEqual(optionText(t, '{"code":"not_here","option":"--exec","these":["--proxy","--xff"]}'), { said: '--exec can’t be used here.', these: ['--proxy', '--xff'] });
-  assert.deepEqual(optionText(t, 'Bad Gateway'), { said: t('yt_err_not_saved'), these: [] });
 });
 
 test('a failure with extra options', () => {

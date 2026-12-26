@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::extra_options::{self, Refused, split};
+
 /// With a value. The names are yt-dlp's (yt_dlp/options.py, 2026.12.12).
 const WITH_VALUE: &[&str] = &[
     "--proxy", "--socket-timeout", "--source-address", "--impersonate",
@@ -45,47 +47,9 @@ const COMPAT: &[&str] = &["no-certifi", "prefer-legacy-http-handler"];
 /// In characters, as in the field.
 const MAX: usize = 2000;
 
-/// Why the options aren't taken, as a code the console has a sentence for, and which one it is about.
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Refused {
-    pub code: &'static str,
-    pub option: String,
-    /// For one that isn't taken at all: those that are.
-    pub these: Vec<&'static str>,
-}
-
 fn refused<T>(code: &'static str, option: &str) -> Result<T, Refused> {
     let these = [WITH_VALUE, ALONE].concat().into_iter().filter(|o| code == "not_here" && !OLDER.contains(o)).collect();
-    Err(Refused { code, these, option: option.chars().filter(|c| !c.is_control()).take(60).collect() })
-}
-
-/// The words of a command line. On Windows a backslash is a letter of a path; elsewhere it takes
-/// away the next one's meaning, as in a shell.
-fn split(text: &str, windows: bool) -> Result<Vec<String>, Refused> {
-    let mut words = Vec::new();
-    let mut word: Option<String> = None;
-    let mut quote = None;
-    let mut letters = text.chars().peekable();
-    while let Some(c) = letters.next() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (None, '"' | '\'') => {
-                quote = Some(c);
-                word.get_or_insert_default();
-            }
-            (None, c) if c.is_whitespace() => words.extend(word.take()),
-            (None | Some('"'), '\\') if !windows => {
-                let next = letters.next_if(|n| quote.is_none() || matches!(n, '"' | '\\'));
-                word.get_or_insert_default().push(next.unwrap_or('\\'));
-            }
-            (_, c) => word.get_or_insert_default().push(c),
-        }
-    }
-    if quote.is_some() {
-        return refused("quote", "");
-    }
-    words.extend(word);
-    Ok(words)
+    extra_options::refused(code, option, these)
 }
 
 /// The options as they go to yt-dlp: each one word, `--name=value`, so that a value can't be taken

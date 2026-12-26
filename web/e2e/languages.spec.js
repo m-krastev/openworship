@@ -195,7 +195,7 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await check('youtube-options', '.dlg-window');
       await card.locator('input').fill('--cookies cookies.txt');
       await card.locator('input').press('Enter');
-      await expect(card).toContainText(t.yt_opt_no_file.replace('{option}', '--cookies'));
+      await expect(card).toContainText(t.opt_no_file.replace('{option}', '--cookies'));
       await check('youtube-options-refused', '.dlg-window');
       await card.locator('input').fill('');
       await page.locator('.dlg-nav button[data-tab="network"]').click();

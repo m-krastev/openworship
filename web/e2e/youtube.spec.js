@@ -137,7 +137,7 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   // What is refused is named at once, and the dialog doesn't close on it unasked.
   await options.fill('--limit-rate 2M --exec "rm x"');
   await options.press('Enter');
-  const refused = t('yt_opt_not_here').replace('{option}', '--exec');
+  const refused = t('opt_not_here').replace('{option}', '--exec');
   await expect(card.getByRole('alert')).toHaveText(refused);
   await expect(card).toContainText('--limit-rate --throttled-rate');
   await quality.selectOption('720');

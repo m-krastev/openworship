@@ -237,8 +237,10 @@ export const api = {
   /** Start the live song's background audio again (after Stop). */
   replayBackgroundAudio: () => req('/api/live/background-audio', { method: 'POST' }),
   mpvStop: () => req('/api/mpv/stop', { method: 'POST' }),
-  mpvVolume: (volume) =>
-    req('/api/mpv/volume', { method: 'POST', body: JSON.stringify({ volume }) }),
+  mpvVolume: (volume, kind) =>
+    req('/api/mpv/volume', { method: 'POST', body: JSON.stringify({ volume, kind }) }),
+  mpvOptions: () => req('/api/mpv/options'),
+  setMpvOptions: (options) => req('/api/mpv/options', { method: 'POST', body: JSON.stringify({ options }) }),
   mpvLoop: (loop_file) =>
     req('/api/mpv/loop', { method: 'POST', body: JSON.stringify({ loop_file }) }),
   mpvSeek: (seconds) =>

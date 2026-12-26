@@ -16,6 +16,12 @@ export function playerPosition(mpv, nowMs) {
   return mpv.duration > 0 ? Math.min(pos, mpv.duration) : pos;
 }
 
+/** Music (what plays as sound only) and videos have a volume each: the one for the slider. */
+export function volumeOf(mpv, music) {
+  const kind = music ? 'music' : 'video';
+  return { kind, label: `volume_${kind}`, value: Math.round(mpv?.[`${kind}_volume`] ?? 100) };
+}
+
 /** "01:15 / 04:30", or only the time while the length isn't known. */
 export function playerTime(position, duration) {
   return duration > 0 ? `${formatSecs(position)} / ${formatSecs(duration)}` : formatSecs(position);

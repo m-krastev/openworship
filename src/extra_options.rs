@@ -8,10 +8,12 @@ use serde::Serialize;
 pub struct Refused {
     pub code: &'static str,
     pub option: String,
+    /// For one that isn't taken at all: those that are.
+    pub these: Vec<&'static str>,
 }
 
-pub fn refused<T>(code: &'static str, option: &str) -> Result<T, Refused> {
-    Err(Refused { code, option: option.chars().filter(|c| !c.is_control()).take(60).collect() })
+pub fn refused<T>(code: &'static str, option: &str, these: Vec<&'static str>) -> Result<T, Refused> {
+    Err(Refused { code, these, option: option.chars().filter(|c| !c.is_control()).take(60).collect() })
 }
 
 /// The words of a command line. On Windows a backslash is a letter of a path; elsewhere it takes
@@ -37,7 +39,7 @@ pub fn split(text: &str, windows: bool) -> Result<Vec<String>, Refused> {
         }
     }
     if quote.is_some() {
-        return refused("quote", "");
+        return refused("quote", "", vec![]);
     }
     words.extend(word);
     Ok(words)
@@ -53,7 +55,7 @@ mod tests {
             let split = |text: &str| split(text, windows);
             assert_eq!(split(" \t "), Ok(vec![]));
             assert_eq!(split("--a  b\n'c d' \"e 'f'\" g'h i'\"\" ''").unwrap(), ["--a", "b", "c d", "e 'f'", "gh i", ""]);
-            assert_eq!(split("--a \"b"), refused("quote", ""));
+            assert_eq!(split("--a \"b"), refused("quote", "", vec![]));
         }
         assert_eq!(split(r#""C:\Мои файлове\" \x"#, true).unwrap(), [r"C:\Мои файлове\", r"\x"]);
         assert_eq!(split(r#"a\ b "c\"d\e" '\' \"#, false).unwrap(), ["a b", r#"c"d\e"#, r"\", r"\"]);
