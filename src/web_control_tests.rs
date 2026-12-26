@@ -64,8 +64,17 @@ impl Env {
     }
 
     fn start(&self, page: WebPage) -> Control {
-        let ask = self.state.web.pretend(page.clone());
-        start(self.dir.path().join("profile"), ask, page, Arc::downgrade(&self.state))
+        self.visit(self.dir.path().join("profile"), Visit { page, spot: None })
+    }
+
+    fn visit(&self, profile: PathBuf, visit: Visit) -> Control {
+        let ask = self.state.web.pretend(visit.page.clone());
+        let state = Arc::clone(&self.state);
+        start(profile, visit, Arc::downgrade(&self.state), move |news| {
+            if state.web.hear(ask, news) {
+                state.broadcast_now();
+            }
+        })
     }
 
     fn zoom(&self) -> Option<u16> {
@@ -208,6 +217,15 @@ impl Browser {
         }
     }
 
+    /// The next address the page is sent to.
+    async fn sent_to(&mut self) -> String {
+        self.asked("Page.navigate").await["params"]["url"].as_str().unwrap().to_string()
+    }
+
+    async fn arrives(&mut self, url: &str) {
+        self.event("Page.frameNavigated", json!({ "frame": { "id": "T", "url": url } })).await;
+    }
+
     async fn page_is(&mut self, url: &str) {
         let page = json!({ "sessionId": "S", "targetInfo": { "targetId": "T", "type": "page", "url": url } });
         self.say(json!({ "method": "Target.attachedToTarget", "params": page })).await;
@@ -309,6 +327,77 @@ async fn a_public_page_keeps_out_of_the_network() {
     wait("the end", || e.zoom().is_none()).await;
 }
 
+fn spot(url: &str, y: f64) -> Option<Spot> {
+    Some(Spot { url: url.into(), y, wide: 1280.0, tall: 3000.0 })
+}
+
+#[tokio::test]
+async fn a_page_opens_where_it_was_only_through_the_guard() {
+    let e = env().await;
+    let own = format!("http://127.0.0.1:{}/control", e.state.port);
+    let (public, near) = ("https://1.1.1.1/", "http://127.0.0.1:1/");
+    // The item's address decides, not the one that was reached.
+    for (item, was, goes) in [
+        (public, "https://1.0.0.1/there", true),
+        (public, "http://192.168.77.77/", false),
+        (public, own.as_str(), false),
+        (near, "http://192.168.77.77/there", true),
+        (near, "https://1.1.1.1/there", true),
+        (near, own.as_str(), false),
+    ] {
+        let l = Browser::new(&e).await;
+        let _control = e.visit(e.dir.path().join("profile"), Visit { page: e.page(item, 100), spot: spot(was, 700.0) });
+        let mut b = Browser::accept(l).await;
+        b.page_is(EMPTY_PAGE).await;
+        assert_eq!(b.sent_to().await, was);
+        assert_eq!(e.zoom(), None, "not while the page is empty");
+        b.request("there", was).await;
+        if goes {
+            assert_eq!(b.asked("Fetch.continueRequest").await["params"]["requestId"], "there");
+            b.arrives(was).await;
+        } else {
+            assert_eq!(b.asked("Fetch.failRequest").await["params"]["requestId"], "there", "{item} {was}");
+            assert_eq!(b.sent_to().await, item, "then the item's own");
+            b.request("home", item).await;
+            assert_eq!(b.asked("Fetch.continueRequest").await["params"]["requestId"], "home");
+            b.arrives(item).await;
+        }
+        wait("the controls", || e.zoom() == Some(100)).await;
+        b.size(1280, 720, 1280).await;
+        let q = b.asked("Runtime.evaluate").await;
+        assert_eq!(q["params"]["expression"].as_str().unwrap().contains("scrollTo("), goes, "as far down as it was");
+        // From here on as after any click: not on into the network.
+        b.request("on", "http://192.168.88.88/").await;
+        let answer = if goes || item == public { "Fetch.failRequest" } else { "Fetch.continueRequest" };
+        assert_eq!(b.asked(answer).await["params"]["requestId"], "on", "{item} {was}");
+    }
+}
+
+#[tokio::test]
+async fn where_the_page_is_is_known_and_no_way_back_means_the_first_page() {
+    let e = env().await;
+    let l = Browser::new(&e).await;
+    let _control = e.start(e.page("http://127.0.0.1:1/", 100));
+    let mut b = Browser::accept(l).await;
+    b.page_is("http://127.0.0.1:1/").await;
+    wait("the controls", || e.zoom().is_some()).await;
+    b.size(1280, 720, 1280).await;
+    let mut at = async |b: &mut Browser, y: u32| {
+        let q = b.asked("Runtime.evaluate").await;
+        b.answer(&q, json!({ "result": { "value": [y, 1280, 3000] } })).await;
+        tokio::time::sleep(TICK * 2).await;
+        e.state.web.spot()
+    };
+    assert_eq!(at(&mut b, 0).await, None, "that is where it opens anyway");
+    assert_eq!(at(&mut b, 700).await, spot("http://127.0.0.1:1/", 700.0));
+    b.arrives("http://127.0.0.1:1/two").await;
+    assert_eq!(at(&mut b, 0).await, spot("http://127.0.0.1:1/two", 0.0));
+    b.event("Page.navigatedWithinDocument", json!({ "frameId": "T", "url": "http://127.0.0.1:1/two#b" })).await;
+    assert_eq!(at(&mut b, 5).await, spot("http://127.0.0.1:1/two#b", 5.0));
+    b.arrives("http://127.0.0.1:1/").await;
+    assert_eq!(at(&mut b, 0).await, None, "the first page again");
+}
+
 #[tokio::test]
 async fn pictures_only_for_somebody_and_the_zoom_without_a_reload() {
     let e = env().await;
@@ -356,8 +445,8 @@ async fn the_routes_are_about_the_live_item_and_the_next_picture() {
     let e = env().await;
     let ask = e.state.web.pretend(e.page("http://127.0.0.1:1/", 100));
     let (link, mut acts) = Link::new();
-    assert!(e.state.web.controlled(ask, Some((Arc::clone(&link), 100))));
-    assert!(!e.state.web.controlled(ask - 1, None), "an earlier page's end says nothing about this one");
+    assert!(e.state.web.hear(ask, News::Controls(Arc::clone(&link), 100)));
+    assert!(!e.state.web.hear(ask - 1, News::Lost), "an earlier page's end says nothing about this one");
     let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
     let act = |body: Value| {
         let r = axum::http::Request::post("/api/web/act").header("content-type", "application/json").body(axum::body::Body::from(body.to_string())).unwrap();
@@ -439,16 +528,17 @@ struct Running(String);
 
 #[cfg(unix)]
 impl Running {
-    fn new(e: &Env, chrome: &Path, page: &WebPage) -> Self {
+    fn new(e: &Env, chrome: &Path, visit: &Visit) -> Self {
         use std::os::unix::fs::PermissionsExt;
         let program = e.dir.path().join("chrome.sh");
         std::fs::write(&program, format!("#!/bin/sh\nexec '{}' --headless=new --use-mock-keychain \"$@\"\n", chrome.display())).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let name = format!("control-test-{}", std::process::id());
-        prepare(&crate::display_launch::profile_dir(&name), page.zoom);
+        prepare(&crate::display_launch::profile_dir(&name), visit.page.zoom);
         let place = crate::display_launch::Place { left: 0, top: 0, width: 1280, height: 720, kiosk: false };
         let args = browser_args(&crate::webpage::own_hosts(&e.state), e.state.port, place.kiosk);
-        crate::display_launch::launch_page(&name, &page.url, place, args, Some(&program)).unwrap();
+        let first = if visit.starts_empty() { EMPTY_PAGE } else { &visit.page.url };
+        crate::display_launch::launch_page(&name, first, place, args, Some(&program)).unwrap();
         Self(name)
     }
 
@@ -502,10 +592,9 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
         _ => Html(site_page(own)).into_response(),
     });
     let site = format!("http://{}/", serve(app).await);
-    let page = e.page(&site, 125);
-    let browser = Running::new(&e, &chrome, &page);
-    let ask = e.state.web.pretend(page.clone());
-    let control = start(browser.profile(), ask, page, Arc::downgrade(&e.state));
+    let visit = Visit { page: e.page(&site, 125), spot: None };
+    let browser = Running::new(&e, &chrome, &visit);
+    let control = e.visit(browser.profile(), visit.clone());
     wait("the controls", || e.zoom() == Some(125)).await;
 
     let count = |what: &str| seen.lock().unwrap().iter().filter(|s| *s == what).count();
@@ -565,6 +654,22 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
     assert_eq!(count("/"), pages, "not loaded again");
     e.act(row(0));
     wait("the link when zoomed", || count("/two") > 1).await;
+
+    // Closed, and opened again where it was.
+    wait("the other page", || e.state.web.spot().is_some_and(|s| s.url.ends_with("/two"))).await;
+    e.act(Act::Down);
+    wait("its place", || e.state.web.spot().is_some_and(|s| s.y > 100.0)).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let was = e.state.web.spot();
+    drop(control);
+    drop(browser);
+    let (homes, before) = (count("/"), count(&at("/two", 85, 853)) + count(&at("/two", 85, 854)));
+    let visit = Visit { page: e.page(&site, 150), spot: was.clone() };
+    let browser = Running::new(&e, &chrome, &visit);
+    let control = e.visit(browser.profile(), visit);
+    wait("the place again", || count(&at("/two", 85, 853)) + count(&at("/two", 85, 854)) > before).await;
+    wait("the controls again", || e.zoom() == Some(150)).await;
+    assert_eq!(count("/"), homes, "without the first page");
     drop(control);
     drop(browser);
     assert_eq!(*e.own.lock().unwrap(), Vec::<String>::new());

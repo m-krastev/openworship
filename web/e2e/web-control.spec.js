@@ -102,13 +102,26 @@ for (const layout of ['classic', 'show']) {
       await expect(live.locator('.web-percent')).toHaveText('150%');
       await evidence(page, info, `${layout}-zoomed`);
 
-      // Black closes it at once; it comes back as large as it was.
+      // Black closes it at once; it comes back as large as it was, and where it was.
+      await click(0.2);
+      await expect.poll(() => places('/program').at(-1)[1]).toBeLessThan(700);
+      await button('web_down').click();
+      await scrolledTo('/program', 85);
+      await page.waitForTimeout(400);
+      homes = requests.filter((r) => r === '/').length;
+      const seen = places('/program').length;
       await api.mask('black');
       await expect(picture).toHaveCount(0);
       await expect(live.locator('.web-controls')).toHaveCount(0);
       await api.mask('normal');
       await expect(picture).toBeVisible({ timeout: 20_000 });
       await expect(live.locator('.web-percent')).toHaveText('150%');
+      await expect.poll(() => places('/program').length).toBeGreaterThan(seen);
+      await scrolledTo('/program', 85);
+      // (One is the server's own look before it goes live; the window doesn't open it.)
+      expect(requests.filter((r) => r === '/').length - homes).toBeLessThanOrEqual(1);
+      await button('web_home').click();
+      await expect.poll(() => requests.filter((r) => r === '/').length).toBeGreaterThan(homes);
     });
 
     test('in the slides it can only be zoomed; one button gives it a window', async ({ page, api, context, lang, t }, info) => {
