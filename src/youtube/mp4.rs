@@ -143,7 +143,8 @@ struct Sample {
     offset: u64,
     size: u32,
     duration: u32,
-    /// Shown this much later than its turn (frames that depend on later ones).
+    /// Shown this much later than its turn (frames that depend on later ones). Read as signed also
+    /// from version 0 of the tables, as ffmpeg and Chrome do: some programs write negative ones there.
     shift: i32,
     /// A picture of its own: a player can start here.
     key: bool,
@@ -190,8 +191,9 @@ struct Track {
     /// How long it is shown, where the file says.
     shown_ms: Option<u64>,
     samples: Vec<Sample>,
-    /// Where the track is in its own time.
+    /// Where the track is in its own time, and where its first sample was: the new file starts there.
     clock: u64,
+    first: u64,
 }
 
 /// The one sample description, H.264 or AAC: (all of stsd, the picture's prefix length).
@@ -369,8 +371,9 @@ impl Track {
             }
             at = p.end;
         }
-        let (track, _) = track.ok_or_else(|| bad("no index"))?;
+        let (mut track, _) = track.ok_or_else(|| bad("no index"))?;
         track.is_whole(&data, if said.len() == 1 { Some(said[0]) } else { None })?;
+        track.from_first()?;
         Ok(track)
     }
 
@@ -469,8 +472,30 @@ impl Track {
             shown_ms,
             samples,
             clock: 0,
+            first: 0,
         };
         Ok((track, defaults))
+    }
+
+    /// The new track's time starts at the first sample, which in the source may be later (a piece of
+    /// a longer stream). An edit list counts in the source's time, as the fragments do (ISO 14496-12,
+    /// 8.6.6 and 8.8.12), and is moved along; what it shows before the first sample is a pause.
+    fn from_first(&mut self) -> io::Result<()> {
+        let ms = |n: u64| u64::try_from(u128::from(n) * 1000 / u128::from(self.scale)).unwrap_or(u64::MAX);
+        let pause = match self.media_start {
+            Some(from) if from >= self.first => {
+                self.media_start = Some(from - self.first);
+                0
+            }
+            Some(from) => {
+                self.media_start = Some(0);
+                ms(self.first - from)
+            }
+            None => ms(self.first),
+        };
+        self.delay_ms = self.delay_ms.saturating_add(pause);
+        self.shown_ms = self.shown_ms.map(|shown| shown.saturating_sub(pause));
+        if self.shown() == 0 { Err(bad("none of it is shown")) } else { Ok(()) }
     }
 
     /// `at`: where the fragment starts in the file.
@@ -498,10 +523,7 @@ impl Track {
         let (version, _) = b.full()?;
         let start = b.long(version)?;
         match self.samples.last_mut() {
-            None => {
-                let ms = u128::from(start) * 1000 / u128::from(self.scale);
-                self.delay_ms = self.delay_ms.saturating_add(u64::try_from(ms).unwrap_or(u64::MAX));
-            }
+            None => self.first = start,
             Some(_) if start < self.clock => return Err(bad("its fragments overlap in time")),
             // A gap: the sample before it lasts longer.
             Some(last) => {
@@ -691,7 +713,7 @@ fn plan(tracks: &[Track], chunks: &mut [Chunk]) -> (Vec<u8>, u64) {
     ([ftyp, index(tracks, chunks), mdat].concat(), at)
 }
 
-/// Write `video` (H.264) and `audio` (AAC), each a fragmented MP4 file, into `out`, and check it.
+/// Write `video` (H.264) and `audio` (AAC), each in an MP4 file of its own, into `out`, and check it.
 /// `go_on` is asked all along; false stops it (`ErrorKind::Interrupted`). `ErrorKind::InvalidData`:
 /// these files are not for this, and `out` is not a video.
 pub fn join(video: &Path, audio: &Path, out: &Path, go_on: &mut dyn FnMut() -> bool) -> io::Result<()> {
@@ -717,6 +739,9 @@ pub fn join(video: &Path, audio: &Path, out: &Path, go_on: &mut dyn FnMut() -> b
             }
             left = &left[n..];
         }
+    }
+    if !go_on() {
+        return Err(io::ErrorKind::Interrupted.into());
     }
     w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     check(out, &tracks, go_on)
