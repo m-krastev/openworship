@@ -198,6 +198,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         // aren't this computer's (Host, against DNS rebinding) and, with a password set, devices
         // that haven't logged in.
         .layer(axum::middleware::from_fn_with_state(Arc::clone(&state), crate::auth_api::guard))
+        .layer(axum::middleware::map_response(crate::web::never_in_a_frame))
         .layer(catch_panics())
         .with_state(state)
 }

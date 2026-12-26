@@ -23,6 +23,9 @@ const NAME: &str = "web page";
 const TICK: Duration = Duration::from_millis(500);
 #[cfg(windows)]
 const TICK_PLACING: Duration = Duration::from_millis(150);
+/// A slow laptop's browser may be nowhere to be seen for a while before its window is there.
+#[cfg(windows)]
+const STARTING: Duration = Duration::from_secs(10);
 
 type Gone = Box<dyn Fn(u64, Why) + Send + Sync>;
 
@@ -141,33 +144,35 @@ impl Worker {
     }
 
     fn open(&self, ask: u64, url: &str) -> Up {
-        let opened = self.inner.open(url);
-        let mut up = Up {
-            ask,
-            pid: 0,
-            missing: None,
-            gone: false,
-            #[cfg(windows)]
-            window: Default::default(),
-        };
-        match opened {
-            Ok(pid) => up.pid = pid,
-            Err(e) => {
-                tracing::warn!("Could not open the web page's window: {e:#}");
-                up.gone = true;
-                (self.inner.gone)(ask, Why::NoBrowser);
-            }
+        let place = self.inner.state.upgrade().map_or(CORNER, |s| place(&s));
+        let opened = self.inner.open(url, place);
+        if let Err(e) = &opened {
+            tracing::warn!("Could not open the web page's window: {e:#}");
+            (self.inner.gone)(ask, Why::NoBrowser);
         }
-        up
+        Up {
+            ask,
+            gone: opened.is_err(),
+            pid: opened.unwrap_or(0),
+            missing: None,
+            #[cfg(windows)]
+            window: crate::screens::PageWindow::new(place.kiosk),
+        }
     }
 
     /// Is the window still there, and in its place? When to look again (`None`: nothing to watch).
     fn watch(&mut self) -> Option<Duration> {
         let up = self.up.as_mut().filter(|u| !u.gone)?;
+        #[cfg(windows)]
+        let patience = if up.window.appeared() { TICK } else { STARTING };
+        #[cfg(not(windows))]
+        let patience = TICK;
         if display_launch::is_running(&self.inner.name) || owner(&self.inner.name).is_some() {
             up.missing = None;
-        } else if up.missing.get_or_insert_with(Instant::now).elapsed() > TICK {
+        } else if up.missing.get_or_insert_with(Instant::now).elapsed() > patience {
             tracing::info!("The web page's window was closed");
+            // Said to be closed, it doesn't turn up after all.
+            self.inner.close();
             up.gone = true;
             (self.inner.gone)(up.ask, Why::Closed);
             return None;
@@ -178,7 +183,8 @@ impl Worker {
             match up.window.keep(pid, &state) {
                 Some(moving) => return Some(if moving { TICK_PLACING } else { TICK }),
                 None => {
-                    // The projector is gone: Windows would put the page over the console.
+                    // Closed with its browser still running, or the projector is gone: Windows would
+                    // put the page over the console.
                     self.inner.close();
                     up.gone = true;
                     (self.inner.gone)(up.ask, Why::Closed);
@@ -193,10 +199,9 @@ impl Worker {
 }
 
 impl Inner {
-    fn open(&self, url: &str) -> anyhow::Result<u32> {
+    fn open(&self, url: &str, place: Place) -> anyhow::Result<u32> {
         // Only an address that was looked at: never something the browser takes for a file or an option.
         let url = crate::webpage::address(url).ok_or_else(|| anyhow::anyhow!("not a web address"))?;
-        let place = self.state.upgrade().map_or(CORNER, |s| place(&s));
         let _busy = self.busy.lock().unwrap();
         anyhow::ensure!(!self.quitting.load(SeqCst), "OpenWorship is quitting");
         close_browser(&self.name);

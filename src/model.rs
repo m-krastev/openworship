@@ -103,6 +103,8 @@ pub enum ServiceItemKind {
 /// The page of a web page item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WebPage {
+    /// As `webpage::address` writes it, wherever it came from; empty when it was no web address.
+    #[serde(deserialize_with = "crate::webpage::read_address")]
     pub url: String,
     /// In a browser window of its own over the slides, for a site that doesn't let itself be shown
     /// inside another page; else in the projector page (`/display`).

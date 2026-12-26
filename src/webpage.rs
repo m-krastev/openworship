@@ -22,8 +22,9 @@ use axum::routing::post;
 use axum::{Json, Router};
 use reqwest::Url;
 use reqwest::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderMap, LOCATION, X_FRAME_OPTIONS};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 use crate::model::{AppSnapshot, SectionType, ServiceItem, ServiceItemKind, Slide, WebPage};
 use crate::state::AppState;
@@ -68,6 +69,14 @@ pub enum Why {
     NoBrowser,
 }
 
+impl Why {
+    /// May the operator say "Show anyway"? Where the page may be fine after all, and only our look
+    /// at it failed. Not when it may not be shown, nor where showing it shows nothing.
+    fn can_be_passed(self) -> bool {
+        matches!(self, Why::Offline | Why::Slow | Why::Certificate | Why::Redirects | Why::NotFound)
+    }
+}
+
 /// Who wants to see the page: another device may only have public addresses looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Who {
@@ -81,14 +90,23 @@ impl Who {
     }
 }
 
-/// A web address as typed: "https://" may be left out. Nothing but http and https.
+/// A web address as typed: "https://" may be left out. Nothing but http and https, and no name and
+/// password in it ("javascript:…@example.org" would be one, with "https://" before it).
 pub fn address(text: &str) -> Option<Url> {
     let text = text.trim();
     if text.is_empty() || text.len() > MAX_URL {
         return None;
     }
     let url = if has_scheme(text) { Url::parse(text) } else { Url::parse(&format!("https://{text}")) }.ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty())).then_some(url)
+    let plain = url.username().is_empty() && url.password().is_none();
+    (matches!(url.scheme(), "http" | "https") && plain && url.host_str().is_some_and(|h| !h.is_empty())).then_some(url)
+}
+
+/// The address of an item from outside: a request, a service file, the last session. What gets in
+/// is what was checked, not a text that a browser may read in another way. (One that isn't a web
+/// address doesn't spoil the rest of the service: it is empty, and never shown.)
+pub fn read_address<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(address(&String::deserialize(d)?).map(String::from).unwrap_or_default())
 }
 
 /// "http://…" was typed, not just "example.com" (which may well have a "://" further on).
@@ -154,7 +172,11 @@ fn is_own(url: &Url, state: &AppState) -> bool {
         return false;
     }
     match literal(url) {
-        Some(ip) => crate::auth::is_local(ip) || ip.is_unspecified() || own_ips().contains(&ip),
+        Some(ip) => {
+            // ("::ffff:192.168.1.5" is 192.168.1.5.)
+            let ip = ip.to_canonical();
+            ip.is_loopback() || ip.is_unspecified() || own_ips().contains(&ip)
+        }
         None => url.host_str().is_some_and(|h| state.auth.host_allowed(h)),
     }
 }
@@ -270,15 +292,19 @@ async fn look(start: &Url, who: Who, with_title: bool, own: &(dyn Fn(&Url) -> bo
     tokio::time::timeout(TIMEOUT, follow).await.unwrap_or(Err(Why::Slow))
 }
 
+fn content_type(h: &HeaderMap) -> Option<String> {
+    Some(h.get(CONTENT_TYPE)?.to_str().ok()?.trim().to_ascii_lowercase())
+}
+
 fn is_html(h: &HeaderMap) -> bool {
-    h.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_none_or(|t| t.contains("html"))
+    content_type(h).is_none_or(|t| t.contains("html"))
 }
 
 /// May a page of ours show this one in an iframe? As browsers decide it: `frame-ancestors`, and
 /// only without one the older X-Frame-Options.
 fn embeds(h: &HeaderMap) -> bool {
     // The browser's PDF viewer doesn't start in a sandboxed frame.
-    if h.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("application/pdf")) {
+    if content_type(h).is_some_and(|t| t.starts_with("application/pdf")) {
         return false;
     }
     let texts = |name| h.get_all(name).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).map(|v| v.trim().to_ascii_lowercase());
@@ -293,7 +319,7 @@ fn embeds(h: &HeaderMap) -> bool {
 }
 
 async fn read_title(mut resp: reqwest::Response) -> Option<String> {
-    let codepage = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).and_then(charset);
+    let codepage = content_type(resp.headers()).as_deref().and_then(charset);
     let mut body = Vec::new();
     // What there is of the page is enough: its title is no reason to fail.
     while let Ok(Some(chunk)) = resp.chunk().await {
@@ -384,7 +410,7 @@ pub fn write_header(item: &ServiceItem, header: &mut serde_json::Map<String, Val
 /// The web page a service item is, if it is one.
 pub fn from_header(header: &Value, title: &str) -> Option<ServiceItem> {
     let page: WebPage = serde_json::from_value(header.get(OSZ_HEADER_KEY)?.clone()).ok()?;
-    Some(item(&address(&page.url).filter(|_| has_scheme(&page.url))?, title, page.window))
+    Some(item(&address(&page.url)?, title, page.window))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -424,6 +450,8 @@ struct Now {
     status: Option<PageStatus>,
     /// The live item's page was fine at that time (`None`: the operator said to show it anyway).
     good: Option<(WebPage, Option<Instant>)>,
+    /// Dropped with the next change: the look at a page that nobody wants any more ends at once.
+    looking: Option<oneshot::Sender<()>>,
 }
 
 /// Follows the live item (`AppState::commit` calls [`LivePage::follow`] with every change).
@@ -474,6 +502,7 @@ impl LivePage {
         now.ask += 1;
         self.window.want(None);
         now.status = None;
+        now.looking = None;
         let Some(wanted) = now.wanted.clone() else { return };
         if now.good.as_ref().is_some_and(|(_, at)| at.is_none_or(|t| t.elapsed() < STILL_GOOD)) {
             self.show(now, &wanted);
@@ -481,11 +510,13 @@ impl LivePage {
         }
         now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Checking, why: None });
         let (me, ask, page) = (self.me.clone(), now.ask, wanted.page);
+        let (looking, unwanted) = oneshot::channel();
+        now.looking = Some(looking);
         // A thread of its own: changes also come from threads without the async runtime (the menu
         // of the icon next to the clock).
         let check = move || {
             let Some(state) = me.upgrade() else { return };
-            let found = check_live(&state, &page);
+            let Some(found) = check_live(&state, &page, unwanted) else { return };
             if state.web.settle(ask, found) {
                 state.broadcast_now();
             }
@@ -520,9 +551,10 @@ impl LivePage {
         true
     }
 
-    /// From the console: look again, or show it whatever the server found (`anyway`).
+    /// From the console: look again, or show it although the look failed (`anyway`).
     fn again(&self, anyway: bool) {
         let now = &mut *self.now.lock().unwrap();
+        let anyway = anyway && now.status.as_ref().and_then(|s| s.why).is_some_and(Why::can_be_passed);
         if let Some(wanted) = &now.wanted {
             now.good = anyway.then(|| (wanted.page.clone(), None));
             self.begin(now);
@@ -530,10 +562,21 @@ impl LivePage {
     }
 }
 
-fn check_live(state: &AppState, page: &WebPage) -> Result<(), Why> {
-    let url = address(&page.url).ok_or(Why::Address)?;
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| Why::Offline)?;
-    let seen = rt.block_on(look(&url, Who::ThisComputer, false, &|u| is_own(u, state)))?;
+/// `None`: `unwanted` came first.
+fn check_live(state: &AppState, page: &WebPage, unwanted: oneshot::Receiver<()>) -> Option<Result<(), Why>> {
+    let Some(url) = address(&page.url) else { return Some(Err(Why::Address)) };
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return Some(Err(Why::Offline)) };
+    let own = |u: &Url| is_own(u, state);
+    let seen = rt.block_on(async {
+        tokio::select! {
+            seen = look(&url, Who::ThisComputer, false, &own) => Some(seen),
+            _ = unwanted => None,
+        }
+    })?;
+    Some(seen.and_then(|seen| may_be_shown(&seen, page)))
+}
+
+fn may_be_shown(seen: &Seen, page: &WebPage) -> Result<(), Why> {
     if seen.missing() {
         return Err(Why::NotFound);
     }
@@ -675,9 +718,22 @@ mod tests {
             assert_eq!(address(typed).unwrap().as_str(), read);
         }
         assert!(address("църква.бг").unwrap().as_str().starts_with("https://xn--"));
-        for bad in ["", "ftp://a.b", "file:///x", "data:text/html,x", "javascript:alert(1)", "https://"] {
+        for bad in [
+            "", "ftp://a.b", "file:///x", "data:text/html,x", "javascript:alert(1)", "https://", "javascript:alert(1)//@example.org",
+            "data:text/html,<script>1</script>@example.org", "user@example.org", "https://user:word@example.org/", "blob:https://example.org/x",
+        ] {
             assert!(address(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn what_gets_in_is_the_address_that_was_checked() {
+        let read = |url: &str| serde_json::from_value::<WebPage>(json!({ "url": url })).unwrap().url;
+        assert_eq!(read("example.org/../control"), "https://example.org/control");
+        assert_eq!(read("HTTP://Example.org\\a\tb"), "http://example.org/ab");
+        assert_eq!(read("javascript:alert(1)//@example.org"), "");
+        let kept = address("example.org/а b?в=г").unwrap().to_string();
+        assert_eq!(read(&kept), kept);
     }
 
     #[test]
@@ -717,7 +773,10 @@ mod tests {
         assert!(!says(&[(CSP, "frame-ancestors *"), (CSP, "frame-ancestors 'self'")]));
         assert!(!says(&[("content-security-policy", "frame-ancestors https:")]), "our page is http");
         assert!(says(&[("content-security-policy-report-only", "frame-ancestors 'none'")]));
-        assert!(!says(&[("content-type", "application/pdf")]));
+        assert!(!says(&[("content-type", "Application/PDF")]));
+        let mut h = HeaderMap::new();
+        h.insert(CONTENT_TYPE, "Text/HTML; charset=utf-8".parse().unwrap());
+        assert!(is_html(&h));
     }
 
     #[test]
@@ -730,5 +789,23 @@ mod tests {
         assert_eq!(t(format!("<title>{}</title>", "я".repeat(900)).as_bytes(), None).unwrap().chars().count(), MAX_TITLE);
         assert_eq!(charset("text/html; Charset=\"windows-1251\"").as_deref(), Some("windows-1251"));
         assert_eq!(charset("text/html"), None);
+    }
+
+    #[test]
+    fn a_look_that_nobody_wants_any_more_ends_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(crate::db::Database::open(dir.path().join("Data")).unwrap());
+        let state = AppState::new(db, crate::mpv::MpvController::new(), 0);
+        // Takes the call and says nothing.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let page = WebPage { url: format!("http://{}/", silent.local_addr().unwrap()), window: false };
+        let (wanted, unwanted) = oneshot::channel();
+        let started = Instant::now();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(wanted);
+        });
+        assert_eq!(check_live(&state, &page, unwanted), None);
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

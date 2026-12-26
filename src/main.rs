@@ -23,6 +23,8 @@ mod display_launch;
 mod instance;
 mod screens;
 #[cfg(windows)]
+mod job;
+#[cfg(windows)]
 mod video_surface;
 #[cfg(test)]
 mod extras_tests;

@@ -2,7 +2,7 @@
   import { snapshot } from '../lib/ws.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import Obs from './Obs.svelte';
-  import { outputLook } from '../lib/outputs.js';
+  import { outputFromPath, outputLook, outputPath } from '../lib/outputs.js';
 
   // /display is the projector; /display/<id> a named output (src/outputs.rs). The server
   // already took out what an output doesn't show and put its theme in; `output` says how to
@@ -12,8 +12,10 @@
   let item = $derived(layers?.slide?.item);
   let slideIdx = $derived(layers?.slide?.slide_index ?? 0);
   let liveSlide = $derived(item?.slides?.[slideIdx] ?? null);
-  // A web page: here only on the projector itself, and only once the server has seen that it answers.
-  let page = $derived(item?.web ? { url: item.web.url, title: item.title, shown: !look.title && !item.web.window && $snapshot?.web?.state === 'shown' } : null);
+  // A web page: here only on the projector itself (not on an output, nor on one that was deleted,
+  // which shows the projector's slides), and only once the server has seen that it answers.
+  const isProjector = outputPath(outputFromPath(location.pathname)) === '/display';
+  let page = $derived(item?.web ? { url: item.web.url, title: item.title, shown: isProjector && !item.web.window && $snapshot?.web?.state === 'shown' } : null);
   let slide = $derived(liveSlide && !look.footer && liveSlide.footer ? { ...liveSlide, footer: '' } : liveSlide);
   let slideNumber = $derived(
     look.footer && settings?.include_slide_number_in_footer && item?.slides?.length

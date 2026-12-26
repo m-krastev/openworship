@@ -2,6 +2,7 @@
   // A web page on the 1920x1080 stage of SlideCanvas: the page itself on the projector, its name
   // and address everywhere else (a second and third copy of a page is too much for an old laptop).
   import { mdiWeb } from '@mdi/js';
+  import { frameUrl } from '../lib/webPage.js';
   import Icon from './Icon.svelte';
 
   let { page, isOutput = false, scale = 1 } = $props();
@@ -25,7 +26,7 @@
     <iframe
       class="web-page"
       class:loaded={loadedUrl === page.url}
-      src={page.url}
+      src={frameUrl(page.url)}
       title={page.title}
       sandbox="allow-scripts allow-same-origin"
       referrerpolicy="strict-origin"

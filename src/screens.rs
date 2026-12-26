@@ -167,6 +167,13 @@ fn wait_to_reopen(lived: Duration, last: Duration) -> Duration {
     if lived > Duration::from_secs(60) { Duration::ZERO } else { (last * 2).clamp(Duration::from_secs(1), Duration::from_secs(60)) }
 }
 
+/// Is a web page's window given up, that has been missing for `since`? One that was there
+/// (`appeared`) was closed, though its browser may run on without it; a new one may take its time.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn page_given_up(appeared: bool, since: Duration) -> bool {
+    since > Duration::from_secs(if appeared { 3 } else { 120 })
+}
+
 #[cfg(not(windows))]
 pub fn list() -> Vec<Screen> {
     Vec::new()
@@ -193,7 +200,7 @@ pub use win::{PageWindow, back_to_work, duplicated, list, list_named, open, page
 
 #[cfg(windows)]
 mod win {
-    use super::{Rect, Screen, choose, assigned, is_console_window, is_page_title, shown_on, video_rect, wait_to_reopen, PROJECTOR_TITLE, STAGE_TITLE};
+    use super::{Rect, Screen, choose, assigned, is_console_window, is_page_title, page_given_up, shown_on, video_rect, wait_to_reopen, PROJECTOR_TITLE, STAGE_TITLE};
     use crate::display_launch::Place;
     use crate::model::{AppSettings, SavedScreen};
     use crate::state::AppState;
@@ -244,6 +251,8 @@ mod win {
 
     /// The projector windows: none of them is to have the keyboard.
     static WINDOWS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    /// Nor is a web page's ([`PageWindow`]; 0: none).
+    static PAGE: AtomicUsize = AtomicUsize::new(0);
 
     pub fn set_mask(mask: crate::model::MaskMode) {
         use crate::model::MaskMode;
@@ -459,7 +468,7 @@ mod win {
     unsafe extern "system" fn each_window(w: HWND, search: LPARAM) -> i32 {
         let search = unsafe { &mut *(search as *mut Search) };
         unsafe {
-            if IsWindowVisible(w) == 0 {
+            if IsWindowVisible(w) == 0 || rect_of(w).is_some_and(|(_, _, w, h)| w == 0 || h == 0) {
                 return 1;
             }
             let (title, class, pid) = (title_of(w), class_of(w), pid_of(w));
@@ -588,7 +597,7 @@ mod win {
     /// keep working after the projector window opened. Just after the program started that is the
     /// console, whatever had the keyboard until then. True when done; false to try again.
     fn give_focus_back(projector: HWND, before: HWND, at_start: bool) -> bool {
-        let ours = |w: HWND| WINDOWS.lock().unwrap().contains(&(w as usize));
+        let ours = |w: HWND| w as usize == PAGE.load(SeqCst) || WINDOWS.lock().unwrap().contains(&(w as usize));
         let usable = |w: HWND| w != projector && !ours(w) && can_type(w);
         let had = usable(before).then_some(before);
         let to = if at_start { console_window().or(had) } else { had.or_else(|| console_window()) };
@@ -807,8 +816,12 @@ mod win {
         if let Some(s) = page_screen(state) {
             return Some(Place { left: s.left, top: s.top, width: s.width, height: s.height, kiosk: true });
         }
-        let (left, top, width, height) = video_rect(&list(), 0, None)?;
+        let (left, top, width, height) = corner()?;
         Some(Place { left, top, width, height, kiosk: false })
+    }
+
+    fn corner() -> Option<Rect> {
+        video_rect(&list(), 0, None)
     }
 
     /// Is a projector window above `w`?
@@ -828,37 +841,84 @@ mod win {
     }
 
     /// The window with a web page, kept over the slides like a projector window on its monitor.
-    #[derive(Default)]
     pub struct PageWindow {
         window: Option<usize>,
-        /// It was on a projector, not in a corner of the only screen.
+        /// It has been there.
+        appeared: bool,
+        /// Without a window since then.
+        missing: Instant,
+        /// It fills a projector, and isn't in a corner of the only screen.
         over_slides: bool,
+        /// Tries left to put it in the corner; from then on it is where the user moves it.
+        corner_tries: u32,
         focus_until: Option<Instant>,
         quiet_tries: u32,
     }
 
+    impl Drop for PageWindow {
+        fn drop(&mut self) {
+            PAGE.store(0, SeqCst);
+        }
+    }
+
     impl PageWindow {
-        /// `pid`: its browser. True: something is still moving, look again soon. `None`: the
-        /// projector it was on is gone.
-        pub fn keep(&mut self, pid: u32, state: &AppState) -> Option<bool> {
-            if state.get_settings().display_custom_geometry {
-                return Some(false);
+        /// `over_slides`: it was opened to fill the projector, which may be gone by now.
+        pub fn new(over_slides: bool) -> Self {
+            PageWindow {
+                window: None,
+                appeared: false,
+                missing: Instant::now(),
+                over_slides,
+                corner_tries: 10,
+                focus_until: None,
+                quiet_tries: 3,
             }
-            let Some(s) = page_screen(state) else { return (!self.over_slides).then_some(false) };
-            let Some(w) = self.window.map(|w| w as HWND) else {
-                self.over_slides = true;
+        }
+
+        pub fn appeared(&self) -> bool {
+            self.appeared
+        }
+
+        /// `pid`: its browser. True: something is still moving, look again soon. `None`: it was
+        /// closed, or the projector it was on is gone.
+        pub fn keep(&mut self, pid: u32, state: &AppState) -> Option<bool> {
+            real_pixels();
+            let custom = state.get_settings().display_custom_geometry;
+            let screen = if custom { None } else { page_screen(state) };
+            if self.over_slides && screen.is_none() {
+                return None;
+            }
+            self.over_slides = screen.is_some();
+            if self.window.is_some_and(|w| unsafe { IsWindow(w as HWND) } == 0) {
+                // Closed, or the browser put another in its place.
+                self.window = None;
+                self.missing = Instant::now();
+            }
+            if self.window.is_none() {
                 // (By its program: the title is the page's own. This one is nobody's.)
-                if let Some(w) = find_window(pid, "\0", &[]) {
-                    self.window = Some(w as usize);
+                self.window = find_window(pid, "\0", &[]).map(|w| w as usize);
+                PAGE.store(self.window.unwrap_or(0), SeqCst);
+                if self.window.is_some() {
+                    self.appeared = true;
                     self.focus_until = Some(Instant::now() + FOCUS_WATCH);
                     self.quiet_tries = 3;
                 }
-                return Some(true);
-            };
-            let mut moving = !place(w, &s);
-            if !moving && slides_above(w) {
-                unsafe { SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
             }
+            let Some(w) = self.window.map(|w| w as HWND) else {
+                return (!page_given_up(self.appeared, self.missing.elapsed())).then_some(true);
+            };
+            let mut moving = match &screen {
+                Some(s) => {
+                    let there = place(w, s);
+                    if there && slides_above(w) {
+                        unsafe { SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+                    }
+                    !there
+                }
+                // Where the settings say, as the browser reads them: like the projector page there.
+                None if custom => false,
+                None => self.to_the_corner(w),
+            };
             let had_focus = HAD_FOCUS.load(SeqCst) as HWND;
             if let Some(until) = self.focus_until {
                 if give_focus_back(w, had_focus, false) || Instant::now() > until {
@@ -866,7 +926,7 @@ mod win {
                 } else {
                     moving = true;
                 }
-            } else {
+            } else if screen.is_some() {
                 // Somebody clicked in the page: the console's keys must go on working.
                 if unsafe { GetForegroundWindow() } == w {
                     give_focus_back(w, had_focus, false);
@@ -878,6 +938,19 @@ mod win {
                 }
             }
             Some(moving)
+        }
+
+        /// The browser was told the place in real pixels and takes them for its own bigger ones
+        /// where Windows enlarges everything (125%, 150%): much of the window would be off the screen.
+        fn to_the_corner(&mut self, w: HWND) -> bool {
+            let Some((left, top, width, height)) = corner().filter(|r| self.corner_tries > 0 && rect_of(w) != Some(*r)) else {
+                self.corner_tries = 0;
+                return false;
+            };
+            self.corner_tries -= 1;
+            let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS;
+            unsafe { SetWindowPos(w, std::ptr::null_mut(), left, top, width as i32, height as i32, flags) };
+            true
         }
     }
 
@@ -947,7 +1020,7 @@ mod win {
                 }
 
                 let now = unsafe { GetForegroundWindow() };
-                if can_type(now) && !crate::display_launch::started(pid_of(now)) && !kept.iter().any(|k| k.window == Some(now as usize)) {
+                if can_type(now) && now as usize != PAGE.load(SeqCst) && !crate::display_launch::started(pid_of(now)) && !kept.iter().any(|k| k.window == Some(now as usize)) {
                     HAD_FOCUS.store(now as usize, SeqCst);
                 }
                 let mut moving = false;
@@ -996,6 +1069,15 @@ mod tests {
             })
             .collect();
         assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
+    }
+
+    #[test]
+    fn a_page_whose_window_is_gone_is_given_up_but_a_slow_start_is_not() {
+        let s = Duration::from_secs;
+        assert!(!page_given_up(true, s(1)), "the browser may put another in its place");
+        assert!(page_given_up(true, s(4)));
+        assert!(!page_given_up(false, s(60)), "an old laptop");
+        assert!(page_given_up(false, s(121)));
     }
 
     #[test]

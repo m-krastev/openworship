@@ -26,7 +26,7 @@
   <Dialog open title={t(d.id ? 'web_edit' : 'web_title')} width="560px" class="web-dialog" closeLabel={t('close')} onClose={close}>
     <div class="web-address">
       <Field label={t('web_address')} placeholder="https://" inputmode="url" spellcheck="false" maxlength="2000" data-autofocus bind:value={d.url} onkeydown={onEnter} />
-      <Button variant={webPages.ready ? 'secondary' : 'primary'} class="web-check" disabled={!d.url.trim() || d.checking} onclick={webPages.check}>{t('web_check')}</Button>
+      <Button variant={webPages.ready ? 'secondary' : 'primary'} class="web-check" disabled={!webPages.canCheck} onclick={webPages.check}>{t('web_check')}</Button>
     </div>
     <div class="web-says" role="status">
       {#if d.checking}{t('web_checking')}
@@ -53,10 +53,10 @@
     {#snippet footer()}
       <Button variant="ghost" onclick={close}>{t('cancel')}</Button>
       {#if d.id}
-        <Button variant="primary" class="web-save" disabled={!webPages.ready} onclick={() => webPages.finish('save')}>{t('save')}</Button>
+        <Button variant="primary" class="web-save" disabled={!webPages.ready || d.saving} onclick={() => webPages.finish('save')}>{t('save')}</Button>
       {:else}
-        <Button variant="secondary" class="web-preview" disabled={!webPages.ready} onclick={() => webPages.finish('preview')}>{t('preview')}</Button>
-        <Button variant="primary" class="web-add" disabled={!webPages.ready} onclick={() => webPages.finish('service')}>{t('add_to_service')}</Button>
+        <Button variant="secondary" class="web-preview" disabled={!webPages.ready || d.saving} onclick={() => webPages.finish('preview')}>{t('preview')}</Button>
+        <Button variant="primary" class="web-add" disabled={!webPages.ready || d.saving} onclick={() => webPages.finish('service')}>{t('add_to_service')}</Button>
       {/if}
     {/snippet}
   </Dialog>

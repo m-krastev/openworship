@@ -1,11 +1,23 @@
 // Web pages as service items: what the console makes of the server's look at an address
 // (src/webpage.rs).
+import { WEB_STRINGS } from './i18n_web.js';
 
 /** Reasons that no "Show anyway" can help with. */
 const NO_USE = ['address', 'own', 'private', 'refuses', 'closed', 'no_browser'];
 
 export function canShowAnyway(why) {
   return !!why && !NO_USE.includes(why);
+}
+
+/** The address for the projector's frame: whatever came in, only a web page may run there. */
+export function frameUrl(url) {
+  return /^https?:\/\//i.test(url ?? '') ? url : 'about:blank';
+}
+
+/** What to say about an address that was refused: the server's code, or an error of another kind. */
+export function errorText(t, message) {
+  const key = `web_why_${message}`;
+  return key in WEB_STRINGS.en ? t(key) : t('error_msg').replace('{msg}', message);
 }
 
 /** Can it be added? A page that doesn't answer now can (the hall may have no internet today). */

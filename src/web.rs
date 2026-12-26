@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use crate::texts::{LANGUAGES, wanted};
 use axum::extract::{ConnectInfo, State};
-use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::Embed;
 use std::net::SocketAddr;
@@ -44,6 +44,16 @@ pub async fn serve_spa(
     }
     let page = index_page(&String::from_utf8_lossy(&index.data), &state.get_settings().language);
     (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
+}
+
+/// No page of ours inside another one: not in some website, nor, by a redirect, in the projector
+/// page's own frame for web pages (src/webpage.rs), which could then reach everything here.
+pub async fn never_in_a_frame(mut resp: Response) -> Response {
+    let h = resp.headers_mut();
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    // (Beside a policy that a page has already: both count.)
+    h.append(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
+    resp
 }
 
 #[cfg(test)]
