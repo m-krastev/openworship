@@ -51,7 +51,14 @@
 (function () {
   const TEXTS = {
     en: { wait: 'The words appear here when they are on the screen.', offline: 'No connection. Trying again…', smaller: 'Smaller text', larger: 'Larger text', theme: 'Light or dark', whole: 'Whole song' },
-    bg: { wait: 'Текстът се появява тук, когато е на екрана.', offline: 'Няма връзка. Опитвам отново…', smaller: 'По-малък текст', larger: 'По-голям текст', theme: 'Светло или тъмно', whole: 'Цялата песен' }
+    bg: { wait: 'Текстът се появява тук, когато е на екрана.', offline: 'Няма връзка. Опитвам отново…', smaller: 'По-малък текст', larger: 'По-голям текст', theme: 'Светло или тъмно', whole: 'Цялата песен' },
+    de: { wait: 'Der Text erscheint hier, sobald er auf der Leinwand ist.', offline: 'Keine Verbindung. Neuer Versuch…', smaller: 'Kleinere Schrift', larger: 'Größere Schrift', theme: 'Hell oder dunkel', whole: 'Ganzes Lied' },
+    es: { wait: 'La letra aparece aquí cuando está en la pantalla.', offline: 'Sin conexión. Reintentando…', smaller: 'Texto más pequeño', larger: 'Texto más grande', theme: 'Claro u oscuro', whole: 'Canción completa' },
+    fr: { wait: 'Les paroles s’affichent ici quand elles sont à l’écran.', offline: 'Pas de connexion. Nouvel essai…', smaller: 'Texte plus petit', larger: 'Texte plus grand', theme: 'Clair ou sombre', whole: 'Chant entier' },
+    pl: { wait: 'Tekst pojawia się tutaj, gdy jest na ekranie.', offline: 'Brak połączenia. Ponawiam próbę…', smaller: 'Mniejszy tekst', larger: 'Większy tekst', theme: 'Jasny lub ciemny', whole: 'Cała pieśń' },
+    'pt-BR': { wait: 'A letra aparece aqui quando está na tela.', offline: 'Sem conexão. Tentando de novo…', smaller: 'Texto menor', larger: 'Texto maior', theme: 'Claro ou escuro', whole: 'Música inteira' },
+    ro: { wait: 'Textul apare aici când este pe ecran.', offline: 'Nu există conexiune. Se reîncearcă…', smaller: 'Text mai mic', larger: 'Text mai mare', theme: 'Luminos sau întunecat', whole: 'Toată cântarea' },
+    ru: { wait: 'Текст появляется здесь, когда он на экране.', offline: 'Нет связи. Пробую снова…', smaller: 'Текст мельче', larger: 'Текст крупнее', theme: 'Светлая или тёмная', whole: 'Вся песня' }
   };
   const root = document.documentElement;
   const t = TEXTS[root.lang] || TEXTS.en;
