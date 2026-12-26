@@ -110,6 +110,10 @@ pub struct WebPage {
     /// inside another page; else in the projector page (`/display`).
     #[serde(default)]
     pub window: bool,
+    /// In percent, one of `web_control::ZOOMS`: an ordinary site's letters are too small for the
+    /// back rows.
+    #[serde(default = "crate::webpage::no_zoom", deserialize_with = "crate::webpage::read_zoom", skip_serializing_if = "crate::webpage::is_no_zoom")]
+    pub zoom: u16,
 }
 
 /// OpenLP's per-item "Auto play slides" (service item context menu): play the slides in a

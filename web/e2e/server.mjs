@@ -36,6 +36,7 @@ const data = buildFixture(path.join(root, 'Data'));
 const appData = path.join(root, 'app');
 fs.mkdirSync(appData);
 fs.mkdirSync(path.join(root, 'home'));
+fs.mkdirSync(path.join(root, 'tmp'));
 // Where the tests can find the folder (to check files the server wrote); the tests keep the
 // starting settings next to it.
 fs.writeFileSync(path.join(here, '.data-dir'), data);
@@ -47,6 +48,8 @@ Object.assign(env, {
   OPENWORSHIP_APP_DATA_DIR: appData,
   // The caches (scaled pictures, pages, thumbnails) go to the temp folder as well.
   HOME: path.join(root, 'home'),
+  // And the browsers' profiles: they have the same names for every OpenWorship on this computer.
+  TMPDIR: path.join(root, 'tmp'),
   XDG_CACHE_HOME: path.join(root, 'home', '.cache'),
   OPENWORSHIP_OPENLP_SETTINGS: 'off',
   // File > Open: what the system's file dialog "answers" (helpers.js, pickFile).
@@ -56,10 +59,11 @@ Object.assign(env, {
 });
 
 // The projector's browser never opens a window here: it notes its process id and arguments
-// (web-pages.spec.js) and ends, or, for a web page over the slides, stays until it is closed.
+// (web-pages.spec.js) and ends, or, for a web page over the slides, stays until it is closed. With
+// a program named in real-browser.txt (web-control.spec.js) that one opens the page, without a window.
 fs.writeFileSync(
   path.join(root, 'browser.sh'),
-  `#!/bin/sh\necho "$$ $*" >> "${root}/browser.log"\ncase "$1" in --app=http://127.0.0.1:${port}/*) exit 0;; esac\nexec sleep 300\n`,
+  `#!/bin/sh\necho "$$ $*" >> "${root}/browser.log"\ncase "$1" in --app=http://127.0.0.1:${port}/*) exit 0;; esac\nreal="${root}/real-browser.txt"\n[ -s "$real" ] && exec "$(cat "$real")" --headless=new --use-mock-keychain "$@"\nexec sleep 300\n`,
   { mode: 0o755 }
 );
 

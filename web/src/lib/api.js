@@ -67,6 +67,8 @@ export const api = {
   checkWebPage: (url) => req('/api/web/check', { method: 'POST', body: JSON.stringify({ url }) }),
   webPageItem: (page) => req('/api/web/item', { method: 'POST', body: JSON.stringify(page) }),
   changeWebPage: (page) => req('/api/web/change', { method: 'POST', body: JSON.stringify(page) }),
+  /** Scroll, click or zoom the live page `item` in its own window (src/web_control.rs). */
+  actOnWebPage: (item, act) => req('/api/web/act', { method: 'POST', body: JSON.stringify({ item, ...act }) }),
   /** Look at the live page again, or show it whatever was found. */
   retryWebPage: (anyway = false) => req('/api/web/live', { method: 'POST', body: JSON.stringify({ anyway }) }),
 

@@ -5,7 +5,7 @@ import { WEB_STRINGS } from './i18n_web.js';
 import { tr } from './i18n.js';
 import { slideHasWords } from './obs.js';
 import { buildServiceSheet } from './printService.js';
-import { canAdd, canShowAnyway, errorText, frameUrl, verdict, wantsWindow } from './webPage.js';
+import { canAdd, canShowAnyway, pointOnPicture, errorText, frameUrl, verdict, wantsWindow } from './webPage.js';
 
 const fine = { url: 'https://example.org/', title: 'x', embeds: true, status: 200, why: null };
 
@@ -66,4 +66,15 @@ test('a printed service names the page and its address', () => {
   const sheet = buildServiceSheet([page], { slide_text: true }, { t: (k) => tr('bg', k), lang: 'bg' });
   assert.match(sheet.text, /1\. Дарения <онлайн>\n {3}https:\/\/example\.org\/\?a=1&b=2/);
   assert.ok(sheet.html.includes('Дарения &lt;онлайн&gt;') && sheet.html.includes('Уеб страница') && sheet.html.includes('?a=1&amp;b=2'));
+});
+
+test('a click in the picture is a place on the page, beside the picture it is none', () => {
+  // A 4:3 page in a 16:9 box: bars on the left and right.
+  const img = { naturalWidth: 800, naturalHeight: 600, getBoundingClientRect: () => ({ left: 10, top: 20, width: 320, height: 180 }) };
+  const at = (clientX, clientY) => pointOnPicture(img, { clientX, clientY });
+  assert.deepEqual(at(170, 110), { x: 0.5, y: 0.5 });
+  assert.deepEqual(at(50, 20), { x: 0, y: 0 });
+  assert.deepEqual(at(290, 200), { x: 1, y: 1 });
+  assert.equal(at(49, 110), null);
+  assert.equal(at(291, 110), null);
 });

@@ -71,7 +71,7 @@ async fn check(e: &Env, peer: [u8; 4], url: &str) -> Value {
 }
 
 fn page(e: &Env, path: &str, window: bool) -> ServiceItem {
-    item(&address(&format!("{}{path}", e.site)).unwrap(), "Страница", window)
+    item(&address(&format!("{}{path}", e.site)).unwrap(), "Страница", window, 100)
 }
 
 async fn until(e: &Env, what: &str, done: impl Fn(&AppSnapshot) -> bool) -> AppSnapshot {
@@ -222,7 +222,7 @@ async fn show_anyway_passes_only_over_a_look_that_failed() {
     let mut nothing = page(&e, "/", false);
     nothing.web.as_mut().unwrap().url = String::new();
     // As they may stand in a service file: OpenWorship itself, no address, a site that refuses.
-    let own = item(&address("http://127.0.0.1:4998/control").unwrap(), "", false);
+    let own = item(&address("http://127.0.0.1:4998/control").unwrap(), "", false, 100);
     for (it, why) in [(own, Why::Own), (nothing, Why::Address), (page(&e, "/deny", false), Why::Refuses)] {
         e.state.go_live(it, 0, None);
         until(&e, "the first look", |s| is(s, PageState::Failed, Some(why))).await;
@@ -410,4 +410,19 @@ async fn a_saved_service_keeps_the_page_and_openlp_sees_a_text() {
         let back = open(serde_json::to_vec(&bad).unwrap());
         assert_eq!((back.kind, back.web), (ServiceItemKind::Custom, None), "{url}");
     }
+}
+
+#[test]
+fn the_zoom_is_kept_and_an_older_file_has_none() {
+    let url = address("https://example.org/").unwrap();
+    let web = |zoom| serde_json::to_value(item(&url, "", true, zoom).web).unwrap();
+    assert_eq!(web(100), json!({ "url": "https://example.org/", "window": true }), "as before there was a zoom");
+    assert_eq!(web(150)["zoom"], 150);
+    for (zoom, read) in [(json!(200), 200), (json!(100), 100), (json!(110), 100), (json!(70000), 100), (json!(-125), 100), (json!("150"), 100), (Value::Null, 100)] {
+        let page: crate::model::WebPage = serde_json::from_value(json!({ "url": "https://example.org/", "zoom": zoom })).unwrap();
+        assert_eq!(page.zoom, read, "{zoom}");
+    }
+    let mut header = serde_json::Map::new();
+    crate::webpage::write_header(&item(&url, "", true, 125), &mut header);
+    assert_eq!(crate::webpage::from_header(&Value::Object(header), "").unwrap().web.unwrap().zoom, 125);
 }

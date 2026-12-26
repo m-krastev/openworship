@@ -33,6 +33,19 @@ export function verdict(found) {
   return { key: found.embeds ? 'web_found_embeds' : 'web_found_window', tone: 'ok' };
 }
 
+/** The zooms there are, in percent (src/web_control.rs). */
+export const ZOOMS = [100, 125, 150, 200];
+
+/** Where in the picture the mouse is, from 0 to 1 each way; null beside it. (The picture keeps its
+    shape inside the box of its <img>.) */
+export function pointOnPicture(img, { clientX, clientY }) {
+  const box = img.getBoundingClientRect();
+  const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+  const x = (clientX - box.left - box.width / 2) / (img.naturalWidth * scale) + 0.5;
+  const y = (clientY - box.top - box.height / 2) / (img.naturalHeight * scale) + 0.5;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+}
+
 /** Should it get a window of its own? Only when the server saw that the site wants that. */
 export function wantsWindow(found) {
   return found?.embeds === false;
