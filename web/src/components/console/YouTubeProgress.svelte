@@ -2,6 +2,7 @@
   // What is going on with YouTube, or how the last thing ended: in the Media tab about a video, in
   // Settings > Integrations about yt-dlp.
   import * as icons from '../../lib/icons.js';
+  import { isAudioFile } from '../../lib/player.js';
   import { isLocalConsole } from '../../lib/screens.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import { errorText, failedText, fraction, maybeOptions, needsSettings, sizeText } from '../../lib/youtube.js';
@@ -20,7 +21,7 @@
     if (refused) return errorText(t, code);
     if (code) return failedText(t, ended);
     if (ended?.phase !== 'done') return '';
-    return ended.programs ? t('yt_got') : t('yt_done').replace('{title}', () => ended.title);
+    return ended.programs ? t('yt_got') : t(ended.kept ? 'yt_kept' : 'yt_done').replace('{title}', () => ended.title);
   });
 </script>
 
@@ -42,6 +43,7 @@
       <Button variant="secondary" size="sm" onclick={() => dialogs.openSettings('youtube')}>{t('yt_set_up')}</Button>
     {/if}
     {#if youtube.running}<progress value={fraction(job)}></progress>{/if}
+    {#if ended?.kept && !isAudioFile(ended.path)}<div class="row-muted">{t('yt_kept_hint')}</div>{/if}
     {#if ended?.phase === 'done' && ended.small}<div class="row-muted">{t('yt_small').replace('{n}', ended.lines)}</div>{/if}
   </div>
 {/if}

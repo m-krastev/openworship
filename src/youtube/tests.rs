@@ -103,7 +103,12 @@ impl Env {
     }
 
     async fn download(&self, id: &str) -> Value {
-        let (status, said) = self.ask(id).await;
+        self.download_as(id, json!({})).await
+    }
+
+    async fn download_as(&self, id: &str, mut what: Value) -> Value {
+        what["link"] = json!(format!("https://youtu.be/{id}"));
+        let (status, said) = self.call("POST", "/api/youtube", what).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{said}");
         let job = self.until("done").await;
         // The turn is given back just after the last word.
@@ -204,7 +209,9 @@ async fn options_that_are_refused_are_named_and_change_nothing() {
     e.choose(json!({ "options": "-4" })).await;
     let refused = json!({ "options": "-6 --exec 'rm x'" });
     let (status, said) = e.call("POST", "/api/youtube/settings", refused).await;
-    assert_eq!((status, serde_json::from_str::<Value>(&said).unwrap()), (StatusCode::BAD_REQUEST, json!({ "code": "not_here", "option": "--exec" })));
+    let said: Value = serde_json::from_str(&said).unwrap();
+    assert_eq!((status, &said["code"], &said["option"]), (StatusCode::BAD_REQUEST, &json!("not_here"), &json!("--exec")));
+    assert!(said["these"].as_array().unwrap().contains(&json!("--limit-rate")));
     assert!(e.call("POST", "/api/youtube/settings", json!({ "lines": 4320 })).await.0.is_client_error());
     let program: Value = serde_json::from_str(&e.call("GET", "/api/youtube/program", Value::Null).await.1).unwrap();
     assert_eq!(program["settings"], json!({ "lines": 1080, "options": "-4" }));
@@ -247,12 +254,60 @@ async fn no_better_than_the_operator_wants_but_what_is_here_stays() {
     let e = env("2026.12.12");
     e.choose(json!({ "lines": 720 })).await;
     let job = e.download("good_video1").await;
-    assert_eq!((&job["phase"], &job["lines"], &job["small"]), (&json!("done"), &json!(720), &json!(false)), "{job}");
+    assert_eq!((&job["phase"], &job["lines"], &job["small"], &job["kept"]), (&json!("done"), &json!(720), &json!(false), &json!(false)), "{job}");
     assert!(e.calls()[2].contains(&"136,140".to_string()));
     let calls = e.calls().len();
-    e.choose(json!({ "lines": 1080 })).await;
-    assert_eq!(e.download("good_video1").await["path"], job["path"]);
+    let wanted = json!({ "lines": 1080 });
+    let again = e.download_as("good_video1", wanted.clone()).await;
+    assert_eq!((&again["path"], &again["kept"]), (&job["path"], &json!(true)));
     assert_eq!(e.calls().len(), calls, "services have this file, and it may be playing");
+
+    // Out of the library, it is downloaded anew in the quality of this one time, into its old place.
+    let ids: Vec<i64> = e.state.db.media.list().unwrap().iter().map(|m| m.id).collect();
+    e.state.db.media.delete_items(&ids).unwrap();
+    let again = e.download_as("good_video1", wanted).await;
+    assert_eq!((&again["path"], &again["kept"], &again["lines"]), (&job["path"], &json!(false), &json!(1080)));
+    assert!(e.calls().last().unwrap().contains(&"137,140".to_string()));
+    // Stopped now, it would leave the file that was there before.
+    e.state.db.media.delete_items(&e.state.db.media.list().unwrap().iter().map(|m| m.id).collect::<Vec<_>>()).unwrap();
+    std::fs::write(e.at("videos/hold-add"), "").unwrap();
+    assert_eq!(e.ask("good_video1").await.0, StatusCode::ACCEPTED);
+    e.until("joining").await;
+    while e.at("videos/.part-good_video1").exists() || e.job().await["phase"] != "joining" {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    e.call("POST", "/api/youtube/cancel", json!({})).await;
+    std::fs::remove_file(e.at("videos/hold-add")).unwrap();
+    drop(e.state.youtube.turn.lock().await);
+    assert!(Path::new(job["path"].as_str().unwrap()).exists());
+    assert!(e.state.db.media.list().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_sound_alone_is_a_file_of_its_own() {
+    let e = env("2026.12.12");
+    let sound = json!({ "sound": true });
+    // Of a video that is only there as AV1, too.
+    for id in ["good_video1", "av1only_vid"] {
+        let job = e.download_as(id, sound.clone()).await;
+        assert_eq!((&job["phase"], &job["small"], &job["bytes"]), (&json!("done"), &json!(false), &job["total"]), "{job}");
+        assert!(e.calls().last().unwrap().windows(2).any(|w| w == ["-f", "140"]));
+        let path = job["path"].as_str().unwrap();
+        assert!(path.ends_with("Велик е Бог Хваление „На живо“.m4a"), "{path}");
+        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/ytdlp_mock/140.m4a");
+        assert_eq!(std::fs::read(path).unwrap(), std::fs::read(original).unwrap(), "as YouTube has it");
+    }
+    // The picture is asked for after it, and the sound again: neither is taken for the other.
+    let video = e.download("good_video1").await;
+    assert!(video["path"].as_str().unwrap().ends_with(".mp4") && video["kept"] == json!(false), "{video}");
+    let again = e.download_as("good_video1", sound).await;
+    assert!(again["path"].as_str().unwrap().ends_with(".m4a") && again["kept"] == json!(true), "{again}");
+    // Music, for the playlists and a song's audio.
+    let mut kinds: Vec<_> = e.state.db.media.list().unwrap().iter().map(|m| m.kind).collect();
+    kinds.sort();
+    assert_eq!(kinds, ["audio", "audio", "video"]);
+    let (status, _) = e.call("POST", "/api/youtube", json!({ "link": "https://youtu.be/good_video1", "lines": 2160 })).await;
+    assert!(status.is_client_error());
 }
 
 #[tokio::test]

@@ -139,6 +139,7 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   await options.press('Enter');
   const refused = t('yt_opt_not_here').replace('{option}', '--exec');
   await expect(card.getByRole('alert')).toHaveText(refused);
+  await expect(card).toContainText('--limit-rate --throttled-rate');
   await quality.selectOption('720');
   await expect.poll(settings).toEqual({ lines: 720, options: '' });
   await expect(card.getByRole('alert')).toHaveText(refused);
@@ -165,10 +166,52 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   await page.keyboard.press('Escape');
   await ask(page, t, 'good_video1');
   await expect(job(page)).toContainText(t('yt_err_option').replace('{why}', ' (--impersonate)'));
-  await api.post('/api/youtube/settings', { options: '' });
+  expect(await clippedIn(page, '.media-kinds ~ .panel-pad')).toEqual([]);
+});
+
+test('for one download: another quality, or only the sound', async ({ page, api, lang, t }, ti) => {
+  await getProgram(api);
+  await api.post('/api/youtube/settings', { lines: 720 });
+  await openLink(page, lang, t);
+  const want = page.getByRole('combobox', { name: t('yt_want') });
+  const path1 = page.getByPlaceholder(t('media_path'), { exact: true });
+  const row = page.locator('.lib-list .lib-row.selected');
+  await expect(want).toHaveValue('720');
+  expect(await clippedIn(page, '.media-kinds ~ .panel-pad')).toEqual([]);
+
+  await want.selectOption('480');
+  await ask(page, t, 'small_video');
+  await expect(job(page)).toContainText(t('yt_small').replace('{n}', '360'));
+  // Only that one time.
+  await expect(want).toHaveValue('720');
+
+  await want.selectOption('sound');
+  await evidence(page, ti, 'youtube-want-sound');
   await ask(page, t, 'good_video1');
-  await expect(job(page)).toHaveText(new RegExp(t('yt_done').split('{title}')[1]));
+  await expect(path1).toHaveValue(/good_video1.*\.m4a$/);
+  await expect(row).toContainText('.m4a');
+  await expect(want).toHaveValue('720');
+  await evidence(page, ti, 'youtube-sound');
+  const sound = await path1.inputValue();
+  const playable = await api.post('/api/mpv/play', { path: sound, loop_file: false, audio_only: true }).then(() => true, () => false);
+  if (playable) {
+    await api.waitState((x) => x.mpv.playing && x.mpv.duration > 5.9 && x.mpv.duration < 6.1, 'the length of the sound');
+    await api.post('/api/mpv/seek', { seconds: 3 });
+    await api.waitState((x) => x.mpv.position >= 3, 'a place in it');
+    await api.post('/api/mpv/stop');
+  }
+  // It is music: to be had for a playlist.
+  expect((await api.get('/api/media/library')).find((m) => m.path === sound).kind).toBe('audio');
+
+  // The video of the same link is another file, and a second time nothing is downloaded.
+  await ask(page, t, 'good_video1');
+  await expect(path1).toHaveValue(/good_video1.*\.mp4$/);
   expect((await api.get('/api/youtube')).job.lines).toBe(720);
+  await want.selectOption('1080');
+  await ask(page, t, 'good_video1');
+  await expect(job(page)).toContainText(t('yt_kept').split('{title}')[1]);
+  await expect(job(page)).toContainText(t('yt_kept_hint'));
+  await evidence(page, ti, 'youtube-kept');
 });
 
 test('what one console does with its messages leaves the other alone', async ({ page, api, lang, t, context }) => {

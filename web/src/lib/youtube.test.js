@@ -35,8 +35,8 @@ test('the options in Settings: every refusal has a sentence with the option in i
     assert.deepEqual([...codes].sort(), ['no_file', 'no_value', 'not_here', 'quote']);
     for (const c of codes) assert.ok(`yt_opt_${c}` in YOUTUBE_STRINGS.en, c);
   }
-  assert.equal(optionText(t, '{"code":"not_here","option":"--exec"}'), '--exec can’t be used here.');
-  assert.equal(optionText(t, 'Bad Gateway'), t('yt_err_not_saved'));
+  assert.deepEqual(optionText(t, '{"code":"not_here","option":"--exec","these":["--proxy","--xff"]}'), { said: '--exec can’t be used here.', these: ['--proxy', '--xff'] });
+  assert.deepEqual(optionText(t, 'Bad Gateway'), { said: t('yt_err_not_saved'), these: [] });
 });
 
 test('a failure with extra options', () => {

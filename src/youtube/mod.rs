@@ -1,5 +1,6 @@
 //! Videos from YouTube, for the media library: yt-dlp downloads one as an ordinary H.264 + AAC MP4
-//! file into OpenWorship's own folder, and from then on it is a video like any other.
+//! file, or only its sound as an .m4a, into OpenWorship's own folder, and from then on it is a file
+//! of the library like any other.
 //!
 //! The console on this computer and logged-in devices may ask for a video; without a password on
 //! the network only this computer, so that nobody on the Wi-Fi fills its disk. Programs (yt-dlp and
@@ -37,7 +38,8 @@ use tokio::sync::{OwnedMutexGuard, watch};
 use crate::auth::Access;
 use crate::state::AppState;
 use crate::sync::Mutex;
-use options::{Change, Chosen};
+use formats::Want;
+use options::{Change, Chosen, Lines};
 use process::Trouble;
 use program::{Programs, Source};
 
@@ -80,8 +82,10 @@ struct Job {
     bytes: u64,
     /// 0: not known.
     total: u64,
-    /// The finished video.
+    /// The finished file.
     path: Option<String>,
+    /// It was here before, and nothing was downloaded.
+    kept: bool,
     /// Why it failed, as a code the console has a sentence for, and yt-dlp's own words.
     error: Option<&'static str>,
     detail: Option<String>,
@@ -95,7 +99,7 @@ impl Job {
         let phase = if programs { Phase::Downloading } else { Phase::Looking };
         // Not a count from 1: a console that stays open knows the ones from before a restart.
         let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-        Self { id, programs, phase, title: String::new(), lines: 0, small: false, bytes: 0, total: 0, path: None, error: None, detail: None, options: false }
+        Self { id, programs, phase, title: String::new(), lines: 0, small: false, bytes: 0, total: 0, path: None, kept: false, error: None, detail: None, options: false }
     }
 }
 
@@ -248,6 +252,10 @@ fn gone(path: &Path, remove: impl Fn(&Path) -> std::io::Result<()>) {
     tracing::warn!("{} could not be deleted", path.display());
 }
 
+fn ending(want: Want) -> &'static str {
+    if want == Want::Sound { "m4a" } else { "mp4" }
+}
+
 /// One line of the progress template: (the file's name, bytes so far, all of them).
 fn progress_line(line: &[u8]) -> Option<(String, u64, Option<u64>)> {
     let line = std::str::from_utf8(line).ok()?.strip_prefix("OW ")?;
@@ -320,9 +328,10 @@ impl YouTube {
         *self.cancel.borrow()
     }
 
-    /// A video that was downloaded before.
-    fn kept(&self, id: &str) -> Option<PathBuf> {
-        std::fs::read_dir(self.videos.join(id)).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "mp4"))
+    /// What was downloaded of `id` before: videos, or only their sound.
+    fn files(&self, id: &str, want: Want) -> Vec<PathBuf> {
+        let here = std::fs::read_dir(self.videos.join(id)).into_iter().flatten().flatten().map(|e| e.path());
+        here.filter(|p| p.extension().is_some_and(|e| e == ending(want))).collect()
     }
 
     /// What every call of yt-dlp has. The operator's options (`mine`) come after what they may
@@ -345,22 +354,22 @@ impl YouTube {
     }
 
     /// Download the video into the videos folder and say where it is.
-    async fn download(&self, program: &Path, id: &str) -> Result<PathBuf, Failed> {
+    async fn download(&self, program: &Path, id: &str, want: Want) -> Result<PathBuf, Failed> {
         let version = self.unless_stopped(async { self.programs.version(program).await.ok_or("cannot_run".into()) }).await?;
         if program::too_old(&version) {
             return Err(Failed("too_old", Some(version)));
         }
-        let chosen = self.chosen.lock().unwrap().clone();
-        self.job(|j| j.options = !chosen.options.is_empty());
+        let options = self.chosen.lock().unwrap().options.clone();
+        self.job(|j| j.options = !options.is_empty());
         // The file may be from another version, which took other options.
-        let mine = options::parse(&chosen.options, cfg!(windows)).map_err(|r| Failed("option", Some(r.option)))?;
+        let mine = options::parse(&options, cfg!(windows)).map_err(|r| Failed("option", Some(r.option)))?;
         let work = Workshop::new(&self.videos, id)?;
-        let done = self.download_in(&work.0, program, &mine, chosen.lines, id).await;
+        let done = self.download_in(&work.0, program, &mine, want, id).await;
         work.clear().await;
         done
     }
 
-    async fn download_in(&self, dir: &Path, program: &Path, mine: &[String], lines: u64, id: &str) -> Result<PathBuf, Failed> {
+    async fn download_in(&self, dir: &Path, program: &Path, mine: &[String], want: Want, id: &str) -> Result<PathBuf, Failed> {
         let mut info = Vec::new();
         self.run(program, mine, vec!["-J".into(), "--".into(), link::watch_url(id)], dir, |line| {
             if info.len() + line.len() > MAX_INFO {
@@ -374,7 +383,7 @@ impl YouTube {
         let about: Value = serde_json::from_slice(&info).map_err(|_| "outdated")?;
         let title = about["title"].as_str().and_then(crate::service_templates::clean_name).unwrap_or_else(|| id.to_string());
         self.job(|j| j.title = title.clone());
-        let choice = formats::choose(&about, lines)?;
+        let choice = formats::choose(&about, want)?;
         if choice.bytes.is_some_and(|b| b > MAX_VIDEO) {
             return Err("too_big".into());
         }
@@ -422,7 +431,8 @@ impl YouTube {
                 self.put_together(dir, &picture, &sound, "video.mp4").await?;
                 dir.join("video.mp4")
             }
-            ids => dir.join(format!("{}.mp4", ids[0])),
+            // YouTube's sound is in pieces ("fragmented"), which mpv plays and seeks as it is.
+            ids => dir.join(format!("{}.{}", ids[0], ending(want))),
         };
         if !ready.is_file() {
             return Err("outdated".into());
@@ -433,7 +443,7 @@ impl YouTube {
         // Into its place only now that it is whole.
         let home = self.videos.join(id);
         std::fs::create_dir_all(&home)?;
-        let place = home.join(format!("{title}.mp4"));
+        let place = home.join(format!("{title}.{}", ending(want)));
         crate::atomic::rename_retrying(&ready, &place)?;
         crate::atomic::sync_dir(&home);
         Ok(place)
@@ -503,16 +513,21 @@ impl YouTube {
 
 /// Download `id`, or take the one that is here, and put it into the media library. Stopped at any
 /// moment, it leaves nothing: neither the file nor a line in the library.
-async fn fetch_video(state: &AppState, program: &Path, id: &str) {
+///
+/// One that is in the library is taken as it is, whatever its quality: services have that file, and
+/// it may be playing. Taken out of the library and asked for again, it is downloaded anew.
+async fn fetch_video(state: &AppState, program: &Path, id: &str, want: Want) {
     let yt = &state.youtube;
-    let kept = yt.kept(id);
-    let new = kept.is_none();
+    let before = yt.files(id, want);
+    let db = Arc::clone(&state.db);
+    let listed = tokio::task::spawn_blocking(move || db.media.list()).await.ok().and_then(Result::ok).unwrap_or_default();
+    let kept = before.iter().find(|p| listed.iter().any(|m| Path::new(&m.path) == *p)).cloned();
     let path = match kept {
         Some(p) => {
-            yt.job(|j| j.title = p.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            yt.job(|j| (j.kept, j.title) = (true, p.file_stem().unwrap_or_default().to_string_lossy().into_owned()));
             Ok(p)
         }
-        None => yt.download(program, id).await,
+        None => yt.download(program, id, want).await,
     };
     let path = match path {
         Ok(p) => p,
@@ -537,7 +552,7 @@ async fn fetch_video(state: &AppState, program: &Path, id: &str) {
         if !ids.is_empty() && let Err(e) = db.media.delete_items(&ids) {
             tracing::warn!("A stopped YouTube video is still in the library: {e:#}");
         }
-        if new {
+        if !before.contains(&path) {
             gone(&path, |p| std::fs::remove_file(p));
             let _ = path.parent().map(std::fs::remove_dir);
         }
@@ -569,16 +584,21 @@ fn refuse(status: StatusCode, code: &str) -> ApiError {
 
 async fn status(State(state): State<Arc<AppState>>, Extension(access): Extension<Access>) -> Json<Value> {
     let yt = &state.youtube;
+    let lines = yt.chosen.lock().unwrap().lines;
     let mut job = yt.job.lock().unwrap().clone();
     if let Some(j) = job.as_mut().filter(|j| j.options && !matches!(access, Access::Local)) {
         j.detail = None;
     }
-    Json(json!({ "ready": yt.programs.ytdlp().is_some(), "allowed": may_download(&access), "job": job }))
+    Json(json!({ "ready": yt.programs.ytdlp().is_some(), "allowed": may_download(&access), "lines": lines, "job": job }))
 }
 
 #[derive(Deserialize)]
 struct StartReq {
     link: String,
+    /// For this one; otherwise as in Settings.
+    lines: Option<Lines>,
+    #[serde(default)]
+    sound: bool,
 }
 
 async fn start(State(state): State<Arc<AppState>>, Extension(access): Extension<Access>, Json(req): Json<StartReq>) -> Result<(StatusCode, Json<Value>), ApiError> {
@@ -588,13 +608,14 @@ async fn start(State(state): State<Arc<AppState>>, Extension(access): Extension<
     let id = link::video_id(&req.link).map_err(|code| refuse(StatusCode::BAD_REQUEST, code))?;
     let yt = &state.youtube;
     let program = yt.programs.ytdlp().ok_or_else(|| refuse(StatusCode::CONFLICT, "no_program"))?;
+    let want = if req.sound { Want::Sound } else { Want::Lines(req.lines.map_or(yt.chosen.lock().unwrap().lines, |l| l.0)) };
     let job = Job::new(false);
     let started = json!({ "id": job.id });
     let turn = yt.begin(job).await.ok_or_else(|| refuse(StatusCode::CONFLICT, "busy"))?;
     let st = Arc::clone(&state);
     tokio::spawn(async move {
         let _turn = turn;
-        fetch_video(&st, &program, &id).await;
+        fetch_video(&st, &program, &id, want).await;
     });
     Ok((StatusCode::ACCEPTED, Json(started)))
 }

@@ -11,8 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// With a value. The names are yt-dlp's (yt_dlp/options.py, 2026.12.12), its undocumented older
-/// ones included.
+/// With a value. The names are yt-dlp's (yt_dlp/options.py, 2026.12.12).
 const WITH_VALUE: &[&str] = &[
     "--proxy", "--socket-timeout", "--source-address", "--impersonate",
     "--geo-verification-proxy", "--xff", "--geo-bypass-country", "--geo-bypass-ip-block",
@@ -20,7 +19,7 @@ const WITH_VALUE: &[&str] = &[
     "--fragment-retries", "--extractor-retries", "--retry-sleep", "--buffer-size", "--http-chunk-size",
     "--sleep-requests", "--sleep-interval", "--min-sleep-interval", "--max-sleep-interval",
     "--user-agent", "--referer", "--add-headers", "--extractor-args",
-    "--cookies", "--cookies-from-browser",
+    "--cookies", "--cookies-from-browser", "--compat-options",
 ];
 const ALONE: &[&str] = &[
     "--force-ipv4", "--force-ipv6", "--geo-bypass", "--no-geo-bypass", "--resize-buffer", "--no-resize-buffer",
@@ -35,6 +34,14 @@ const SHORT: &[(&str, &str)] = &[
     ("-R", "--retries"),
     ("-v", "--verbose"),
 ];
+/// Other names for the ones above, and ones yt-dlp's own help no longer has: taken, but not shown.
+const OLDER: &[&str] = &[
+    "--rate-limit", "--min-sleep-interval", "--geo-bypass-country", "--geo-bypass-ip-block", "--no-geo-bypass", "--no-resize-buffer",
+    "--prefer-unsecure", "--no-cookies", "--no-cookies-from-browser", "--no-mark-watched",
+];
+/// Those of --compat-options' that are about connecting; others change names and files, and turn
+/// off yt-dlp's own guards.
+const COMPAT: &[&str] = &["no-certifi", "prefer-legacy-http-handler"];
 /// In characters, as in the field.
 const MAX: usize = 2000;
 
@@ -43,10 +50,13 @@ const MAX: usize = 2000;
 pub struct Refused {
     pub code: &'static str,
     pub option: String,
+    /// For one that isn't taken at all: those that are.
+    pub these: Vec<&'static str>,
 }
 
 fn refused<T>(code: &'static str, option: &str) -> Result<T, Refused> {
-    Err(Refused { code, option: option.chars().filter(|c| !c.is_control()).take(60).collect() })
+    let these = [WITH_VALUE, ALONE].concat().into_iter().filter(|o| code == "not_here" && !OLDER.contains(o)).collect();
+    Err(Refused { code, these, option: option.chars().filter(|c| !c.is_control()).take(60).collect() })
 }
 
 /// The words of a command line. On Windows a backslash is a letter of a path; elsewhere it takes
@@ -108,8 +118,13 @@ pub fn parse(text: &str, windows: bool) -> Result<Vec<String>, Refused> {
                 None => return refused("no_value", shown),
             },
         };
-        // This one's settings can have it take its scripts from any place on GitHub.
-        if value.contains(char::is_control) || name == "--extractor-args" && value.trim_start().to_lowercase().starts_with("youtube-ejs") {
+        let bad = match name {
+            // These settings can have it take its scripts from any place on GitHub.
+            "--extractor-args" => value.trim_start().to_lowercase().starts_with("youtube-ejs"),
+            "--compat-options" => value.split(',').any(|v| !COMPAT.contains(&v)),
+            _ => false,
+        };
+        if bad || value.contains(char::is_control) {
             return refused("not_here", shown);
         }
         args.push(format!("{name}={value}"));
@@ -166,9 +181,10 @@ pub struct Change {
     options: Option<String>,
 }
 
+/// One of the qualities there are to choose from.
 #[derive(Clone, Copy, Deserialize)]
 #[serde(try_from = "u64")]
-struct Lines(u64);
+pub struct Lines(pub u64);
 
 impl TryFrom<u64> for Lines {
     type Error = &'static str;
@@ -246,7 +262,7 @@ mod tests {
         for option in [
             "--exec", "--exec-before-download", "--netrc-cmd", "--config-locations", "--config-location", "--plugin-dirs", "--use-postprocessor",
             "--downloader", "--external-downloader", "--downloader-args", "--ffmpeg-location", "--alias", "--preset-alias", "--js-runtimes",
-            "--remote-components", "--compat-options", "--enable-file-urls", "--update-to", "--output", "--paths", "--cache-dir", "--batch-file",
+            "--remote-components", "--enable-file-urls", "--update-to", "--output", "--paths", "--cache-dir", "--batch-file",
             "--load-info-json", "--print-to-file", "--write-pages", "--format", "--download-sections", "--sponsorblock-remove", "--remux-video",
             "--recode-video", "--extract-audio", "--postprocessor-args", "--username", "--password", "--netrc", "--netrc-location", "--video-password",
             "--ap-password", "--client-certificate-password", "--print-traffic", "--simulate",
@@ -264,6 +280,13 @@ mod tests {
         for text in ["--extractor-args youtube-ejs:repo=x/y", "--extractor-args=' YouTube-EJS:dev=true'"] {
             assert_eq!(unix(text), no("not_here", "--extractor-args"));
         }
+        for text in ["--compat-options all", "--compat-options=no-certifi,allow-unsafe-ext", "--compat-options ''", "--compat-options=2021"] {
+            assert_eq!(unix(text), no("not_here", "--compat-options"), "{text}");
+        }
+        assert!(unix("--compat-options no-certifi,prefer-legacy-http-handler").is_ok());
+        let these = unix("--exec").unwrap_err().these;
+        assert!(these.contains(&"--limit-rate") && !these.contains(&"--rate-limit"));
+        assert!(OLDER.iter().all(|o| WITH_VALUE.contains(o) || ALONE.contains(o)));
         assert_eq!(unix("--proxy 'a\nb'"), no("not_here", "--proxy"));
         assert_eq!(unix(&format!("--proxy {}", "x".repeat(MAX))), no("not_here", "--proxy"));
     }
@@ -285,7 +308,7 @@ mod tests {
         assert_eq!(change(&file).unwrap_err().code, "no_file");
         std::fs::write(&file, "").unwrap();
         assert_eq!(change(&file).unwrap().options, format!("--cookies \"{}\"", file.display()));
-        assert_eq!(change(Path::new("cookies.txt")).unwrap_err(), Refused { code: "no_file", option: "--cookies".into() });
+        assert_eq!(change(Path::new("cookies.txt")).unwrap_err(), Refused { code: "no_file", option: "--cookies".into(), these: vec![] });
     }
 
     #[test]
