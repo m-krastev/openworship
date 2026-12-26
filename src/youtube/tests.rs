@@ -65,7 +65,11 @@ impl Env {
     }
 
     async fn call(&self, method: &str, uri: &str, body: Value) -> (StatusCode, String) {
-        let app = crate::api::router(Arc::clone(&self.state)).layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
+        self.call_from([127, 0, 0, 1], method, uri, body).await
+    }
+
+    async fn call_from(&self, from: [u8; 4], method: &str, uri: &str, body: Value) -> (StatusCode, String) {
+        let app = crate::api::router(Arc::clone(&self.state)).layer(MockConnectInfo(SocketAddr::from((from, 50000))));
         let req = Request::builder().method(method).uri(uri).header("content-type", "application/json").body(Body::from(body.to_string()));
         let resp = app.oneshot(req.unwrap()).await.unwrap();
         let status = resp.status();
@@ -75,6 +79,11 @@ impl Env {
 
     async fn ask(&self, id: &str) -> (StatusCode, String) {
         self.call("POST", "/api/youtube", json!({ "link": format!("https://youtu.be/{id}?si=x") })).await
+    }
+
+    async fn choose(&self, change: Value) {
+        let (status, said) = self.call("POST", "/api/youtube/settings", change).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
     }
 
     async fn job(&self) -> Value {
@@ -159,6 +168,91 @@ async fn the_size_of_one_part_is_not_given_for_both() {
     let job = e.download("halfknownvd").await;
     assert_eq!((&job["phase"], &job["total"]), (&json!("done"), &json!(0)), "{job}");
     assert!(job["bytes"].as_u64().unwrap() > 20_000);
+}
+
+#[tokio::test]
+async fn the_operators_options_go_with_every_call_but_not_before_ours() {
+    let e = env("2026.12.12");
+    e.choose(json!({ "options": "--retries 9 -r 2M --cookies-from-browser firefox --verbose" })).await;
+    let job = e.download("good_video1").await;
+    assert_eq!((&job["phase"], &job["options"]), (&json!("done"), &json!(true)), "{job}");
+    let calls = e.calls();
+    assert_eq!(calls[0], ["--ignore-config", "--version"]);
+    let mine = ["--retries=9", "--limit-rate=2M", "--cookies-from-browser=firefox", "--verbose"];
+    for c in &calls[1..] {
+        assert_eq!(c[..4], ["--socket-timeout", "30", "--retries", "5"], "what may be changed");
+        assert_eq!(c[4..8], mine);
+        for ours in ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-exec", "--no-playlist", "--no-js-runtimes", "--js-runtimes"] {
+            assert!(c.iter().position(|a| a == ours).unwrap() > 7, "{ours} {c:?}");
+        }
+    }
+    let at = |a: &str| calls[2].iter().position(|x| x == a).unwrap();
+    assert!(["-f", "-o", "--fixup", "--max-filesize", "--load-info-json"].iter().all(|a| at(a) > 7));
+    // What --verbose adds has words like "timeout" in it, which are not why it failed.
+    assert_eq!(e.download("strange_vid").await["error"], json!("failed"));
+
+    // None again.
+    e.choose(json!({ "options": " " })).await;
+    let job = e.download("strange_vid").await;
+    assert_eq!((&job["error"], &job["options"]), (&json!("failed"), &json!(false)));
+    assert!(!e.calls().last().unwrap().iter().any(|a| mine.contains(&a.as_str())));
+}
+
+#[tokio::test]
+async fn options_that_are_refused_are_named_and_change_nothing() {
+    let e = env("2026.12.12");
+    e.choose(json!({ "options": "-4" })).await;
+    let refused = json!({ "options": "-6 --exec 'rm x'" });
+    let (status, said) = e.call("POST", "/api/youtube/settings", refused).await;
+    assert_eq!((status, serde_json::from_str::<Value>(&said).unwrap()), (StatusCode::BAD_REQUEST, json!({ "code": "not_here", "option": "--exec" })));
+    assert!(e.call("POST", "/api/youtube/settings", json!({ "lines": 4320 })).await.0.is_client_error());
+    let program: Value = serde_json::from_str(&e.call("GET", "/api/youtube/program", Value::Null).await.1).unwrap();
+    assert_eq!(program["settings"], json!({ "lines": 1080, "options": "-4" }));
+
+    // yt-dlp itself has the last word: one it doesn't know, and a value it can't read.
+    for (options, why) in [("-4 --impersonate chrome", "--impersonate"), ("--limit-rate fast", "invalid rate limit \"fast\" given")] {
+        e.choose(json!({ "options": options })).await;
+        let job = e.download("good_video1").await;
+        assert_eq!((&job["error"], &job["detail"]), (&json!("option"), &json!(why)), "{job}");
+        assert_eq!(e.in_videos(), Vec::<String>::new());
+    }
+
+    // In the file since another version, or put there by hand: no download without them, as if all were well.
+    let file = e.at("home/settings.json");
+    std::fs::write(&file, r#"{"lines":720,"options":"--exec x"}"#).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o077, 0, "nobody else's");
+    *e.state.youtube.chosen.lock().unwrap() = Chosen::load(&file);
+    let before = e.calls().len();
+    let job = e.download("good_video1").await;
+    assert_eq!((&job["error"], &job["detail"]), (&json!("option"), &json!("--exec")), "{job}");
+    assert_eq!(e.calls().len(), before, "not started");
+}
+
+#[tokio::test]
+async fn what_is_in_the_options_stays_on_this_computer() {
+    let e = env("2026.12.12");
+    e.choose(json!({ "options": "--proxy socks5://me:word@10.0.0.7:1080" })).await;
+    let job = e.download("good_video1").await;
+    assert_eq!((&job["error"], &job["options"]), (&json!("offline"), &json!(true)));
+    assert!(job["detail"].as_str().unwrap().contains("10.0.0.7"));
+    for uri in ["/api/youtube", "/api/state", "/api/settings", "/api/info"] {
+        let (status, said) = e.call_from([192, 168, 1, 5], "GET", uri, Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert!(!said.contains("10.0.0.7"), "{uri}: {said}");
+    }
+}
+
+#[tokio::test]
+async fn no_better_than_the_operator_wants_but_what_is_here_stays() {
+    let e = env("2026.12.12");
+    e.choose(json!({ "lines": 720 })).await;
+    let job = e.download("good_video1").await;
+    assert_eq!((&job["phase"], &job["lines"], &job["small"]), (&json!("done"), &json!(720), &json!(false)), "{job}");
+    assert!(e.calls()[2].contains(&"136,140".to_string()));
+    let calls = e.calls().len();
+    e.choose(json!({ "lines": 1080 })).await;
+    assert_eq!(e.download("good_video1").await["path"], job["path"]);
+    assert_eq!(e.calls().len(), calls, "services have this file, and it may be playing");
 }
 
 #[tokio::test]

@@ -11,6 +11,7 @@ const link = (id) => `https://www.youtube.com/watch?v=${id}&list=PLx`;
 /** As on a computer that has never had any of it: the other tests expect that. */
 async function clean(api) {
   await api.post('/api/youtube/cancel');
+  await api.post('/api/youtube/settings', { lines: 1080, options: '' });
   for (const d of ['youtube', 'videos']) fs.rmSync(path.join(app(), d), { recursive: true, force: true });
 }
 
@@ -111,6 +112,63 @@ test('trouble is said in plain words', async ({ page, api, lang, t }, ti) => {
   await ask(page, t, 'small_video');
   await expect(job(page)).toContainText(t('yt_small').replace('{n}', '360'));
   await evidence(page, ti, 'youtube-small');
+});
+
+test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, ti) => {
+  await openConsole(page, lang);
+  const card = page.locator('[data-youtube]');
+  const quality = card.getByLabel(t('yt_quality'));
+  const options = card.getByLabel(t('yt_options'));
+  const settings = async () => (await api.get('/api/youtube/program')).settings;
+  const open = async () => {
+    await page.keyboard.press('Control+Comma');
+    await page.locator('.dlg-nav button[data-tab="integrations"]').click();
+  };
+  await open();
+  await expect(card).toContainText(t('yt_program_none'));
+  await expect(options).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await getProgram(api);
+  await open();
+  await expect(quality).toHaveValue('1080');
+  expect(await clippedIn(page, '[data-youtube]')).toEqual([]);
+  await evidence(page, ti, 'youtube-options');
+
+  // What is refused is named at once, and the dialog doesn't close on it unasked.
+  await options.fill('--limit-rate 2M --exec "rm x"');
+  await options.press('Enter');
+  const refused = t('yt_opt_not_here').replace('{option}', '--exec');
+  await expect(card.getByRole('alert')).toHaveText(refused);
+  await quality.selectOption('720');
+  await expect.poll(settings).toEqual({ lines: 720, options: '' });
+  await expect(card.getByRole('alert')).toHaveText(refused);
+  await evidence(page, ti, 'youtube-options-refused');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(t('settings_leave_unsaved'))).toBeVisible();
+  await page.getByRole('button', { name: t('ask_keep_editing') }).click();
+
+  await options.fill('--limit-rate 2M --proxy http://10.0.0.7:8080');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  expect(await settings()).toEqual({ lines: 720, options: '--limit-rate 2M --proxy http://10.0.0.7:8080' });
+
+  // A download that fails says that they are set, and Settings is a press away.
+  await openLink(page, lang, t);
+  await ask(page, t, 'good_video1');
+  await expect(job(page)).toContainText(t('yt_err_offline'));
+  await expect(job(page)).toContainText(t('yt_options_set'));
+  await evidence(page, ti, 'youtube-options-failed');
+  await job(page).getByRole('button', { name: t('yt_set_up') }).click();
+  await options.fill('--impersonate chrome');
+  await options.press('Enter');
+  await expect.poll(settings).toEqual({ lines: 720, options: '--impersonate chrome' });
+  await page.keyboard.press('Escape');
+  await ask(page, t, 'good_video1');
+  await expect(job(page)).toContainText(t('yt_err_option').replace('{why}', ' (--impersonate)'));
+  await api.post('/api/youtube/settings', { options: '' });
+  await ask(page, t, 'good_video1');
+  await expect(job(page)).toHaveText(new RegExp(t('yt_done').split('{title}')[1]));
+  expect((await api.get('/api/youtube')).job.lines).toBe(720);
 });
 
 test('what one console does with its messages leaves the other alone', async ({ page, api, lang, t, context }) => {

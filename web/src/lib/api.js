@@ -180,6 +180,7 @@ export const api = {
   youtubeCancel: (id) => req('/api/youtube/cancel', { method: 'POST', body: JSON.stringify({ id }) }),
   youtubeProgram: () => req('/api/youtube/program'),
   youtubeGetProgram: () => req('/api/youtube/program', { method: 'POST' }),
+  youtubeChoose: (change) => req('/api/youtube/settings', { method: 'POST', body: JSON.stringify(change) }),
   mediaAdd: (paths) => req('/api/media/add', { method: 'POST', body: JSON.stringify({ paths }) }),
   // Alerts (OpenLP alerts.sqlite)
   listAlerts: () => req('/api/alerts'),

@@ -5,7 +5,8 @@
 
 use serde_json::Value;
 
-/// The shorter side of the picture: a video filmed upright counts as wide as it is.
+/// The shorter side of the picture: a video filmed upright counts as wide as it is. More is never
+/// taken, and less when the operator wants less.
 const MAX_LINES: u64 = 1080;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,8 +16,8 @@ pub struct Choice {
     pub lines: u64,
     /// All of it, when YouTube says.
     pub bytes: Option<u64>,
-    /// Less than 720 lines, though YouTube has more of them in formats that aren't taken: said to
-    /// the operator, who may have expected better.
+    /// Less than 720 lines, or than the operator wants, though YouTube has more of them in formats
+    /// that aren't taken: said to the operator, who may have expected better.
     pub small: bool,
 }
 
@@ -47,8 +48,8 @@ fn is_file(f: &Value) -> bool {
     good_id && text(f, "protocol") == "https" && f["has_drm"].as_bool() != Some(true)
 }
 
-/// Err: why there is none, as a code.
-pub fn choose(info: &Value) -> Result<Choice, &'static str> {
+/// `max`: the most lines to take. Err: why there is none, as a code.
+pub fn choose(info: &Value, max: u64) -> Result<Choice, &'static str> {
     if matches!(text(info, "live_status"), "is_live" | "is_upcoming" | "post_live") {
         return Err("live");
     }
@@ -56,6 +57,10 @@ pub fn choose(info: &Value) -> Result<Choice, &'static str> {
     let h264: Vec<&Value> = all.iter().copied().filter(|f| text(f, "vcodec").starts_with("avc1")).collect();
     let mut pictures: Vec<&Value> = h264.iter().copied().filter(|f| is_file(f) && text(f, "ext") == "mp4" && (1..=MAX_LINES).contains(&lines(f))).collect();
     pictures.sort_by(|a, b| lines(a).cmp(&lines(b)).then(rate(a).total_cmp(&rate(b))));
+
+    // Rather more than was wanted than no video.
+    let least = pictures.first().map_or(0, |f| lines(f));
+    pictures.retain(|f| lines(f) <= max.max(least));
 
     // The language the video was made in before a translated voice, and the sound as it is before
     // the one made evenly loud.
@@ -70,7 +75,7 @@ pub fn choose(info: &Value) -> Result<Choice, &'static str> {
     let silent = pictures.iter().copied().rfind(|f| text(f, "acodec") == "none");
     let id = |f: &Value| text(f, "format_id").to_string();
     let most = all.iter().filter(|f| text(f, "vcodec") != "none").map(|f| lines(f)).max().unwrap_or(0);
-    let small = |f: &Value| lines(f) < 720.min(most);
+    let small = |f: &Value| lines(f) < 720.min(max).min(most);
     match (whole, silent, sound) {
         (Some(w), s, a) if a.is_none() || s.is_none_or(|s| lines(s) <= lines(w)) => Ok(Choice { ids: vec![id(w)], lines: lines(w), bytes: bytes(w), small: small(w) }),
         (_, Some(s), Some(a)) => {
@@ -99,7 +104,7 @@ mod tests {
         json!({ "format_id": "18", "ext": "mp4", "protocol": "https", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "width": 640, "height": 360, "tbr": 500 })
     }
     fn pick(formats: Value) -> Result<Choice, &'static str> {
-        choose(&json!({ "live_status": "not_live", "formats": formats }))
+        choose(&json!({ "live_status": "not_live", "formats": formats }), 1080)
     }
 
     #[test]
@@ -137,7 +142,24 @@ mod tests {
         assert_eq!(pick(json!([sound("140", 129.0, 0), stream])), Err("stream_only"));
         assert_eq!(pick(json!([])), Err("outdated"));
         assert_eq!(pick(Value::Null), Err("outdated"));
-        assert_eq!(choose(&json!({ "live_status": "is_live", "formats": [old_18()] })), Err("live"));
+        assert_eq!(choose(&json!({ "live_status": "is_live", "formats": [old_18()] }), 1080), Err("live"));
+    }
+
+    #[test]
+    fn no_more_lines_than_the_operator_wants() {
+        let all = |formats: Value| json!({ "formats": formats });
+        let info = all(json!([
+            old_18(), sound("140", 129.0, 0), picture("135", "avc1.4d401f", 854, 480), picture("136", "avc1.4d401f", 1280, 720),
+            picture("137", "avc1.640028", 1920, 1080), picture("401", "av01.0.12M.08", 3840, 2160),
+        ]));
+        for (max, id) in [(1080, "137"), (720, "136"), (480, "135")] {
+            let got = choose(&info, max).unwrap();
+            assert_eq!((&got.ids[0][..], got.lines, got.small), (id, max, false), "what was wanted is not too small");
+        }
+        let info = all(json!([old_18(), sound("140", 129.0, 0), picture("397", "av01.0.04M.08", 854, 480)]));
+        assert!(choose(&info, 480).unwrap().small);
+        let info = all(json!([sound("140", 129.0, 0), picture("136", "avc1.4d401f", 1280, 720), picture("137", "avc1.640028", 1920, 1080)]));
+        assert_eq!(choose(&info, 480).unwrap().lines, 720, "the smallest there is, when there is none that small");
     }
 
     #[test]

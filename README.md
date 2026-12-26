@@ -119,8 +119,15 @@ published SHA-256 before it is started, and kept in `OpenWorship/youtube`. A yt-
 the `PATH` is used too (`OPENWORSHIP_YTDLP` names one). YouTube changes often: when downloads stop working, press Update.
 
 YouTube keeps picture and sound apart. OpenWorship puts them into one MP4 itself, without changing either; an `ffmpeg`
-that is installed is tried when it can't. No accounts or cookies are used, so private and age-restricted videos don't
-work. Other devices may download only after logging in with the network password, and never get programs.
+that is installed is tried when it can't. Other devices may download only after logging in with the network password, and never get programs.
+
+Under it are the highest quality (1080p, 720p or 480p; a video that is already here stays as it is) and a field for
+yt-dlp's own options, such as `--limit-rate 2M`, `--proxy`, `-4` or `--extractor-args`. Taken are those for how it
+connects and what it tells YouTube, by their whole names (the list is in [options.rs](src/youtube/options.rs)); what
+runs programs, chooses files or changes them is refused, and so are passwords. The options stay on this computer, and
+only the console here shows them. No accounts or cookies are used, so private and age-restricted videos don't work,
+unless you add `--cookies` or `--cookies-from-browser` there. YouTube may restrict an account that is used like this:
+better not the church's main one.
 
 ## OBS
 

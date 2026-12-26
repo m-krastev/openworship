@@ -6,6 +6,7 @@ and tone in ytdlp_mock/.
 
 YTDLP_MOCK_LOG: a file that gets every call's arguments, one JSON list a line.
 YTDLP_MOCK_VERSION: what --version says.
+The operator's own options are known too, but for --impersonate: as in a version without it.
 """
 import json
 import os
@@ -17,6 +18,13 @@ import time
 FIXTURES = os.path.splitext(os.path.abspath(__file__))[0]
 FLAGS = {'--ignore-config', '--no-plugin-dirs', '--no-remote-components', '--no-exec', '--no-playlist', '--no-update', '--no-js-runtimes', '--newline', '--progress', '-J', '--version'}
 VALUES = {'--color', '--encoding', '--socket-timeout', '--retries', '--cache-dir', '--js-runtimes', '--fixup', '--max-filesize', '--load-info-json', '-f', '-o', '--progress-template'}
+OPERATORS = {
+    '--proxy', '--source-address', '--limit-rate', '--throttled-rate', '--fragment-retries', '--extractor-retries', '--retry-sleep', '--concurrent-fragments',
+    '--http-chunk-size', '--sleep-requests', '--sleep-interval', '--max-sleep-interval', '--xff', '--geo-verification-proxy', '--user-agent',
+    '--add-headers', '--extractor-args', '--cookies', '--cookies-from-browser',
+}
+VALUES |= OPERATORS
+FLAGS |= {'--force-ipv4', '--force-ipv6', '--no-check-certificates', '--legacy-server-connect', '--verbose'}
 ALWAYS = {'--ignore-config', '--no-plugin-dirs', '--no-remote-components', '--no-exec', '--no-playlist'}
 
 ERRORS = {
@@ -74,7 +82,8 @@ def download(about, ids, output, template):
         if fid == '18':
             data = b'old and small'
         else:
-            data = open(os.path.join(FIXTURES, f"{fid}.{fmt['ext']}"), 'rb').read()
+            # What is in it doesn't matter here: the smaller one is the same picture.
+            data = open(os.path.join(FIXTURES, f"{fid.replace('136', '137')}.{fmt['ext']}"), 'rb').read()
         if vid == 'refused_vid':
             data = data.replace(b'mfhd', b'mfhx')
         print(f'[download] Destination: {name}')
@@ -102,21 +111,28 @@ def main(args):
     given = {}
     rest = iter(args)
     for a in rest:
-        if a in VALUES:
-            given[a] = next(rest)
+        name, eq, value = a.partition('=')
+        if name in VALUES:
+            given[name] = value if eq else next(rest)
         elif a in FLAGS:
             given[a] = True
         else:
-            sys.exit(f'yt-dlp: error: no such option: {a}')
+            sys.exit(f'yt-dlp: error: no such option: {name}')
     if '--version' in given:
         print(os.environ.get('YTDLP_MOCK_VERSION', '2026.12.12'))
         return
     if not ALWAYS <= given.keys():
         sys.exit(f'the stand-in misses {ALWAYS - given.keys()}')
+    if not re.fullmatch(r'\d+(\.\d+)?[KMG]?', given.get('--limit-rate', '1')):
+        sys.exit(f'yt-dlp: error: invalid rate limit "{given["--limit-rate"]}" given')
+    if '--verbose' in given:
+        print(f'[debug] Command-line config: {args}', file=sys.stderr)
     if '-J' in given:
         found = re.fullmatch(r'https://www\.youtube\.com/watch\?v=([\w-]{11})', urls[0])
         vid = found[1]
         print('WARNING: [youtube] The tests\' own words of warning', file=sys.stderr)
+        if '--proxy' in given:
+            fail(vid, f"Unable to download API page: ('Unable to connect to proxy', {given['--proxy']}) (caused by ProxyError())")
         if vid in ERRORS:
             fail(vid, ERRORS[vid])
         time.sleep(0.2)

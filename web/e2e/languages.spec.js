@@ -167,6 +167,9 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await again({ job: { phase: 'failed', error: 'no_h264' } });
       await expect(job).toContainText(t.yt_err_no_h264);
       await check('youtube-no-h264', '.library-panel');
+      await again({ job: { phase: 'failed', error: 'offline', options: true } });
+      await expect(job).toContainText(t.yt_options_set);
+      await check('youtube-options-failed', '.library-panel');
       await again({ job: { phase: 'done', title: 'Amazing Grace', small: true, lines: 360 } });
       await expect(job).toContainText(t.yt_small.replace('{n}', '360'));
       await check('youtube-small', '.library-panel');
@@ -181,6 +184,17 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await expect(card).toContainText(t.yt_program_none);
       await card.scrollIntoViewIfNeeded();
       await check('youtube-settings', '.dlg-window');
+      const program = { found: { path: '/yt-dlp', version: '2026.12.12', old: false, runtime: true }, megabytes: 26, settings: { lines: 1080, options: '' } };
+      await page.route('**/api/youtube/program', (r) => r.fulfill({ json: program }));
+      await page.locator('.dlg-nav button[data-tab="network"]').click();
+      await page.locator('.dlg-nav button[data-tab="integrations"]').click();
+      await expect(card).toContainText(t.yt_options_hint);
+      await check('youtube-options', '.dlg-window');
+      await card.locator('input').fill('--cookies cookies.txt');
+      await card.locator('input').press('Enter');
+      await expect(card).toContainText(t.yt_opt_no_file.replace('{option}', '--cookies'));
+      await check('youtube-options-refused', '.dlg-window');
+      await card.locator('input').fill('');
       await page.locator('.dlg-nav button[data-tab="network"]').click();
       await page.getByTestId('lyrics-switch').click();
       await expect(page.getByText(t.lyr_qr_hint)).toBeVisible();

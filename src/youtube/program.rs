@@ -127,6 +127,11 @@ impl Programs {
         Self { home, chosen: Some(chosen), elsewhere, versions: Mutex::default() }
     }
 
+    /// What the operator chose (options.rs), kept beside the programs.
+    pub fn settings(&self) -> PathBuf {
+        self.home.join("settings.json")
+    }
+
     fn own(&self, name: &str) -> PathBuf {
         self.home.join(file_name(name))
     }
