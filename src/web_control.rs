@@ -954,7 +954,11 @@ where
         }
         match self.taking {
             Some(t) if now - t < LOST => return Ok(()),
-            Some(_) => link.is_old(),
+            Some(_) => {
+                link.is_old();
+                // (Seen when the computer's screen went to sleep: the film stood still.)
+                self.tell_page("Page.stopScreencast", json!({})).await?;
+            }
             None => {}
         }
         self.due.retain(|t| *t > now);

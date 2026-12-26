@@ -461,6 +461,7 @@ async fn pictures_only_for_somebody_and_the_zoom_without_a_reload() {
     e.act(Act::Look);
     b.asked("Page.startScreencast").await;
     let n = picture.wait_for(|p| p.old).await.unwrap().n;
+    b.asked("Page.stopScreencast").await;
     b.film(&[4]).await;
     let n = { let p = picture.wait_for(|p| !p.old).await.unwrap(); assert!(p.n > n); p.n };
     drop(picture);
