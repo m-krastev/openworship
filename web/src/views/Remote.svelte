@@ -306,6 +306,13 @@
         </div>
       {/if}
       {#if $snapshot?.web?.state === 'failed'}<p class="web-failed" role="status">{t('web_failed')} {t(`web_why_${$snapshot.web.why}`)}</p>{/if}
+      {#if $snapshot?.web?.controls}
+        <div class="web-controls" role="group" aria-label={t('web_title')}>
+          {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
+            <button class="pill" title={t(`web_${act}_hint`)} onclick={() => api.actOnWebPage($snapshot.web.item_id, { do: act }).catch(() => {})}><Icon path={icon} size={18} />{t(`web_${act}`)}</button>
+          {/each}
+        </div>
+      {/if}
       {#if liveItem}
         <div class="slides" bind:this={slideListEl}>
           {#each liveItem.slides as sl, i (sl.id + i)}
@@ -857,6 +864,16 @@
   .verse {
     margin: 6px 0;
     line-height: 1.4;
+  }
+  .web-controls {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .web-controls .pill {
+    justify-content: center;
+    height: 44px;
+    padding: 0 6px;
   }
   .web-failed {
     margin: 0;

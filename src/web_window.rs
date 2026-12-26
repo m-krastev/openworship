@@ -13,8 +13,10 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use crate::display_launch::{self, Place};
+use crate::model::WebPage;
 use crate::state::AppState;
 use crate::sync::Mutex;
+use crate::web_control;
 use crate::webpage::Why;
 
 /// The page's browser: its name among the windows we opened, and so its profile's.
@@ -34,8 +36,8 @@ struct Inner {
     state: Weak<AppState>,
     /// Another program than the projector's browser, for tests.
     browser: Option<PathBuf>,
-    /// Which request the window is for, and the address.
-    want: Mutex<Option<(u64, String)>>,
+    /// Which request the window is for, and the page.
+    want: Mutex<Option<(u64, WebPage)>>,
     /// Held while a window is opened or closed.
     busy: Mutex<()>,
     quitting: AtomicBool,
@@ -70,7 +72,7 @@ impl WebWindow {
     }
 
     /// The page to show (and the number `gone` gets), or none. Returns at once.
-    pub fn want(&self, page: Option<(u64, String)>) {
+    pub fn want(&self, page: Option<(u64, WebPage)>) {
         if page.is_none() && self.worker.get().is_none() {
             return;
         }
@@ -114,6 +116,8 @@ struct Up {
     missing: Option<Instant>,
     /// Told that it is gone: nothing left to watch.
     gone: bool,
+    /// Its scrolling and clicking, for as long as the window is there.
+    control: Option<web_control::Control>,
     #[cfg(windows)]
     window: crate::screens::PageWindow,
 }
@@ -130,8 +134,8 @@ impl Worker {
             if self.up.as_ref().map(|u| u.ask) != want.as_ref().map(|(ask, _)| *ask) {
                 if self.up.take().is_some() {
                     self.inner.close();
-                } else if let Some((ask, url)) = want {
-                    self.up = Some(self.open(ask, &url));
+                } else if let Some((ask, page)) = want {
+                    self.up = Some(self.open(ask, page));
                 }
                 // Something else may be wanted by now.
                 continue;
@@ -143,9 +147,9 @@ impl Worker {
         }
     }
 
-    fn open(&self, ask: u64, url: &str) -> Up {
+    fn open(&self, ask: u64, page: WebPage) -> Up {
         let place = self.inner.state.upgrade().map_or(CORNER, |s| place(&s));
-        let opened = self.inner.open(url, place);
+        let opened = self.inner.open(&page, place);
         if let Err(e) = &opened {
             tracing::warn!("Could not open the web page's window: {e:#}");
             (self.inner.gone)(ask, Why::NoBrowser);
@@ -153,8 +157,9 @@ impl Worker {
         Up {
             ask,
             gone: opened.is_err(),
-            pid: opened.unwrap_or(0),
+            pid: *opened.as_ref().unwrap_or(&0),
             missing: None,
+            control: opened.map(|_| web_control::start(display_launch::profile_dir(&self.inner.name), ask, page, self.inner.state.clone())).ok(),
             #[cfg(windows)]
             window: crate::screens::PageWindow::new(place.kiosk),
         }
@@ -173,7 +178,7 @@ impl Worker {
             tracing::info!("The web page's window was closed");
             // Said to be closed, it doesn't turn up after all.
             self.inner.close();
-            up.gone = true;
+            (up.gone, up.control) = (true, None);
             (self.inner.gone)(up.ask, Why::Closed);
             return None;
         }
@@ -186,7 +191,7 @@ impl Worker {
                     // Closed with its browser still running, or the projector is gone: Windows would
                     // put the page over the console.
                     self.inner.close();
-                    up.gone = true;
+                    (up.gone, up.control) = (true, None);
                     (self.inner.gone)(up.ask, Why::Closed);
                     return None;
                 }
@@ -199,13 +204,17 @@ impl Worker {
 }
 
 impl Inner {
-    fn open(&self, url: &str, place: Place) -> anyhow::Result<u32> {
+    fn open(&self, page: &WebPage, place: Place) -> anyhow::Result<u32> {
         // Only an address that was looked at: never something the browser takes for a file or an option.
-        let url = crate::webpage::address(url).ok_or_else(|| anyhow::anyhow!("not a web address"))?;
+        let url = crate::webpage::address(&page.url).ok_or_else(|| anyhow::anyhow!("not a web address"))?;
         let _busy = self.busy.lock().unwrap();
         anyhow::ensure!(!self.quitting.load(SeqCst), "OpenWorship is quitting");
         close_browser(&self.name);
-        display_launch::launch_page(&self.name, url.as_str(), place, self.browser.as_deref())
+        web_control::prepare(&display_launch::profile_dir(&self.name), page.zoom);
+        let state = self.state.upgrade();
+        let own = state.as_ref().map(|s| crate::webpage::own_hosts(s)).unwrap_or_default();
+        let args = web_control::browser_args(&own, state.map_or(0, |s| s.port), place.kiosk);
+        display_launch::launch_page(&self.name, url.as_str(), place, args, self.browser.as_deref())
     }
 
     fn close(&self) {
@@ -336,6 +345,10 @@ mkdir -p "$profile"
 perl -e 'sleep 60' -- "$@" >/dev/null 2>&1 &
 ln -sfn "host-$!" "$profile/SingletonLock""#;
 
+    fn page(url: &str) -> WebPage {
+        WebPage { url: url.into(), window: true, zoom: 100 }
+    }
+
     impl Browser {
         fn new(then: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
@@ -384,7 +397,7 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
     fn a_page_gets_a_browser_of_its_own_and_loses_it() {
         let b = Browser::new(STAYS);
         let w = b.window(|_, why| panic!("{why:?}"));
-        w.want(Some((1, "https://example.org/a b?x=1".into())));
+        w.want(Some((1, page("https://example.org/a b?x=1"))));
         wait("the browser", || !b.starts().is_empty());
         let (pid, args) = b.starts().remove(0);
         assert!(args.starts_with("--app=https://example.org/a%20b?x=1 --window-position=40,40 --window-size=960,540 "), "{args}");
@@ -403,14 +416,14 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
         let b = Browser::new(STAYS);
         let w = b.window(|ask, why| panic!("{ask} {why:?}"));
         for ask in 1..=40 {
-            w.want(if ask % 3 == 0 { None } else { Some((ask, format!("https://example.org/{ask}"))) });
+            w.want(if ask % 3 == 0 { None } else { Some((ask, page(&format!("https://example.org/{ask}")))) });
             std::thread::sleep(Duration::from_millis(ask % 7));
         }
         wait("the last page", || b.starts().last().is_some_and(|(pid, args)| args.contains("example.org/40") && alive(*pid)));
         let starts = b.starts();
         let (last, before) = starts.split_last().unwrap();
         assert!(before.iter().all(|(pid, _)| *pid == last.0 || !alive(*pid)), "an earlier page is still there");
-        w.want(Some((41, "https://example.org/41".into())));
+        w.want(Some((41, page("https://example.org/41"))));
         w.want(None);
         wait("nothing", || !b.running());
         std::thread::sleep(Duration::from_millis(300));
@@ -423,19 +436,19 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
         let gone = Arc::new(AtomicBool::new(false));
         let told = Arc::clone(&gone);
         let w = b.window(move |_, _| told.store(true, SeqCst));
-        w.want(Some((1, "https://example.org/".into())));
+        w.want(Some((1, page("https://example.org/"))));
         wait("the other browser", || owner(&b.name).is_some());
         let first = owner(&b.name).unwrap();
         std::thread::sleep(TICK * 3);
         assert!(alive(first) && !gone.load(SeqCst), "the page is still there");
         // One that a crash left behind makes room for the next page.
-        w.want(Some((2, "https://example.org/2".into())));
+        w.want(Some((2, page("https://example.org/2"))));
         wait("the next one", || owner(&b.name).is_some_and(|pid| pid != first));
         let second = owner(&b.name).unwrap();
         w.stop();
         wait("both to end", || !alive(first) && !alive(second));
         assert!(owner(&b.name).is_none(), "the link that is left names nobody");
-        w.want(Some((3, "https://example.org/3".into())));
+        w.want(Some((3, page("https://example.org/3"))));
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(b.starts().len(), 2, "nothing opens once we are quitting");
     }
@@ -446,14 +459,14 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = Mutex::new(tx);
         let w = b.window(move |ask, why| tx.lock().unwrap().send((ask, why)).unwrap());
-        w.want(Some((7, "https://example.org/".into())));
+        w.want(Some((7, page("https://example.org/"))));
         wait("the browser", || !b.starts().is_empty());
         end(b.starts()[0].0);
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((7, Why::Closed)));
         assert!(rx.recv_timeout(TICK * 2).is_err());
         assert_eq!(b.starts().len(), 1);
         // "Try again" asks anew.
-        w.want(Some((8, "https://example.org/".into())));
+        w.want(Some((8, page("https://example.org/"))));
         wait("a new one", || b.starts().len() == 2 && b.running());
     }
 
@@ -464,9 +477,9 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = Mutex::new(tx);
         let w = b.window(move |ask, why| tx.lock().unwrap().send((ask, why)).unwrap());
-        w.want(Some((1, "https://example.org/".into())));
+        w.want(Some((1, page("https://example.org/"))));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((1, Why::NoBrowser)));
-        w.want(Some((2, "file:///etc/passwd".into())));
+        w.want(Some((2, page("file:///etc/passwd"))));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((2, Why::NoBrowser)));
     }
 

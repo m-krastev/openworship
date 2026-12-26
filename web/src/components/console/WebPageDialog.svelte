@@ -2,7 +2,7 @@
   // A web page for the service: its address, what the server found there, its title, and whether it
   // goes into the slides or into a window over them.
   import { useConsole } from '../../lib/console/console.svelte.js';
-  import { verdict } from '../../lib/webPage.js';
+  import { ZOOMS, verdict } from '../../lib/webPage.js';
   import Button from '../../lib/ui/Button.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Field from '../../lib/ui/Field.svelte';
@@ -49,6 +49,17 @@
         onValueChange={(v) => (d.window = v === 'window')}
       />
       <div class="hint">{t(d.window ? 'web_way_window_hint' : known && d.found.embeds === false ? 'web_way_slides_refused' : 'web_way_slides_hint')}</div>
+    </div>
+    <div class="web-way">
+      <span class="ow-field-label">{t('web_zoom')}</span>
+      <Segmented
+        ariaLabel={t('web_zoom')}
+        fullWidth
+        size="md"
+        value={d.zoom}
+        items={ZOOMS.map((z) => ({ value: z, label: `${z}%`, disabled: !webPages.ready }))}
+        onValueChange={(z) => (d.zoom = z)}
+      />
     </div>
     {#snippet footer()}
       <Button variant="ghost" onclick={close}>{t('cancel')}</Button>

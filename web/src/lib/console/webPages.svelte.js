@@ -3,16 +3,16 @@ import { canAdd, errorText, wantsWindow } from '../webPage.js';
 
 /** Adding a web page to the service and changing one (WebPageDialog). */
 export class WebPages {
-  // While the dialog is open: { id: the item's or null, url, title, window, found, checking, saving, error }.
+  // While the dialog is open: { id: the item's or null, url, title, window, zoom, found, checking, saving, error }.
   // `found`: what the server saw at `checked`; `asked`: what it is looking at (src/webpage.rs, /api/web/check).
   draft = $state(null);
 
   startNew = () => {
-    this.draft = { id: null, url: '', title: '', window: false, found: null, checked: '', asked: '', checking: false, saving: false, error: '' };
+    this.draft = { id: null, url: '', title: '', window: false, zoom: 100, found: null, checked: '', asked: '', checking: false, saving: false, error: '' };
   };
 
   edit = (item) => {
-    this.draft = { id: item.id, url: item.web.url, title: item.title, window: item.web.window, found: null, checked: item.web.url, asked: '', checking: false, saving: false, error: '' };
+    this.draft = { id: item.id, url: item.web.url, title: item.title, window: item.web.window, zoom: item.web.zoom ?? 100, found: null, checked: item.web.url, asked: '', checking: false, saving: false, error: '' };
     this.check();
   };
 
@@ -51,7 +51,7 @@ export class WebPages {
     }
   };
 
-  #page = () => ({ id: this.draft.id ?? '', url: this.draft.url, title: this.draft.title, window: this.draft.window });
+  #page = () => ({ id: this.draft.id ?? '', url: this.draft.url, title: this.draft.title, window: this.draft.window, zoom: this.draft.zoom });
 
   /** `then`: 'preview' | 'service' | 'save'. */
   finish = async (then) => {
@@ -76,7 +76,13 @@ export class WebPages {
   /** The live page's site doesn't let itself be shown in the slides: a window, now and next time. */
   liveInWindow = async () => {
     const item = this.app.server.live?.item;
-    if (item?.web) await api.changeWebPage({ id: item.id, url: item.web.url, title: item.title, window: true });
+    if (item?.web) await api.changeWebPage({ id: item.id, url: item.web.url, title: item.title, window: true, zoom: item.web.zoom });
+  };
+
+  /** To the live page in its own window. (Nothing to say when it is gone by now.) */
+  act = (what) => {
+    const item = this.app.server.webPage?.item_id;
+    if (item) api.actOnWebPage(item, what).catch(() => {});
   };
 
   constructor(app) {

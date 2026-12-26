@@ -55,5 +55,9 @@ export {
   mdiShieldLockOutline,
   mdiBroadcast,
   mdiBackupRestore,
-  mdiWeb
+  mdiWeb,
+  mdiArrowLeft,
+  mdiHomeOutline,
+  mdiMagnifyMinusOutline,
+  mdiMagnifyPlusOutline
 } from '@mdi/js';

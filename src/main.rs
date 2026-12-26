@@ -85,6 +85,7 @@ mod video_thumbs;
 mod web;
 mod webbible;
 mod webpage;
+mod web_control;
 mod web_window;
 mod xml;
 mod youtube;
@@ -487,6 +488,8 @@ async fn run(args: Args) -> anyhow::Result<()> {
                 _ = shutdown_signal() => {},
                 _ = quit_state.quit.notified() => tracing::info!("Quit from the console"),
             }
+            // Now, not when every console has its answer: some wait for a picture of the page.
+            tokio::task::spawn_blocking(move || quit_state.web.stop());
         })
         .await?;
     if own_port {

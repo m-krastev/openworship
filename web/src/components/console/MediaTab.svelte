@@ -23,12 +23,12 @@
     const chosen = media.path.trim() ? media.audioOnly || isAudioFile(media.path.trim()) : mpv?.audio_only;
     return volumeOf(mpv, mpv?.playing ? mpv.audio_only : chosen);
   });
-  // A video from YouTube is in the library now; selected for the console that asked for it.
+  // A video from YouTube is in the library now.
   $effect(() => {
     const got = youtube.arrived;
     if (!got || !files) return;
     youtube.arrived = null;
-    untrack(() => files.reload(got.mine ? got.path : null));
+    untrack(() => files.reload(got.select ? got.path : null));
   });
 </script>
 
@@ -85,11 +85,12 @@
   videoPlaying={!!server.mpv?.playing && !server.mpv.audio_only}
   openLive={!!server.settings?.double_click_to_live}
   onSelect={(m) => (media.path = m.path)}
+  onChange={() => (media.changes += 1)}
   onOpen={(m, live) => { media.path = m.path; return media.open(m.path, live); }}
 />
 <div class="panel-pad col-gap">
   <div class="row-gap">
-    <input class="input" placeholder={t('media_path')} bind:value={media.path} />
+    <input class="input media-path" placeholder={t('media_path')} bind:value={media.path} oninput={() => (media.changes += 1)} />
     <Button variant="secondary" size="sm"
       class="btn"
       title={t('media_add_to_library')}

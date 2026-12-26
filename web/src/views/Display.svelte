@@ -15,7 +15,7 @@
   // A web page: here only on the projector itself (not on an output, nor on one that was deleted,
   // which shows the projector's slides), and only once the server has seen that it answers.
   const isProjector = outputPath(outputFromPath(location.pathname)) === '/display';
-  let page = $derived(item?.web ? { url: item.web.url, title: item.title, shown: isProjector && !item.web.window && $snapshot?.web?.state === 'shown' } : null);
+  let page = $derived(item?.web ? { url: item.web.url, title: item.title, zoom: item.web.zoom, shown: isProjector && !item.web.window && $snapshot?.web?.state === 'shown' } : null);
   let slide = $derived(liveSlide && !look.footer && liveSlide.footer ? { ...liveSlide, footer: '' } : liveSlide);
   let slideNumber = $derived(
     look.footer && settings?.include_slide_number_in_footer && item?.slides?.length

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, State};
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use reqwest::Url;
 use reqwest::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderMap, LOCATION, X_FRAME_OPTIONS};
@@ -29,6 +29,7 @@ use tokio::sync::oneshot;
 use crate::model::{AppSnapshot, SectionType, ServiceItem, ServiceItemKind, Slide, WebPage};
 use crate::state::AppState;
 use crate::sync::Mutex;
+use crate::web_control::Link;
 use crate::web_window::WebWindow;
 
 type ApiError = (StatusCode, String);
@@ -109,6 +110,20 @@ pub fn read_address<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error>
     Ok(address(&String::deserialize(d)?).map(String::from).unwrap_or_default())
 }
 
+pub fn no_zoom() -> u16 {
+    100
+}
+
+pub fn is_no_zoom(zoom: &u16) -> bool {
+    *zoom == no_zoom()
+}
+
+/// A zoom from outside: one of those there are, or none.
+pub fn read_zoom<'de, D: Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let zoom = Value::deserialize(d)?.as_u64();
+    Ok(crate::web_control::ZOOMS.into_iter().find(|z| Some(u64::from(*z)) == zoom).unwrap_or(no_zoom()))
+}
+
 /// "http://…" was typed, not just "example.com" (which may well have a "://" further on).
 fn has_scheme(text: &str) -> bool {
     text.split_once("://").is_some_and(|(s, _)| s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b)))
@@ -172,13 +187,64 @@ fn is_own(url: &Url, state: &AppState) -> bool {
         return false;
     }
     match literal(url) {
-        Some(ip) => {
-            // ("::ffff:192.168.1.5" is 192.168.1.5.)
-            let ip = ip.to_canonical();
-            ip.is_loopback() || ip.is_unspecified() || own_ips().contains(&ip)
-        }
+        Some(ip) => is_this_computer(ip),
         None => url.host_str().is_some_and(|h| state.auth.host_allowed(h)),
     }
+}
+
+fn is_this_computer(ip: IpAddr) -> bool {
+    // ("::ffff:192.168.1.5" is 192.168.1.5.)
+    let ip = ip.to_canonical();
+    ip.is_loopback() || ip.is_unspecified() || own_ips().contains(&ip)
+}
+
+/// Where an address leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// To OpenWorship itself.
+    Own,
+    Public,
+    /// To this computer or the church's network, or nobody knows where.
+    Near,
+}
+
+pub async fn place_of(state: &AppState, url: &Url) -> Place {
+    if is_own(url, state) {
+        return Place::Own;
+    }
+    let ips: Vec<IpAddr> = match literal(url) {
+        Some(ip) => vec![ip],
+        None => {
+            let name = url.host_str().unwrap_or("");
+            let found = tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((name, 0))).await;
+            found.ok().and_then(Result::ok).map(|a| a.map(|a| a.ip()).collect()).unwrap_or_default()
+        }
+    };
+    if url.port_or_known_default() == Some(state.port) && ips.iter().any(|ip| is_this_computer(*ip)) {
+        return Place::Own;
+    }
+    if !ips.is_empty() && ips.into_iter().all(is_public) { Place::Public } else { Place::Near }
+}
+
+/// How OpenWorship can be written in an address, for the browser's list of names it doesn't find.
+/// (`*` stands for anything.)
+pub fn own_hosts(state: &AppState) -> Vec<String> {
+    let mut hosts: Vec<String> = ["127.*", "0.0.0.0", "[::]", "[::1]", "[::ffff:7f*]", "localhost", "*.localhost"].map(String::from).into();
+    for ip in own_ips().into_iter().filter(|ip| !ip.is_loopback()) {
+        let mapped = match ip {
+            IpAddr::V4(v4) => Some(IpAddr::V6(v4.to_ipv6_mapped())),
+            IpAddr::V6(_) => None,
+        };
+        // As the browser writes them.
+        let written = |ip| Url::parse(&format!("http://{}", SocketAddr::new(ip, 1))).ok()?.host_str().map(String::from);
+        hosts.extend([Some(ip), mapped].into_iter().flatten().filter_map(written));
+    }
+    // (Nothing that would end the rule.)
+    let names = state.auth.own_names().iter().filter(|n| n.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)));
+    hosts.extend(names.cloned());
+    let dotted: Vec<String> = hosts.iter().filter(|h| h.ends_with(|c: char| c.is_ascii_alphabetic())).map(|h| format!("{h}.")).collect();
+    hosts.extend(dotted);
+    hosts
 }
 
 fn check_hop(url: &Url, who: Who, own: &(dyn Fn(&Url) -> bool + Sync)) -> Result<(), Why> {
@@ -360,7 +426,7 @@ fn tidy(title: &str) -> String {
 }
 
 /// A web page as a service item. Its slide's words are for the lists, the phones and the stage.
-pub fn item(url: &Url, title: &str, window: bool) -> ServiceItem {
+pub fn item(url: &Url, title: &str, window: bool, zoom: u16) -> ServiceItem {
     let id = uuid::Uuid::new_v4().to_string();
     let title = Some(tidy(title)).filter(|t| !t.is_empty()).unwrap_or_else(|| url.host_str().unwrap_or("").to_string());
     let text = format!("{title}\n{url}");
@@ -394,7 +460,7 @@ pub fn item(url: &Url, title: &str, window: bool) -> ServiceItem {
         background_audio: Vec::new(),
         auto_play: Default::default(),
         play: Default::default(),
-        web: Some(WebPage { url: url.to_string(), window }),
+        web: Some(WebPage { url: url.to_string(), window, zoom }),
     }
 }
 
@@ -411,7 +477,7 @@ pub fn write_header(item: &ServiceItem, header: &mut serde_json::Map<String, Val
 /// The web page a service item is, if it is one.
 pub fn from_header(header: &Value, title: &str) -> Option<ServiceItem> {
     let page: WebPage = serde_json::from_value(header.get(OSZ_HEADER_KEY)?.clone()).ok()?;
-    Some(item(&address(&page.url)?, title, page.window))
+    Some(item(&address(&page.url)?, title, page.window, page.zoom))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -434,6 +500,15 @@ pub struct PageStatus {
     pub state: PageState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<Why>,
+    /// It is in its own window, and can be scrolled and clicked (src/web_control.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controls: Option<Controls>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Controls {
+    /// In percent.
+    pub zoom: u16,
 }
 
 /// The page that is to be on the projector.
@@ -453,6 +528,11 @@ struct Now {
     good: Option<(WebPage, Option<Instant>)>,
     /// Dropped with the next change: the look at a page that nobody wants any more ends at once.
     looking: Option<oneshot::Sender<()>>,
+    link: Option<Arc<Link>>,
+    /// Zoomed while live: so it stays until something else is live.
+    zoom: Option<u16>,
+    #[cfg(test)]
+    pretended: bool,
 }
 
 /// Follows the live item (`AppState::commit` calls [`LivePage::follow`] with every change).
@@ -481,6 +561,8 @@ impl LivePage {
 
     /// Quitting: no page stays on the projector.
     pub fn stop(&self) {
+        // (No console waits for its next picture.)
+        self.now.lock().unwrap().link = None;
         self.window.stop();
     }
 
@@ -488,8 +570,12 @@ impl LivePage {
     pub fn follow(&self, live: Option<&ServiceItem>, visible: bool) {
         let live = live.and_then(|i| Some(Wanted { item_id: i.id.clone(), page: i.web.clone()? }));
         let now = &mut *self.now.lock().unwrap();
+        #[cfg(test)]
+        if now.pretended {
+            return;
+        }
         if now.good.as_ref().map(|(p, _)| p) != live.as_ref().map(|l| &l.page) {
-            now.good = None;
+            (now.good, now.zoom) = (None, None);
         }
         let wanted = live.filter(|_| visible);
         if wanted != now.wanted {
@@ -504,12 +590,13 @@ impl LivePage {
         self.window.want(None);
         now.status = None;
         now.looking = None;
+        now.link = None;
         let Some(wanted) = now.wanted.clone() else { return };
         if now.good.as_ref().is_some_and(|(_, at)| at.is_none_or(|t| t.elapsed() < STILL_GOOD)) {
             self.show(now, &wanted);
             return;
         }
-        now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Checking, why: None });
+        now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Checking, why: None, controls: None });
         let (me, ask, page) = (self.me.clone(), now.ask, wanted.page);
         let (looking, unwanted) = oneshot::channel();
         now.looking = Some(looking);
@@ -528,9 +615,10 @@ impl LivePage {
     }
 
     fn show(&self, now: &mut Now, wanted: &Wanted) {
-        now.status = Some(PageStatus { item_id: wanted.item_id.clone(), state: PageState::Shown, why: None });
+        now.status = Some(PageStatus { item_id: wanted.item_id.clone(), state: PageState::Shown, why: None, controls: None });
         if wanted.page.window {
-            self.window.want(Some((now.ask, wanted.page.url.clone())));
+            let zoom = now.zoom.unwrap_or(wanted.page.zoom);
+            self.window.want(Some((now.ask, WebPage { zoom, ..wanted.page.clone() })));
         }
     }
 
@@ -545,11 +633,40 @@ impl LivePage {
             }
             Err(why) => {
                 tracing::info!("The web page is not on the projector: {why:?}");
-                now.good = None;
-                now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Failed, why: Some(why) });
+                (now.good, now.link) = (None, None);
+                now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Failed, why: Some(why), controls: None });
             }
         }
         true
+    }
+
+    /// The page of `ask` can be controlled now, or no longer. False when that changes nothing.
+    pub fn controlled(&self, ask: u64, link: Option<(Arc<Link>, u16)>) -> bool {
+        let now = &mut *self.now.lock().unwrap();
+        let Some(status) = now.status.as_mut().filter(|s| now.ask == ask && s.state == PageState::Shown) else { return false };
+        let controls = link.as_ref().map(|(_, zoom)| Controls { zoom: *zoom });
+        let changed = status.controls != controls;
+        now.zoom = controls.as_ref().map(|c| c.zoom).or(now.zoom);
+        status.controls = controls;
+        now.link = link.map(|(l, _)| l);
+        changed
+    }
+
+    /// The live page, if it can be controlled (and is the item `id`).
+    pub fn link(&self, id: Option<&str>) -> Option<Arc<Link>> {
+        let now = self.now.lock().unwrap();
+        now.link.clone().filter(|_| id.is_none_or(|id| now.wanted.as_ref().is_some_and(|w| w.item_id == id)))
+    }
+
+    /// As if `page` were live and in its window, whatever is. The number of that request.
+    #[cfg(test)]
+    pub fn pretend(&self, page: WebPage) -> u64 {
+        let now = &mut *self.now.lock().unwrap();
+        now.ask += 1;
+        now.pretended = true;
+        now.wanted = Some(Wanted { item_id: "it".into(), page });
+        now.status = Some(PageStatus { item_id: "it".into(), state: PageState::Shown, why: None, controls: None });
+        now.ask
     }
 
     /// From the console: look again, or show it although the look failed (`anyway`).
@@ -634,6 +751,8 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/web/item", post(make_item))
         .route("/api/web/change", post(change_item))
         .route("/api/web/live", post(live_again))
+        .route("/api/web/act", post(crate::web_control::act))
+        .route("/api/web/picture", get(crate::web_control::picture))
 }
 
 #[derive(Deserialize)]
@@ -681,17 +800,19 @@ struct PageReq {
     title: String,
     #[serde(default)]
     window: bool,
+    #[serde(default = "no_zoom", deserialize_with = "read_zoom")]
+    zoom: u16,
 }
 
 async fn make_item(State(state): State<Arc<AppState>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, Json(req): Json<PageReq>) -> Result<Json<ServiceItem>, ApiError> {
     let url = check_page(&state, Who::of(&peer), &req.url).await.map_err(refused)?;
-    Ok(Json(item(&url, &req.title, req.window)))
+    Ok(Json(item(&url, &req.title, req.window, req.zoom)))
 }
 
 /// Another address, title or way to show it for the item `id`, wherever it is.
 async fn change_item(State(state): State<Arc<AppState>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, Json(req): Json<PageReq>) -> Result<Json<AppSnapshot>, ApiError> {
     let url = check_page(&state, Who::of(&peer), &req.url).await.map_err(refused)?;
-    Ok(Json(state.change_web_item(&req.id, item(&url, &req.title, req.window))))
+    Ok(Json(state.change_web_item(&req.id, item(&url, &req.title, req.window, req.zoom))))
 }
 
 #[derive(Deserialize)]
@@ -799,7 +920,7 @@ mod tests {
         let state = AppState::new(db, crate::mpv::MpvController::new(), 0);
         // Takes the call and says nothing.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let page = WebPage { url: format!("http://{}/", silent.local_addr().unwrap()), window: false };
+        let page = WebPage { url: format!("http://{}/", silent.local_addr().unwrap()), window: false, zoom: 100 };
         let (wanted, unwanted) = oneshot::channel();
         let started = Instant::now();
         std::thread::spawn(move || {

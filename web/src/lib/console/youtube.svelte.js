@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { isRunning } from '../youtube.js';
+import { isRunning, worthAgain } from '../youtube.js';
 
 const POLL_MS = 1000;
 
@@ -8,7 +8,8 @@ export class YouTube {
   /** The link field in the Media tab. */
   open = $state(false);
   link = $state('');
-  /** For the next download only: a number of lines, or 'sound'; null: as in Settings. */
+  /** For the next download only: a number of lines, or 'sound'; null: as in Settings. Like the link,
+      it stays until the video is here. */
   want = $state(null);
   /** { ready, allowed, lines, job } from the server. */
   status = $state.raw(null);
@@ -19,11 +20,15 @@ export class YouTube {
   /** The message put away here: a console that may not download can't do that for the others. */
   hidden = $state.raw(null);
   job = $derived(this.status?.job && this.status.job.id !== this.hidden ? this.status.job : null);
-  /** The last video that came: { path, mine }. The Media tab's list looks at it. */
+  /** A file that came: { path, select }. The Media tab's list looks at it. */
   arrived = $state.raw(null);
   running = $derived(isRunning(this.job));
-  /** The download asked for here. */
-  #mine = null;
+  /** The job whose file is selected in the Media tab, or was. */
+  selected = $state(null);
+  /** The download asked for here: { id, link, want, changes: Media.changes at that moment }. */
+  #mine = $state.raw(null);
+  /** It failed, and may not the next time. */
+  again = $derived(!!this.#mine && this.job?.id === this.#mine.id && this.job.phase === 'failed' && worthAgain(this.job.error));
   #looks = 0;
 
   /** Ask now, and again each second while something is going on. */
@@ -40,17 +45,32 @@ export class YouTube {
       this.refused = null;
       this.timer = setTimeout(this.look, POLL_MS);
     } else if (next && wasRunning && this.job?.path) {
-      this.#arrived(this.job.path, this.job.id === this.#mine);
+      this.#arrived(this.job);
     }
   };
 
-  async #arrived(path, mine) {
-    const { media } = this.app;
-    this.arrived = { path, mine };
-    // Chosen for the one who asked for it; on the other consoles something else may be.
-    if (mine) media.path = path;
+  /** Selected for the one who asked for it, unless something else was chosen here meanwhile, or is
+      about to be: Play would start the wrong one. */
+  async #arrived(job) {
+    const { media, drag } = this.app;
+    const mine = job.id === this.#mine?.id ? this.#mine : null;
+    if (mine && this.link.trim() === mine.link) {
+      this.link = '';
+      if (this.want === mine.want) this.want = null;
+    }
+    const typing = !!document.activeElement?.matches('.media-path, .lib-search input');
+    if (media.changes === mine?.changes && !drag.payload && !typing) this.select();
+    else this.arrived = { path: job.path, select: false };
     media.list = await api.mediaLibrary().catch(() => media.list);
   }
+
+  /** The finished file, in the Media tab. */
+  select = () => {
+    const { id, path } = this.job;
+    this.selected = id;
+    this.app.media.path = path;
+    this.arrived = { path, select: true };
+  };
 
   async #start(programs, ask) {
     if (this.asking || this.running) return null;
@@ -69,19 +89,20 @@ export class YouTube {
     }
   }
 
-  download = async () => {
-    const link = this.link.trim();
+  download = () => this.#download(this.link.trim(), this.want);
+
+  /** The one that failed, whatever is in the form by now. */
+  retry = () => this.#download(this.#mine.link, this.#mine.want);
+
+  async #download(link, want) {
     if (!link) return;
-    const what = this.want === 'sound' ? { link, sound: true } : { link, lines: this.want ?? undefined };
+    const what = want === 'sound' ? { link, sound: true } : { link, lines: want ?? undefined };
+    const { changes } = this.app.media;
     const id = await this.#start(false, () => api.youtubeDownload(what));
-    if (id) {
-      this.#mine = id;
-      this.want = null;
-      if (this.link.trim() === link) this.link = '';
-    }
+    if (id) this.#mine = { id, link, want, changes };
     // Also when it was refused: something else may be going on.
     await this.look();
-  };
+  }
 
   getProgram = async () => {
     await this.#start(true, api.youtubeGetProgram);

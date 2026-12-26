@@ -7,6 +7,9 @@
 
   let { page, isOutput = false, scale = 1 } = $props();
 
+  // Zoomed, the page believes the screen is smaller.
+  const zoom = $derived((page.zoom ?? 100) / 100);
+
   /** Shown when it has loaded, or after this long: some pages never finish. */
   const LONG_ENOUGH = 8000;
   let loadedUrl = $state('');
@@ -32,7 +35,7 @@
       referrerpolicy="strict-origin"
       allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; fullscreen 'none'"
       inert
-      style="width: {1920 * scale}px; height: {1080 * scale}px; transform: scale({1 / scale});"
+      style="width: {(1920 * scale) / zoom}px; height: {(1080 * scale) / zoom}px; transform: scale({zoom / scale});"
       onload={() => (loadedUrl = page.url)}
     ></iframe>
   {/key}
