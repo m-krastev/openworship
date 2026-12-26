@@ -5,15 +5,14 @@
   import { tr } from '../lib/i18n.js';
   import { formatSecs } from '../lib/timers.js';
   import { playerPosition, playerSubject, playerTime, volumeOf } from '../lib/player.js';
-  import { useConsole } from '../lib/console/console.svelte.js';
   import Icon from './Icon.svelte';
   import NotPlayed from './NotPlayed.svelte';
+  import PlayerButton from './PlayerButton.svelte';
   import { Button } from '../lib/ui/index.js';
   import * as icons from '../lib/icons.js';
 
   let { mpv, item = null, clockOffset = 0, lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
-  const { server } = useConsole();
 
   let subject = $derived(playerSubject(mpv, item));
   let playing = $derived(!!mpv?.playing);
@@ -47,17 +46,6 @@
   // Not playing: as the live item will be when it is started again.
   let loops = $derived(!!(playing || !subject?.replay ? mpv?.loop_file : item?.play?.loop));
 
-  let fading = $state(false);
-  let fadeSecs = $derived(server.settings?.fade_out_secs ?? 3);
-  async function fadeOut() {
-    fading = true;
-    try {
-      await api.mpvFadeOut(fadeSecs * 1000);
-    } finally {
-      fading = false;
-    }
-  }
-
   // After a click or drag the arrow keys belong to the slides again; reached with Tab, they
   // move the handle.
   const release = (e) => {
@@ -68,11 +56,11 @@
 
 {#snippet playStop()}
   {#if playing}
-    <Button variant="ghost" size="sm" iconOnly class="pb-play" icon={mpv.paused ? icons.mdiPlay : icons.mdiPause} title={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => api.mpvTogglePause()} />
+    <PlayerButton what="pause" variant="ghost" iconOnly class="pb-play" />
   {:else}
     <Button variant="ghost" size="sm" iconOnly class="pb-play" icon={icons.mdiPlay} title={t('remote_play')} disabled={!subject.replay} onclick={() => api.replayLiveMedia()} />
   {/if}
-  <Button variant="ghost" size="sm" iconOnly class="pb-stop" icon={icons.mdiStop} title={t('remote_stop')} disabled={!playing} onclick={() => api.mpvStop()} />
+  <PlayerButton what="stop" variant="ghost" iconOnly class="pb-stop" />
 {/snippet}
 
 {#if subject || mpv?.not_played}
@@ -89,7 +77,7 @@
       <div class="pb-row">
         <span class="pb-name pb-list" title={subject.playlist.name}>{subject.playlist.name}</span>
         <span class="pb-time pb-place">{subject.playlist.position} / {subject.playlist.count}</span>
-        <Button variant="secondary" size="xs" class="pb-fade" title={t('pl_fade_hint').replace('{n}', fadeSecs)} disabled={fading} onclick={fadeOut}>{t('pl_fade')}</Button>
+        <PlayerButton what="fade" size="xs" class="pb-fade" />
       </div>
     {/if}
     <input

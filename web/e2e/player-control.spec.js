@@ -88,7 +88,7 @@ test('the decoder and the fade-out time', async ({ page, api, lang, t }, ti) => 
 
   await page.getByTitle(t('media_tab'), { exact: true }).first().click();
   await play(api, 'music.wav', true);
-  const button = page.getByRole('button', { name: t('media_fade_out') });
+  const button = page.getByRole('button', { name: t('pl_fade') });
   await expect(button).toHaveAttribute('title', t('pl_fade_hint').replace('{n}', '1'));
   const t0 = Date.now();
   await button.click();

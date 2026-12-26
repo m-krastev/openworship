@@ -498,7 +498,7 @@
           <Icon path={songAudio.length ? icons.mdiMusicNote : icons.mdiFilmstrip} size={18} />
           <span class="media-name">{((mpv?.playing && mpv?.file) || songAudio[0] || '').split(/[\\/]/).pop()}</span>
           {#if mpv?.playing}
-            <button class="ctl" aria-label={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => run(() => api.mpvTogglePause())}><Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={22} /></button>
+            <button class="ctl" aria-label={mpv.paused ? t('player_continue') : t('remote_pause')} onclick={() => run(() => api.mpvTogglePause())}><Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={22} /></button>
             <button class="ctl" aria-label={t('remote_stop')} onclick={() => run(() => api.mpvStop())}><Icon path={icons.mdiStop} size={22} /></button>
           {:else}
             <button class="ctl" aria-label={t('remote_play')} onclick={() => run(() => api.replayLiveMedia())}><Icon path={icons.mdiPlay} size={22} /></button>

@@ -4,6 +4,7 @@ export const PLAYER_STRINGS = {
   en: {
     volume_music: 'Music volume',
     volume_video: 'Video volume',
+    player_continue: 'Continue',
     not_played_missing: 'File not found: {name}',
     not_played_broken: 'Can’t be played: {name}',
     skipped_missing: 'Skipped, file not found: {name}',
@@ -31,6 +32,7 @@ export const PLAYER_STRINGS = {
   bg: {
     volume_music: 'Звук на музиката',
     volume_video: 'Звук на видеото',
+    player_continue: 'Продължи',
     not_played_missing: 'Файлът липсва: {name}',
     not_played_broken: 'Не може да се пусне: {name}',
     skipped_missing: 'Пропуснат, защото липсва: {name}',

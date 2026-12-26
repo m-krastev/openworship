@@ -9,6 +9,7 @@
   import Segmented from '../../lib/ui/Segmented.svelte';
   import FolderLibrary from '../FolderLibrary.svelte';
   import NotPlayed from '../NotPlayed.svelte';
+  import PlayerButton from '../PlayerButton.svelte';
   import PresentationSupport from '../PresentationSupport.svelte';
   import PlaylistsPanel from './PlaylistsPanel.svelte';
   import YouTubeDownload from './YouTubeDownload.svelte';
@@ -16,7 +17,6 @@
   const { t, server, library, media, serviceList, drag, youtube } = useConsole();
   let files = $state(null);
   let tree = $state({ folders: [], items: [] });
-  const fadeSecs = $derived(server.settings?.fade_out_secs ?? 3);
   // Of what plays, else of what is chosen here.
   const volume = $derived.by(() => {
     const { mpv } = server;
@@ -111,12 +111,15 @@
   <div class="row-gap wrap">
     <Button variant="primary" size="sm" class="btn primary" disabled={!media.path.trim()} onclick={() => media.open(media.path, true)}>▶ {t('media_play')}</Button>
     <Button variant="secondary" size="sm" class="btn" disabled={!media.path.trim()} onclick={() => media.open(media.path, false)}>{t('preview')}</Button>
-    <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvTogglePause()}>⏯ {t('mpv_pause')}</Button>
-    <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(-10)}>-10s</Button>
-    <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(10)}>+10s</Button>
-    <Button variant="secondary" size="sm" class="btn" title={t('pl_fade_hint').replace('{n}', fadeSecs)} onclick={() => api.mpvFadeOut(fadeSecs * 1000)}>{t('media_fade_out')}</Button>
-    <Button variant="danger" size="sm" class="btn danger" onclick={() => api.mpvStop()}>■ {t('media_stop')}</Button>
     <Button variant="secondary" size="sm" class="btn" disabled={!media.path.trim()} onclick={() => serviceList.add(media.item(media.path))}>+ {t('add_to_service')}</Button>
+  </div>
+  <!-- For what plays, here or anywhere else. -->
+  <div class="row-gap wrap">
+    <PlayerButton what="pause" class="btn" />
+    <Button variant="secondary" size="sm" class="btn" disabled={!server.mpv?.playing} onclick={() => api.mpvSeek(-10)}>-10s</Button>
+    <Button variant="secondary" size="sm" class="btn" disabled={!server.mpv?.playing} onclick={() => api.mpvSeek(10)}>+10s</Button>
+    <PlayerButton what="fade" class="btn" />
+    <PlayerButton what="stop" variant="danger" class="btn danger" />
   </div>
   <label class="col-gap">
     <span class="sub-label">{t(volume.label)}: {volume.value}%</span>
