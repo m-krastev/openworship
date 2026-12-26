@@ -23,6 +23,7 @@ export class Library {
   );
 
   setMediaKind = (k) => {
+    if (k !== this.mediaKind) this.app.media.changes += 1;
     this.mediaKind = k;
     try {
       localStorage.setItem('ow_media_kind', k);

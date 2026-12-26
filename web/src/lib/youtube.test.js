@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { YOUTUBE_STRINGS } from './i18n_youtube.js';
 import { tr } from './i18n.js';
-import { errorText, failedText, fraction, isRunning, maybeOptions, needsSettings, sizeText } from './youtube.js';
+import { worthAgain, errorText, failedText, fraction, isRunning, maybeOptions, needsSettings, sizeText } from './youtube.js';
 
 const t = (k) => tr('en', k);
 
@@ -41,6 +41,7 @@ test('an unknown answer is a plain sentence, never the raw words', () => {
   assert.equal(errorText(t, 'private'), 'This video is private.');
   assert.equal(errorText(t, 'Traceback (most recent call last)'), t('yt_err_failed'));
   assert.ok(needsSettings('no_program') && !needsSettings('private'));
+  assert.ok(worthAgain('offline') && !worthAgain('private') && !worthAgain('no_h264') && !worthAgain('too_big'));
 });
 
 test('progress', () => {
