@@ -84,3 +84,14 @@ test('speaker notes: on the stage when switched on, never on the projector or in
   await expect(page.locator('.current-text')).not.toHaveText('');
   await expect(notes).toHaveCount(0);
 });
+
+test('stage: the clock and the blank badge in the language of the program', async ({ page, api, t }) => {
+  await api.post('/api/live', { item: await api.songByTitle('Велик е Бог'), slide_index: 0 });
+  await api.patchSettings({ stage_show_clock: true });
+  await page.goto('/stage');
+  await expect(page.locator('.clock')).toHaveText(/^\d\d:\d\d:\d\d( ч\.)?$/);
+  for (const mode of ['black', 'theme', 'desktop', 'clear_text']) {
+    await api.mask(mode);
+    await expect(page.locator('.mask-badge')).toHaveText(t(`mask_${mode}`).toUpperCase());
+  }
+});
