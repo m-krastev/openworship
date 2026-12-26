@@ -51,6 +51,8 @@ test('a text that a language lacks is in English', () => {
   assert.equal(tr('de', 'no_such_text'), 'no_such_text');
   assert.equal(trCount('en', 1, 'sm_songs_1', 'sm_songs_n'), '1 song');
   assert.equal(trCount('en', 3, 'sm_songs_1', 'sm_songs_n'), '3 songs');
+  // A settings file from elsewhere may say anything.
+  for (const lang of ['pt_BR', 'xx_', '']) assert.equal(trCount(lang, 3, 'sm_songs_1', 'sm_songs_n'), '3 songs', lang);
 });
 
 test('dates, old song files and the page follow the language', () => {
