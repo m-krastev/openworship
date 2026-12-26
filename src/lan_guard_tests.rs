@@ -163,8 +163,6 @@ async fn web_pages_from_the_network_are_on_the_internet() {
     assert!(e.state.snapshot().service.is_empty());
 }
 
-/// Downloading a video fills this computer's disk and starts a program on it: from the network only
-/// a device that has logged in may, and getting that program is for this computer alone.
 #[tokio::test]
 async fn the_live_web_page_is_seen_and_steered_only_from_a_console() {
     let e = env();
@@ -190,6 +188,8 @@ async fn the_live_web_page_is_seen_and_steered_only_from_a_console() {
     assert_eq!(send(&e, LAN, "POST", "/api/web/act", &logged_in, act()).await.status, StatusCode::CONFLICT);
 }
 
+/// Downloading a video fills this computer's disk and starts a program on it: from the network only
+/// a device that has logged in may, and getting that program is for this computer alone.
 #[tokio::test]
 async fn youtube_downloads_are_for_this_computer_and_logged_in_devices() {
     let e = env();
