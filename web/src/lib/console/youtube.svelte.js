@@ -10,33 +10,35 @@ export class YouTube {
   link = $state('');
   /** { ready, allowed, job } from the server. */
   status = $state.raw(null);
-  /** Why it was not started, as a code. */
-  refused = $state('');
-  job = $derived(this.status?.job ?? null);
+  /** Why something was not started: { code, programs }. Only this console knows. */
+  refused = $state.raw(null);
+  /** Until the server has answered what was asked of it. */
+  asking = $state(false);
+  /** The message put away here: a console that may not download can't do that for the others. */
+  hidden = $state.raw(null);
+  job = $derived(this.status?.job && this.status.job.id !== this.hidden ? this.status.job : null);
   /** The last video that came: { path, mine }. The Media tab's list looks at it. */
   arrived = $state.raw(null);
   running = $derived(isRunning(this.job));
+  /** The download asked for here. */
+  #mine = null;
+  #looks = 0;
 
   /** Ask now, and again each second while something is going on. */
   look = async () => {
     clearTimeout(this.timer);
-    let next;
-    try {
-      next = await api.youtube();
-    } catch {
-      // OpenWorship is restarting: the next look says.
-      if (this.running) this.timer = setTimeout(this.look, POLL_MS);
-      return;
-    }
+    const look = ++this.#looks;
+    const next = await api.youtube().catch(() => null);
+    // A later one was sent: this answer may be from before what that one tells.
+    if (look !== this.#looks) return;
     const wasRunning = this.running;
-    this.status = next;
+    // No answer: OpenWorship is restarting, the next look says.
+    if (next) this.status = next;
     if (this.running) {
-      clearTimeout(this.timer);
+      this.refused = null;
       this.timer = setTimeout(this.look, POLL_MS);
-    } else if (wasRunning) {
-      const mine = this.mine;
-      this.mine = false;
-      if (this.job?.path) this.#arrived(this.job.path, mine);
+    } else if (next && wasRunning && this.job?.path) {
+      this.#arrived(this.job.path, this.job.id === this.#mine);
     }
   };
 
@@ -48,33 +50,55 @@ export class YouTube {
     media.list = await api.mediaLibrary().catch(() => media.list);
   }
 
-  #start = async (ask) => {
-    this.refused = '';
+  async #start(programs, ask) {
+    if (this.asking || this.running) return null;
+    this.asking = true;
+    this.refused = null;
     try {
-      await ask();
+      const { id } = await ask();
+      // Running from now on, also if it is over by the first look.
+      this.status = { ...this.status, job: { id, programs, phase: programs ? 'downloading' : 'looking', bytes: 0, total: 0 } };
+      return id;
     } catch (e) {
-      this.refused = e.message;
-      return false;
+      this.refused = { code: e.message, programs };
+      return null;
+    } finally {
+      this.asking = false;
     }
-    // Running from now on, also if it is over by the first look.
-    this.status = { ...this.status, job: { phase: 'looking' } };
-    await this.look();
-    return true;
-  };
+  }
 
   download = async () => {
-    if (!this.link.trim() || this.running) return;
-    this.mine = true;
-    if (await this.#start(() => api.youtubeDownload(this.link.trim()))) this.link = '';
+    const link = this.link.trim();
+    if (!link) return;
+    const id = await this.#start(false, () => api.youtubeDownload(link));
+    if (id) {
+      this.#mine = id;
+      if (this.link.trim() === link) this.link = '';
+    }
+    // Also when it was refused: something else may be going on.
+    await this.look();
   };
 
-  getProgram = () => this.#start(api.youtubeGetProgram);
-
-  /** Stops it, or puts away what is said about the last one. */
-  cancel = async () => {
-    this.refused = '';
-    await api.youtubeCancel().catch(() => {});
+  getProgram = async () => {
+    await this.#start(true, api.youtubeGetProgram);
     await this.look();
+  };
+
+  /** Stop it, for every console. */
+  cancel = async () => {
+    await api.youtubeCancel(this.job?.id).catch(() => {});
+    await this.look();
+  };
+
+  /** Put away what is said about the last one: what only this console was told, or else the job's end. */
+  dismiss = async () => {
+    if (this.refused) {
+      this.refused = null;
+      return;
+    }
+    const { id } = this.job;
+    this.hidden = id;
+    await api.youtubeCancel(id).catch(() => {});
   };
 
   constructor(app) {

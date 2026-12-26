@@ -47,6 +47,8 @@ def info(vid):
     formats = {'av1only_vid': others + sound, 'hlsonly_vid': others + sound + stream, 'small_video': old + others + sound}.get(vid, old + h264 + others + sound + stream)
     if vid == 'huge_video_':
         h264[1]['filesize'] = 5 << 30
+    if vid in ('toolargevid', 'halfknownvd'):
+        h264[1]['filesize'] = None
     return {
         'id': vid, 'title': 'Велик е Бог: Хваление / „На живо“?', 'live_status': 'is_live' if vid == 'live_video_' else 'not_live',
         'duration': 6, 'webpage_url': f'https://www.youtube.com/watch?v={vid}', 'extractor': 'youtube', 'formats': formats,
@@ -62,6 +64,10 @@ def download(about, ids, output, template):
     if vid == 'slow_video_':
         # As the real program: a starter with the one that works as its child.
         subprocess.Popen([sys.executable, '-c', 'import time\nwhile True:\n open("../beat", "w").write(str(time.time())); time.sleep(.05)'])
+    if vid == 'toolargevid':
+        # The real one's words and way out (yt_dlp/downloader/http.py): no file, and all is well.
+        print('\r[download] File is larger than max-filesize (5368709120 bytes > 4294967296 bytes). Aborting.')
+        return
     for fid in ids:
         fmt = next(f for f in about['formats'] if f['format_id'] == fid)
         name = output.replace('%(format_id)s', fid).replace('%(ext)s', fmt['ext'])
@@ -72,11 +78,13 @@ def download(about, ids, output, template):
         if vid == 'refused_vid':
             data = data.replace(b'mfhd', b'mfhx')
         print(f'[download] Destination: {name}')
-        steps = 200 if vid == 'slow_video_' else 4
+        steps = {'slow_video_': 200, 'steady_vid_': 25}.get(vid, 4)
         with open(name + '.part', 'wb') as f:
             for i in range(steps):
                 f.write(data[len(data) * i // steps:len(data) * (i + 1) // steps])
                 progress = {'status': 'downloading', 'downloaded_bytes': len(data) * (i + 1) // steps, 'total_bytes': len(data)}
+                if vid == 'halfknownvd' and fid == '140':
+                    del progress['total_bytes']
                 fields = {**{f'progress.{k}': v for k, v in progress.items()}, 'info.format_id': fid}
                 print(re.sub(r'%\(([a-z_.]+)\)s', lambda m: str(fields.get(m[1], 'NA')), template), flush=True)
                 time.sleep(0.1 if steps > 4 else 0.02)

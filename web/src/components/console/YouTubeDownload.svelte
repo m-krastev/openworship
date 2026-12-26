@@ -22,11 +22,11 @@
   {:else}
     <form class="yt-form" onsubmit={(e) => { e.preventDefault(); youtube.download(); }}>
       <Field size="sm" class="yt-link" placeholder={t('yt_link')} aria-label={t('yt_link')} bind:value={youtube.link} />
-      <Button variant="primary" size="sm" type="submit" disabled={!youtube.link.trim()}>{t('yt_download')}</Button>
+      <Button variant="primary" size="sm" type="submit" disabled={!youtube.link.trim() || youtube.asking}>{t('yt_download')}</Button>
     </form>
   {/if}
 {/if}
-<YouTubeProgress />
+{#if !(why && youtube.refused)}<YouTubeProgress />{/if}
 
 <style>
   .yt-form {

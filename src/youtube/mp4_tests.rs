@@ -30,6 +30,8 @@ struct Made {
     edit: Option<(u32, u32, u32)>,
     /// (duration, shift, key)
     samples: Vec<(u32, i32, bool)>,
+    /// When its first fragment starts.
+    first: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,11 +53,11 @@ impl Made {
     fn picture() -> Self {
         let shifts = [2, 5, 2, 0, 1];
         let samples = (0..200).map(|i| (512, if i % 50 == 0 { 1024 } else { shifts[i % 5] * 512 }, i % 50 == 0)).collect();
-        Self { kind: Kind::Picture, scale: 12800, movie_scale: 1000, edit: None, samples }
+        Self { kind: Kind::Picture, scale: 12800, movie_scale: 1000, edit: None, samples, first: 0 }
     }
     /// The same 8 s, at 44.1 kHz.
     fn sound() -> Self {
-        Self { kind: Kind::Sound, scale: 44100, movie_scale: 1000, edit: None, samples: vec![(1024, 0, true); 345] }
+        Self { kind: Kind::Sound, scale: 44100, movie_scale: 1000, edit: None, samples: vec![(1024, 0, true); 345], first: 0 }
     }
 
     fn data(&self, i: usize) -> Vec<u8> {
@@ -134,7 +136,7 @@ impl Made {
         if style == Style::Short {
             out.extend(boxed(b"sidx", &[&numbers(&[0, 1, self.scale, 0, 0]), &[0, 0, 0, 1], &numbers(&[0, length, 0])]));
         }
-        let mut clock = 0u32;
+        let mut clock = self.first;
         for (first, part) in self.samples.chunks(50).enumerate().map(|(i, c)| (i * 50, c)) {
             let here = &all[first..first + part.len()];
             let not_key = |key: bool| if key { 0x200_0000 } else { 0x101_0000 };
@@ -304,6 +306,73 @@ fn times_are_said_in_the_new_files_own_clock() {
     assert_eq!(check(&picture, &sound), (8000, 8000, vec![8000, 1024, 0x1_0000], 7250, later));
 }
 
+/// When each sample is seen or heard, in seconds, and at the end of the list when that is over. By ISO
+/// 14496-12: the edit list (8.6.6) says from which time of the track it is shown and how long, and a
+/// fragment's tfdt (8.8.12) and the shifts (8.6.1.3) say where in that same time a sample is.
+/// `edit`: (pause, from, how long), pause and length in ms.
+fn seen(samples: impl Iterator<Item = (u32, i32)>, first: u32, scale: u32, (pause, from, long): (u32, u32, u32)) -> Vec<f64> {
+    let mut clock = i64::from(first);
+    let mut last = f64::MIN;
+    let when = |at: i64| f64::from(pause) / 1000.0 + (at - i64::from(from)) as f64 / f64::from(scale);
+    let mut times = Vec::new();
+    for (duration, shift) in samples {
+        let at = clock + i64::from(shift);
+        clock += i64::from(duration);
+        times.push(when(at));
+        last = last.max(when(at + i64::from(duration)));
+    }
+    times.push(last.min(f64::from(pause + long) / 1000.0));
+    times
+}
+
+#[test]
+fn an_edit_list_counts_in_the_fragments_own_time() {
+    let whole = 8000;
+    // (the picture's first fragment, its edit), (the sound's); units of 1/12800 and 1/44100 s.
+    for (picture, sound) in [
+        // Both cut from a longer stream at 10 s, each shown from its first sample on.
+        ((128_000, (0, 129_024, whole)), (441_000, (0, 441_000, whole))),
+        // The picture is shown from a second into it.
+        ((128_000, (0, 141_824, 7000)), (441_000, (0, 485_100, 7000))),
+        // Shown from half a second before there is any sound: that long a silence.
+        ((128_000, (0, 129_024, whole)), (463_050, (0, 441_000, whole + 500))),
+        // With a pause of its own, too.
+        ((128_000, (250, 129_024, whole)), (463_050, (100, 441_000, whole + 500))),
+        // Only the sound comes from later.
+        ((0, (0, 1024, whole)), (44_100, (0, 44_100, whole))),
+    ] {
+        for style in [Style::Full, Style::Short, Style::Based] {
+            let p = Made { first: picture.0, edit: Some(picture.1), ..Made::picture() };
+            let s = Made { first: sound.0, edit: Some(sound.1), ..Made::sound() };
+            let (_, tracks) = heard(&joined(&p.file(style), &s.file(style)).unwrap());
+            let times: Vec<[Vec<f64>; 2]> = [&p, &s]
+                .into_iter()
+                .zip(&tracks)
+                .map(|(m, t)| {
+                    assert_like(t, m);
+                    let (pause, from, long) = m.edit.unwrap();
+                    let was = seen(m.samples.iter().map(|s| (s.0, s.1)), m.first, m.scale, (pause, from, long));
+                    let (pause, from, long) = match t.edits[..] {
+                        [long, from, _] => (0, from, long),
+                        [pause, u32::MAX, _, long, from, _] => (pause, from, long),
+                        _ => panic!("{:?}", t.edits),
+                    };
+                    [was, seen(t.samples.iter().map(|s| (s.duration, s.shift)), 0, t.scale, (pause, from, long))]
+                })
+                .collect();
+            // The film may start earlier or later as a whole, but in all of it the same.
+            let moved = times[0][0][0] - times[0][1][0];
+            let near = |a: f64, b: f64| (a - b - moved).abs() < 0.0021;
+            for [was, is] in &times {
+                assert!(was.iter().zip(is).all(|(a, b)| near(*a, *b)), "{picture:?} {sound:?} {style:?}: {moved} {} {}", was[0], is[0]);
+            }
+        }
+    }
+    // Shown is only what comes before the first sample.
+    let none = Made { first: 128_000, edit: Some((0, 0, 5000)), ..Made::picture() };
+    assert_eq!(joined(&none.file(Style::Full), &Made::sound().file(Style::Full)).unwrap_err().kind(), ErrorKind::InvalidData);
+}
+
 #[test]
 fn frames_that_are_shown_before_their_turn() {
     let mut picture = Made::picture();
@@ -350,6 +419,7 @@ fn places_past_4_gb() {
         shown_ms: None,
         samples: (0..6).map(|i| Sample { offset: i << 30, size: 1 << 30, duration: 1, shift: 0, key: true }).collect(),
         clock: 0,
+        first: 0,
     };
     let tracks = [track(Kind::Picture, 1), track(Kind::Sound, 1)];
     let mut chunks = interleave(&tracks);

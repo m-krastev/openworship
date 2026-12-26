@@ -115,7 +115,17 @@ pub async fn run(
                 }
             };
             match tokio::time::timeout(silence, next).await.map_err(|_| Trouble::Silent)? {
-                (true, 0) => out_open = false,
+                (true, 0) => {
+                    // More than we take: nobody reads on, and it would wait for that for ever.
+                    if out.get_ref().limit() == 0 {
+                        return Err(Trouble::Stopped("failed"));
+                    }
+                    // A last line without its end, of which a part came with an earlier read.
+                    if !buf.is_empty() {
+                        line(buf.trim_ascii_end()).map_err(Trouble::Stopped)?;
+                    }
+                    out_open = false;
+                }
                 (true, _) => {
                     line(buf.trim_ascii_end()).map_err(Trouble::Stopped)?;
                     buf.clear();
