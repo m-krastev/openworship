@@ -37,6 +37,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::model::WebPage;
 use crate::state::AppState;
+use crate::sync::Mutex;
 use crate::webpage::{Place, place_of};
 
 /// How long a slow laptop's browser may take to start.
@@ -46,6 +47,9 @@ const CONNECT_DARK: Duration = Duration::from_secs(20);
 const TICK: Duration = Duration::from_millis(100);
 /// A new picture although nothing was done: the page may move by itself.
 const SELDOM: Duration = Duration::from_secs(10);
+/// The same for a while after something was done. ([`Act::Look`]: the pointer is over the picture.)
+const OFTEN: Duration = Duration::from_secs(2);
+const BUSY: Duration = Duration::from_secs(30);
 /// A picture that doesn't come is asked for again.
 const LOST: Duration = Duration::from_secs(5);
 /// A page that says nothing for so long waits for an answer itself.
@@ -78,6 +82,8 @@ pub enum Act {
     Top,
     Back,
     Reload,
+    /// Nothing but a new picture.
+    Look,
     /// The item's own address.
     Home,
     ZoomIn,
@@ -100,6 +106,8 @@ struct Picture {
     /// Counts on from page to page, so "after the one I have" is always clear. 0: none yet.
     n: u64,
     jpeg: Arc<Vec<u8>>,
+    /// The page gives no new one, so nobody knows whether it still looks like this.
+    old: bool,
 }
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
@@ -108,28 +116,34 @@ static PICTURES: AtomicU64 = AtomicU64::new(0);
 pub struct Link {
     acts: mpsc::Sender<Act>,
     picture: watch::Sender<Picture>,
+    /// When somebody last waited for a picture.
+    seen: Mutex<Instant>,
 }
 
 impl Link {
     fn new() -> (Arc<Self>, mpsc::Receiver<Act>) {
         let (acts, rx) = mpsc::channel(16);
-        (Arc::new(Self { acts, picture: watch::Sender::new(Picture::default()) }), rx)
+        (Arc::new(Self { acts, picture: watch::Sender::new(Picture::default()), seen: Mutex::new(Instant::now()) }), rx)
     }
 
     fn put(&self, jpeg: Vec<u8>) {
         self.picture.send_if_modified(|p| {
             // The same picture isn't sent to anybody again.
-            let new = *p.jpeg != jpeg;
+            let new = p.old || *p.jpeg != jpeg;
             if new {
-                *p = Picture { n: PICTURES.fetch_add(1, SeqCst) + 1, jpeg: Arc::new(jpeg) };
+                *p = Picture { n: PICTURES.fetch_add(1, SeqCst) + 1, jpeg: Arc::new(jpeg), old: false };
             }
             new
         });
     }
 
-    /// Does a console wait for a picture?
+    fn is_old(&self) {
+        self.picture.send_if_modified(|p| !std::mem::replace(&mut p.old, true));
+    }
+
+    /// Does a console wait for a picture, or was it just given one?
     fn is_watched(&self) -> bool {
-        self.picture.receiver_count() > 0
+        self.picture.receiver_count() > 0 || self.seen.lock().unwrap().elapsed() < Duration::from_secs(3)
     }
 }
 
@@ -387,6 +401,8 @@ struct Page<'a, S> {
     due: Vec<Instant>,
     taking: Option<Instant>,
     taken: Option<Instant>,
+    /// When something was last done.
+    acted: Option<Instant>,
     /// When to look where the page is.
     look_where: Vec<Instant>,
     looked_where: Instant,
@@ -430,6 +446,7 @@ async fn follow(address: &str, visit: &Visit, state: Weak<AppState>, tell: &impl
         due: Vec::new(),
         taking: None,
         taken: None,
+        acted: None,
         look_where: Vec::new(),
         looked_where: Instant::now(),
     };
@@ -732,7 +749,7 @@ where
                             tell(News::Controls(Arc::clone(link), zoom));
                         }
                     }
-                    Act::Top | Act::Back | Act::Reload | Act::Home => {}
+                    Act::Top | Act::Back | Act::Reload | Act::Home | Act::Look => {}
                 }
                 self.after_act();
             }
@@ -761,9 +778,14 @@ where
     }
 
     async fn act(&mut self, act: Act) -> Result<(), String> {
-        if self.unsure > 0 {
+        if self.unsure > 0 && act != Act::Look {
             return Ok(());
         }
+        if act == Act::Look {
+            self.picture_in(0);
+            return Ok(());
+        }
+        self.acted = Some(Instant::now());
         self.steered |= !matches!(act, Act::ZoomIn | Act::ZoomOut);
         self.restoring = None;
         match act {
@@ -853,9 +875,15 @@ where
             }
         }
         let Some(link) = &self.link else { return Ok(()) };
-        let time = self.due.iter().any(|t| *t <= now) || self.taken.is_none_or(|t| now - t > SELDOM);
-        if !time || !link.is_watched() || self.taking.is_some_and(|t| now - t < LOST) {
+        let often = if self.acted.is_some_and(|t| now - t < BUSY) { OFTEN } else { SELDOM };
+        let time = self.due.iter().any(|t| *t <= now) || self.taken.is_none_or(|t| now - t > often);
+        if !time && self.taking.is_none() || !link.is_watched() {
             return Ok(());
+        }
+        match self.taking {
+            Some(t) if now - t < LOST => return Ok(()),
+            Some(_) => link.is_old(),
+            None => {}
         }
         self.due.retain(|t| *t > now);
         (self.taking, self.taken) = (Some(now), Some(now));
@@ -909,14 +937,22 @@ pub struct PictureReq {
 
 pub const PICTURE_NUMBER: HeaderName = HeaderName::from_static("x-ow-picture");
 
-/// The next picture of the live page, as soon as there is one. While somebody waits here, and only
-/// then, pictures are taken.
+/// The next picture of the live page, as soon as there is one; 503 while the page gives none. While
+/// somebody waits here, and only then, pictures are taken.
 pub async fn picture(State(state): State<Arc<AppState>>, Extension(access): Extension<crate::auth::Access>, Query(req): Query<PictureReq>) -> Response {
     let Some(link) = state.web.link(None) else { return StatusCode::NO_CONTENT.into_response() };
     let mut pictures = link.picture.subscribe();
-    drop(link);
-    let next = tokio::time::timeout(WAIT, pictures.wait_for(|p| p.n > req.after)).await;
-    let Ok(Ok(next)) = next.map(|p| p.map(|p| p.clone())) else { return StatusCode::NO_CONTENT.into_response() };
+    *link.seen.lock().unwrap() = Instant::now();
+    let link = Arc::downgrade(&link);
+    let next = tokio::time::timeout(WAIT, pictures.wait_for(|p| p.n > req.after || p.old)).await;
+    let next = next.map(|p| p.map(|p| p.clone()));
+    if let Some(link) = link.upgrade() {
+        *link.seen.lock().unwrap() = Instant::now();
+    }
+    let Ok(Ok(next)) = next else { return StatusCode::NO_CONTENT.into_response() };
+    if next.old {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     if !state.auth.still_allowed(&access) {
         return StatusCode::UNAUTHORIZED.into_response();
     }

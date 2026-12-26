@@ -1710,6 +1710,7 @@
   "web_way_slides_refused": "O site não permite: o projetor mostraria só o fundo.",
   "web_way_window_hint": "Abre sobre os slides enquanto o item está ao vivo. Os alertas e overlays ficam escondidos atrás.",
   "web_picture": "Um clique aqui é um clique na página; a roda do mouse rola a página",
+  "web_picture_old": "Aguardando uma nova imagem…",
   "web_up": "Subir",
   "web_up_hint": "Subir quase uma tela",
   "web_down": "Descer",

@@ -44,6 +44,39 @@ const places = (p) => requests.filter((r) => r.startsWith(`/at?${p},`)).map((r) 
 const scrolledTo = (p, y) => expect.poll(() => places(p).at(-1)?.[0] ?? -1, `${p} at ${y}`).toBeGreaterThan(y - 4);
 const makeItem = (api, page) => api.post('/api/web/item', { url: `${site}/`, title: 'Дарения', ...page });
 
+test('an old picture is dimmed and takes no clicks; a click shows, and the pointer brings a new one', async ({ page, api, lang, t }, info) => {
+  await openConsole(page, lang);
+  await api.post('/api/service/add', await makeItem(api, { window: true }));
+  await api.goLive(0);
+  const picture = page.locator('.live-panel .web-picture');
+  await expect(picture).toBeVisible({ timeout: 20_000 });
+  const acts = [];
+  page.on('request', (r) => r.url().endsWith('/api/web/act') && acts.push(r.postDataJSON().do));
+  await page.waitForTimeout(2000);
+  await picture.hover({ position: { x: 5, y: 80 } });
+  await page.waitForTimeout(2500);
+  expect(acts.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(acts)).toEqual(new Set(['look']));
+  // Beside the links nothing changes, so the mark stays a while.
+  await picture.click({ position: { x: 5, y: 80 } });
+  await expect(page.locator('.live-panel .web-mark')).toBeVisible();
+  await evidence(page, info, 'mark');
+  await expect(page.locator('.live-panel .web-mark')).toHaveCount(0);
+
+  await page.route('**/api/web/picture*', (r) => r.abort());
+  await api.post('/api/web/act', { item: (await api.state()).web.item_id, do: 'down' });
+  await expect(picture).toHaveClass(/old/);
+  await expect(page.locator('.live-panel .web-old')).toHaveText(t('web_picture_old'));
+  await evidence(page, info, 'old');
+  const clicks = () => acts.filter((a) => a === 'click').length;
+  const before = clicks();
+  await picture.click({ position: { x: 100, y: 30 } });
+  await page.waitForTimeout(300);
+  expect(clicks()).toBe(before);
+  await page.unroute('**/api/web/picture*');
+  await expect(picture).not.toHaveClass(/old/);
+});
+
 for (const layout of ['classic', 'show']) {
   test.describe(layout, () => {
     test.use({ layout });

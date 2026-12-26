@@ -1718,6 +1718,7 @@
   "web_way_slides_refused": "Witryna na to nie pozwala: na projektorze byłoby widać tylko tło.",
   "web_way_window_hint": "Otwiera się nad slajdami, gdy element jest na ekranie. Komunikaty i nakładki są za nim ukryte.",
   "web_picture": "Kliknięcie tutaj to kliknięcie na stronie, a kółko ją przewija",
+  "web_picture_old": "Oczekiwanie na nowy obraz…",
   "web_up": "W górę",
   "web_up_hint": "Przewiń w górę o prawie cały ekran",
   "web_down": "W dół",

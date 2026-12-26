@@ -1710,6 +1710,7 @@
   "web_way_slides_refused": "El sitio no lo permite: en el proyector solo se vería el fondo.",
   "web_way_window_hint": "Se abre sobre las diapositivas mientras el elemento está en vivo. Los avisos y rótulos quedan detrás.",
   "web_picture": "Un clic aquí es un clic en la página; la rueda la desplaza",
+  "web_picture_old": "Esperando una nueva imagen…",
   "web_up": "Subir",
   "web_up_hint": "Subir casi una pantalla",
   "web_down": "Bajar",

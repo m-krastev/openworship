@@ -1718,6 +1718,7 @@
   "web_way_slides_refused": "Site-ul nu permite acest lucru: pe proiector s-ar vedea doar fundalul.",
   "web_way_window_hint": "Se deschide peste slide-uri cât timp elementul este în direct. Alertele și suprapunerile rămân ascunse în spate.",
   "web_picture": "Un clic aici este un clic în pagină, iar rotița o derulează",
+  "web_picture_old": "Se așteaptă o imagine nouă…",
   "web_up": "Sus",
   "web_up_hint": "Derulează în sus aproape un ecran",
   "web_down": "Jos",

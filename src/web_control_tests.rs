@@ -203,14 +203,25 @@ impl Browser {
 
     /// The next command called `method`.
     async fn asked(&mut self, method: &str) -> Value {
-        if let Some(i) = self.heard.iter().position(|v| v["method"] == method) {
+        self.asked_for(method, "").await
+    }
+
+    /// The next question to the page that has `what` in it.
+    async fn page_asked(&mut self, what: &str) -> Value {
+        self.asked_for("Runtime.evaluate", what).await
+    }
+
+    async fn asked_for(&mut self, method: &str, what: &str) -> Value {
+        let is = |v: &Value| v["method"] == method && v["params"]["expression"].as_str().unwrap_or("").contains(what);
+        if let Some(i) = self.heard.iter().position(is) {
             return self.heard.remove(i);
         }
+        let until = tokio::time::Instant::now() + Duration::from_secs(12);
         loop {
-            let m = tokio::time::timeout(Duration::from_secs(10), self.ws.next()).await;
-            let Ok(Some(Ok(Message::Text(t)))) = m else { panic!("waited for {method}: {m:?}, heard {:?}", self.heard) };
+            let m = tokio::time::timeout_at(until, self.ws.next()).await;
+            let Ok(Some(Ok(Message::Text(t)))) = m else { panic!("waited for {method} {what}: {m:?}, heard {:?}", self.heard) };
             let v: Value = serde_json::from_str(t.as_str()).unwrap();
-            if v["method"] == method {
+            if is(&v) {
                 return v;
             }
             self.heard.push(v);
@@ -240,8 +251,15 @@ impl Browser {
         self.event("Fetch.requestPaused", json!({ "requestId": id, "frameId": "T", "request": { "url": url } })).await;
     }
 
+    async fn film(&mut self, jpeg: &[u8]) {
+        self.asked("Page.startScreencast").await;
+        let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+        self.event("Page.screencastFrame", json!({ "sessionId": 1, "data": data })).await;
+        self.asked("Page.stopScreencast").await;
+    }
+
     async fn size(&mut self, w: u32, h: u32, window: u32) {
-        let q = self.asked("Runtime.evaluate").await;
+        let q = self.page_asked("outerWidth").await;
         self.answer(&q, json!({ "result": { "value": [w, h, window] } })).await;
     }
 }
@@ -364,8 +382,8 @@ async fn a_page_opens_where_it_was_only_through_the_guard() {
         }
         wait("the controls", || e.zoom() == Some(100)).await;
         b.size(1280, 720, 1280).await;
-        let q = b.asked("Runtime.evaluate").await;
-        assert_eq!(q["params"]["expression"].as_str().unwrap().contains("scrollTo("), goes, "as far down as it was");
+        // As far down as it was, or only a look where that is.
+        b.page_asked(if goes { "scrollTo(" } else { "return [e.scrollTop" }).await;
         // From here on as after any click: not on into the network.
         b.request("on", "http://192.168.88.88/").await;
         let answer = if goes || item == public { "Fetch.failRequest" } else { "Fetch.continueRequest" };
@@ -383,7 +401,8 @@ async fn where_the_page_is_is_known_and_no_way_back_means_the_first_page() {
     wait("the controls", || e.zoom().is_some()).await;
     b.size(1280, 720, 1280).await;
     let mut at = async |b: &mut Browser, y: u32| {
-        let q = b.asked("Runtime.evaluate").await;
+        b.heard.clear();
+        let q = b.page_asked("return [e.scrollTop").await;
         b.answer(&q, json!({ "result": { "value": [y, 1280, 3000] } })).await;
         tokio::time::sleep(TICK * 2).await;
         e.state.web.spot()
@@ -418,6 +437,24 @@ async fn pictures_only_for_somebody_and_the_zoom_without_a_reload() {
     assert!(!b.heard.iter().any(|v| v["method"] == "Page.startScreencast"), "one is enough");
     drop(picture);
 
+    // Another as soon as the pointer is over it, and again soon after something was done; not always.
+    let mut picture = link.picture.subscribe();
+    b.film(&[3]).await;
+    e.act(Act::Look);
+    let t = Instant::now();
+    b.film(&[4]).await;
+    assert!(t.elapsed() < Duration::from_millis(400), "{:?}", t.elapsed());
+    assert_eq!(*picture.wait_for(|p| p.n > n).await.unwrap().jpeg, [4]);
+    assert_eq!(e.zoom(), Some(150));
+
+    // The page gives none any more: that is said, and the same picture then counts as new.
+    e.act(Act::Look);
+    b.asked("Page.startScreencast").await;
+    let n = picture.wait_for(|p| p.old).await.unwrap().n;
+    b.film(&[4]).await;
+    let n = { let p = picture.wait_for(|p| !p.old).await.unwrap(); assert!(p.n > n); p.n };
+    drop(picture);
+
     // By ours on top of the browser's 150%: 1920x1080 at 200% is 960x540, drawn a third larger.
     e.act(Act::ZoomIn);
     b.size(1280, 720, 1920).await;
@@ -434,7 +471,7 @@ async fn pictures_only_for_somebody_and_the_zoom_without_a_reload() {
     b.asked("Emulation.clearDeviceMetricsOverride").await;
     wait("the old zoom", || e.zoom() == Some(150)).await;
     // The same picture is not a new one.
-    link.put(vec![0, 1, 2]);
+    link.put(vec![4]);
     assert_eq!(link.picture.borrow().n, n);
 }
 
@@ -473,7 +510,8 @@ async fn the_routes_are_about_the_live_item_and_the_next_picture() {
     assert_eq!((h("content-type"), h("cache-control"), h("cross-origin-resource-policy")), ("image/jpeg".into(), "no-store".into(), "same-origin".into()));
     let n: u64 = h("x-ow-picture").parse().unwrap();
     assert_eq!(axum::body::to_bytes(r.into_body(), 100).await.unwrap()[..], [1, 2, 3]);
-    assert!(!link.is_watched());
+    // A console that shows it asks for the next one at once.
+    assert!(link.is_watched());
     // Quitting, or another item: nobody waits on.
     let waits = picture(n);
     wait("somebody to look", || link.is_watched()).await;

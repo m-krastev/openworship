@@ -1710,6 +1710,7 @@
   "web_way_slides_refused": "Le site ne le permet pas : le projecteur n’afficherait que le fond.",
   "web_way_window_hint": "S’ouvre par-dessus les diapos tant que l’élément est en direct. Les alertes et incrustations restent cachées derrière.",
   "web_picture": "Un clic ici est un clic dans la page ; la molette la fait défiler",
+  "web_picture_old": "En attente d’une nouvelle image…",
   "web_up": "Haut",
   "web_up_hint": "Remonter de presque un écran",
   "web_down": "Bas",

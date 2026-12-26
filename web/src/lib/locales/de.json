@@ -1710,6 +1710,7 @@
   "web_way_slides_refused": "Die Website erlaubt das nicht: Auf dem Projektor wäre nur der Hintergrund zu sehen.",
   "web_way_window_hint": "Öffnet sich über den Folien, solange das Element live ist. Hinweise und Einblendungen sind dahinter verdeckt.",
   "web_picture": "Ein Klick hier ist ein Klick auf der Seite, das Mausrad scrollt sie",
+  "web_picture_old": "Warten auf ein neues Bild …",
   "web_up": "Hoch",
   "web_up_hint": "Fast eine Bildschirmhöhe nach oben scrollen",
   "web_down": "Runter",
