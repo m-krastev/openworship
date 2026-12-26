@@ -73,7 +73,8 @@ pub struct MpvController {
     /// so late news from what played before can't be taken for a track of the playlist.
     entry: AtomicU64,
     files: Mutex<Files>,
-    fading: AtomicBool,
+    /// The request that is faded out; 0: none is.
+    fading: AtomicU64,
     /// What was asked for last is music (sound only) and not a video: its volume is the one meant.
     for_music: AtomicBool,
     fade: Mutex<Option<Fade>>,
@@ -204,7 +205,7 @@ impl MpvController {
             queue: Mutex::new(None),
             entry: AtomicU64::new(0),
             files: Mutex::new(Files::default()),
-            fading: AtomicBool::new(false),
+            fading: AtomicU64::new(0),
             for_music: AtomicBool::new(false),
             fade: Mutex::new(None),
             decoding: Mutex::new(VideoDecoding::Auto),
@@ -258,6 +259,7 @@ impl MpvController {
         st.volume = *st.volume_of(self.for_music.load(Ordering::SeqCst));
         st.not_played = self.files.lock().unwrap().not_played.clone();
         if st.playing {
+            st.fading = self.newest(self.fading.load(Ordering::SeqCst));
             st.playlist = self.queue.lock().unwrap().as_ref().and_then(|q| q.status(self.entry.load(Ordering::SeqCst)));
         }
         st
@@ -994,13 +996,19 @@ impl MpvController {
     /// the fade at once.
     pub async fn fade_out(&self, duration_ms: u64) -> Result<MpvStatus> {
         // On its own: the console that asked may be closed before the end.
+        let request = self.asked.load(Ordering::SeqCst);
         if let Some(me) = self.me.upgrade()
-            && !self.fading.swap(true, Ordering::SeqCst)
+            && self.status.lock().unwrap().playing
+            && self.fading.compare_exchange(0, request, Ordering::SeqCst, Ordering::SeqCst).is_ok()
         {
-            let request = self.asked.load(Ordering::SeqCst);
+            self.changed();
             let _ = tokio::spawn(async move {
                 me.fade(request, duration_ms.min(30_000)).await;
-                me.fading.store(false, Ordering::SeqCst);
+                me.fading.store(0, Ordering::SeqCst);
+                // Something came in between, and the same plays on.
+                if me.status.lock().unwrap().playing {
+                    me.changed();
+                }
             })
             .await;
         }

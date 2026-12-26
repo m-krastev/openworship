@@ -1739,6 +1739,7 @@
   "volume_music": "Głośność muzyki",
   "volume_video": "Głośność filmu",
   "player_continue": "Wznów",
+  "player_fading": "Ścisza się…",
   "not_played_missing": "Nie znaleziono pliku: {name}",
   "not_played_broken": "Nie można odtworzyć: {name}",
   "skipped_missing": "Pominięto, nie znaleziono pliku: {name}",

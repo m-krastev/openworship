@@ -15,7 +15,7 @@
         ? { icon: mdiPlay, text: 'player_continue', act: api.mpvTogglePause }
         : { icon: mdiPause, text: 'remote_pause', act: api.mpvTogglePause },
       stop: { icon: mdiStop, text: 'remote_stop', act: api.mpvStop },
-      fade: { text: 'pl_fade', hint: t('pl_fade_hint').replace('{n}', secs), act: () => api.mpvFadeOut(secs * 1000) }
+      fade: { text: server.mpv?.fading ? 'player_fading' : 'pl_fade', hint: t('pl_fade_hint').replace('{n}', secs), act: () => api.mpvFadeOut(secs * 1000) }
     }[what]
   );
 </script>
@@ -25,7 +25,7 @@
   icon={button.icon}
   {iconOnly}
   title={iconOnly ? t(button.text) : button.hint}
-  disabled={!server.mpv?.playing}
+  disabled={!server.mpv?.playing || (what === 'fade' && server.mpv.fading)}
   onclick={() => button.act()}
   {...rest}
   children={iconOnly ? undefined : label}

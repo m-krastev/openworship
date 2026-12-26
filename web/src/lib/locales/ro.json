@@ -1739,6 +1739,7 @@
   "volume_music": "Volumul muzicii",
   "volume_video": "Volumul videoclipului",
   "player_continue": "Continuă",
+  "player_fading": "Se stinge…",
   "not_played_missing": "Fișierul nu a fost găsit: {name}",
   "not_played_broken": "Nu se poate reda: {name}",
   "skipped_missing": "Omis, fișierul nu a fost găsit: {name}",

@@ -133,12 +133,18 @@ async fn a_fade_leaves_the_chosen_volume_alone_however_it_ends() {
     e.music().await;
     assert_eq!(e.heard(), ["40", "loadfile"]);
 
-    // A video in the middle, and music in the middle.
+    // A video in the middle, and music in the middle. Every console hears of the fade at its start.
+    let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (list, me) = (Arc::clone(&told), Arc::downgrade(&e.mpv));
+    e.mpv.on_change(move || list.lock().unwrap().push(me.upgrade().unwrap().status().fading));
     let running = fade(5_000);
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(e.volumes(), [40.0, 40.0, 100.0]);
+    assert_eq!(told.lock().unwrap().first(), Some(&true));
     e.video().await;
+    assert!(!e.mpv.status().fading, "the video isn't faded");
     running.await.unwrap();
+    assert_eq!(told.lock().unwrap().last(), Some(&false));
     let heard = e.heard();
     assert_eq!(heard[falling(&heard)..], ["stop", "100", "loadfile"]);
     e.music().await;

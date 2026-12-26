@@ -1731,6 +1731,7 @@
   "volume_music": "Musiklautstärke",
   "volume_video": "Videolautstärke",
   "player_continue": "Fortsetzen",
+  "player_fading": "Wird leiser…",
   "not_played_missing": "Datei nicht gefunden: {name}",
   "not_played_broken": "Kann nicht abgespielt werden: {name}",
   "skipped_missing": "Übersprungen, Datei nicht gefunden: {name}",

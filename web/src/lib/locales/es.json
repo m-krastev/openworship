@@ -1731,6 +1731,7 @@
   "volume_music": "Volumen de la música",
   "volume_video": "Volumen del video",
   "player_continue": "Continuar",
+  "player_fading": "Bajando…",
   "not_played_missing": "Archivo no encontrado: {name}",
   "not_played_broken": "No se puede reproducir: {name}",
   "skipped_missing": "Omitido, archivo no encontrado: {name}",

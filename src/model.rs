@@ -436,6 +436,9 @@ pub struct MpvStatus {
     /// The music playlist that plays, if it is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist: Option<PlaylistStatus>,
+    /// Someone pressed Fade out: it gets quieter now, and then stops.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fading: bool,
     /// Files of what was started last that didn't play. A playlist goes on without them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_played: Vec<NotPlayed>,
@@ -518,6 +521,7 @@ impl Default for MpvStatus {
             audio_device: default_audio_device(),
             audio_device_missing: None,
             playlist: None,
+            fading: false,
             not_played: Vec::new(),
         }
     }

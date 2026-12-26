@@ -1747,6 +1747,7 @@
   "volume_music": "Звук музыки",
   "volume_video": "Звук видео",
   "player_continue": "Продолжить",
+  "player_fading": "Плавно стихает…",
   "not_played_missing": "Файл не найден: {name}",
   "not_played_broken": "Не удаётся воспроизвести: {name}",
   "skipped_missing": "Пропущено, файл не найден: {name}",
