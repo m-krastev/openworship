@@ -115,7 +115,7 @@ export class Bibles {
           : this.app.t('bible_no_results');
         return;
       }
-      const count = `${n} ${this.app.t(n === 1 ? 'verse_one' : 'verse_many')}`;
+      const count = `${n} ${this.app.count(n, 'verse_one', 'verse_many')}`;
       this.status = passage && !keep ? `${passage.title} · ${count}` : `${count}${hits.length >= 200 ? ' (200+)' : ''}`;
       if (goLive) {
         if (keep || !passage) await this.send('live');

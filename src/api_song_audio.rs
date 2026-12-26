@@ -19,6 +19,7 @@ use std::sync::Arc;
 use crate::api::local_only;
 use crate::db::songs::audio::{AudioEntry, AudioRef};
 use crate::state::AppState;
+use crate::texts::text;
 
 type ApiError = (StatusCode, String);
 
@@ -87,7 +88,8 @@ async fn save(
 /// "From this computer…": the system file dialog. Nothing is copied before the song is saved.
 async fn pick(State(state): State<Arc<AppState>>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Json<Value>, ApiError> {
     local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
-    let (title, label) = if state.get_settings().language == "bg" { ("Аудио към песента", "Аудио") } else { ("Song audio", "Audio") };
+    let language = state.get_settings().language;
+    let (title, label) = (text(&language, "song_audio"), text(&language, "audio"));
     let paths = crate::file_picker::pick_files_labeled(title, label, crate::db::media::AUDIO_EXT)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

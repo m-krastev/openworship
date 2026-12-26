@@ -12,7 +12,7 @@
   import Icon from '../Icon.svelte';
   import SlideGrid from '../SlideGrid.svelte';
 
-  const { t, server, show, dialogs } = useConsole();
+  const { t, count, server, show, dialogs } = useConsole();
 </script>
 
 <section class="panel show-panel">
@@ -84,7 +84,7 @@
           <span class="kind-dot {item.kind}"></span>
           <span class="show-item-title" title={item.title}>{item.title}</span>
           <span class="show-item-meta">
-            {t(`print_kind_${item.kind}`)} · {item.slides?.length ?? 0} {t((item.slides?.length ?? 0) === 1 ? 'slide_one' : 'slide_many')}
+            {t(`print_kind_${item.kind}`)} · {item.slides?.length ?? 0} {count(item.slides?.length ?? 0, 'slide_one', 'slide_many')}
           </span>
           {#if row === show.liveRow}<Chip tone={server.offAir ? 'warn' : 'live'} dot class="deck-badge {server.offAir ? 'amber' : 'red'}">{t(server.offAir ? `mask_${server.mask}` : 'show_item_live')}</Chip>{/if}
           <button

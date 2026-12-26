@@ -18,6 +18,7 @@ import { ASK_STRINGS } from './i18n_ask.js';
 import { SONG_AUDIO_STRINGS } from './i18n_song_audio.js';
 import { SERVICE_STRINGS } from './i18n_service.js';
 import { UPDATE_STRINGS } from './i18n_updates.js';
+import { localeText, pluralKey } from './locales.js';
 
 const STRINGS = {
   en: {
@@ -1782,7 +1783,18 @@ Object.assign(STRINGS.bg, SERVICE_STRINGS.bg);
 Object.assign(STRINGS.en, UPDATE_STRINGS.en);
 Object.assign(STRINGS.bg, UPDATE_STRINGS.bg);
 
+/** The languages written here, next to the code. The others are files of their own (lib/locales.js). */
+export const BUILT_IN = STRINGS;
+
 export function tr(lang, key) {
-  const dict = STRINGS[lang] || STRINGS.en;
-  return dict[key] ?? STRINGS.en[key] ?? key;
+  return STRINGS[lang]?.[key] ?? localeText(lang, key) ?? STRINGS.en[key] ?? key;
+}
+
+/**
+ * The text for `n` things, with the number filled in: `one` for exactly 1, else `many`, or the form a
+ * language has for this number (`many__few` for 3 in Polish and Russian).
+ */
+export function trCount(lang, n, one, many) {
+  const text = n === 1 ? tr(lang, one) : (localeText(lang, pluralKey(lang, n, many)) ?? tr(lang, many));
+  return text.replace('{n}', String(n));
 }

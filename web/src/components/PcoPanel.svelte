@@ -51,6 +51,7 @@
 
   let {
     t,
+    count,
     startDrag = () => {},
     endDrag = () => {},
     onSongsChanged = () => {},
@@ -534,7 +535,7 @@
 
   function itemsLabel(n) {
     if (!n) return t('pcob_items_none');
-    return n === 1 ? t('pcob_items_one') : t('pcob_items').replace('{n}', String(n));
+    return count(n, 'pcob_items_one', 'pcob_items');
   }
 
   /** Add a whole plan to the service (or replace the service with it), like OpenLP's import. */

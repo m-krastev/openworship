@@ -4,7 +4,7 @@
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../Icon.svelte';
 
-  const { t, server, custom, themes, drag, dialogs } = useConsole();
+  const { t, count, server, custom, themes, drag, dialogs } = useConsole();
 </script>
 
 <div class="panel-pad row-gap">
@@ -51,7 +51,7 @@
         ondblclick={() => custom.open(c.id, !!server.settings?.double_click_to_live)}
       >
         <div class="row-title">{c.title}</div>
-        <div class="row-sub">{c.slide_count} {t(c.slide_count === 1 ? 'slide_one' : 'slide_many')}</div>
+        <div class="row-sub">{c.slide_count} {count(c.slide_count, 'slide_one', 'slide_many')}</div>
       </button>
       <button class="icon-btn" title={t('edit_custom')} onclick={() => custom.edit(c.id)}><Icon path={icons.mdiPencilOutline} size={14} /></button>
       <button class="icon-btn" title={t('add_to_service')} onclick={() => custom.addToService(c.id)}><Icon path={icons.mdiPlusCircleOutline} size={14} /></button>

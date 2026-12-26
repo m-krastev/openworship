@@ -5,7 +5,8 @@
   import { ask } from '../lib/ask.js';
   import { isTextField } from '../lib/ui/layer.js';
   import { BUILTIN_OPENLP_TAGS } from '../lib/formatTags.js';
-  import { tr } from '../lib/i18n.js';
+  import { tr, trCount } from '../lib/i18n.js';
+  import { LANGUAGES, loadLocale } from '../lib/locales.js';
   import {
     mdiMonitor,
     mdiBookOpenPageVariantOutline,
@@ -314,7 +315,8 @@
 
   /** A field was changed: `change` comes when a switch is pressed, a choice is made or a typed
       value is finished (Enter, or leaving the field), so half a number is never saved. */
-  function onChange() {
+  async function onChange() {
+    if (draft.language !== lang) await loadLocale(draft.language); // no moment in English in between
     commit();
     integrationsRef?.saveIfChanged();
   }
@@ -419,8 +421,7 @@
                 <span class="ow-row-title">{t('settings_language')}</span>
               </div>
               <select class="ow-input ow-select" bind:value={draft.language}>
-                <option value="en">English</option>
-                <option value="bg">Български (Bulgarian)</option>
+                {#each LANGUAGES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
               </select>
             </div>
             <label class="ow-row ow-row-click">
@@ -789,7 +790,7 @@
               >
                 <option value="">{t('bible_auto_default')}</option>
                 {#each bibles as b}
-                  <option value={b.id}>{b.name} ({b.verse_count} {t('verse_many')})</option>
+                  <option value={b.id}>{b.name} ({b.verse_count} {trCount(lang, b.verse_count, 'verse_one', 'verse_many')})</option>
                 {/each}
               </select>
             </div>

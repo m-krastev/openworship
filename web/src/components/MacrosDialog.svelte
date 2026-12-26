@@ -2,7 +2,7 @@
   // Tools > Manage Macros…: view, test-run, create, edit, reorder steps, delete and reset macros.
   import { mdiArrowDown, mdiArrowUp, mdiDeleteOutline, mdiPlay, mdiPlus, mdiRestore } from '@mdi/js';
   import { api } from '../lib/api.js';
-  import { tr } from '../lib/i18n.js';
+  import { tr, trCount } from '../lib/i18n.js';
   import { ask } from '../lib/ask.js';
   import {
     MACRO_ACTION_TYPES,
@@ -37,7 +37,7 @@
   }
 
   function stepCountLabel(n) {
-    return n === 1 ? t('macro_step_count_1') : t('macro_step_count').replace('{n}', String(n));
+    return trCount(lang, n, 'macro_step_count_1', 'macro_step_count');
   }
 
   function selectMacro(m) {

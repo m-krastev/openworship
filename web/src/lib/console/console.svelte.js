@@ -1,6 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import { api } from '../api.js';
-import { tr } from '../i18n.js';
+import { tr, trCount } from '../i18n.js';
 import { SONG_LIST_LIMIT } from './songs.svelte.js';
 import { Server } from './server.svelte.js';
 import { Layout } from './layout.svelte.js';
@@ -33,6 +33,7 @@ class Console {
 
   /** Text in the console's language. */
   t = (key) => tr(this.server.lang, key);
+  count = (n, one, many) => trCount(this.server.lang, n, one, many);
 
   /** The question that is up (lib/ask.js), if any. */
   get question() {

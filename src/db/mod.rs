@@ -1,5 +1,6 @@
 pub mod alerts;
 pub mod bibles;
+pub mod book_names;
 pub mod custom;
 pub mod favourites;
 pub mod library;

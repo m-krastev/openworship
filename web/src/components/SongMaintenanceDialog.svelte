@@ -2,7 +2,7 @@
   // OpenLP's Song Maintenance dialog: authors, topics and song books, with add / edit / delete,
   // merging when an edit makes an entry identical to an existing one, and delete only when unused.
   import { maint } from '../lib/maintenanceApi.js';
-  import { tr } from '../lib/i18n.js';
+  import { tr, trCount } from '../lib/i18n.js';
   import Button from '../lib/ui/Button.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
 
@@ -43,7 +43,7 @@
 
   function countText(n) {
     if (!n) return t('sm_unused');
-    return n === 1 ? t('sm_songs_1') : t('sm_songs_n').replace('{n}', n);
+    return trCount(lang, n, 'sm_songs_1', 'sm_songs_n');
   }
 
   async function reload() {

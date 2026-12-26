@@ -10,7 +10,7 @@ web
 
 Churches that project song lyrics, Bible passages and announcements during services, mostly with OpenLP today. The person at the console is usually a volunteer, often not technical, working in a dim room on whatever laptop the church has (the reference machine is a ThinkPad X200s: Core 2 Duo, 4 GB, 64-bit Windows 10, 1280x800). Musicians and the preacher read the stage monitor or a phone; one person may drive slides from a phone.
 
-Bulgarian is the main language; English is the second.
+Bulgarian is the main language; English is the second. Seven more have files of their own (README, Languages).
 
 ## Product Purpose
 

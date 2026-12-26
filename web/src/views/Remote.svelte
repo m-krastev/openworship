@@ -7,6 +7,7 @@
   import { snapshot, connected } from '../lib/ws.js';
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
+  import { startLanguage } from '../lib/locales.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { mediaItem } from '../lib/items.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
@@ -18,7 +19,7 @@
   import { favouriteSet, filterFavourites, toggledValue } from '../lib/favourites.js';
 
   let settings = $derived($snapshot?.settings);
-  let lang = $derived(settings?.language || 'en');
+  let lang = $derived(settings?.language || startLanguage());
   const t = (key) => tr(lang, key);
 
   let layers = $derived($snapshot?.layers);

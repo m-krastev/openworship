@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use crate::overlays::{self, Expiry, Item, Overlay, SlideRef};
 use crate::state::AppState;
+use crate::texts::text;
 
 type ApiError = (StatusCode, String);
 
@@ -178,11 +179,8 @@ async fn pick_image(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
 ) -> Result<Json<Value>, ApiError> {
     crate::api::local_only(&peer)?;
-    let (title, label) = if state.get_settings().language == "bg" {
-        ("Избор на картина", "Изображения")
-    } else {
-        ("Choose a picture", "Images")
-    };
+    let language = state.get_settings().language;
+    let (title, label) = (text(&language, "pick_picture"), text(&language, "images"));
     let paths = crate::file_picker::pick_files_labeled(title, label, crate::pictures::IMAGE_EXTENSIONS)
         .await
         .map_err(internal)?;

@@ -10,7 +10,7 @@
   import { PROP_TEMPLATES, propFromTemplate, targetNames } from '../lib/props.js';
   import { snapshot } from '../lib/ws.js';
   import { newId, normalizeOverlay } from '../lib/layoutItems.js';
-  import { tr } from '../lib/i18n.js';
+  import { tr, trCount } from '../lib/i18n.js';
   import { ask } from '../lib/ask.js';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
@@ -150,7 +150,7 @@
 
   function summary(o) {
     const n = o.items?.length ?? 0;
-    return n === 1 ? t('ov_items_one') : t('ov_items_many').replace('{n}', String(n));
+    return trCount(lang, n, 'ov_items_one', 'ov_items_many');
   }
 </script>
 

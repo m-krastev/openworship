@@ -1,6 +1,7 @@
 <script>
   // File > Import > Songs: OpenLP's Song Import Wizard (format → sources → preview → summary).
   import { tr } from '../lib/i18n.js';
+  import { codepageFor } from '../lib/locales.js';
   import Button from '../lib/ui/Button.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
 
@@ -33,7 +34,7 @@
 
   let step = $state('format'); // format | sources | preview | importing | done
   let format = $state('open_lyrics');
-  let codepage = $state(lang === 'bg' ? 'cp1251' : 'cp1252');
+  let codepage = $state(codepageFor(lang));
   let sources = $state([]); // { kind: 'path', path } | { kind: 'upload', file }
   let busy = $state(false);
   let error = $state('');
@@ -55,7 +56,7 @@
     sources = [];
     sourcesFormat = null;
     // OpenLP proposes CP-1252; a Bulgarian church's older files are far more likely CP-1251.
-    codepage = lang === 'bg' ? 'cp1251' : 'cp1252';
+    codepage = codepageFor(lang);
     files = [];
     result = null;
     selected = null;

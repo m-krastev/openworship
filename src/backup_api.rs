@@ -165,7 +165,7 @@ async fn set_folder(
         FolderReq::Default => None,
         FolderReq::Set { folder } => Some(folder),
         FolderReq::Pick => {
-            let title = if state.get_settings().language == "bg" { "Папка за резервните копия" } else { "Folder for the backups" };
+            let title = crate::texts::text(&state.get_settings().language, "backup_folder");
             let picked = crate::file_picker::pick_paths(title, "", &[], true).await.map_err(internal)?;
             match picked.into_iter().next() {
                 Some(f) => Some(f),
