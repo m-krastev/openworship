@@ -26,6 +26,8 @@ version is out.
 
 - Changed labels to OpenLP's terms in English and Bulgarian, such as Go Live, Show Black and Songbooks
 - Changed music and videos to have separate volumes
+- Changed Audio only and Loop to stay with a video in Preview, the service and saved files; right-click it in the service to change them
+- Improved the player: it names files that are missing or can't be played, and its buttons are on only while something plays
 - Changed the stage monitor's clock and labels to follow the program's language
 - Changed the licence to GPL 3 or later, as OpenLP's
 - Removed the themes list beside the service; themes are in Settings → Themes…
