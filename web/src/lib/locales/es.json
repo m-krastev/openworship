@@ -1724,6 +1724,7 @@
   "web_zoom_in": "Acercar",
   "web_zoom_out": "Alejar",
   "web_locked": "En las diapositivas no se puede desplazar la página ni hacer clic en ella.",
+  "web_unreachable": "La página está abierta, pero no se puede controlar desde aquí.",
   "web_failed": "La página no está en el proyector.",
   "web_off": "No se muestra",
   "web_retry": "Reintentar",

@@ -33,6 +33,8 @@
       </span>
     </div>
   </div>
+{:else if server.webPage?.unreachable}
+  <div class="web-controls web-unreachable" role="status">{t('web_unreachable')}</div>
 {:else if server.webPage?.state === 'shown' && server.live?.item?.web && !server.live.item.web.window}
   <div class="web-controls web-locked">
     <span>{t('web_locked')}</span>
@@ -74,6 +76,9 @@
     text-align: center;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
+  }
+  .web-unreachable {
+    color: var(--text-2);
   }
   .web-locked {
     align-items: flex-start;

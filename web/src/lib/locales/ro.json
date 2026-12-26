@@ -1732,6 +1732,7 @@
   "web_zoom_in": "Mărește",
   "web_zoom_out": "Micșorează",
   "web_locked": "În diapozitive pagina nu poate fi derulată și nu se poate face clic în ea.",
+  "web_unreachable": "Pagina este deschisă, dar nu poate fi controlată de aici.",
   "web_failed": "Pagina nu este pe proiector.",
   "web_off": "Nu se vede",
   "web_retry": "Reîncercare",

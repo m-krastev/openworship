@@ -502,6 +502,9 @@ pub struct PageStatus {
     /// It is in its own window, and can be scrolled and clicked (src/web_control.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub controls: Option<Controls>,
+    /// It is in its own window, but can't be: its browser didn't answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreachable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -610,7 +613,7 @@ impl LivePage {
             self.show(now, &wanted);
             return;
         }
-        now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Checking, why: None, controls: None });
+        now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Checking, why: None, controls: None, unreachable: false });
         let (me, ask, page) = (self.me.clone(), now.ask, wanted.page);
         let (looking, unwanted) = oneshot::channel();
         now.looking = Some(looking);
@@ -629,7 +632,7 @@ impl LivePage {
     }
 
     fn show(&self, now: &mut Now, wanted: &Wanted) {
-        now.status = Some(PageStatus { item_id: wanted.item_id.clone(), state: PageState::Shown, why: None, controls: None });
+        now.status = Some(PageStatus { item_id: wanted.item_id.clone(), state: PageState::Shown, why: None, controls: None, unreachable: false });
         if wanted.page.window {
             let zoom = now.zoom.unwrap_or(wanted.page.zoom);
             let page = WebPage { zoom, ..wanted.page.clone() };
@@ -649,7 +652,7 @@ impl LivePage {
             Err(why) => {
                 tracing::info!("The web page is not on the projector: {why:?}");
                 (now.good, now.link) = (None, None);
-                now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Failed, why: Some(why), controls: None });
+                now.status = Some(PageStatus { item_id: wanted.item_id, state: PageState::Failed, why: Some(why), controls: None, unreachable: false });
             }
         }
         true
@@ -659,7 +662,7 @@ impl LivePage {
     pub fn hear(&self, ask: u64, news: News) -> bool {
         let now = &mut *self.now.lock().unwrap();
         let Some(status) = now.status.as_mut().filter(|s| now.ask == ask && s.state == PageState::Shown) else { return false };
-        let before = status.controls.clone();
+        let before = status.clone();
         match news {
             News::Controls(link, zoom) => {
                 status.controls = Some(Controls { zoom });
@@ -670,14 +673,14 @@ impl LivePage {
                 return false;
             }
             // The projector is dark: it waits for a way back to the spot.
-            News::Lost if now.spot.is_some() && before.is_none() => {
+            News::Lost if now.spot.is_some() && before.controls.is_none() => {
                 now.spot = None;
                 self.begin(now);
                 return true;
             }
-            News::Lost => (status.controls, now.link) = (None, None),
+            News::Lost => (status.controls, status.unreachable, now.link) = (None, true, None),
         }
-        status.controls != before
+        *status != before
     }
 
     /// The live page, if it can be controlled (and is the item `id`).
@@ -698,7 +701,7 @@ impl LivePage {
         now.ask += 1;
         now.pretended = true;
         now.wanted = Some(Wanted { item_id: "it".into(), page });
-        now.status = Some(PageStatus { item_id: "it".into(), state: PageState::Shown, why: None, controls: None });
+        now.status = Some(PageStatus { item_id: "it".into(), state: PageState::Shown, why: None, controls: None, unreachable: false });
         now.ask
     }
 
@@ -983,6 +986,11 @@ mod tests {
         // It can't be opened there: the item's own address, at once.
         assert!(web.hear(ask(), News::Lost));
         assert_eq!(opens(), Some(None));
+        let unreachable = || web.status().unwrap().unreachable;
+        assert!(!unreachable(), "it is still tried");
+        assert!(web.hear(ask(), News::Lost));
+        assert!(unreachable());
+        assert_eq!(opens(), Some(None), "it stays open");
         web.hear(ask(), News::At(there.clone()));
         // Another item, or another address for this one.
         let other = item(&address("https://example.org/").unwrap(), "", true, 125);

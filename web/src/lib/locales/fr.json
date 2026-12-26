@@ -1724,6 +1724,7 @@
   "web_zoom_in": "Zoom avant",
   "web_zoom_out": "Zoom arrière",
   "web_locked": "Dans les diapositives, on ne peut ni faire défiler la page ni y cliquer.",
+  "web_unreachable": "La page est ouverte, mais ne peut pas être commandée d’ici.",
   "web_failed": "La page n’est pas sur le projecteur.",
   "web_off": "Non affichée",
   "web_retry": "Réessayer",

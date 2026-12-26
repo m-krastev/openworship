@@ -1732,6 +1732,7 @@
   "web_zoom_in": "Powiększ",
   "web_zoom_out": "Pomniejsz",
   "web_locked": "Na slajdach strony nie można przewijać ani klikać.",
+  "web_unreachable": "Strona jest otwarta, ale nie można nią stąd sterować.",
   "web_failed": "Strony nie ma na projektorze.",
   "web_off": "Niewidoczna",
   "web_retry": "Ponów",

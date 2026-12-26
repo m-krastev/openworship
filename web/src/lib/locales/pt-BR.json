@@ -1724,6 +1724,7 @@
   "web_zoom_in": "Aumentar o zoom",
   "web_zoom_out": "Diminuir o zoom",
   "web_locked": "Nos slides não dá para rolar a página nem clicar nela.",
+  "web_unreachable": "A página está aberta, mas não pode ser controlada daqui.",
   "web_failed": "A página não está no projetor.",
   "web_off": "Não aparece",
   "web_retry": "Tentar de novo",

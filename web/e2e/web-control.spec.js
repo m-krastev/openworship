@@ -77,6 +77,23 @@ test('an old picture is dimmed and takes no clicks; a click shows, and the point
   await expect(picture).not.toHaveClass(/old/);
 });
 
+test('a page that is open but cannot be controlled: that is said, not while it still connects', async ({ page, api, lang, t }, info) => {
+  // A browser that names a port where nobody answers, after a while.
+  const deaf = path.join(dataDir(), '..', 'deaf.sh');
+  fs.writeFileSync(deaf, `#!/bin/sh\nfor a; do case "$a" in --user-data-dir=*) dir="\${a#*=}";; esac; done\nsleep 3\nprintf '9\\n/devtools/browser/x' > "$dir/DevToolsActivePort"\nexec sleep 300\n`, { mode: 0o755 });
+  fs.writeFileSync(real(), deaf);
+  await openConsole(page, lang);
+  await api.post('/api/service/add', await makeItem(api, { window: true }));
+  await api.goLive(0);
+  await api.waitState((s) => s.web?.state === 'shown', 'the window');
+  const said = page.locator('.live-panel .web-unreachable');
+  await page.waitForTimeout(500);
+  await expect(said).toHaveCount(0);
+  await expect(said).toHaveText(t('web_unreachable'), { timeout: 15_000 });
+  expect((await api.state()).web.state).toBe('shown');
+  await evidence(page, info, 'unreachable');
+});
+
 for (const layout of ['classic', 'show']) {
   test.describe(layout, () => {
     test.use({ layout });
