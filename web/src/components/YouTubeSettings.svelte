@@ -3,18 +3,49 @@
   // got only with the button here, and only on the computer running OpenWorship.
   import { api } from '../lib/api.js';
   import { isLocalConsole } from '../lib/screens.js';
+  import { optionText } from '../lib/extraOptions.js';
+  import { QUALITIES, errorText } from '../lib/youtube.js';
   import { useConsole } from '../lib/console/console.svelte.js';
   import Button from '../lib/ui/Button.svelte';
+  import ExtraOptions from './ExtraOptions.svelte';
   import YouTubeProgress from './console/YouTubeProgress.svelte';
 
   const { t, youtube } = useConsole();
-  let program = $state(null); // { found: { path, version, old, runtime } | null, megabytes }
+  let program = $state(null); // { found: { path, version, old, runtime } | null, megabytes, settings }
+  let saved = null; // { lines, options }
+  let draft = $state(null);
+  let problem = $state(null); // { said, these: the options that can be used }
 
   // When the dialog opens, and again when something has ended.
   $effect(() => {
     if (!isLocalConsole || youtube.running) return;
-    api.youtubeProgram().then((p) => (program = p)).catch(() => {});
+    api
+      .youtubeProgram()
+      .then((p) => {
+        program = p;
+        saved ??= p.settings;
+        draft ??= { ...saved };
+      })
+      .catch(() => {});
   });
+
+  /** The dialog calls this after every change and before it closes; false when something was refused. */
+  export async function saveIfChanged() {
+    problem = null;
+    // One by one: what is wrong with the options doesn't keep the quality from being saved.
+    for (const key of ['lines', 'options']) {
+      const value = draft?.[key];
+      if (value === saved?.[key]) continue;
+      try {
+        await api.youtubeChoose({ [key]: value });
+        saved = { ...saved, [key]: value };
+      } catch (e) {
+        problem = key === 'options' && e.status === 400 ? optionText(t, e.message) : { said: errorText(t, 'not_saved'), these: [] };
+      }
+    }
+    youtube.look(); // the form in the Media tab starts from the quality
+    return !problem;
+  }
   youtube.look();
 
   const found = $derived(program?.found);
@@ -35,11 +66,20 @@
       </Button>
     {/if}
   </div>
+  {#if found && draft}
+    <label class="ow-row">
+      <span class="ow-row-title">{t('yt_quality')}</span>
+      <select class="ow-input ow-select-sm" bind:value={draft.lines}>
+        {#each QUALITIES as n (n)}<option value={n}>{n}p</option>{/each}
+      </select>
+    </label>
+    <ExtraOptions title={t('yt_options')} hint={t('yt_options_hint')} bind:value={draft.options} {problem} />
+  {/if}
   <div class="yt-state"><YouTubeProgress inSettings /></div>
 </div>
 
 <style>
-  .warn {
+  .ow-card .ow-row-hint.warn {
     color: #fbbf24;
   }
   .yt-state:not(:empty) {

@@ -3,6 +3,7 @@
   import { api } from '../../lib/api.js';
   import { mediaItem } from '../../lib/items.js';
   import { MPV_FILES, bundledMissingText, missingDeviceText } from '../../lib/media.js';
+  import { isAudioFile, volumeOf } from '../../lib/player.js';
   import { MEDIA_KINDS } from '../../lib/console/library.svelte.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Button from '../../lib/ui/Button.svelte';
@@ -15,6 +16,13 @@
   const { t, server, library, media, serviceList, drag, youtube } = useConsole();
   let files = $state(null);
   let tree = $state({ folders: [], items: [] });
+  const fadeSecs = $derived(server.settings?.fade_out_secs ?? 3);
+  // Of what plays, else of what is chosen here.
+  const volume = $derived.by(() => {
+    const { mpv } = server;
+    const chosen = media.path.trim() ? media.audioOnly || isAudioFile(media.path.trim()) : mpv?.audio_only;
+    return volumeOf(mpv, mpv?.playing ? mpv.audio_only : chosen);
+  });
   // A video from YouTube is in the library now; selected for the console that asked for it.
   $effect(() => {
     const got = youtube.arrived;
@@ -53,6 +61,7 @@
   {#if server.mpv?.audio_device_missing}
     <div class="hint error-text">{missingDeviceText(t, server.mpv.audio_device_missing)}</div>
   {/if}
+  {#if server.mpv?.options_failed}<div class="hint error-text">{t('mpv_options_failed')}</div>{/if}
 </div>
 {#snippet youtubeButton()}
   <Button variant="ghost" size="sm" aria-expanded={youtube.open} onclick={() => (youtube.open = !youtube.open)}>YouTube…</Button>
@@ -102,18 +111,18 @@
     <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvTogglePause()}>⏯ {t('mpv_pause')}</Button>
     <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(-10)}>-10s</Button>
     <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvSeek(10)}>+10s</Button>
-    <Button variant="secondary" size="sm" class="btn" onclick={() => api.mpvFadeOut(1500)}>{t('media_fade_out')}</Button>
+    <Button variant="secondary" size="sm" class="btn" title={t('pl_fade_hint').replace('{n}', fadeSecs)} onclick={() => api.mpvFadeOut(fadeSecs * 1000)}>{t('media_fade_out')}</Button>
     <Button variant="danger" size="sm" class="btn danger" onclick={() => api.mpvStop()}>■ {t('media_stop')}</Button>
     <Button variant="secondary" size="sm" class="btn" disabled={!media.path.trim()} onclick={() => serviceList.add(mediaItem(media.path))}>+ {t('add_to_service')}</Button>
   </div>
   <label class="col-gap">
-    <span class="sub-label">{t('media_volume')}: {Math.round(server.mpv?.volume ?? 100)}%</span>
+    <span class="sub-label">{t(volume.label)}: {volume.value}%</span>
     <input
       type="range"
       min="0"
       max="100"
-      value={server.mpv?.volume ?? 100}
-      oninput={(e) => api.mpvVolume(Number(e.target.value))}
+      value={volume.value}
+      oninput={(e) => api.mpvVolume(Number(e.target.value), volume.kind)}
     />
   </label>
 </div>

@@ -87,6 +87,16 @@ Used as a `16%` tint fill behind section chips (`V1`, `C1`, `B1`, `P1`) with ful
 | Output blank / theme / desktop | `--warn` frame on output monitor + `--warn-tint` active button + explicit status label |
 | Disabled | `opacity: 0.48`, `--text-3`, `cursor: not-allowed` |
 
+## Controls & Escape Hatches (Progressive Disclosure)
+
+Keep the default path 1-click and uncluttered without locking operators into a closed black box when real-world conditions vary:
+
+- **Three layers for every feature:**
+  1. **Sane zero-config default** — works immediately with no setup.
+  2. **Per-action choices right where you act** — put the 1–2 choices that vary per item directly on the action instead of burying them in Settings (e.g., Video vs. Audio-only and quality override when downloading from YouTube; Zoom % and Live Reload for a web page).
+  3. **Local-only Advanced / Extra options in Settings** — whenever OpenWorship wraps an external tool (`yt-dlp`, `mpv`, browsers) or hardware behaviour, expose its real knobs cleanly rather than hiding them in environment variables or hardcoded constants (e.g., `mpv` hardware decoding and extra flags, `yt-dlp` default quality and allowlisted flags, separate volume and fade defaults for background music vs. video).
+- **Safe escape hatches:** free-form CLI option fields use an explicit allowlist of safe flags, validate on save with plain feedback naming any refused option, stay local-only (`local_only`) and out of LAN snapshots and logs, and are flagged in failure messages whenever non-empty. They never stop a service: a program that will not start with them is started without them, and the console says so.
+
 ## Where the console's code lives
 
 - `web/src/views/Control.svelte`: the frame. It makes the state and places the panels and dialogs.

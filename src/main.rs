@@ -34,6 +34,7 @@ mod lan_guard_tests;
 mod webpage_tests;
 #[cfg(test)]
 mod live_background_tests;
+mod extra_options;
 mod file_picker;
 #[cfg(test)]
 mod fuzz_tests;
@@ -42,6 +43,9 @@ mod fuzz_util;
 mod integrations;
 mod model;
 mod mpv;
+mod mpv_options;
+#[cfg(all(test, unix))]
+mod mpv_tests;
 mod obs_api;
 mod obs_text;
 mod openlp_settings;

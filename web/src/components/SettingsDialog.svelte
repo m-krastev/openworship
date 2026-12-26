@@ -20,6 +20,7 @@
   import NetworkAccessSettings from './NetworkAccessSettings.svelte';
   import BackupSettings from './BackupSettings.svelte';
   import AudioOutputSettings from './AudioOutputSettings.svelte';
+  import PlayerSettings from './PlayerSettings.svelte';
   import YouTubeSettings from './YouTubeSettings.svelte';
   import OutputsSettings from './OutputsSettings.svelte';
   import { mdiMonitorMultiple } from '@mdi/js';
@@ -267,8 +268,11 @@
     });
   });
 
-  // Settings > Integrations keeps its own file and saves itself; it is asked before it goes away.
+  // Settings > Integrations and mpv's options keep their own files and save themselves; they are
+  // asked before they go away.
   let integrationsRef = $state(null);
+  let playerRef = $state(null);
+  let youtubeRef = $state(null);
 
   /** Save what was changed; true when all of it is saved. One save at a time: a change made
       while one is under way goes next, as it was when it was made (`pending`), so what is being
@@ -321,19 +325,22 @@
     if (draft.language !== lang) await loadLocale(draft.language); // no moment in English in between
     commit();
     integrationsRef?.saveIfChanged();
+    youtubeRef?.saveIfChanged();
+    playerRef?.saveIfChanged();
   }
 
   /** Save what is still being typed; when something can't be saved, ask before leaving it. */
   async function settled() {
     if (isTextField(document.activeElement)) document.activeElement.blur();
-    const ok = [await commit(), (await integrationsRef?.saveIfChanged()) ?? true].every(Boolean);
-    return ok || ask(t('settings_leave_unsaved'), t('ask_discard'), { no: t('ask_keep_editing') });
+    const ok = [await commit()];
+    for (const own of [integrationsRef, youtubeRef, playerRef]) ok.push((await own?.saveIfChanged()) ?? true);
+    return ok.every(Boolean) || ask(t('settings_leave_unsaved'), t('ask_discard'), { no: t('ask_keep_editing') });
   }
   async function close() {
     if (await settled()) onClose();
   }
   async function goTo(tab) {
-    if (tab === activeTab || (integrationsRef && !(await settled()))) return;
+    if (tab === activeTab || ((integrationsRef || playerRef) && !(await settled()))) return;
     activeTab = tab;
   }
   async function openBackups() {
@@ -693,6 +700,8 @@
 
           <AudioOutputSettings {lang} settings={currentSettings} missing={$snapshot ? ($snapshot.mpv?.audio_device_missing ?? null) : undefined} />
 
+          <PlayerSettings bind:this={playerRef} {info} bind:decoding={draft.video_decoding} bind:fadeSecs={draft.fade_out_secs} />
+
           <h4 class="ow-sec">{t('settings_visible_panels')}</h4>
           <div class="ow-card">
             <div class="panel-grid">
@@ -711,10 +720,6 @@
               <label class="panel-toggle">
                 <input class="ow-switch" type="checkbox" bind:checked={draft.show_service} />
                 <span>{t('view_service')}</span>
-              </label>
-              <label class="panel-toggle">
-                <input class="ow-switch" type="checkbox" bind:checked={draft.show_themes} />
-                <span>{t('view_themes')}</span>
               </label>
             </div>
           </div>
@@ -1028,7 +1033,7 @@
           <NetworkAccessSettings {lang} />
 
         {:else if activeTab === 'integrations'}
-          <YouTubeSettings />
+          <YouTubeSettings bind:this={youtubeRef} />
 
           <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {lang} />
 

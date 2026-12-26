@@ -133,6 +133,9 @@ async fn credentials_and_the_audio_output_are_local_only() {
         ("POST", "/api/updates/dismiss", Some(json!({ "version": "9.9.9" }))),
         ("GET", "/api/youtube/program", None),
         ("POST", "/api/youtube/program", None),
+        ("POST", "/api/youtube/settings", Some(json!({ "options": "--proxy http://10.0.0.7:8080" }))),
+        ("GET", "/api/mpv/options", None),
+        ("POST", "/api/mpv/options", Some(json!({ "options": "--deinterlace" }))),
     ] {
         let (status, _) = call(&e, LAN, method, uri, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
@@ -201,7 +204,7 @@ async fn youtube_downloads_are_for_this_computer_and_logged_in_devices() {
     assert_eq!(refused(send(&e, LOCAL, "POST", "/api/youtube", &[], Some(link.clone())).await), no_program);
 
     with_password(&e);
-    for (method, uri) in [("GET", "/api/youtube"), ("POST", "/api/youtube"), ("POST", "/api/youtube/cancel"), ("GET", "/api/youtube/program"), ("POST", "/api/youtube/program")] {
+    for (method, uri) in [("GET", "/api/youtube"), ("POST", "/api/youtube"), ("POST", "/api/youtube/cancel"), ("GET", "/api/youtube/program"), ("POST", "/api/youtube/program"), ("POST", "/api/youtube/settings")] {
         assert_eq!(send(&e, LAN, method, uri, &[], Some(link.clone())).await.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
     }
     let cookie = log_in(&e, LAN).await;
@@ -212,6 +215,11 @@ async fn youtube_downloads_are_for_this_computer_and_logged_in_devices() {
     for method in ["GET", "POST"] {
         assert_eq!(send(&e, LAN, method, "/api/youtube/program", &c, None).await.status, StatusCode::FORBIDDEN);
     }
+    // yt-dlp's options are this computer's alone, and a form on another website can't set them either.
+    let options = Some(json!({ "options": "-4" }));
+    assert_eq!(send(&e, LAN, "POST", "/api/youtube/settings", &c, options.clone()).await.status, StatusCode::FORBIDDEN);
+    let evil = [("host", "127.0.0.1:4317"), ("origin", "https://evil.example")];
+    assert_eq!(send(&e, LOCAL, "POST", "/api/youtube/settings", &evil, options).await.status, StatusCode::FORBIDDEN);
     // Another website's page can't start one in the operator's browser.
     let r = send(&e, LOCAL, "POST", "/api/youtube", &[("host", "127.0.0.1:4317"), ("origin", "https://evil.example")], Some(link)).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
@@ -1029,4 +1037,47 @@ async fn a_host_header_that_is_not_text_is_refused() {
     req.headers_mut().insert("host", axum::http::HeaderValue::from_bytes(b"evil\xff.example.com").unwrap());
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+/// mpv's extra options are this computer's alone; what the consoles hear is only that mpv didn't
+/// start with them.
+#[tokio::test]
+async fn mpvs_options_are_not_told_to_anyone() {
+    let e = env();
+    e.state.mpv.use_options("--sub-font=Тайна", vec!["--sub-font=Тайна".into()]).unwrap();
+    let (status, body) = call(&e, LOCAL, "GET", "/api/mpv/options", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({ "options": "--sub-font=Тайна" }));
+    for uri in ["/api/state", "/api/settings", "/api/info"] {
+        let (status, body) = call(&e, LAN, "GET", uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert!(!contains(&body, "Тайна".as_bytes()), "{uri}");
+    }
+    let (status, body) = call(&e, LOCAL, "POST", "/api/mpv/options", Some(json!({ "options": "--deinterlace --script=x.lua" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let said: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((&said["code"], &said["option"]), (&json!("not_here"), &json!("--script")));
+    assert!(said["these"].as_array().unwrap().contains(&json!("--af")));
+    assert_eq!(e.state.mpv.options(), "--sub-font=Тайна", "the ones from before stay");
+}
+
+/// The volume without a word of whose, as before there were two.
+#[tokio::test]
+async fn the_volume_of_music_or_of_videos() {
+    let e = env();
+    let volumes = |body: Vec<u8>| {
+        let m = serde_json::from_slice::<Value>(&body).unwrap()["mpv"].take();
+        ["volume", "music_volume", "video_volume"].map(|k| m[k].as_f64().unwrap())
+    };
+    let (_, body) = call(&e, LAN, "POST", "/api/mpv/volume", Some(json!({ "volume": 70 }))).await;
+    assert_eq!(volumes(body), [70.0, 100.0, 70.0]);
+    let (_, body) = call(&e, LAN, "POST", "/api/mpv/volume", Some(json!({ "volume": 25, "kind": "music" }))).await;
+    assert_eq!(volumes(body), [70.0, 25.0, 70.0]);
+    e.state.mpv.ask_to_play(true);
+    let (_, body) = call(&e, LAN, "POST", "/api/mpv/volume", Some(json!({ "volume": 30 }))).await;
+    assert_eq!(volumes(body), [30.0, 30.0, 70.0]);
+    let (status, _) = call(&e, LAN, "PATCH", "/api/settings", Some(json!({ "fade_out_secs": 60, "video_decoding": "software" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let set = e.state.get_settings();
+    assert_eq!((set.fade_out_secs, set.video_decoding), (10, crate::model::VideoDecoding::Software));
 }

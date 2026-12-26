@@ -80,7 +80,7 @@ env.OPENWORSHIP_MPV = path.join(root, 'mpv.sh');
 fs.writeFileSync(
   env.OPENWORSHIP_MPV,
   // One that writes a video's thumbnail to a file has no window or sound of its own.
-  mpv ? `#!/bin/sh\ncase " $* " in *" --vo=image "*) exec "${mpv}" "$@";; esac\nexec "${mpv}" "$@" --no-config --vo=null --ao=null\n` : '#!/bin/sh\n[ "$1" = --version ]\n',
+  mpv ? `#!/bin/sh\ncase " $* " in *" --vo=image "*) exec "${mpv}" "$@";; esac\ncase " $* " in *" --sub-font=ends-in-a-service "*" --input-ipc-server="*) exit 1;; esac\nexec "${mpv}" "$@" --no-config --vo=null --ao=null\n` : '#!/bin/sh\n[ "$1" = --version ]\n',
   { mode: 0o755 }
 );
 

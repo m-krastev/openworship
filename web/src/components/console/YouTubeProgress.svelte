@@ -2,9 +2,10 @@
   // What is going on with YouTube, or how the last thing ended: in the Media tab about a video, in
   // Settings > Integrations about yt-dlp.
   import * as icons from '../../lib/icons.js';
+  import { isAudioFile } from '../../lib/player.js';
   import { isLocalConsole } from '../../lib/screens.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
-  import { errorText, fraction, needsSettings, sizeText } from '../../lib/youtube.js';
+  import { errorText, failedText, fraction, maybeOptions, needsSettings, sizeText } from '../../lib/youtube.js';
   import Button from '../../lib/ui/Button.svelte';
 
   let { inSettings = false } = $props();
@@ -17,9 +18,10 @@
   const code = $derived(refused ? refused.code : ended?.phase === 'failed' ? ended.error : '');
   const said = $derived.by(() => {
     if (youtube.running) return job.programs ? t('yt_getting') : job.phase === 'downloading' ? job.title : t(`yt_${job.phase}`);
-    if (code) return errorText(t, code);
+    if (refused) return errorText(t, code);
+    if (code) return failedText(t, ended);
     if (ended?.phase !== 'done') return '';
-    return ended.programs ? t('yt_got') : t('yt_done').replace('{title}', () => ended.title);
+    return ended.programs ? t('yt_got') : t(ended.kept ? 'yt_kept' : 'yt_done').replace('{title}', () => ended.title);
   });
 </script>
 
@@ -36,10 +38,12 @@
         <Button variant="ghost" size="sm" iconOnly icon={icons.mdiClose} title={t('close')} onclick={youtube.dismiss} />
       {/if}
     </div>
-    {#if !inSettings && isLocalConsole && needsSettings(code)}
+    {#if maybeOptions(ended)}<div class="row-muted">{t('yt_options_set')}</div>{/if}
+    {#if !inSettings && isLocalConsole && (needsSettings(code) || maybeOptions(ended))}
       <Button variant="secondary" size="sm" onclick={() => dialogs.openSettings('youtube')}>{t('yt_set_up')}</Button>
     {/if}
     {#if youtube.running}<progress value={fraction(job)}></progress>{/if}
+    {#if ended?.kept && !isAudioFile(ended.path)}<div class="row-muted">{t('yt_kept_hint')}</div>{/if}
     {#if ended?.phase === 'done' && ended.small}<div class="row-muted">{t('yt_small').replace('{n}', ended.lines)}</div>{/if}
   </div>
 {/if}

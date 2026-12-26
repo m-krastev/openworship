@@ -89,7 +89,6 @@ test('custom slide: create, edit, delete', async ({ page, api, lang, t }, ti) =>
 
 test('theme: create, edit, duplicate, set as default', async ({ page, api, lang, t }, ti) => {
   await openConsole(page, lang);
-  // In Settings; next to the service only when View > Themes is on.
   await expect(page.locator('.themes-panel')).toHaveCount(0);
   await (await openMenu(page, 3)).locator('button', { hasText: t('theme_settings') }).click();
   const panel = page.locator('.dlg-window .themes-panel');

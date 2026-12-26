@@ -1,0 +1,50 @@
+// Strings for the player's settings (Settings > General) and for the fields with extra options for
+// the programs OpenWorship drives, merged into the main dictionaries by i18n.js.
+export const PLAYER_STRINGS = {
+  en: {
+    volume_music: 'Music volume',
+    volume_video: 'Video volume',
+    settings_player: 'Videos and music',
+    video_decoding: 'Video decoding',
+    video_decoding_hint: 'If videos stutter or stay black, try another one. It counts from the next video on.',
+    video_decoding_env: 'OPENWORSHIP_MPV_HWDEC is set on this computer, and it decides.',
+    video_decoding_auto: 'Automatic',
+    video_decoding_dxva2: 'Graphics chip, the older way',
+    video_decoding_software: 'Processor only',
+    fade_out_time: 'Fade-out time (seconds)',
+    mpv_options: 'Extra mpv options',
+    mpv_options_hint: 'As on a command line, for example --af=loudnorm. They count from the next video or music on.',
+    mpv_options_failed: 'mpv did not start with the extra options, or stopped: it works without them now. Change them in Settings > General.',
+    opt_not_here: '{option} can’t be used here.',
+    opt_these: 'These can:',
+    opt_no_value: '{option} needs a value after it.',
+    opt_no_file: '{option}: there is no such file. Give its whole path.',
+    opt_not_taken: 'mpv on this computer doesn’t accept {option}.',
+    opt_quote: 'A quotation mark is missing.',
+    opt_checking: 'Trying them out…',
+    opt_not_saved: 'The options could not be saved.'
+  },
+  bg: {
+    volume_music: 'Звук на музиката',
+    volume_video: 'Звук на видеото',
+    settings_player: 'Видео и музика',
+    video_decoding: 'Декодиране на видео',
+    video_decoding_hint: 'Ако видеата насичат или остават черни, опитайте друго. Важи от следващото видео.',
+    video_decoding_env: 'На този компютър е зададена OPENWORSHIP_MPV_HWDEC и тя решава.',
+    video_decoding_auto: 'Автоматично',
+    video_decoding_dxva2: 'Видеокартата, по стария начин',
+    video_decoding_software: 'Само процесорът',
+    fade_out_time: 'Време за плавно спиране (секунди)',
+    mpv_options: 'Допълнителни опции за mpv',
+    mpv_options_hint: 'Както в командния ред, например --af=loudnorm. Важат от следващото видео или музика.',
+    mpv_options_failed: 'mpv не тръгна с допълнителните опции или спря: сега работи без тях. Променете ги в Настройки > Общи.',
+    opt_not_here: '{option} не може да се използва тук.',
+    opt_these: 'Могат да се използват:',
+    opt_no_value: 'След {option} трябва да има стойност.',
+    opt_no_file: '{option}: няма такъв файл. Напишете целия път до него.',
+    opt_not_taken: 'mpv на този компютър не приема {option}.',
+    opt_quote: 'Липсва кавичка.',
+    opt_checking: 'Опциите се пробват…',
+    opt_not_saved: 'Опциите не можаха да бъдат запазени.'
+  }
+};

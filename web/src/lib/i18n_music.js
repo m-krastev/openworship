@@ -28,7 +28,7 @@ export const MUSIC_STRINGS = {
     pl_next: 'Next track',
     pl_previous: 'Previous track',
     pl_fade: 'Fade out',
-    pl_fade_hint: 'The music gets quieter for 3 seconds, then stops'
+    pl_fade_hint: 'Gets quieter for {n} s, then stops'
   },
   bg: {
     media_kind_music: 'Музика',
@@ -57,6 +57,6 @@ export const MUSIC_STRINGS = {
     pl_next: 'Следващ запис',
     pl_previous: 'Предишен запис',
     pl_fade: 'Плавно спиране',
-    pl_fade_hint: 'Музиката затихва за 3 секунди и спира'
+    pl_fade_hint: 'Затихва за {n} сек. и спира'
   }
 };

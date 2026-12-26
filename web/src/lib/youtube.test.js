@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { YOUTUBE_STRINGS } from './i18n_youtube.js';
 import { tr } from './i18n.js';
-import { errorText, fraction, isRunning, needsSettings, sizeText } from './youtube.js';
+import { errorText, failedText, fraction, isRunning, maybeOptions, needsSettings, sizeText } from './youtube.js';
 
 const t = (k) => tr('en', k);
 
@@ -26,6 +26,15 @@ test('every reason the server can give has a sentence', () => {
   const said = new Set(found.filter((c) => c !== 'cancelled' && c !== 'unsupported'));
   assert.ok(said.size > 20, [...said].join(' '));
   for (const c of said) assert.ok(`yt_err_${c}` in YOUTUBE_STRINGS.en, c);
+});
+
+test('a failure with extra options', () => {
+  const job = { phase: 'failed', error: 'offline', options: true };
+  assert.ok(maybeOptions(job) && !maybeOptions({ ...job, options: false }) && !maybeOptions({ ...job, error: 'disk_full' }) && !maybeOptions(null));
+  assert.equal(failedText(t, { error: 'option', detail: '--impersonate' }), 'yt-dlp didn’t accept the extra options (--impersonate).');
+  // Another device isn't told which.
+  assert.equal(failedText(t, { error: 'option', detail: null }), 'yt-dlp didn’t accept the extra options.');
+  assert.equal(failedText(t, { error: 'offline', detail: 'words' }), t('yt_err_offline'));
 });
 
 test('an unknown answer is a plain sentence, never the raw words', () => {

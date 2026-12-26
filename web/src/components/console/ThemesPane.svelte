@@ -1,12 +1,12 @@
 <script>
-  // The themes: in Settings > Themes, and next to the service with View > Themes.
+  // The themes, in Settings > Themes.
   import { api } from '../../lib/api.js';
   import * as icons from '../../lib/icons.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Field from '../../lib/ui/Field.svelte';
   import Icon from '../Icon.svelte';
 
-  const { t, server, themes, drag, dialogs } = useConsole();
+  const { t, server, themes, dialogs } = useConsole();
 </script>
 
 <div class="panel themes-panel">
@@ -69,9 +69,6 @@
         class="theme-row"
         class:selected={themes.multi.length ? themes.multi.includes(th.name) : themes.selected === th.name}
         class:is-default={server.defaultTheme === th.name}
-        draggable="true"
-        ondragstart={(e) => drag.start(e, { type: 'theme', name: th.name })}
-        ondragend={drag.end}
         onclick={(e) => themes.click(e, th.name)}
         ondblclick={() => themes.openEditor(th.name)}
         oncontextmenu={(e) => { if (!themes.multi.includes(th.name)) themes.multi = []; themes.selected = th.name; dialogs.openContextMenu(e, 'theme', th); }}
