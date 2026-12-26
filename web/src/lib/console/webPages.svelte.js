@@ -1,35 +1,43 @@
 import { api } from '../api.js';
-import { canAdd, wantsWindow } from '../webPage.js';
+import { canAdd, errorText, wantsWindow } from '../webPage.js';
 
 /** Adding a web page to the service and changing one (WebPageDialog). */
 export class WebPages {
-  // While the dialog is open: { id: the item's or null, url, title, window, found, checking, error }.
-  // `found`: what the server saw at `checked` (src/webpage.rs, /api/web/check).
+  // While the dialog is open: { id: the item's or null, url, title, window, found, checking, saving, error }.
+  // `found`: what the server saw at `checked`; `asked`: what it is looking at (src/webpage.rs, /api/web/check).
   draft = $state(null);
 
   startNew = () => {
-    this.draft = { id: null, url: '', title: '', window: false, found: null, checked: '', checking: false, error: '' };
+    this.draft = { id: null, url: '', title: '', window: false, found: null, checked: '', asked: '', checking: false, saving: false, error: '' };
   };
 
   edit = (item) => {
-    this.draft = { id: item.id, url: item.web.url, title: item.title, window: item.web.window, found: null, checked: item.web.url, checking: false, error: '' };
+    this.draft = { id: item.id, url: item.web.url, title: item.title, window: item.web.window, found: null, checked: item.web.url, asked: '', checking: false, saving: false, error: '' };
     this.check();
   };
 
   /** The address was looked at as it stands now. */
   ready = $derived(!!this.draft && this.draft.url.trim() === this.draft.checked && !this.draft.checking && canAdd(this.draft.found));
 
+  // The look that counts.
+  #seq = 0;
+
+  /** The button has something to do: also while another address is still being looked at. */
+  canCheck = $derived(!!this.draft?.url.trim() && !(this.draft.checking && this.draft.url.trim() === this.draft.asked));
+
   check = async () => {
     const d = this.draft;
-    if (!d || !d.url.trim() || d.checking) return;
+    const typed = d?.url.trim();
+    if (!typed || (d.checking && typed === d.asked)) return;
+    const seq = ++this.#seq;
+    d.asked = typed;
     d.checking = true;
     d.error = '';
     d.found = null;
-    const typed = d.url.trim();
     try {
       const found = await api.checkWebPage(typed);
-      // Closed, or typed on meanwhile.
-      if (this.draft !== d || d.url.trim() !== typed) return;
+      // Closed, typed on meanwhile, or another address is being looked at by now.
+      if (this.draft !== d || seq !== this.#seq || d.url.trim() !== typed) return;
       const same = found.url === d.checked;
       d.found = found;
       d.url = d.checked = found.url;
@@ -37,9 +45,9 @@ export class WebPages {
       if (!same || !d.title.trim()) d.title = found.title || d.title;
       if (!same) d.window = wantsWindow(found);
     } catch (e) {
-      if (this.draft === d) d.error = e.message;
+      if (this.draft === d && seq === this.#seq) d.error = errorText(this.app.t, e.message);
     } finally {
-      d.checking = false;
+      if (seq === this.#seq) d.checking = false;
     }
   };
 
@@ -48,7 +56,8 @@ export class WebPages {
   /** `then`: 'preview' | 'service' | 'save'. */
   finish = async (then) => {
     const d = this.draft;
-    if (!this.ready) return;
+    if (!this.ready || d.saving) return;
+    d.saving = true;
     try {
       if (then === 'save') await api.changeWebPage(this.#page());
       else {
@@ -58,7 +67,9 @@ export class WebPages {
       }
       if (this.draft === d) this.draft = null;
     } catch (e) {
-      d.error = this.app.t(`web_why_${e.message}`);
+      d.error = errorText(this.app.t, e.message);
+    } finally {
+      d.saving = false;
     }
   };
 

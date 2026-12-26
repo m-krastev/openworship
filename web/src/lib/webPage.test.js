@@ -5,7 +5,7 @@ import { WEB_STRINGS } from './i18n_web.js';
 import { tr } from './i18n.js';
 import { slideHasWords } from './obs.js';
 import { buildServiceSheet } from './printService.js';
-import { canAdd, canShowAnyway, verdict, wantsWindow } from './webPage.js';
+import { canAdd, canShowAnyway, errorText, frameUrl, verdict, wantsWindow } from './webPage.js';
 
 const fine = { url: 'https://example.org/', title: 'x', embeds: true, status: 200, why: null };
 
@@ -28,6 +28,19 @@ test('a page that does not answer now can be added; one that never will cannot',
   for (const why of [null, 'own', 'refuses', 'closed', 'no_browser']) assert.equal(canShowAnyway(why), false, why);
 });
 
+test('only a web address gets into the frame on the projector', () => {
+  for (const url of ['https://example.org/a', 'http://127.0.0.1:8080/']) assert.equal(frameUrl(url), url);
+  for (const url of ['', undefined, 'javascript:alert(1)//@example.org', 'data:text/html,x', '/control', 'example.org/../control', ' https://example.org']) {
+    assert.equal(frameUrl(url), 'about:blank', url);
+  }
+});
+
+test('a refusal is said in words, and so is an error that is not one', () => {
+  const t = (k) => tr('en', k);
+  assert.equal(errorText(t, 'private'), WEB_STRINGS.en.web_why_private);
+  assert.equal(errorText(t, 'Failed to fetch'), 'Error: Failed to fetch');
+});
+
 test('every text is there in both languages, also for every reason the server has', () => {
   assert.deepEqual(Object.keys(WEB_STRINGS.bg).sort(), Object.keys(WEB_STRINGS.en).sort());
   for (const k of Object.keys(WEB_STRINGS.en)) {
@@ -38,6 +51,8 @@ test('every text is there in both languages, also for every reason the server ha
   const rust = fs.readFileSync(new URL('../../../src/webpage.rs', import.meta.url), 'utf8');
   const reasons = [...rust.split('pub enum Why {')[1].split('\n}')[0].matchAll(/^ {4}([A-Z]\w+),/gm)].map((m) => m[1].replace(/(?!^)([A-Z])/g, '_$1').toLowerCase());
   assert.ok(reasons.length >= 10);
+  const passed = [...rust.split('fn can_be_passed')[1].split('}')[0].matchAll(/Why::([A-Z]\w+)/g)].map((m) => m[1].replace(/(?!^)([A-Z])/g, '_$1').toLowerCase());
+  assert.deepEqual(reasons.filter(canShowAnyway).sort(), passed.sort(), 'the button is there where the server listens to it');
   for (const r of reasons) assert.ok(WEB_STRINGS.en[`web_why_${r}`], r);
 });
 

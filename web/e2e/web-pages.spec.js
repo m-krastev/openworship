@@ -30,9 +30,12 @@ let site;
 let requests;
 test.beforeEach(async () => {
   requests = [];
-  server = http.createServer((req, res) => {
+  server = http.createServer(async (req, res) => {
     requests.push({ url: req.url, agent: req.headers['user-agent'], referer: req.headers.referer });
-    const body = PAGES[req.url];
+    // Goes on to another page by itself, after the server's look at it.
+    const next = req.url.startsWith('/to?') && html('Напред', `<script>location = ${JSON.stringify(req.url.slice(4))}</script>`);
+    if (req.url === '/slow') await new Promise((r) => setTimeout(r, 1500));
+    const body = next || PAGES[req.url];
     const headers = { 'Content-Type': 'text/html; charset=utf-8', ...(req.url === '/bank' ? { 'X-Frame-Options': 'SAMEORIGIN' } : {}) };
     res.writeHead(body ? 200 : 404, headers).end(body ?? 'none');
   });
@@ -244,6 +247,48 @@ test('a page cannot leave its frame, open windows or use the camera', async ({ a
   expect(await display.evaluate(() => document.activeElement.tagName)).toBe('BODY');
 });
 
+test('a page cannot bring OpenWorship itself into its frame', async ({ api, context, baseURL }) => {
+  // (With an address of its own on the projector page, the console in the frame could do anything.)
+  const refused = [];
+  const display = await openDisplay(context);
+  display.on('console', (m) => m.text().includes('frame-ancestors') && refused.push(m.text()));
+  for (const own of ['/control', '/display', '/lyrics']) {
+    refused.length = 0;
+    await api.post('/api/live', { item: await makeItem(api, `${site}/to?${baseURL}${own}`), slide_index: 0 });
+    await expect.poll(() => refused.length, own).toBeGreaterThan(0);
+    await expect(display.frameLocator('iframe.web-page').locator('.control-shell, .display-fullscreen')).toHaveCount(0);
+  }
+});
+
+test('the dialog: one item however quickly it is pressed, another address at any time, errors in words', async ({ page, api, lang, t }) => {
+  await openConsole(page, lang);
+  await openDialog(page, t);
+  const d = dialog(page);
+  // While one address is looked at, another can be.
+  await d.locator('input').first().fill(`${site}/slow`);
+  await d.locator('.web-check').click();
+  await expect(d.locator('.web-check')).toBeDisabled();
+  await d.locator('input').first().fill(`${site}/`);
+  await d.locator('.web-check').click();
+  await expect(d.locator('.web-says .ok')).toHaveText(t('web_found_embeds'));
+  await page.waitForTimeout(1700);
+  await expect(d.locator('.web-says .ok')).toHaveText(t('web_found_embeds'));
+  await expect(d.locator('input').first()).toHaveValue(`${site}/`);
+  // The server can't be reached.
+  await page.route('**/api/web/item', (r) => r.abort());
+  await d.locator('.web-add').click();
+  await expect(d.locator('.web-says .warn')).toHaveText(new RegExp(`^${t('error_msg').replace('{msg}', '.+')}$`));
+  await page.unroute('**/api/web/item');
+  await page.route('**/api/web/item', async (r) => {
+    await new Promise((ok) => setTimeout(ok, 300));
+    await r.continue();
+  });
+  await d.locator('.web-add').dblclick();
+  await expect(d).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect((await api.state()).service.length).toBe(1);
+});
+
 test('the stage, the stream and the phone get the name and address, not the page', async ({ page, api }, info) => {
   await api.post('/api/service/add', await makeItem(api, `${site}/`, false, 'Дарения'));
   await api.goLive(0);
@@ -265,7 +310,9 @@ test('the stage, the stream and the phone get the name and address, not the page
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(page.locator('.main-text')).toHaveCount(0);
   await api.del('/api/outputs/lobby');
-  expect(requests.length, 'only the server looked at it').toBe(seen);
+  await page.waitForTimeout(500);
+  await expect(page.locator('iframe')).toHaveCount(0);
+  expect(requests.slice(seen), 'only the server looked at it').toEqual([]);
 });
 
 test('an item is edited from the service, undone, and survives saving and opening', async ({ page, api, lang, t, request }, info) => {
