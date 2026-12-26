@@ -160,6 +160,20 @@ async fn nothing_while_the_words_are_not_on_the_screen() {
     }
 }
 
+#[test]
+fn nothing_while_the_logo_covers_the_screen() {
+    let mut layers = LayersState::default();
+    layers.slide.item = Some(item("song", &["Първи"]));
+    layers.props.logo_visible = true;
+    let mut settings = AppSettings::default();
+    // Without a picture the logo is a word in a corner, above the text.
+    assert_eq!(Words::on_screen(&layers, &settings).slides, ["Първи"]);
+    settings.logo_image = Some("logo.png".into());
+    assert_eq!(Words::on_screen(&layers, &settings), Words::default());
+    layers.props.logo_visible = false;
+    assert_eq!(Words::on_screen(&layers, &settings).slides, ["Първи"]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_full_hall_leaves_no_place_and_a_phone_that_goes_frees_one() {
     let e = env();

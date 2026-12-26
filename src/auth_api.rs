@@ -69,7 +69,7 @@ fn is_static_file(path: &str) -> bool {
 /// Opens without a device cookie: the login page and what it needs.
 fn is_public(method: &Method, path: &str) -> bool {
     let p = trimmed(path);
-    (method == Method::GET && (p == "/login" || is_static_file(path) || path == crate::lyrics::PAGE || path == crate::lyrics::FEED))
+    (method == Method::GET && (p == "/login" || is_static_file(path) || crate::lyrics::is_public(path)))
         || matches!(p, "/api/auth/status" | "/api/auth/login" | "/api/auth/pair" | "/api/auth/logout")
 }
 

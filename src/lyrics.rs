@@ -24,9 +24,17 @@ use crate::obs_text::plain_text;
 use crate::state::AppState;
 
 pub const PAGE: &str = "/lyrics";
+const PAGE_TYPED: &str = "/lyrics/";
 pub const FEED: &str = "/lyrics/live";
 
-/// Phones at once. More than a full hall, and few enough for the smallest laptop.
+/// Needs no login (the guard in src/auth_api.rs): these addresses, letter by letter.
+pub fn is_public(path: &str) -> bool {
+    [PAGE, PAGE_TYPED, FEED].contains(&path)
+}
+
+/// Phones at once. More than a full hall, and few enough for the smallest laptop. Not counted by
+/// address: behind a router of their own all the phones of a church come from one, and a full
+/// page costs nobody anything but the words.
 const MAX_PHONES: usize = 300;
 const PING_EVERY: Duration = Duration::from_secs(20);
 const SEND_LIMIT: Duration = Duration::from_secs(10);
@@ -44,7 +52,9 @@ struct Words {
 impl Words {
     fn on_screen(layers: &LayersState, settings: &AppSettings) -> Self {
         let live = &layers.slide;
-        let Some(item) = live.item.as_ref().filter(|_| layers.mask == MaskMode::Normal) else { return Self::default() };
+        // The logo's picture covers the whole screen (its name alone stands in a corner).
+        let logo = layers.props.logo_visible && settings.logo_image.is_some();
+        let Some(item) = live.item.as_ref().filter(|_| layers.mask == MaskMode::Normal && !logo) else { return Self::default() };
         // Only what is known to be words for the hall: a new kind of item has to be added here.
         if !matches!(item.kind, ServiceItemKind::Song | ServiceItemKind::Bible | ServiceItemKind::Custom) {
             return Self::default();
@@ -106,6 +116,7 @@ impl Lyrics {
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(PAGE, get(page))
+        .route(PAGE_TYPED, get(page))
         .route(FEED, get(feed))
         // Only on the computer running OpenWorship:
         .route("/api/auth/lyrics", axum::routing::put(switch))
