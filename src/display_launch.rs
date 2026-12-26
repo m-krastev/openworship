@@ -68,6 +68,9 @@ struct Opening {
     on: String,
     url: String,
     place: Place,
+    /// Whatever its browser starts ends with it, and all of it with us (Windows).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    whole: bool,
 }
 
 fn own_page(port: u16, page: &str) -> String {
@@ -79,7 +82,7 @@ fn own_page(port: u16, page: &str) -> String {
 #[cfg(windows)]
 pub fn launch_on(port: u16, s: &crate::screens::Screen, view: &str) -> Result<u32> {
     let place = Place { left: s.left, top: s.top, width: s.width, height: s.height, kiosk: true };
-    launch_for(&Opening { on: s.device.clone(), url: own_page(port, &page(view)), place }, None)
+    launch_for(&Opening { on: s.device.clone(), url: own_page(port, &page(view)), place, whole: false }, None)
 }
 
 /// The page for what a screen shows (`SavedScreen::view`).
@@ -94,7 +97,7 @@ fn page(view: &str) -> String {
 
 /// Is the program started last for the monitor `on` still running?
 pub fn is_running(on: &str) -> bool {
-    LAUNCHED.lock().unwrap().iter_mut().any(|l| l.on == on && matches!(l.child.try_wait(), Ok(None)))
+    LAUNCHED.lock().unwrap().iter_mut().any(|l| l.on == on && l.running())
 }
 
 /// Did we start the process `pid`?
@@ -118,13 +121,13 @@ fn profile_name(on: &str) -> String {
 /// monitor coordinates (CSS pixels from the browser's Window Management API).
 pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
     let place = Place { left, top, width, height, kiosk };
-    launch_for(&Opening { on: String::new(), url: own_page(port, "/display"), place }, None).map(drop)
+    launch_for(&Opening { on: String::new(), url: own_page(port, "/display"), place, whole: false }, None).map(drop)
 }
 
 /// Open a web page over the slides (src/web_window.rs), in a browser of its own called `on`.
 /// `browser`: another program than the projector's, for tests. The process id.
 pub fn launch_page(on: &str, url: &str, place: Place, browser: Option<&Path>) -> Result<u32> {
-    launch_for(&Opening { on: on.into(), url: url.into(), place }, browser)
+    launch_for(&Opening { on: on.into(), url: url.into(), place, whole: true }, browser)
 }
 
 /// The folder of the browser called `on`. A separate one makes the browser honour the window
@@ -186,6 +189,32 @@ struct Launched {
     /// `Opening::on`
     on: String,
     child: std::process::Child,
+    /// For `Opening::whole`.
+    #[cfg(windows)]
+    job: Option<crate::job::Job>,
+}
+
+impl Launched {
+    fn running(&mut self) -> bool {
+        // A browser that starts itself anew (after an update) goes on in another process.
+        #[cfg(windows)]
+        if self.job.as_ref().is_some_and(|j| j.running()) {
+            return true;
+        }
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn close(mut self) {
+        // Still running means it is the browser itself (not a hand-off to one already open).
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        #[cfg(windows)]
+        if let Some(job) = self.job {
+            job.end();
+        }
+    }
 }
 
 /// Projector windows this OpenWorship opened, closed again when it quits.
@@ -195,35 +224,33 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 
 fn keep(o: &Opening, child: std::process::Child) -> u32 {
     let pid = child.id();
+    let new = Launched {
+        #[cfg(windows)]
+        job: o.whole.then(|| crate::job::Job::of(&child)).flatten(),
+        on: o.on.clone(),
+        child,
+    };
     let mut all = LAUNCHED.lock().unwrap();
     if QUITTING.load(SeqCst) {
-        close(child);
+        new.close();
         return pid;
     }
     // Without those that ended meanwhile.
-    all.retain_mut(|l| matches!(l.child.try_wait(), Ok(None)));
-    all.push(Launched { on: o.on.clone(), child });
+    all.retain_mut(Launched::running);
+    all.push(new);
     pid
-}
-
-fn close(mut child: std::process::Child) {
-    // Still running means it is the browser itself (not a hand-off to one already open).
-    if matches!(child.try_wait(), Ok(None)) {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
 }
 
 /// Close the projector windows we opened (on quit), so no frozen slide stays on the projector.
 pub fn close_launched() {
     let mut all = LAUNCHED.lock().unwrap();
     QUITTING.store(true, SeqCst);
-    all.drain(..).for_each(|l| close(l.child));
+    all.drain(..).for_each(Launched::close);
 }
 
 /// Close the one on the monitor `on`.
 pub fn close_on(on: &str) {
-    LAUNCHED.lock().unwrap().extract_if(.., |l| l.on == on).for_each(|l| close(l.child));
+    LAUNCHED.lock().unwrap().extract_if(.., |l| l.on == on).for_each(Launched::close);
 }
 
 /// Open a web address in the user's default browser (the console at startup).
