@@ -982,11 +982,14 @@ impl AppState {
         }
     }
 
+    // Each takes its number (`ask_for`) here, with the state locked, so the last thing the operator
+    // did wins whichever task runs first.
     fn stop_mpv_async(&self) {
         let mpv = Arc::clone(&self.mpv);
+        let request = mpv.ask_for();
         let me = self.me.clone();
         tokio::spawn(async move {
-            let _ = mpv.stop().await;
+            let _ = mpv.stop(request).await;
             if let Some(state) = me.upgrade() {
                 state.broadcast_now();
             }
@@ -1000,9 +1003,10 @@ impl AppState {
 
     fn spawn_tracks(&self, tracks: Vec<String>, paused: bool, screen: u32) {
         let mpv = Arc::clone(&self.mpv);
+        let request = mpv.ask_for();
         let me = self.me.clone();
         tokio::spawn(async move {
-            if let Err(e) = mpv.play_tracks(&tracks, paused, screen).await {
+            if let Err(e) = mpv.play_tracks(request, &tracks, paused, screen).await {
                 tracing::warn!("Could not play the song's audio: {e}");
             }
             if let Some(state) = me.upgrade() {
@@ -1028,12 +1032,13 @@ impl AppState {
         }
         if let Some(path) = item.media_path.clone().filter(|p| !p.is_empty()) {
             let mpv = Arc::clone(&self.mpv);
+            let request = mpv.ask_for();
             let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
             let loop_file = self.mpv.take_loop_next();
             let audio_only = matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "wma" | "opus");
             let me = self.me.clone();
             tokio::spawn(async move {
-                if let Err(e) = mpv.play(&path, loop_file, audio_only, screen).await {
+                if let Err(e) = mpv.play(request, &path, loop_file, audio_only, screen).await {
                     tracing::warn!("Could not play {}: {}", path, e);
                 }
                 // The live change went out before mpv started: tell every console it's playing.
@@ -1688,7 +1693,7 @@ impl AppState {
                     self.broadcast_now();
                 }
                 MacroAction::MpvStop => {
-                    let _ = self.mpv.stop().await;
+                    let _ = self.mpv.stop(self.mpv.ask_for()).await;
                     self.broadcast_now();
                 }
             }

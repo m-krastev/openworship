@@ -506,6 +506,26 @@ fn openworship_song_sidecars_are_backed_up_with_the_songs() {
     }
 }
 
+#[test]
+fn service_templates_are_backed_up_and_come_back() {
+    let e = env();
+    let dir = e.data.join(archive::TEMPLATES);
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("Неделя сутрин.osz"), "the template").unwrap();
+    std::fs::write(dir.join(".half.osz"), "x").unwrap();
+    std::fs::write(dir.join("notes.txt"), "x").unwrap();
+    let svc = service(&e);
+    let name = written(svc.run("manual", true).unwrap());
+    let inside = entries(&e.folder.join(&name));
+    let ours: Vec<&String> = inside.iter().filter(|f| f.starts_with(archive::TEMPLATES)).collect();
+    assert_eq!(ours, ["openworship_service_templates/Неделя сутрин.osz"]);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    let r = svc.restore(&name, &[restore::Group::Settings]).unwrap();
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(std::fs::read_to_string(dir.join("Неделя сутрин.osz")).unwrap(), "the template");
+}
+
 /// A small backup file of our own, made `days` ago, whose parts are held by other backups.
 fn pointing_backup(folder: &Path, days: i64, holders: &[(Part, &str)]) -> String {
     let at = (Local::now() - chrono::Duration::days(days)).naive_local();

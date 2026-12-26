@@ -490,8 +490,10 @@ impl MpvController {
         st.playing && !st.audio_only
     }
 
-    /// A new request: whatever is still being started gives up.
-    fn ask_for(&self) -> u64 {
+    /// A new request: whatever is still being started gives up. Taken when something is asked
+    /// for, and not when its task gets to run: tasks can overtake each other, and "Clear All"
+    /// right after a song must not be followed by the song's audio.
+    pub fn ask_for(&self) -> u64 {
         self.asked.fetch_add(1, Ordering::SeqCst) + 1
     }
 
@@ -500,8 +502,7 @@ impl MpvController {
     }
 
     /// Play `path`; videos open fullscreen on `screen` (1 = main screen).
-    pub async fn play(&self, path: &str, loop_file: bool, audio_only: bool, screen: u32) -> Result<MpvStatus> {
-        let request = self.ask_for();
+    pub async fn play(&self, request: u64, path: &str, loop_file: bool, audio_only: bool, screen: u32) -> Result<MpvStatus> {
         let _gate = self.gate.lock().await;
         self.start(request, path, loop_file, audio_only, screen).await?;
         Ok(self.status())
@@ -509,6 +510,9 @@ impl MpvController {
 
     /// What mpv needs to know before it gets a file. False: something newer was asked for.
     async fn prepare(&self, request: u64, loop_file: bool, loop_list: bool, audio_only: bool, screen: u32) -> Result<bool> {
+        if !self.newest(request) {
+            return Ok(false);
+        }
         self.ensure_running().await?;
         // Before the file opens its audio output: the chosen device, or the default if it is gone.
         self.check_audio_device().await;
@@ -578,11 +582,10 @@ impl MpvController {
 
     /// A song's background audio: the tracks in order, sound only. `start_paused` is OpenLP's
     /// "Start background audio paused".
-    pub async fn play_tracks(&self, tracks: &[String], start_paused: bool, screen: u32) -> Result<MpvStatus> {
+    pub async fn play_tracks(&self, request: u64, tracks: &[String], start_paused: bool, screen: u32) -> Result<MpvStatus> {
         let Some((first, rest)) = tracks.split_first() else {
             return Ok(self.status());
         };
-        let request = self.ask_for();
         let _gate = self.gate.lock().await;
         if !self.start(request, first, false, true, screen).await? {
             return Ok(self.status());
@@ -603,12 +606,11 @@ impl MpvController {
     /// Play a music playlist from its track `first` on. mpv gets the whole list before the
     /// first note and goes through it by itself: it passes over files it can't play, and stops
     /// when it can play none of them.
-    pub async fn play_queue(&self, mut queue: Queue, screen: u32) -> Result<MpvStatus> {
+    pub async fn play_queue(&self, request: u64, mut queue: Queue, screen: u32) -> Result<MpvStatus> {
         let first = queue.first;
         let Some(path) = queue.tracks.get(first).map(|t| t.path.clone()) else {
             return Ok(self.status());
         };
-        let request = self.ask_for();
         let _gate = self.gate.lock().await;
         if !self.prepare(request, false, queue.repeat, true, screen).await? {
             return Ok(self.status());
@@ -622,7 +624,11 @@ impl MpvController {
         }
         self.starting(&path, false, true, Some(queue));
         self.send_ipc(json!({ "command": ["set_property", "pause", false] })).await.ok();
-        self.send_ipc(json!({ "command": ["playlist-play-index", first] })).await?;
+        if let Err(e) = self.send_ipc(json!({ "command": ["playlist-play-index", first] })).await {
+            *self.queue.lock().unwrap() = None;
+            ended(&mut self.status.lock().unwrap(), now_ms());
+            return Err(e);
+        }
         Ok(self.status())
     }
 
@@ -679,8 +685,23 @@ impl MpvController {
             // In front of the entry one further on, which moves up once this one has left 0.
             self.send_ipc(json!({ "command": ["playlist-move", 0, place + 1] })).await?;
         }
-        *self.queue.lock().unwrap() = Some(new);
+        if self.follow_with(new) {
+            self.send_ipc(json!({ "command": ["playlist-remove", 0] })).await?;
+        }
         Ok(())
+    }
+
+    /// The changed list takes the old one's place. A track that was taken out of it may have
+    /// ended while mpv was given the others: its "start-file" for the next one came too early
+    /// for `take_line`, which knew only the old list. True when mpv still has the ended one.
+    fn follow_with(&self, mut new: Queue) -> bool {
+        let mut queue = self.queue.lock().unwrap();
+        // Read with the list locked: later news waits, and finds the new one. An entry that isn't
+        // in the new list is old news, and the track taken out is still heard.
+        let entry = self.entry.load(Ordering::SeqCst);
+        let ended = new.at(entry).is_some() && new.drop_removed(entry);
+        *queue = Some(new);
+        ended
     }
 
     /// The next or the previous track of the playlist. At the ends of a list that doesn't repeat
@@ -714,8 +735,7 @@ impl MpvController {
     }
 
     /// Nothing plays any more; a playlist ends with its track.
-    pub async fn stop(&self) -> Result<MpvStatus> {
-        let request = self.ask_for();
+    pub async fn stop(&self, request: u64) -> Result<MpvStatus> {
         let _gate = self.gate.lock().await;
         if self.newest(request) {
             self.stop_now().await;
@@ -825,6 +845,9 @@ impl MpvController {
         if self.newest(request) && self.status.lock().unwrap().playing {
             self.ask_for();
             self.stop_now().await;
+            // Said from here: the console that asked may be gone, and mpv's own "idle" is no news
+            // any more.
+            self.changed();
         }
     }
 
@@ -1364,6 +1387,65 @@ mod tests {
         assert_eq!(start(5), vec![json!({ "command": ["playlist-remove", 0] })]);
         assert_eq!(mpv.status().playlist.map(|p| (p.track, p.position, p.count)), Some(("a".into(), 1, 2)));
         assert!(start(6).is_empty(), "only once");
+    }
+
+    #[test]
+    fn a_track_taken_out_that_ends_during_the_change_is_gone_too() {
+        let start = |mpv: &MpvController, entry: u64| mpv.take_line(&json!({ "event": "start-file", "playlist_entry_id": entry }).to_string());
+        let place = |mpv: &MpvController| mpv.status().playlist.map(|p| (p.track, p.position, p.count));
+        let changed = || {
+            let mut q = queue(&[("x", 4), ("a", 7), ("b", 8)]);
+            q.tracks[0].removed = true;
+            q
+        };
+        // x ends while mpv is given a and b: a's start is told before the new list is in place.
+        let mpv = MpvController::new();
+        mpv.starting("/m/x.mp3", false, true, Some(queue(&[("x", 4), ("a", 5), ("b", 6)])));
+        start(&mpv, 4);
+        assert!(start(&mpv, 7).is_empty());
+        assert!(mpv.follow_with(changed()), "mpv is told to forget it");
+        assert_eq!(place(&mpv), Some(("a".into(), 1, 2)));
+        assert!(start(&mpv, 8).is_empty(), "only once");
+
+        // Still heard, or mpv's word that it began is still on its way: it stays until its end.
+        for entry in [4, 3] {
+            let mpv = MpvController::new();
+            mpv.starting("/m/x.mp3", false, true, Some(queue(&[("w", 3), ("x", 4)])));
+            start(&mpv, entry);
+            assert!(!mpv.follow_with(changed()), "{entry}");
+            assert_eq!(start(&mpv, 7), vec![json!({ "command": ["playlist-remove", 0] })]);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_last_thing_asked_for_wins_whichever_runs_first() {
+        let mpv = MpvController::new();
+        // A song goes live, then Clear All, and the Stop gets to run first.
+        let (song, clear) = (mpv.ask_for(), mpv.ask_for());
+        mpv.stop(clear).await.unwrap();
+        assert!(!mpv.play_tracks(song, &["/m/a.mp3".into()], false, 1).await.unwrap().playing);
+        assert!(!mpv.play(song, "/m/a.mp4", false, false, 1).await.unwrap().playing);
+        assert!(!mpv.play_queue(song, queue(&[("a", 1)]), 1).await.unwrap().playing);
+        assert!(!mpv.is_running(), "not even started for it");
+        // The other way round: a late Stop doesn't end what was started after it.
+        let clear = mpv.ask_for();
+        mpv.ask_for();
+        mpv.starting("/m/b.mp3", false, true, None);
+        assert!(mpv.stop(clear).await.unwrap().playing);
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_fade_is_told_without_the_console_that_asked() {
+        let mpv = MpvController::new();
+        let told = Arc::new(AtomicU64::new(0));
+        let (n, me) = (Arc::clone(&told), Arc::downgrade(&mpv));
+        mpv.on_change(move || {
+            assert!(!me.upgrade().unwrap().status().playing);
+            n.fetch_add(1, Ordering::SeqCst);
+        });
+        mpv.starting("/m/a.mp3", false, true, None);
+        mpv.fade(mpv.asked.load(Ordering::SeqCst), 100).await;
+        assert_eq!(told.load(Ordering::SeqCst), 1);
     }
 
     #[test]

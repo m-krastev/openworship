@@ -71,6 +71,7 @@ pub fn classify(name: &str) -> Result<Entry> {
         [f] if archive::SONG_FILES.contains(f) => Entry::Part(Part::Songs),
         [f] if archive::SETTINGS_FILES.contains(f) => Entry::Part(Part::Settings),
         [f] if lower(f).ends_with(".conf") => Entry::Part(Part::Settings),
+        [archive::TEMPLATES, f] if archive::is_template(f) => Entry::Part(Part::Settings),
         ["songs", "songs.sqlite"] => Entry::Part(Part::Songs),
         ["songs", "audio", _, _] | ["songs", "audio", _, _, _] => Entry::Part(Part::SongAudio),
         ["custom", "custom.sqlite"] => Entry::Part(Part::Custom),

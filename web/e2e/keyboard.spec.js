@@ -214,3 +214,21 @@ test.describe('layout editor focus', () => {
     await win.locator('.ow-dialog-close').click();
   });
 });
+
+test('no shortcut runs behind Manage Macros, and hidden text is named', async ({ page, api, lang, t }) => {
+  await api.addSongs('Велик е Бог');
+  await api.goLive(0);
+  await openConsole(page, lang);
+  await page.locator('.menubar .menu-trigger').nth(2).click(); // Tools
+  await page.getByRole('menuitem', { name: t('stage_timers_macros') }).click();
+  await page.getByRole('button', { name: t('manage_macros') }).click();
+  await expect(page.getByRole('dialog', { name: t('macros_dialog_title') })).toBeVisible();
+  await pressAs(page, 'us', 'Period');
+  await page.waitForTimeout(400);
+  expect((await api.state()).layers.mask).toBe('normal');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ow-dialog')).toHaveCount(0);
+  await api.mask('clear_text');
+  await expect(page.locator(`.live-dot[title="${t('mask_clear_text')}"]`)).toHaveCount(1);
+  expect(t('mask_clear_text')).not.toContain('_');
+});

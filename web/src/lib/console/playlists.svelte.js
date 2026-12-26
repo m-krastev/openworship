@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { api } from '../api.js';
 import { ask } from '../ask.js';
 
@@ -28,16 +29,40 @@ export class Playlists {
     return q ? this.audio.filter((m) => `${m.folder || ''} ${m.name}`.toLowerCase().includes(q)) : this.audio;
   }
 
-  /** Run a request that answers with all the playlists. */
-  #run = async (request) => {
+  #asked = 0;
+  #last = Promise.resolve();
+
+  /** Run a request that answers with all the playlists, after the ones asked for before it. Only
+      the last answer is shown: an earlier one doesn't have the later clicks in it yet. */
+  #run = (request) => {
+    const mine = ++this.#asked;
     this.status = '';
-    try {
-      this.list = await request;
-      this.loaded = true;
-      if (!this.selected) this.select(this.playing?.id ?? this.list[0]?.id ?? null);
-    } catch (e) {
-      this.status = e.message;
-    }
+    this.#last = this.#last.then(async () => {
+      try {
+        const list = await request();
+        if (mine === this.#asked) this.#show(list);
+      } catch (e) {
+        this.status = e.message;
+        // What was already shown as done, wasn't.
+        const list = await api.playlists().catch(() => null);
+        if (list && mine === this.#asked) this.#show(list);
+      }
+    });
+    return this.#last;
+  };
+
+  #show = (list) => {
+    this.list = list;
+    this.loaded = true;
+    if (!this.selected) this.select(this.playing?.id ?? list[0]?.id ?? null);
+  };
+
+  /** The selected playlist's tracks in this order. Shown at once, so that a second quick click
+      starts from it and not from the list before the first. */
+  #arrange = (ids) => {
+    const { id, tracks } = this.selected;
+    this.selected.tracks = ids.map((x) => tracks.find((tr) => tr.id === x));
+    return this.#run(() => api.playlistChange(id, { tracks: ids }));
   };
 
   select = (id) => {
@@ -63,10 +88,10 @@ export class Playlists {
     const { id, name } = this.naming;
     if (!name.trim()) return;
     this.naming = null;
-    if (id) return this.#run(api.playlistChange(id, { name }));
+    if (id) return this.#run(() => api.playlistChange(id, { name }));
     try {
       const made = await api.playlistCreate(name);
-      await this.#run(api.playlists());
+      await this.#run(() => api.playlists());
       this.select(made.id);
     } catch (e) {
       this.status = e.message;
@@ -75,31 +100,37 @@ export class Playlists {
 
   remove = async (p) => {
     if (!(await ask(this.app.t('pl_delete_confirm').replace('{name}', p.name), this.app.t('pl_delete')))) return;
-    await this.#run(api.playlistDelete(p.id));
+    await this.#run(() => api.playlistDelete(p.id));
   };
 
-  setOption = (option) => this.#run(api.playlistChange(this.selectedId, option));
+  setOption = (option) => {
+    const id = this.selectedId;
+    return this.#run(() => api.playlistChange(id, option));
+  };
 
   move = (delta) => {
+    if (!this.selected) return;
     const ids = this.selected.tracks.map((x) => x.id);
     const from = ids.indexOf(this.track);
     const to = from + delta;
     if (from < 0 || to < 0 || to >= ids.length) return;
     ids.splice(to, 0, ...ids.splice(from, 1));
-    return this.#run(api.playlistChange(this.selectedId, { tracks: ids }));
+    return this.#arrange(ids);
   };
 
   takeOut = () => {
+    if (!this.selected) return;
     const ids = this.selected.tracks.map((x) => x.id);
     const at = ids.indexOf(this.track);
     if (at < 0) return;
     ids.splice(at, 1);
     this.track = ids[at] ?? ids[at - 1] ?? null;
-    return this.#run(api.playlistChange(this.selectedId, { tracks: ids }));
+    return this.#arrange(ids);
   };
 
   openPicker = async () => {
     this.picking = { query: '', ids: [] };
+    this.app.media.status = '';
     this.app.media.list = await api.mediaLibrary().catch(() => this.app.media.list);
   };
 
@@ -118,8 +149,9 @@ export class Playlists {
 
   addPicked = () => {
     const ids = [...this.picking.ids];
+    const id = this.selectedId;
     this.picking = null;
-    if (ids.length) return this.#run(api.playlistAdd(this.selectedId, ids));
+    if (ids.length) return this.#run(() => api.playlistAdd(id, ids));
   };
 
   constructor(app) {
@@ -128,7 +160,7 @@ export class Playlists {
     const version = $derived(this.app.server.snap?.playlists_version ?? 0);
     $effect(() => {
       void version;
-      if (this.app.library.tab === 'media' && this.app.library.mediaKind === 'music') this.#run(api.playlists());
+      if (this.app.library.tab === 'media' && this.app.library.mediaKind === 'music') untrack(() => this.#run(() => api.playlists()));
     });
   }
 }

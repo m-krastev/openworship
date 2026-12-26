@@ -210,6 +210,15 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#if open && !draft && error}
+  <!-- The song couldn't be read: say so. Unseen, the open editor would only block the shortcuts. -->
+  <Dialog open title={t('edit_song')} width="420px" closeLabel={t('close')} {onClose}>
+    <p class="ed-err" role="alert">{error}</p>
+    {#snippet footer()}
+      <Button variant="secondary" size="sm" onclick={onClose}>{t('close')}</Button>
+    {/snippet}
+  </Dialog>
+{/if}
 {#if open && draft}
   <datalist id="ow-authors">{#each library.authors as a}<option value={a}></option>{/each}</datalist>
   <datalist id="ow-songbooks">{#each library.songbooks as b}<option value={b}></option>{/each}</datalist>

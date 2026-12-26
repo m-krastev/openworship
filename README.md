@@ -206,8 +206,8 @@ can't change the projector. Letter keys are matched by position when the layout 
 - **Undo in the service**: the last 50 changes to the service list (adding, removing, moving, themes, notes, auto play, New
   Service, opening a file, Planning Center), from any console or phone. It never touches what is live; Live has its own undo.
 - **Service templates** (File → Save as Template…, New from Template; on the OpenWorship computer only): ordinary `.osz` files
-  in the app-data folder (`OpenWorship/service-templates`). A new service from one takes its songs as they are in the library
-  now (else as stored), and is unsaved. They are not part of the daily backups, which cover OpenLP's Data folder.
+  in the Data folder (`openworship_service_templates`), so the daily backups hold them (restored with the settings). A new
+  service from one takes its songs as they are in the library now (else as stored), and is unsaved.
 - **Song import** (File → Import → Songs…): OpenLP's Song Import Wizard. Pick a format, choose files or a folder
   (the system dialog on the OpenWorship computer, or upload from a phone/tablet), check the preview, import. Formats:
   OpenLyrics / OpenLP-exported `.xml`, another OpenLP `songs.sqlite`, CCLI SongSelect (`.usr`, `.txt`), ChordPro,

@@ -244,7 +244,8 @@ impl Updates {
     async fn dismiss(&self, version: &str) {
         let _one = CHECKING.lock().await;
         let mut s = Stored::read(&self.file);
-        s.dismissed = version.to_string();
+        // As `check` names it: without the tag's "v".
+        s.dismissed = version.trim().trim_start_matches('v').to_string();
         self.save(&s).await;
     }
 }
@@ -396,6 +397,8 @@ mod tests {
         u.check(false, NOW).await.unwrap();
         u.dismiss("99.0.1").await;
         assert_eq!(u.check(false, NOW + 1).await.unwrap()["dismissed"], json!(true));
+        u.dismiss("v99.0.1").await;
+        assert_eq!(u.check(false, NOW + 1).await.unwrap()["dismissed"], json!(true), "named as its tag");
         let (next, _, _dir2) = fake(http("200 OK", &release("v99.0.2"))).await;
         let next = Updates { file: u.file.clone(), ..next };
         let v = next.check(false, NOW + DAY).await.unwrap();

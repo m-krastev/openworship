@@ -74,7 +74,7 @@ export class Songs {
     $effect(() => {
       // Keep the keyboard-selected song visible in the list.
       this.selectedId;
-      queueMicrotask(() => document.querySelector('.compact-row.selected')?.scrollIntoView({ block: 'nearest' }));
+      queueMicrotask(() => document.querySelector('.songs-list .compact-row.selected')?.scrollIntoView({ block: 'nearest' }));
     });
   }
 }

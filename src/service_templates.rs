@@ -1,8 +1,8 @@
 //! Service templates: a service kept under a name, to start new ones from (File > Save as
 //! Template, New from Template).
 //!
-//! Each is an ordinary `.osz` in OpenWorship's own app data (`service-templates/<name>.osz`), so
-//! OpenLP can open one too. A song's header also says which library song it is and what was
+//! Each is an ordinary `.osz` in the Data folder (`openworship_service_templates/<name>.osz`), so
+//! backups hold them, and OpenLP can open one too. A song's header also says which library song it is and what was
 //! changed about it for the service: a new service gets the song as it is in the library today.
 //!
 //! Only the console on this computer reaches these routes: a template replaces the whole
@@ -43,8 +43,11 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/service-templates/delete", post(delete_template))
 }
 
-fn folder() -> PathBuf {
-    crate::pictures::service_dir("service-templates")
+/// The templates' folder in the Data folder.
+pub const DIR_NAME: &str = "openworship_service_templates";
+
+fn folder(state: &AppState) -> PathBuf {
+    state.db.data_dir.join(DIR_NAME)
 }
 
 // --- The folder ---
@@ -254,9 +257,9 @@ struct TemplateInfo {
     name: String,
 }
 
-async fn list_templates(ConnectInfo(addr): Peer) -> Result<Json<Vec<TemplateInfo>>, ApiError> {
+async fn list_templates(State(state): State<Arc<AppState>>, ConnectInfo(addr): Peer) -> Result<Json<Vec<TemplateInfo>>, ApiError> {
     crate::api::local_only(&addr)?;
-    let list = blocking(|| Ok(templates(&folder()))).await?;
+    let list = blocking(move || Ok(templates(&folder(&state)))).await?;
     Ok(Json(list.into_iter().map(|(name, _)| TemplateInfo { name }).collect()))
 }
 
@@ -278,7 +281,7 @@ async fn save_template(State(state): State<Arc<AppState>>, ConnectInfo(addr): Pe
     }
     blocking(move || {
         let _one = FOLDER.lock().unwrap();
-        let dir = folder();
+        let dir = folder(&state);
         if !req.replace && find(&dir, &name).is_some() {
             return Err((StatusCode::CONFLICT, format!("There already is a template \"{name}\"")));
         }
@@ -298,7 +301,7 @@ async fn open_template(State(state): State<Arc<AppState>>, ConnectInfo(addr): Pe
     crate::api::local_only(&addr)?;
     let st = Arc::clone(&state);
     let made = blocking(move || {
-        let path = find(&folder(), &req.name).ok_or_else(|| gone(&req.name))?;
+        let path = find(&folder(&st), &req.name).ok_or_else(|| gone(&req.name))?;
         read_template(&st, &path).map_err(internal)
     })
     .await?;
@@ -313,12 +316,12 @@ struct RenameReq {
     to: String,
 }
 
-async fn rename_template(ConnectInfo(addr): Peer, Json(req): Json<RenameReq>) -> Result<Json<TemplateInfo>, ApiError> {
+async fn rename_template(State(state): State<Arc<AppState>>, ConnectInfo(addr): Peer, Json(req): Json<RenameReq>) -> Result<Json<TemplateInfo>, ApiError> {
     crate::api::local_only(&addr)?;
     let to = wanted_name(&req.to)?;
     blocking(move || {
         let _one = FOLDER.lock().unwrap();
-        let dir = folder();
+        let dir = folder(&state);
         let from = find(&dir, &req.name).ok_or_else(|| gone(&req.name))?;
         if find(&dir, &to).is_some_and(|other| other != from) {
             return Err((StatusCode::CONFLICT, format!("There already is a template \"{to}\"")));
@@ -329,11 +332,11 @@ async fn rename_template(ConnectInfo(addr): Peer, Json(req): Json<RenameReq>) ->
     .await
 }
 
-async fn delete_template(ConnectInfo(addr): Peer, Json(req): Json<NameReq>) -> Result<StatusCode, ApiError> {
+async fn delete_template(State(state): State<Arc<AppState>>, ConnectInfo(addr): Peer, Json(req): Json<NameReq>) -> Result<StatusCode, ApiError> {
     crate::api::local_only(&addr)?;
     blocking(move || {
         let _one = FOLDER.lock().unwrap();
-        let path = find(&folder(), &req.name).ok_or_else(|| gone(&req.name))?;
+        let path = find(&folder(&state), &req.name).ok_or_else(|| gone(&req.name))?;
         std::fs::remove_file(path).map_err(internal)?;
         Ok(StatusCode::NO_CONTENT)
     })

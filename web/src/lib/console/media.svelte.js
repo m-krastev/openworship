@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { api } from '../api.js';
 import { mediaItem } from '../items.js';
 import { isAudioFile } from '../player.js';
@@ -52,7 +53,10 @@ export class Media {
   constructor(app) {
     this.app = app;
     $effect(() => {
-      if (this.app.library.tab === 'media' && this.app.library.mediaKind === 'video' && this.list.length === 0) api.mediaLibrary().then((l) => (this.list = l)).catch(() => {});
+      if (this.app.library.tab !== 'media' || this.app.library.mediaKind !== 'video') return;
+      // Untracked: an empty library is answered with a new empty list, which would ask again, and
+      // so on without end.
+      if (untrack(() => this.list.length === 0)) api.mediaLibrary().then((l) => (this.list = l)).catch(() => {});
     });
   }
 }

@@ -107,6 +107,7 @@ export class Dialogs {
       song_maintenance: this.songMaintOpen,
       duplicates: this.duplicatesOpen,
       backups: this.backupsOpen,
+      macros: this.macrosOpen,
       song_import: this.songImportOpen,
       song_export: this.songExportOpen,
       song_usage: this.songUsageOpen,

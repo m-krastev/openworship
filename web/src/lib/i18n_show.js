@@ -25,6 +25,7 @@ export const SHOW_STRINGS = {
     mask_black: 'Black',
     mask_theme: 'Theme',
     mask_desktop: 'Desktop',
+    mask_clear_text: 'Text hidden',
     mask_clear: 'Clear',
     mask_clear_hint: 'Clear the text, keep the background'
   },
@@ -52,6 +53,7 @@ export const SHOW_STRINGS = {
     mask_black: 'Черно',
     mask_theme: 'Тема',
     mask_desktop: 'Плот',
+    mask_clear_text: 'Скрит текст',
     mask_clear: 'Изчисти',
     mask_clear_hint: 'Изчисти текста, остави фона'
   }

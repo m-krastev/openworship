@@ -37,7 +37,8 @@ pub enum Part {
     /// bibles/*.sqlite
     Bibles,
     /// openworship_settings.json, openworship_state.json, openworship_overlays.json,
-    /// openworship_outputs.json, openworship_playlists.json, OpenLP's *.conf
+    /// openworship_outputs.json, openworship_playlists.json, OpenLP's *.conf,
+    /// openworship_service_templates/*.osz
     Settings,
     /// alerts, images, media, presentations, projector, songusage databases
     Other,
@@ -131,6 +132,14 @@ fn ext_is(name: &str, exts: &[&str]) -> bool {
     name.rsplit_once('.').is_some_and(|(_, e)| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
+/// The folder with the service templates.
+pub const TEMPLATES: &str = crate::service_templates::DIR_NAME;
+
+/// Is this a service template (and not one half written)?
+pub fn is_template(name: &str) -> bool {
+    ext_is(name, &["osz"]) && !name.starts_with('.')
+}
+
 /// Is this a theme definition file in `themes/<dir>/`?
 pub fn is_theme_definition(name: &str) -> bool {
     ext_is(name, &["json", "xml"])
@@ -192,6 +201,11 @@ pub fn collect(data_dir: &Path, theme_files: bool) -> BTreeMap<Part, Vec<Source>
     for f in list(data_dir, false) {
         if ext_is(&f, &["conf"]) {
             add(Part::Settings, source(data_dir, &f, Kind::File));
+        }
+    }
+    for f in list(&data_dir.join(TEMPLATES), false) {
+        if is_template(&f) {
+            add(Part::Settings, source(data_dir, &format!("{TEMPLATES}/{f}"), Kind::File));
         }
     }
     for db in OTHER_DBS {

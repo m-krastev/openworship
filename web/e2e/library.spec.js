@@ -179,3 +179,35 @@ test('Bible: look up a passage, preview, live, add to the service', async ({ pag
   await input.press('Enter');
   await expect(page.locator('.library-panel .hint').first()).toBeVisible();
 });
+
+test('media: an empty library is asked for once, not again and again', async ({ page, lang, t }, ti) => {
+  behaviourOnly(ti);
+  let asked = 0;
+  await page.route('**/api/media/library', (route) => {
+    asked++;
+    return route.fulfill({ json: [] });
+  });
+  await openConsole(page, lang);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await page.getByRole('button', { name: t('media_kind_video'), exact: true }).click();
+  await expect(page.getByText(t('media_empty'))).toBeVisible();
+  await page.waitForTimeout(700);
+  expect(asked).toBeLessThanOrEqual(2); // once more when the tab is entered by the button
+  expect(asked).toBeGreaterThan(0);
+});
+
+test('song editor: a song that cannot be read says so, and the shortcuts work after it', async ({ page, api, lang, t }, ti) => {
+  behaviourOnly(ti);
+  await page.route('**/api/songs/*/edit', (route) => route.fulfill({ status: 500, body: 'database is locked' }));
+  await openConsole(page, lang);
+  await page.locator('.library-panel .compact-row').first().click();
+  await page.locator('.library-panel .lib-toolbar .icon-btn').nth(1).click();
+  const dialog = page.locator('.ow-dialog');
+  await expect(dialog.getByRole('alert')).toContainText('database is locked');
+  expect(await clippedIn(page, '.ow-dialog')).toEqual([]);
+  await evidence(page, ti, 'song-editor-unreadable');
+  await dialog.getByRole('button', { name: t('close') }).last().click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator('body').press('F7'); // Alerts
+  await expect(dialog).toHaveCount(1);
+});

@@ -1706,7 +1706,7 @@ async fn mpv_play(
     }
     state
         .mpv
-        .play(&req.path, req.loop_file, req.audio_only, state.get_settings().effective_video_screen())
+        .play(state.mpv.ask_for(), &req.path, req.loop_file, req.audio_only, state.get_settings().effective_video_screen())
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     state.media_started_by_hand();
@@ -1786,7 +1786,7 @@ async fn mpv_toggle_pause(State(state): State<Arc<AppState>>) -> Json<AppSnapsho
 }
 
 async fn mpv_stop(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
-    let _ = state.mpv.stop().await;
+    let _ = state.mpv.stop(state.mpv.ask_for()).await;
     Json(state.broadcast_now())
 }
 

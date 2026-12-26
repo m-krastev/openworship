@@ -99,7 +99,7 @@
     <Icon path={songs.favouritesOnly ? mdiStar : mdiStarOutline} size={16} />
   </button>
 </div>
-<div class="list compact-list">
+<div class="list compact-list songs-list">
   {#if songs.favouritesOnly && songs.shown.length === 0}
     <div class="empty-hint">{songs.query.trim() ? t('fav_none_match') : t('fav_empty')}</div>
   {/if}

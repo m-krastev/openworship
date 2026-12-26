@@ -4,6 +4,7 @@
   import { mdiDotsHorizontal } from '@mdi/js';
   import * as icons from '../../lib/icons.js';
   import { api } from '../../lib/api.js';
+  import { isLocalConsole } from '../../lib/screens.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Icon from '../Icon.svelte';
   import Button from '../../lib/ui/Button.svelte';
@@ -12,7 +13,7 @@
   import Menu from '../../lib/ui/Menu.svelte';
   import MenuItem from '../../lib/ui/MenuItem.svelte';
 
-  const { t, playlists } = useConsole();
+  const { t, playlists, media } = useConsole();
 
   let menu = $state(null); // { x, y, p }
   const at = $derived(playlists.selected?.tracks.findIndex((x) => x.id === playlists.track) ?? -1);
@@ -108,6 +109,7 @@
   <Dialog open title={`${t('pl_add')} — ${playlists.selected?.name ?? ''}`} width="560px" height="520px" flush closeLabel={t('close')} onClose={() => (playlists.picking = null)}>
     <div class="panel-pad">
       <Field size="sm" icon={icons.mdiMagnify} type="search" placeholder={t('media_filter')} data-autofocus bind:value={playlists.picking.query} />
+      {#if media.status}<div class="hint pl-pick-status" role="status">{media.status}</div>{/if}
     </div>
     <div class="list compact-list pl-pick">
       {#each playlists.audioShown as m (m.id)}
@@ -120,7 +122,8 @@
       {/each}
     </div>
     {#snippet footer()}
-      <span class="foot-left"><Button variant="secondary" size="sm" onclick={playlists.pickFiles}>{t('media_add_files')}</Button></span>
+      <!-- The system's file dialog opens on the OpenWorship computer: no use on a phone. -->
+      <span class="foot-left">{#if isLocalConsole}<Button variant="secondary" size="sm" class="pl-files" onclick={playlists.pickFiles}>{t('media_add_files')}</Button>{/if}</span>
       <Button variant="ghost" size="sm" onclick={() => (playlists.picking = null)}>{t('cancel')}</Button>
       <Button variant="primary" size="sm" class="pl-add-picked" disabled={!playlists.picking.ids.length} onclick={playlists.addPicked}>{t('pl_add_n').replace('{n}', playlists.picking.ids.length)}</Button>
     {/snippet}
@@ -188,6 +191,9 @@
   }
   .compact-row.missing {
     opacity: 0.5;
+  }
+  .pl-pick-status {
+    margin-top: 6px;
   }
   .pl-tracks,
   .pl-pick {

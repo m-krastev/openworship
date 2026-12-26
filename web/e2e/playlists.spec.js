@@ -266,3 +266,43 @@ test('playlists: shuffle plays each track once, and changes while it plays are f
   const left = names.filter((n) => n !== heard[4]);
   await api.waitState((x) => title(x) === left[0] && x.mpv.playlist.position === 1 && x.mpv.playlist.count === 4, 'the first of those left');
 });
+
+test('playlists: quick clicks on Remove and Move each count, also on a slow connection', async ({ page, api, lang, t }) => {
+  const names = ['q1.wav', 'q2.wav', 'q3.wav', 'q4.wav', 'q5.wav'];
+  const id = await playlist(api, 'Бързо', names.map((n) => sound(n, 5)));
+  // The first answer takes longest: without a queue the older list would come last.
+  let wait = 900;
+  await page.route(`**/api/playlists/${id}`, async (route) => {
+    await new Promise((r) => setTimeout(r, wait));
+    wait = Math.max(0, wait - 400);
+    await route.continue();
+  });
+  await openConsole(page, lang);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await page.getByRole('button', { name: t('media_kind_music'), exact: true }).click();
+  const tracks = page.locator('.pl-tracks .compact-row');
+  await tracks.first().click();
+  const [out, down] = [page.getByRole('button', { name: t('pl_take_out') }), page.getByRole('button', { name: t('pl_down') })];
+  await out.click();
+  await out.click();
+  // q3 is marked now: two places down.
+  await down.click();
+  await down.click();
+  const want = ['q4.wav', 'q5.wav', 'q3.wav'];
+  await expect(tracks).toHaveText(want);
+  await expect.poll(async () => (await api.get('/api/playlists')).find((p) => p.id === id).tracks.map((x) => x.name)).toEqual(want);
+  await page.waitForTimeout(600);
+  await expect(tracks).toHaveText(want);
+});
+
+test('playlists: a file dialog that fails says so in the "add music" window', async ({ page, api, lang, t }) => {
+  await playlist(api, 'Празен', [sound('one.wav', 5)]);
+  await page.route('**/api/media/pick', (route) => route.fulfill({ status: 500, body: 'No file dialog here' }));
+  await openConsole(page, lang);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await page.getByRole('button', { name: t('media_kind_music'), exact: true }).click();
+  await page.locator('.pl-add').click();
+  await page.locator('.pl-files').click();
+  await expect(page.locator('.pl-pick-status')).toContainText('No file dialog here');
+  expect(await clippedIn(page, '.ow-dialog')).toEqual([]);
+});
