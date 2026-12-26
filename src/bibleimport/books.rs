@@ -150,8 +150,8 @@ fn normalize(s: &str) -> String {
         .collect()
 }
 
-/// Resolve a book number (`"1"`..`"66"`), OSIS ID (`"Gen"`, `"1Cor"`), English or Bulgarian name
-/// or abbreviation to OpenLP's canonical `book_reference_id` (1..=66).
+/// Resolve a book number (`"1"`..`"66"`), OSIS ID (`"Gen"`, `"1Cor"`), a name or abbreviation (English,
+/// Bulgarian, or one of the languages of db/book_names.rs) to OpenLP's canonical `book_reference_id` (1..=66).
 pub fn resolve_book_ref_id(input: &str) -> Option<i64> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -185,12 +185,29 @@ pub fn resolve_book_ref_id(input: &str) -> Option<i64> {
             }
         }
     }
-    None
+    crate::db::book_names::in_any(&norm)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_book_names_of_other_languages() {
+        for (id, name) in [(1, "1. Mose"), (7, "Juízes"), (43, "Иоанна"), (43, "João"), (46, "I List do Koryntian"), (11, "1 Împăraţi"), (66, "Apocalypse")] {
+            assert_eq!(resolve_book_ref_id(name), Some(id), "{name}");
+        }
+        let all: std::collections::BTreeMap<String, std::collections::BTreeMap<i64, String>> =
+            serde_json::from_str(include_str!("../db/book_names.json")).unwrap();
+        for (lang, books) in &all {
+            for (id, names) in books {
+                // (Shorter ones are other books in English: "Jn" and "Is" and the like.)
+                for name in names.split(' ').filter(|n| n.chars().count() > 3) {
+                    assert_eq!(resolve_book_ref_id(name), Some(*id), "{name} ({lang})");
+                }
+            }
+        }
+    }
 
     #[test]
     fn knows_the_book_names_of_bulgarian_bibles() {

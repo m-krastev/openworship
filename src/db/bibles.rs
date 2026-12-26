@@ -3,6 +3,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use super::book_names;
 use crate::model::{
     AppSettings, BibleInfo, BibleLayoutStyle, BibleVerseDisplayStyle, BibleVerseRef, BookInfo,
     OpenLpTheme, SectionType, ServiceItem, ServiceItemKind, Slide, WebBibleMode,
@@ -214,6 +215,8 @@ struct LoadedBible {
     info: BibleInfo,
     path: PathBuf,
     books: Vec<BookInfo>,
+    /// The language of the books' names, when it is one of those in book_names.rs.
+    language: Option<&'static str>,
     /// `(download_source, download_name)` for OpenLP web Bibles, e.g. ("BibleServer", "CBT").
     web: Option<(String, String)>,
 }
@@ -267,6 +270,8 @@ pub struct BibleStore {
     web_tried: crate::sync::Mutex<std::collections::HashSet<(String, i64, i64)>>,
     /// The Default Bible chosen in Settings (used by Planning Center import and the like).
     preferred: crate::sync::RwLock<Option<String>>,
+    /// The console's language: a reference may be typed in it, whatever the Bible's language is.
+    ui_language: crate::sync::RwLock<String>,
 }
 
 fn scan_bibles_dir(bibles_dir: &Path) -> Result<BibleIndex> {
@@ -321,6 +326,7 @@ impl BibleStore {
             index: crate::sync::RwLock::new(index),
             web_tried: Default::default(),
             preferred: crate::sync::RwLock::new(None),
+            ui_language: Default::default(),
         })
     }
 
@@ -341,7 +347,7 @@ impl BibleStore {
         let idx = self.index.read().unwrap();
         let Some(bible) = self.web_bible(&idx, bible_id, mode) else { return Vec::new() };
         let Some(parsed) = parse_bible_reference(reference) else { return Vec::new() };
-        let Some(book) = resolve_book(&bible.books, &parsed.book_query) else { return Vec::new() };
+        let Some(book) = self.find_book(bible, &parsed.book_query) else { return Vec::new() };
         let mut chapters: Vec<i64> = Vec::new();
         for r in &parsed.ranges {
             let (lo, hi) = (r.start_chapter.min(r.end_chapter), r.start_chapter.max(r.end_chapter));
@@ -487,6 +493,14 @@ impl BibleStore {
 
     pub fn set_preferred(&self, bible_id: Option<String>) {
         *self.preferred.write().unwrap() = bible_id;
+    }
+
+    pub fn set_ui_language(&self, language: &str) {
+        *self.ui_language.write().unwrap() = language.to_string();
+    }
+
+    fn find_book<'a>(&self, bible: &'a LoadedBible, query: &str) -> Option<&'a BookInfo> {
+        resolve_book(&bible.books, query, bible.language.unwrap_or(""), &self.ui_language.read().unwrap())
     }
 
     pub fn books(&self, bible_id: &str) -> Vec<BookInfo> {
@@ -670,7 +684,7 @@ impl BibleStore {
         let Some(parsed) = parse_bible_reference(reference) else {
             return Ok(None);
         };
-        let Some(book) = resolve_book(&bible.books, &parsed.book_query) else {
+        let Some(book) = self.find_book(bible, &parsed.book_query) else {
             return Ok(None);
         };
         let conn = open_ro(&bible.path)?;
@@ -1577,15 +1591,17 @@ fn load_bible(path: &Path, file_name: &str) -> Result<LoadedBible> {
             download_source: download_source.clone(),
         },
         path: path.to_path_buf(),
+        language: book_names::language_of(&books, normalize_book_key),
         books,
         web: download_source.zip(download_name),
     })
 }
 
-/// Parse Bulgarian or English Bible references, OpenLP style:
+/// Parse Bible references, OpenLP style:
 /// - "Йоан 3:16", "Йоан 3,16" (comma as chapter/verse separator when there is no colon)
 /// - "1 Кор 13:4-7", "1Коринтяни 13:4"
 /// - "Йоан 3:16-18,20" (verse list), "Йоан 3:16-18; 4:1" (chapter list)
+/// - "Joh 3,16.18", "Joh 3,16-4,2", "Joh 3,16; 4,1" (the same with the comma)
 /// - "Йоан 3:36-4:2" (across chapters), "Псалм 23", "Псалм 23-24"
 pub fn parse_bible_reference(input: &str) -> Option<ParsedRef> {
     let s = input.trim();
@@ -1624,9 +1640,7 @@ pub fn parse_bible_reference(input: &str) -> Option<ParsedRef> {
         .filter(|c| !c.is_whitespace())
         .collect();
     if !rest.contains(':') {
-        if let Some(pos) = rest.find(['.', ',']) {
-            rest.replace_range(pos..pos + 1, ":");
-        }
+        rest = rest.split(';').map(colon_between_chapter_and_verse).collect::<Vec<_>>().join(";");
     }
     if rest.chars().any(|c| !(c.is_ascii_digit() || matches!(c, ':' | '-' | ',' | ';' | '.'))) {
         return None;
@@ -1701,6 +1715,26 @@ pub fn parse_bible_reference(input: &str) -> Option<ParsedRef> {
     Some(ParsedRef { book_query, ranges })
 }
 
+/// "3,16" -> "3:16", "3,16-4,2" -> "3:16-4:2"; the commas of a list stay: "3,16,18", "3,16-18,20".
+fn colon_between_chapter_and_verse(part: &str) -> String {
+    let Some(at) = part.find(['.', ',']) else { return part.to_string() };
+    let (chapter, verses) = (&part[..at], &part[at + 1..]);
+    // After the end of a range the same sign starts either a list or that end's verse. It is a verse
+    // when the list would run backwards.
+    if let Some((from, to)) = verses.split_once('-') {
+        if let Some((end, next)) = to.split_once(part.as_bytes()[at] as char) {
+            let number = |s: &str| s.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<i64>().ok());
+            let start = from.rsplit(['.', ',']).next().and_then(number);
+            if let (Some(ch), Some(start), Some(e), Some(n)) = (number(chapter), start, number(end), number(next)) {
+                if e > ch && (e <= start || n <= e) {
+                    return format!("{chapter}:{from}-{end}:{next}");
+                }
+            }
+        }
+    }
+    format!("{chapter}:{verses}")
+}
+
 fn normalize_book_key(s: &str) -> String {
     s.to_lowercase()
         .chars()
@@ -1708,7 +1742,11 @@ fn normalize_book_key(s: &str) -> String {
         .collect()
 }
 
-fn resolve_book<'a>(books: &'a [BookInfo], query: &str) -> Option<&'a BookInfo> {
+/// The book a typed name means. `bible` and `ui` are the languages of the Bible and of the console: an
+/// abbreviation that is a different book in each ("Jn" is John, but Jonas in Portuguese) is read in the
+/// Bible's language first, then as Bulgarian or English, then in the console's language.
+fn resolve_book<'a>(books: &'a [BookInfo], query: &str, bible: &str, ui: &str) -> Option<&'a BookInfo> {
+    let by_ref = |id: i64| books.iter().find(|b| b.book_reference_id == id);
     let q = normalize_book_key(query);
     if q.is_empty() {
         return None;
@@ -1717,12 +1755,18 @@ fn resolve_book<'a>(books: &'a [BookInfo], query: &str) -> Option<&'a BookInfo> 
     if let Some(b) = books.iter().find(|b| normalize_book_key(&b.name) == q) {
         return Some(b);
     }
+    if let Some(b) = book_names::in_language(bible, &q).and_then(by_ref) {
+        return Some(b);
+    }
     // 2. Exact standard abbreviation ("Ис" = Isaiah, "Ез" = Ezekiel, "Jn" = John). This must come
     //    before prefix matching, or "Ис" would pick Исус Навин and "Ез" Ездра.
     if let Some(ref_id) = alias_exact(&q) {
         if let Some(b) = books.iter().find(|b| b.book_reference_id == ref_id) {
             return Some(b);
         }
+    }
+    if let Some(b) = book_names::in_language(ui, &q).and_then(by_ref) {
+        return Some(b);
     }
     // 3. Prefix match against book names in this Bible
     if let Some(b) = books.iter().find(|b| normalize_book_key(&b.name).starts_with(&q)) {
@@ -1735,7 +1779,20 @@ fn resolve_book<'a>(books: &'a [BookInfo], query: &str) -> Option<&'a BookInfo> 
         }
     }
     // 5. Contains fallback
-    books.iter().find(|b| normalize_book_key(&b.name).contains(&q))
+    if let Some(b) = books.iter().find(|b| normalize_book_key(&b.name).contains(&q)) {
+        return Some(b);
+    }
+    // 6. Any other language, the names without their accents, and "II Kor" for "2 Kor"
+    if let Some(b) = book_names::in_any(&q).and_then(by_ref) {
+        return Some(b);
+    }
+    let plain = book_names::fold(&q);
+    if let Some(b) = books.iter().find(|b| book_names::fold(&normalize_book_key(&b.name)).starts_with(&plain)) {
+        return Some(b);
+    }
+    let (count, name) = query.trim().split_once([' ', '.'])?;
+    let count = ["I", "II", "III", "IV"].iter().position(|r| *r == count)? + 1;
+    resolve_book(books, &format!("{count} {name}"), bible, ui)
 }
 
 fn alias_exact(norm: &str) -> Option<i64> {
@@ -1870,6 +1927,119 @@ mod tests {
         BookInfo { id, book_reference_id: id, name: name.into(), chapters: vec![] }
     }
 
+    fn find<'a>(books: &'a [BookInfo], query: &str) -> Option<&'a BookInfo> {
+        resolve_book(books, query, "", "bg")
+    }
+
+    #[test]
+    fn a_comma_between_chapter_and_verse() {
+        assert_eq!(ranges("Joh 3,16"), vec![r(3, Some(16), 3, Some(16))]);
+        assert_eq!(ranges("1. Kor 13, 4-7"), vec![r(13, Some(4), 13, Some(7))]);
+        assert_eq!(ranges("Joh 3,16.18"), ranges("John 3:16,18"));
+        assert_eq!(ranges("Mt 5,3.5.7-9"), ranges("Mt 5:3,5,7-9"));
+        assert_eq!(ranges("Joh 3,16-4,2"), ranges("John 3:16-4:2"));
+        assert_eq!(ranges("Joh 3,5-6,2.4"), ranges("John 3:5-6:2,4"));
+        assert_eq!(ranges("Joh 3,16; 4,1-3"), ranges("John 3:16; 4:1-3"));
+        assert_eq!(ranges("Joh 3.16; 4.1"), ranges("John 3:16; 4:1"));
+        // Lists stay lists.
+        let list = vec![r(3, Some(16), 3, Some(16)), r(3, Some(18), 3, Some(18))];
+        assert_eq!(ranges("John 3:16,18"), list);
+        assert_eq!(ranges("Joh 3,16,18"), list);
+        assert_eq!(ranges("Joh 3,16-18,20"), ranges("John 3:16-18,20"));
+        assert_eq!(ranges("John 3:16-18,20"), vec![r(3, Some(16), 3, Some(18)), r(3, Some(20), 3, Some(20))]);
+        assert_eq!(ranges("John 3:16; 4,1"), vec![r(3, Some(16), 3, Some(16)), r(4, None, 4, None), r(1, None, 1, None)]);
+    }
+
+    /// resolve_book as it was when it knew only Bulgarian and English.
+    fn before<'a>(books: &'a [BookInfo], query: &str) -> Option<&'a BookInfo> {
+        let q = normalize_book_key(query);
+        if q.is_empty() {
+            return None;
+        }
+        let by_ref = |id: Option<i64>| books.iter().find(|b| Some(b.book_reference_id) == id);
+        books
+            .iter()
+            .find(|b| normalize_book_key(&b.name) == q)
+            .or_else(|| by_ref(alias_exact(&q)))
+            .or_else(|| books.iter().find(|b| normalize_book_key(&b.name).starts_with(&q)))
+            .or_else(|| by_ref(alias_to_book_ref_id(&q)))
+            .or_else(|| books.iter().find(|b| normalize_book_key(&b.name).contains(&q)))
+    }
+
+    /// A Bible whose books are named by the n-th name we know for each.
+    fn bible_of(name: impl Fn(&[&str]) -> String) -> Vec<BookInfo> {
+        BOOK_ALIASES.iter().map(|(id, names)| book(*id, &name(names))).collect()
+    }
+
+    #[test]
+    fn bulgarian_and_english_names_mean_what_they_always_did() {
+        let cyrillic = |n: &&&str| n.chars().any(|c| c > '\u{400}');
+        let longest = |names: Vec<&&str>| names.into_iter().max_by_key(|n| n.chars().count()).unwrap().to_string();
+        let bulgarian = bible_of(|n| longest(n.iter().filter(cyrillic).collect()));
+        let english = bible_of(|n| longest(n.iter().filter(|n| !cyrillic(n)).collect()));
+        // Every name, and everything typed on the way to it.
+        let mut typed: std::collections::BTreeSet<String> = Default::default();
+        let known = BOOK_ALIASES.iter().flat_map(|(_, n)| n.iter().copied());
+        for name in known.chain(crate::bibleimport::books::CANONICAL_BOOKS.iter().flat_map(|b| b.aliases.iter().copied())) {
+            let chars: Vec<char> = name.chars().collect();
+            typed.extend((1..=chars.len()).map(|n| chars[..n].iter().collect()));
+        }
+        assert!(typed.len() > 900, "{}", typed.len());
+        for books in [&bulgarian, &english] {
+            assert_eq!(book_names::language_of(books, normalize_book_key), None);
+            for ui in ["bg", "en"] {
+                for q in &typed {
+                    if let Some(was) = before(books, q) {
+                        assert_eq!(resolve_book(books, q, "", ui).unwrap().name, was.name, "{q} ({ui})");
+                    }
+                }
+            }
+        }
+        // In a Bible of another language too, unless the word means another book in that language.
+        for lang in ["de", "es", "fr", "pl", "pt-BR", "ro", "ru"] {
+            for (id, names) in BOOK_ALIASES {
+                for n in *names {
+                    let own = book_names::in_language(lang, n).unwrap_or(*id);
+                    assert_eq!(resolve_book(&bulgarian, n, lang, lang).unwrap().book_reference_id, own, "{n} in {lang}");
+                    assert_eq!(own != *id, (lang, *n) == ("pt-BR", "jn"), "{n} in {lang}: {own}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn abbreviations_of_the_bibles_own_language() {
+        let bible = |names: &[(i64, &str)]| names.iter().map(|(id, n)| book(*id, n)).collect::<Vec<_>>();
+        let of = |books: &[BookInfo]| book_names::language_of(books, normalize_book_key).unwrap_or("");
+        let named = |books: &[BookInfo], q: &str, ui: &str| resolve_book(books, q, of(books), ui).map(|b| b.book_reference_id);
+
+        let de = bible(&[(1, "1. Mose"), (7, "Richter"), (18, "Hiob"), (26, "Hesekiel"), (43, "Johannes"), (46, "1. Korinther"), (65, "Judas"), (66, "Offenbarung")]);
+        assert_eq!(of(&de), "de");
+        for (q, id) in [("Joh", 43), ("1 Mo", 1), ("1. Mose", 1), ("Ri", 7), ("Hes", 26), ("1 Kor", 46), ("1.Kor", 46), ("I Kor", 46), ("Jud", 65), ("Offb", 66), ("Jn", 43), ("Йоан", 43)] {
+            assert_eq!(named(&de, q, "en"), Some(id), "{q}");
+        }
+        let ru = bible(&[(9, "1-я Царств"), (23, "Исаия"), (24, "Иеремия"), (40, "От Матфея"), (43, "От Иоанна"), (46, "1-е Коринфянам"), (50, "Филиппийцам"), (57, "Филимону")]);
+        assert_eq!(of(&ru), "ru");
+        for (q, id) in [("Ин", 43), ("Мф", 40), ("1 Кор", 46), ("Иоанна", 43), ("Ис", 23), ("Иер", 24), ("1 Цар", 9), ("Флп", 50), ("Флм", 57), ("John", 43)] {
+            assert_eq!(named(&ru, q, "bg"), Some(id), "{q}");
+        }
+        let pt = bible(&[(2, "Êxodo"), (18, "Jó"), (19, "Salmos"), (32, "Jonas"), (43, "João"), (58, "Hebreus")]);
+        for (q, id) in [("Jó", 18), ("Jo", 43), ("Joao", 43), ("Jn", 32), ("Sal", 19), ("Sl", 19), ("Ex", 2), ("Exodo", 2), ("Hb", 58)] {
+            assert_eq!(named(&pt, q, "pt-BR"), Some(id), "{q}");
+        }
+        let pl = bible(&[(1, "Rodzaju"), (42, "Łukasza"), (43, "Jana"), (46, "1 Koryntian"), (62, "1 Jana")]);
+        for (q, id) in [("Rdz", 1), ("Łk", 42), ("Lk", 42), ("J", 43), ("1 J", 62), ("1 Kor", 46), ("I Kor", 46)] {
+            assert_eq!(named(&pl, q, "pl"), Some(id), "{q}");
+        }
+        // In an English Bible the console's language decides, and without it any language that is sure.
+        let en = bible(&[(1, "Genesis"), (7, "Judges"), (43, "John"), (44, "Acts"), (65, "Jude")]);
+        assert_eq!(named(&en, "Jud", "en"), Some(7));
+        assert_eq!(named(&en, "Jud", "de"), Some(65));
+        assert_eq!(named(&en, "Ин", "ru"), Some(43));
+        assert_eq!(named(&en, "Apg", "en"), Some(44));
+        assert_eq!(named(&en, "xyz", "de"), None);
+    }
+
     #[test]
     fn abbreviations_win_over_name_prefixes() {
         let books = vec![
@@ -1879,12 +2049,12 @@ mod tests {
             book(26, "Езекиил"),
             book(43, "Йоан"),
         ];
-        assert_eq!(resolve_book(&books, "Ис").unwrap().name, "Исая");
-        assert_eq!(resolve_book(&books, "Ез").unwrap().name, "Езекиил");
-        assert_eq!(resolve_book(&books, "Исус Навин").unwrap().name, "Исус Навин");
-        assert_eq!(resolve_book(&books, "Езд").unwrap().name, "Ездра");
-        assert_eq!(resolve_book(&books, "Йоан").unwrap().name, "Йоан");
-        assert_eq!(resolve_book(&books, "Jn").unwrap().name, "Йоан");
+        assert_eq!(find(&books, "Ис").unwrap().name, "Исая");
+        assert_eq!(find(&books, "Ез").unwrap().name, "Езекиил");
+        assert_eq!(find(&books, "Исус Навин").unwrap().name, "Исус Навин");
+        assert_eq!(find(&books, "Езд").unwrap().name, "Ездра");
+        assert_eq!(find(&books, "Йоан").unwrap().name, "Йоан");
+        assert_eq!(find(&books, "Jn").unwrap().name, "Йоан");
     }
 
     #[test]

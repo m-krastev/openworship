@@ -278,6 +278,7 @@ impl AppState {
         };
 
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
+        db.bibles.set_ui_language(&inner.settings.language);
         mpv.prefer_audio_device(&inner.settings.audio_device, &inner.settings.audio_device_description);
         let backup = crate::backup::BackupService::new(db.data_dir.clone(), inner.settings.backup.clone());
         let obs_text = crate::obs_text::ObsTextOutput::new();
@@ -1153,6 +1154,7 @@ impl AppState {
     fn apply_settings(&self, st: &mut InnerState, settings: AppSettings) -> AppSnapshot {
         st.stage.show_chords = settings.stage_show_chords;
         self.db.bibles.set_preferred(settings.default_bible_id.clone());
+        self.db.bibles.set_ui_language(&settings.language);
         // The OBS text folder is changed only by set_obs_text_folder (local console only).
         let mut settings = settings;
         settings.obs_text_folder = st.settings.obs_text_folder.clone();

@@ -198,6 +198,8 @@ can't change the projector. Letter keys are matched by position when the layout 
   them all. Deleting a song removes its author/topic/song book links and audio entries in `songs.sqlite`; the audio
   files themselves stay on disk (OpenLP deletes them), so restoring a backup of the songs brings the song back whole.
 - **Bibles**: OpenLP references (`Йоан 3:16-18,20`, `Йоан 3:36-4:2`, `Псалм 23-24`, `Ис 9:6`) or word search in one box,
+  with the usual abbreviations of German, Spanish, French, Polish, Portuguese, Romanian and Russian too, and the comma
+  between chapter and verse (`Joh 3,16`, `Ин 3:16`, `1 Kor 13,4-7`, `Sal 23`),
   a Second version shown side by side, and "Keep results" (OpenLP's lock) to build a list from several searches. OpenLP web Bibles
   (BibleGateway, BibleServer, Crosswalk) download a missing chapter the first time it's used and save it into the
   Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
@@ -219,7 +221,7 @@ can't change the projector. Letter keys are matched by position when the layout 
   Older non-Unicode files are read as Cyrillic (CP-1251) by default in the Bulgarian interface; the wizard lets you pick
   another code page.
 - **Bible import** (File → Import → Bible…): OpenLP `.sqlite`, OSIS, Zefania and OpenSong XML, and CSV
-  (`book,chapter,verse,text`; book names in English or Bulgarian), written as an OpenLP 3 Bible database. Web Bibles are added there too.
+  (`book,chapter,verse,text`; book names in English, Bulgarian or one of the other languages OpenLP knows), written as an OpenLP 3 Bible database. Web Bibles are added there too.
 - **Song export** (File → Export Songs…, or a song's right-click menu): OpenLyrics or ChordPro; chord sheets print with transposing.
 - **Song usage report** (Tools): what was sung in a period, for CCLI, from OpenLP's `songusage.sqlite`; printing and CSV. Old
   records can be deleted on the OpenWorship computer only.
