@@ -440,6 +440,7 @@ impl AppState {
                 live: st.layers.slide.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),
                 service: st.service.iter().map(|i| self.db.slide_notes.item_notes(i)).collect(),
                 speaker: st.settings.stage_speaker_notes.then(|| self.speaker_notes.live(&st.layers.slide, &self.me)).flatten(),
+                speaker_shown: None,
             },
         }
     }

@@ -282,15 +282,14 @@ impl NotesFor {
     }
 
     pub(crate) fn apply(self, snap: &mut AppSnapshot) {
+        if matches!(self, NotesFor::Stage | NotesFor::All) {
+            snap.team_notes.speaker_shown = snap.team_notes.speaker.take();
+        }
         match self {
-            NotesFor::All => {}
-            NotesFor::AllButSpeaker => snap.team_notes.speaker = None,
+            NotesFor::All | NotesFor::AllButSpeaker => {}
             NotesFor::Live | NotesFor::Stage => {
                 snap.team_notes.preview.clear();
                 snap.team_notes.service.clear();
-                if self == NotesFor::Live {
-                    snap.team_notes.speaker = None;
-                }
             }
             NotesFor::None => snap.team_notes = TeamNotes::default(),
         }

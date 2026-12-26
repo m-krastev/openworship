@@ -406,6 +406,8 @@ async fn speaker_notes_reach_only_the_stage_of_a_known_device() {
     for role in ["stage", "control", "remote", "chords"] {
         assert_eq!(speaker(ws_first(lan, &format!("role={role}"), None).await), None, "{role}, no password set");
     }
+    let state = send(&e, LAN, "GET", "/api/state", None, None).await.body;
+    assert!(!String::from_utf8_lossy(&state).contains("For the speaker"), "nor the API");
     let cookie = phone_logged_in(&e).await;
     assert_eq!(speaker(ws_first(lan, "role=stage", Some(&cookie)).await), note);
     for role in ["display", "obs", "chords"] {

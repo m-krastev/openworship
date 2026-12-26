@@ -1134,10 +1134,12 @@ pub struct TeamNotes {
     /// One map per service item, in service order.
     #[serde(default)]
     pub service: Vec<std::collections::BTreeMap<usize, String>>,
-    /// The live presentation page's speaker notes, when the setting is on. Only for those who are
-    /// logged in, and never for the hall (`NotesFor` in src/api.rs).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The live presentation page's speaker notes, when the setting is on. Left out of every
+    /// answer; `NotesFor` in src/api.rs copies them to `speaker_shown` for those who may see them.
+    #[serde(skip)]
     pub speaker: Option<String>,
+    #[serde(default, rename = "speaker", skip_serializing_if = "Option::is_none")]
+    pub speaker_shown: Option<String>,
 }
 
 #[cfg(test)]
