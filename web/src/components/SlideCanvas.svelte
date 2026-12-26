@@ -41,7 +41,7 @@
     /** Uploaded logo filename (served from /api/settings/logo) and its background color. */
     logoImage = null,
     logoBackground = '#000000',
-    /** The slide is a web page: { url, title, shown }. The projector loads it, every other canvas
+    /** The slide is a web page: { url, title, shown, zoom }. The projector loads it, every other canvas
         draws its name and address. Not `shown`: only the background. */
     page = null,
     /** A named output's own background (src/outputs.rs): 'transparent' or a colour instead of

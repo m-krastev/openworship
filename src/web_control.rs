@@ -239,6 +239,10 @@ fn next_zoom(now: u16, bigger: bool) -> u16 {
     ZOOMS[if bigger { (at + 1).min(ZOOMS.len() - 1) } else { at.saturating_sub(1) }]
 }
 
+/// The page, and what scrolls in the middle of it. (Not a very long turn of the wheel: where pages
+/// bounce at their end, clicks would miss for a while.)
+const TO_TOP: &str = "for (let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); e; e = e.parentElement) e.scrollTop = 0; scrollTo({ top: 0, behavior: 'instant' })";
+
 /// Into every document before its own scripts. Nobody is at the projector to answer what these
 /// open: the print dialog and the system's file dialogs. And a second window never flashes up on
 /// the projector: after a click its address opens in this one.
@@ -601,7 +605,6 @@ where
                     // (As a wheel in the middle: it finds the part of the page that scrolls.)
                     Act::Down => self.wheel(w / 2.0, h / 2.0, most).await?,
                     Act::Up => self.wheel(w / 2.0, h / 2.0, -most).await?,
-                    Act::Top => self.wheel(w / 2.0, h / 2.0, -1e6).await?,
                     Act::ZoomIn | Act::ZoomOut => {
                         let zoom = next_zoom(self.zoom, act == Act::ZoomIn);
                         let browser = f64::from(self.started) / 100.0;
@@ -610,7 +613,7 @@ where
                             tell(Some((Arc::clone(link), zoom)));
                         }
                     }
-                    Act::Back | Act::Reload | Act::Home => {}
+                    Act::Top | Act::Back | Act::Reload | Act::Home => {}
                 }
                 self.after_act();
             }
@@ -632,8 +635,12 @@ where
         self.steered |= !matches!(act, Act::ZoomIn | Act::ZoomOut);
         match act {
             Act::Back => self.ask("Page.getNavigationHistory", json!({}), Reply::History).await,
-            Act::Reload | Act::Home => {
-                let (method, params) = if act == Act::Home { ("Page.navigate", json!({ "url": self.home })) } else { ("Page.reload", json!({})) };
+            Act::Top | Act::Reload | Act::Home => {
+                let (method, params) = match act {
+                    Act::Top => ("Runtime.evaluate", json!({ "expression": TO_TOP })),
+                    Act::Home => ("Page.navigate", json!({ "url": self.home })),
+                    _ => ("Page.reload", json!({})),
+                };
                 self.after_act();
                 self.tell_page(method, params).await
             }

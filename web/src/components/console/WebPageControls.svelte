@@ -1,0 +1,82 @@
+<script>
+  // Under the picture of a live web page: scrolling, going back and zooming. In the slides none of
+  // that is possible (the page is locked in there), so there the way to its own window.
+  import * as icons from '../../lib/icons.js';
+  import { useConsole } from '../../lib/console/console.svelte.js';
+  import { ZOOMS } from '../../lib/webPage.js';
+  import Button from '../../lib/ui/Button.svelte';
+  import Icon from '../Icon.svelte';
+
+  const { t, server, webPages } = useConsole();
+  const controls = $derived(server.webPage?.controls);
+</script>
+
+{#snippet tool(act, icon, label, disabled = false)}
+  <button type="button" class="icon-btn web-{act}" title={t(label)} aria-label={t(label)} {disabled} onclick={() => webPages.act({ do: act })}><Icon path={icon} size={16} /></button>
+{/snippet}
+
+{#if controls}
+  <div class="web-controls" role="group" aria-label={t('web_title')}>
+    <div class="web-words">
+      {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
+        <Button size="sm" class="web-{act}" {icon} title={t(`web_${act}_hint`)} onclick={() => webPages.act({ do: act })}>{t(`web_${act}`)}</Button>
+      {/each}
+    </div>
+    <div class="web-tools">
+      {@render tool('top', icons.mdiArrowCollapseUp, 'web_top')}
+      {@render tool('reload', icons.mdiRefresh, 'web_reload')}
+      {@render tool('home', icons.mdiHomeOutline, 'web_home')}
+      <span class="web-zoom">
+        {@render tool('zoom_out', icons.mdiMagnifyMinusOutline, 'web_zoom_out', controls.zoom <= ZOOMS[0])}
+        <span class="web-percent">{controls.zoom}%</span>
+        {@render tool('zoom_in', icons.mdiMagnifyPlusOutline, 'web_zoom_in', controls.zoom >= ZOOMS.at(-1))}
+      </span>
+    </div>
+  </div>
+{:else if server.webPage?.state === 'shown' && server.live?.item?.web && !server.live.item.web.window}
+  <div class="web-controls web-locked">
+    <span>{t('web_locked')}</span>
+    <Button size="sm" onclick={webPages.liveInWindow}>{t('web_in_window')}</Button>
+  </div>
+{/if}
+
+<style>
+  @import './console.css';
+
+  .web-controls {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 8px 8px;
+    background: var(--bg);
+    font-size: var(--text-sm);
+  }
+  .web-words {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .web-words :global(.ow-btn) {
+    padding: 0 6px;
+  }
+  .web-tools,
+  .web-zoom {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .web-zoom {
+    margin-left: auto;
+  }
+  .web-percent {
+    min-width: 40px;
+    text-align: center;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .web-locked {
+    align-items: flex-start;
+    color: var(--text-2);
+  }
+</style>

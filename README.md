@@ -334,6 +334,15 @@ or open an issue that says what is wrong and what it should be:
   - *In its own window*: for sites that don't let themselves be shown inside other pages. The projector's browser opens the
     page over the slides, with alerts and overlays hidden behind it. Black, Theme, Desktop, Clear All, another item, the logo
     or quitting OpenWorship closes it.
+  - While such a window is live, the Live panel shows a small picture of the page: a click in it is a click on the page, and
+    the mouse wheel scrolls it. Buttons go up and down by most of a screen, to the top, back, to the item's first page, load the
+    page again and zoom. The phone remote has up, down and back. Links that ask for a new window open in the same one;
+    downloads, messages and typing are not possible, and no link leads to OpenWorship itself or, from a page on the internet,
+    into your network.
+  - Only a page in its own window can be scrolled and clicked. In the slides it stands still; a button in the Live panel
+    moves it to its own window.
+  - Zoom (100, 125, 150 or 200 %) is chosen with the page and works both ways: the text of an ordinary site is too small for
+    the back rows.
   - A page loads when it goes live and is gone as soon as it isn't. If it doesn't answer, the projector keeps the
     background and the Live panel says why, with buttons to try again or show it anyway.
   - The console, the phone and the stage view show its title and address instead of a second copy of the page; OBS, the

@@ -527,6 +527,12 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
     wait("back up", || count(&at("/", 0, 1024)) > 1).await;
     picture.wait_for(|p| p.n > after).await.unwrap();
 
+    e.act(Act::Down);
+    wait("down again", || count(&at("/", 85, 1024)) > 1).await;
+    let tops = count(&at("/", 0, 1024));
+    e.act(Act::Top);
+    wait("the top", || count(&at("/", 0, 1024)) > tops).await;
+
     // A link, back, and the ways to a second window.
     e.act(row(0));
     wait("the link", || count(&at("/two", 0, 1024)) > 0).await;

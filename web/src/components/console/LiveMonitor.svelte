@@ -2,6 +2,8 @@
   // What the projector shows, small.
   import { useConsole } from '../../lib/console/console.svelte.js';
   import SlideCanvas from '../SlideCanvas.svelte';
+  import WebPageControls from './WebPageControls.svelte';
+  import WebPagePicture from './WebPagePicture.svelte';
 
   const { server } = useConsole();
 </script>
@@ -30,12 +32,19 @@
       logoImage={server.settings?.logo_image ?? null}
       logoBackground={server.settings?.logo_background_color || '#000000'}
     />
+    {#if server.webPage?.controls}
+      {#key server.webPage.item_id}<WebPagePicture />{/key}
+    {/if}
   </div>
 </div>
+<WebPageControls />
 
 <style>
   @import './console.css';
 
+  .live-monitor {
+    position: relative;
+  }
   :global(.off-air) .live-monitor {
     border-color: var(--warn);
   }
