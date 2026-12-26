@@ -153,6 +153,22 @@ test('playlists: go on without a console, past missing and broken files, to the 
   expect((await api.state()).mpv.playlist).toBeUndefined();
 });
 
+test('playlists: the skipped tracks are named while the next one plays', async ({ page, api, lang, t }, ti) => {
+  const [bad, gone, a, b] = [file('Тиха нощ.mp3', 'no music'), sound('Радост на света.wav', 1), sound('c.wav', 4), sound('d.wav', 60)];
+  const id = await playlist(api, 'Преди службата', [bad, gone, a, b]);
+  fs.unlinkSync(gone);
+  await openConsole(page, lang);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await page.getByRole('button', { name: t('media_kind_music'), exact: true }).click();
+  await api.post(`/api/playlists/${id}/play`);
+  const said = page.locator('.live-panel .player-bar .not-played');
+  await expect(said).toHaveText([t('skipped_missing').replace('{name}', 'Радост на света.wav'), t('skipped_broken').replace('{name}', 'Тиха нощ.mp3')]);
+  expect(title(await api.state())).toBe('c.wav');
+  await evidence(page, ti, 'playlist-skipped');
+  await api.waitState((x) => title(x) === 'd.wav', 'the next');
+  await expect(said).toHaveCount(0);
+});
+
 test('playlists: repeat starts again; with nothing but broken files it stops', async ({ api }) => {
   const ok = await playlist(api, 'Кратък', [sound('k1.wav', 1), sound('k2.wav', 1)], { repeat: true });
   await api.post(`/api/playlists/${ok}/play`);
@@ -217,20 +233,32 @@ test('playlists: play on under songs; what has its own sound, Stop and Clear All
   await ended('the video asked for last');
 });
 
-test('playlists: Fade out takes 3 seconds and leaves the volume and what is started meanwhile alone', async ({ page, api, lang }) => {
+test('playlists: Fade out takes 3 seconds and leaves the volume and what is started meanwhile alone', async ({ page, api, lang, t }, ti) => {
   const id = await playlist(api, 'Затихване', [sound('f1.wav', 60), sound('f2.wav', 60)]);
   await api.post('/api/mpv/volume', { volume: 55, kind: 'music' });
   await openConsole(page, lang);
   await api.post(`/api/playlists/${id}/play`);
   const fade = page.locator('.live-panel .pb-fade');
+  // Another console, with the Media tab open: it says so too, there and in the player.
+  const other = await page.context().newPage();
+  await openConsole(other, lang);
+  await other.getByTitle(t('media_tab'), { exact: true }).first().click();
+  await other.getByRole('button', { name: t('media_kind_video'), exact: true }).click();
+  const theirs = other.getByRole('button', { name: t('player_fading'), exact: true });
+  await expect(theirs).toHaveCount(0);
   const t0 = Date.now();
   await fade.click();
   await expect(fade).toBeDisabled();
-  await page.waitForTimeout(1200);
+  await expect(fade).toHaveText(t('player_fading'));
+  await expect(theirs).toHaveCount(2);
+  await evidence(other, ti, 'fading');
+  await page.waitForTimeout(900);
   expect((await api.state()).mpv.playing, 'still fading').toBe(true);
   await api.waitState((x) => !x.mpv.playing, 'silence');
   expect(Date.now() - t0).toBeGreaterThan(2500);
   expect((await api.state()).mpv.music_volume).toBe(55);
+  await expect(theirs).toHaveCount(0);
+  await other.close();
 
   // A video goes live in the middle of the fade: it isn't faded away.
   await api.post(`/api/playlists/${id}/play`);

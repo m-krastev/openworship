@@ -67,10 +67,15 @@ test('music and videos: the slider is for what plays', async ({ page, api, lang,
 });
 
 test('the decoder and the fade-out time', async ({ page, api, lang, t }, ti) => {
+  // Brought from the church's Windows computer: the longest of the names, shown whole.
+  await api.patchSettings({ video_decoding: 'dxva2' });
   await openConsole(page, lang);
   const card = await openSettings(page);
   expect(await clippedIn(page, '[data-player]')).toEqual([]);
   await evidence(page, ti, 'player-settings');
+  await page.keyboard.press('Escape');
+  await api.patchSettings({ video_decoding: 'auto' });
+  await openSettings(page);
   const decoding = card.getByLabel(t('video_decoding'));
   await expect(decoding).toHaveValue('auto');
   await expect(card).toContainText('hwdec=auto-safe');
@@ -88,7 +93,7 @@ test('the decoder and the fade-out time', async ({ page, api, lang, t }, ti) => 
 
   await page.getByTitle(t('media_tab'), { exact: true }).first().click();
   await play(api, 'music.wav', true);
-  const button = page.getByRole('button', { name: t('media_fade_out') });
+  const button = page.getByRole('button', { name: t('pl_fade') });
   await expect(button).toHaveAttribute('title', t('pl_fade_hint').replace('{n}', '1'));
   const t0 = Date.now();
   await button.click();
@@ -107,6 +112,10 @@ test('mpv’s own options: refused by name, tried by mpv, and never in the way o
     await options.press('Enter');
   };
 
+  // Nothing is set: only who looks for it sees it.
+  await expect(options).toBeHidden();
+  await expect(card.getByLabel(t('video_decoding'))).toBeVisible();
+  await card.getByText(t('settings_advanced'), { exact: true }).click();
   await say('--deinterlace --script=x.lua');
   await expect(card.getByRole('alert')).toHaveText(t('opt_not_here').replace('{option}', '--script'));
   await expect(card).toContainText('--profile --af');
@@ -135,6 +144,7 @@ test('mpv’s own options: refused by name, tried by mpv, and never in the way o
   await expect(page.locator('.mpv-trouble')).toContainText(t('mpv_options_failed'));
   await evidence(page, ti, 'mpv-options-failed');
   await openSettings(page);
+  await expect(options).toBeVisible();
   await expect(card.getByRole('alert')).toHaveText(t('mpv_options_failed'));
   await say('--af=loudnorm');
   await expect(card.getByRole('alert')).toHaveCount(0);

@@ -11,6 +11,7 @@
   import { looksLikeReference } from '../lib/bibleReference.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { mediaItem } from '../lib/items.js';
+  import MediaMarks from '../components/MediaMarks.svelte';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import Icon from '../components/Icon.svelte';
   import { ask } from '../lib/ask.js';
@@ -346,6 +347,7 @@
                 <span class="row-title">{item.title}</span>
                 {#if item.subtitle}<span class="row-sub">{item.subtitle}</span>{/if}
               </span>
+              <MediaMarks {item} {t} size={18} />
             </button>
             {#if editing}
               <button class="act" aria-label={t('remote_move_up')} disabled={idx === 0} onclick={() => move(idx, idx - 1)}><Icon path={icons.mdiArrowUp} size={20} /></button>
@@ -503,10 +505,10 @@
           <Icon path={songAudio.length ? icons.mdiMusicNote : icons.mdiFilmstrip} size={18} />
           <span class="media-name">{((mpv?.playing && mpv?.file) || songAudio[0] || '').split(/[\\/]/).pop()}</span>
           {#if mpv?.playing}
-            <button class="ctl" aria-label={mpv.paused ? t('remote_play') : t('remote_pause')} onclick={() => run(() => api.mpvTogglePause())}><Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={22} /></button>
+            <button class="ctl" aria-label={mpv.paused ? t('player_continue') : t('remote_pause')} onclick={() => run(() => api.mpvTogglePause())}><Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={22} /></button>
             <button class="ctl" aria-label={t('remote_stop')} onclick={() => run(() => api.mpvStop())}><Icon path={icons.mdiStop} size={22} /></button>
           {:else}
-            <button class="ctl" aria-label={t('remote_play')} onclick={() => run(() => api.replayBackgroundAudio())}><Icon path={icons.mdiPlay} size={22} /></button>
+            <button class="ctl" aria-label={t('remote_play')} onclick={() => run(() => api.replayLiveMedia())}><Icon path={icons.mdiPlay} size={22} /></button>
           {/if}
         </div>
       {/if}

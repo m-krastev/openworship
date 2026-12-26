@@ -141,6 +141,22 @@ impl AutoPlay {
     }
 }
 
+/// How a video or audio item is to be played, as chosen in the Media tab or in the service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayChoices {
+    /// A video that is only to be heard: nothing of it reaches the projector.
+    pub audio_only: bool,
+    #[serde(rename = "loop")]
+    pub repeat: bool,
+}
+
+impl PlayChoices {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceItem {
     pub id: String,
@@ -163,9 +179,19 @@ pub struct ServiceItem {
     /// OpenLP "Auto play slides" for this item.
     #[serde(default, skip_serializing_if = "AutoPlay::is_off")]
     pub auto_play: AutoPlay,
+    /// Videos and audio.
+    #[serde(default, skip_serializing_if = "PlayChoices::is_default")]
+    pub play: PlayChoices,
     /// Web pages: what to show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<WebPage>,
+}
+
+impl ServiceItem {
+    /// Only the sound of its file is played: it is an audio file, or "Audio only" was chosen.
+    pub fn sound_only(&self) -> bool {
+        self.play.audio_only || self.media_path.as_deref().is_some_and(|p| crate::db::media::kind_of(p) == "audio")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -414,6 +440,19 @@ pub struct MpvStatus {
     /// The music playlist that plays, if it is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist: Option<PlaylistStatus>,
+    /// Someone pressed Fade out: it gets quieter now, and then stops.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fading: bool,
+    /// Files of what was started last that didn't play. A playlist goes on without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_played: Vec<NotPlayed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotPlayed {
+    pub path: String,
+    /// It isn't there; otherwise mpv can't play it.
+    pub missing: bool,
 }
 
 /// Where a music playlist is. No paths: it goes to phones and screens too.
@@ -486,6 +525,8 @@ impl Default for MpvStatus {
             audio_device: default_audio_device(),
             audio_device_missing: None,
             playlist: None,
+            fading: false,
+            not_played: Vec::new(),
         }
     }
 }

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::model::{AppSnapshot, AutoPlay, ServiceItem, ServiceItemKind};
+use crate::model::{AppSnapshot, AutoPlay, PlayChoices, ServiceItem, ServiceItemKind};
 use crate::state::AppState;
 use crate::texts::text;
 
@@ -72,6 +72,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/pictures/file", get(picture_file))
         .route("/api/live/background", get(live_background).post(set_live_background).delete(reset_live_background))
         .route("/api/service/{index}/auto-play", put(service_auto_play))
+        .route("/api/service/{index}/play", put(service_play))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Result<T, ApiError> {
@@ -577,4 +578,9 @@ async fn service_auto_play(
     Json(auto_play): Json<AutoPlay>,
 ) -> Json<AppSnapshot> {
     Json(state.service_set_auto_play(index, auto_play))
+}
+
+/// "Audio only" and "Loop" of a video or audio in the service.
+async fn service_play(State(state): State<Arc<AppState>>, Path(index): Path<usize>, Json(play): Json<PlayChoices>) -> Json<AppSnapshot> {
+    Json(state.service_set_play(index, play))
 }

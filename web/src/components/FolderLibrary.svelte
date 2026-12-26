@@ -32,6 +32,10 @@
     videoPlaying = false,
     /** Media: the one file selected. */
     onSelect = null,
+    /** Media: a file as a service item (for dragging and "Add to service"). */
+    itemOf = mediaItem,
+    /** The operator chose or opened something in the list, or searched in it. */
+    onChange = () => {},
     /** Media: show or play a file ((item, live) => …), as the controls under the list are set. */
     onOpen = null,
     /** Media: a double click goes live, not to Preview. */
@@ -60,6 +64,15 @@
   $effect(() => thumbs.hold(videoPlaying));
   onDestroy(() => thumbs.hold(true));
 
+  // What the list shows, and what of it was last told of: opening the tab and `reload` are not the operator.
+  const shown = $derived(JSON.stringify([query, selected, expanded]));
+  let known = untrack(() => shown);
+  $effect(() => {
+    if (shown === known) return;
+    known = shown;
+    untrack(onChange);
+  });
+
   /** `path`: the file to select then. */
   export async function reload(path = null) {
     try {
@@ -69,6 +82,9 @@
         query = '';
         selected = [`i:${item.id}`];
         anchor = selected[0];
+        // Also when it is in a folder that is closed.
+        for (let f = item.folder_id; f != null && !expanded[f]; f = folderById.get(f)?.parent_id) expanded = { ...expanded, [f]: true };
+        known = shown;
         tick().then(() => listEl?.querySelector('.lib-row.selected')?.scrollIntoView({ block: 'nearest' }));
       }
     } catch (e) {
@@ -191,7 +207,7 @@
     }
     // A presentation (a video, a song) is one document; a folder brings each document in it.
     const docIds = [...new Set([...ids, ...tree.items.filter((i) => folderIds.includes(i.folder_id)).map((i) => i.id)])];
-    if (isMedia) return docIds.map((id) => mediaItem(itemById.get(id).path));
+    if (isMedia) return docIds.map((id) => itemOf(itemById.get(id).path));
     const out = [];
     for (const id of docIds) {
       const name = itemById.get(id)?.name || '';

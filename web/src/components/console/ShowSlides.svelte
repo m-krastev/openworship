@@ -10,6 +10,7 @@
   import EmptyState from '../../lib/ui/EmptyState.svelte';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import Icon from '../Icon.svelte';
+  import MediaMarks from '../MediaMarks.svelte';
   import SlideGrid from '../SlideGrid.svelte';
 
   const { t, count, server, show, dialogs } = useConsole();
@@ -49,6 +50,7 @@
         <div class="show-item-head">
           <span class="kind-dot {server.live.item.kind}"></span>
           <span class="show-item-title" title={server.live.item.title}>{server.live.item.title}</span>
+          <MediaMarks item={server.live.item} {t} />
           <span class="show-item-meta">{t('show_not_in_service')}</span>
           <Chip tone={server.offAir ? 'warn' : 'live'} dot class="deck-badge {server.offAir ? 'amber' : 'red'}">{t(server.offAir ? server.offAirKey : 'show_item_live')}</Chip>
         </div>
@@ -83,6 +85,7 @@
         <div class="show-item-head">
           <span class="kind-dot {item.kind}"></span>
           <span class="show-item-title" title={item.title}>{item.title}</span>
+          <MediaMarks {item} {t} />
           <span class="show-item-meta">
             {t(`print_kind_${item.kind}`)} · {item.slides?.length ?? 0} {count(item.slides?.length ?? 0, 'slide_one', 'slide_many')}
           </span>

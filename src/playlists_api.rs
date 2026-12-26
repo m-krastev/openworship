@@ -126,7 +126,7 @@ async fn add_tracks(State(state): St, Path(id): Path<String>, Json(req): Json<Ad
 /// same playlist, when it is already playing.
 fn queue_of(p: Playlist, now: Option<&Queue>) -> Queue {
     let order: Option<Vec<String>> = now.filter(|q| q.shuffle).map(|q| q.tracks.iter().map(|t| t.id.clone()).collect());
-    let tracks = p.tracks.into_iter().filter(exists).collect();
+    let (tracks, missing): (Vec<_>, Vec<_>) = p.tracks.into_iter().partition(exists);
     Queue {
         id: p.id,
         name: p.name,
@@ -137,6 +137,7 @@ fn queue_of(p: Playlist, now: Option<&Queue>) -> Queue {
             .map(|t| QueueTrack::new(t.id.clone(), t.name().to_string(), t.path))
             .collect(),
         first: 0,
+        missing: missing.into_iter().map(|t| t.path).collect(),
     }
 }
 

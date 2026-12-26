@@ -6,6 +6,7 @@
   import { fitToolbar } from '../../lib/console/fitToolbar.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Icon from '../Icon.svelte';
+  import MediaMarks from '../MediaMarks.svelte';
   import SlideGrid from '../SlideGrid.svelte';
   import PreviewActions from './PreviewActions.svelte';
   import PreviewMonitor from './PreviewMonitor.svelte';
@@ -28,6 +29,7 @@
       <Icon path={icons.mdiMagnify} size={15} />
       <span class="show-preview-label">{t('preview')}</span>
       {#if server.preview?.item}<strong title={server.preview.item.title}>{server.preview.item.title}</strong>{/if}
+      <MediaMarks item={server.preview?.item} {t} />
     </div>
     <div class="row-gap">
       <PreviewActions labelled />

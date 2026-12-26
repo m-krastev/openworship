@@ -170,12 +170,20 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await again({ job: { phase: 'failed', error: 'offline', options: true } });
       await expect(job).toContainText(t.yt_options_set);
       await check('youtube-options-failed', '.library-panel');
+      youtube = { ...youtube, id: 1, job: { id: 1, phase: 'failed', error: 'failed', options: true } };
+      await page.getByPlaceholder(t.yt_link).fill('https://youtu.be/dQw4w9WgXcQ');
+      await page.getByRole('button', { name: t.yt_download, exact: true }).click();
+      await expect(job.getByRole('button', { name: t.yt_again })).toBeVisible();
+      await check('youtube-again', '.library-panel');
       await again({ job: { phase: 'done', title: 'Amazing Grace', path: '/a.mp4', kept: true } });
       await expect(job).toContainText(t.yt_kept_hint);
       await check('youtube-kept', '.library-panel');
       await again({ job: { phase: 'done', title: 'Amazing Grace', small: true, lines: 360 } });
       await expect(job).toContainText(t.yt_small.replace('{n}', '360'));
       await check('youtube-small', '.library-panel');
+      await again({ job: { phase: 'looking' } });
+      await expect(job).toContainText(t.yt_looking);
+      await check('youtube-looking', '.library-panel');
       await again({ job: { phase: 'downloading', title: 'Amazing Grace', bytes: 112e6, total: 245e6 } });
       await expect(job).toContainText(t.yt_mb_of.replace('{n}', '112').replace('{all}', '245'));
       await check('youtube-running', '.library-panel');
@@ -192,6 +200,7 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await page.locator('.dlg-nav button[data-tab="network"]').click();
       await page.locator('.dlg-nav button[data-tab="integrations"]').click();
       await expect(card).toContainText(t.yt_options_hint);
+      await card.getByText(t.settings_advanced, { exact: true }).click();
       await check('youtube-options', '.dlg-window');
       await card.locator('input').fill('--cookies cookies.txt');
       await card.locator('input').press('Enter');

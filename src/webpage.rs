@@ -460,6 +460,7 @@ pub fn item(url: &Url, title: &str, window: bool, zoom: u16) -> ServiceItem {
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+        play: Default::default(),
         web: Some(WebPage { url: url.to_string(), window, zoom }),
     }
 }

@@ -75,7 +75,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/live/prev", post(live_prev))
         .route("/api/live/undo", post(live_undo))
         .route("/api/live/loop", post(set_auto_loop))
-        .route("/api/live/background-audio", post(replay_background_audio))
+        .route("/api/live/background-audio", post(replay_live_media))
         .route("/api/layers/mask", post(set_mask))
         .route("/api/layers/clear/{layer}", post(clear_layer))
         .route("/api/layers/media", put(update_media_layer))
@@ -1374,9 +1374,6 @@ struct ItemSlideReq {
     #[serde(default)]
     slide_index: usize,
     service_index: Option<usize>,
-    /// A media item repeats (the Media tab's Loop box). Only for /api/live.
-    #[serde(default)]
-    loop_media: bool,
 }
 
 /// A service item sent by a console on another device may only name files OpenWorship already
@@ -1415,7 +1412,6 @@ async fn set_live(
     Json(req): Json<ItemSlideReq>,
 ) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
     check_client_item(&state, &addr, &req.item).await?;
-    state.mpv.loop_next(req.loop_media);
     Ok(Json(state.go_live(req.item, req.slide_index, req.service_index)))
 }
 
@@ -1761,9 +1757,9 @@ async fn mpv_set_audio_device(
     Ok(Json(audio_device_json(&state, None)))
 }
 
-/// Start the live song's background audio again (after Stop).
-async fn replay_background_audio(State(state): State<Arc<AppState>>) -> StatusCode {
-    if state.replay_background_audio() { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }
+/// Start the live item's video or audio, or the live song's own audio, again (after Stop).
+async fn replay_live_media(State(state): State<Arc<AppState>>) -> StatusCode {
+    if state.replay_live_media() { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }
 }
 
 async fn mpv_toggle_pause(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
@@ -1808,6 +1804,7 @@ async fn mpv_loop(
     State(state): State<Arc<AppState>>,
     Json(req): Json<LoopReq>,
 ) -> Json<AppSnapshot> {
+    state.live_media_loops(req.loop_file);
     let _ = state.mpv.set_loop(req.loop_file).await;
     Json(state.broadcast_now())
 }
@@ -2662,6 +2659,7 @@ mod tests {
             macro_id: None,
             background_audio: Vec::new(),
             auto_play: Default::default(),
+            play: Default::default(),
             web: None,
         };
         let osz_path = dir.path().join("Sunday-Service.osz");

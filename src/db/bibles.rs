@@ -1040,6 +1040,7 @@ fn build_item(
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+        play: Default::default(),
         web: None,
     })
 }
@@ -2182,6 +2183,7 @@ mod tests {
             macro_id: None,
             background_audio: Vec::new(),
             auto_play: Default::default(),
+            play: Default::default(),
             web: None,
         };
         assert_eq!(item_verse_keys(&item), vec![[43, 3, 16], [43, 3, 17], [43, 3, 18], [43, 3, 20]]);

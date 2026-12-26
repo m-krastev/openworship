@@ -30,7 +30,7 @@ export class Show {
   liveRow = $derived(liveServiceIndex(this.app.server.service, this.app.server.activeServiceIdx, this.app.server.live?.item));
   upNext = $derived(this.app.layout.mode === 'show' ? nextSlide(this.app.server.service, this.liveRow, this.app.server.live?.item, this.app.server.live?.slide_index ?? 0) : null);
   upNextItem = $derived(
-    this.upNext ? { id: `next|${this.upNext.item.id}|${this.upNext.index}`, kind: this.upNext.item.kind, title: this.upNext.item.title, media_path: this.upNext.item.media_path, slides: [this.upNext.slide] } : null
+    this.upNext ? { id: `next|${this.upNext.item.id}|${this.upNext.index}`, kind: this.upNext.item.kind, title: this.upNext.item.title, media_path: this.upNext.item.media_path, play: this.upNext.item.play, slides: [this.upNext.slide] } : null
   );
 
   select = (row, idx) => {

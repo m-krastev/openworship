@@ -164,6 +164,7 @@ test('player: the end of a file is noticed; a file that will not open too; a son
   fs.writeFileSync(broken, 'not a video');
   await api.post('/api/mpv/play', { path: broken, loop_file: false, audio_only: false });
   await api.waitState((x) => !x.mpv.playing, 'the broken file given up');
+  await api.waitState((x) => x.mpv.not_played?.length, 'which one');
 
   // A song with two tracks: the second follows the first.
   const song = await api.songByTitle('Amazing Grace');
@@ -175,4 +176,30 @@ test('player: the end of a file is noticed; a file that will not open too; a son
   await expect(bar.locator('.pb-name')).toContainText('two.wav');
   await expect(bar.locator('.pb-time')).toContainText('/ 01:00');
   await expect(bar.locator('.pb-play')).toHaveCount(1);
+});
+
+test('player: a file that is gone or can\'t be played is named, until the next thing plays', async ({ page, api, lang, t }, ti) => {
+  await openConsole(page, lang);
+  await page.getByTitle(t('media_tab'), { exact: true }).first().click();
+  const said = [page.locator('.live-panel .player-bar .not-played'), page.locator('.library-panel .not-played')];
+  const says = async (key, name) => {
+    for (const s of said) await expect(s).toHaveText(t(key).replace('{name}', name));
+  };
+  const broken = path.join(dataDir(), '..', 'Поздрав от мисионерите.mp4');
+  fs.writeFileSync(broken, 'not a video');
+  // From the Media tab, over nothing.
+  await page.getByPlaceholder(t('media_path'), { exact: true }).fill(broken);
+  await page.getByRole('button', { name: `▶ ${t('media_play')}` }).click();
+  await says('not_played_broken', 'Поздрав от мисионерите.mp4');
+  await evidence(page, ti, 'player-broken');
+  expect(await clippedIn(page, '.library-panel')).toEqual([]);
+  // From the service, and gone from the disk since.
+  await api.post('/api/service/add', mediaItem(broken));
+  fs.unlinkSync(broken);
+  await api.goLive(0);
+  await says('not_played_missing', 'Поздрав от мисионерите.mp4');
+  await evidence(page, ti, 'player-missing');
+  // It goes with the next thing that plays.
+  await api.post('/api/mpv/play', { path: silentWav('next.wav', 60), audio_only: true });
+  for (const s of said) await expect(s).toHaveCount(0);
 });

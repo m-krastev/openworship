@@ -1381,6 +1381,7 @@ fn custom_item(title: &str, html_details: &str, notes: String) -> ServiceItem {
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+        play: Default::default(),
         web: None,
     }
 }
@@ -1443,6 +1444,7 @@ fn pco_song_item(song_attrs: &Value, arr_attrs: Option<&Value>, custom_sequence:
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+        play: Default::default(),
         web: None,
     }
 }

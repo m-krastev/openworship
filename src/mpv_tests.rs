@@ -133,12 +133,18 @@ async fn a_fade_leaves_the_chosen_volume_alone_however_it_ends() {
     e.music().await;
     assert_eq!(e.heard(), ["40", "loadfile"]);
 
-    // A video in the middle, and music in the middle.
+    // A video in the middle, and music in the middle. Every console hears of the fade at its start.
+    let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (list, me) = (Arc::clone(&told), Arc::downgrade(&e.mpv));
+    e.mpv.on_change(move || list.lock().unwrap().push(me.upgrade().unwrap().status().fading));
     let running = fade(5_000);
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(e.volumes(), [40.0, 40.0, 100.0]);
+    assert_eq!(told.lock().unwrap().first(), Some(&true));
     e.video().await;
+    assert!(!e.mpv.status().fading, "the video isn't faded");
     running.await.unwrap();
+    assert_eq!(told.lock().unwrap().last(), Some(&false));
     let heard = e.heard();
     assert_eq!(heard[falling(&heard)..], ["stop", "100", "loadfile"]);
     e.music().await;
@@ -267,4 +273,189 @@ async fn mpv_starts_whatever_the_options_are() {
     assert!(!e.mpv.status().playing);
     e.video().await;
     assert!(e.mpv.status().playing);
+}
+
+#[tokio::test]
+async fn a_file_that_does_not_play_is_named_until_something_else_is_started() {
+    let e = env();
+    let said = || e.mpv.status().not_played.into_iter().map(|n| (n.path, n.missing)).collect::<Vec<_>>();
+    let there = e._dir.path().join("broken.mp4").to_string_lossy().into_owned();
+    std::fs::write(&there, "no video").unwrap();
+    for (path, missing) in [(there.as_str(), false), ("/m/broken and gone.mp4", true)] {
+        e.mpv.play(e.mpv.ask_to_play(false), path, false, false, 1).await.unwrap();
+        until("said", || !said().is_empty() && !e.mpv.status().playing).await;
+        assert_eq!(said(), [(path.to_string(), missing)]);
+    }
+    e.video().await;
+    assert_eq!(said(), []);
+    // A song goes live after one that failed: that was long ago.
+    e.mpv.play(e.mpv.ask_to_play(false), &there, false, false, 1).await.unwrap();
+    until("said again", || !said().is_empty()).await;
+    e.mpv.stop(e.mpv.ask_for()).await.unwrap();
+    assert_eq!(said(), []);
+}
+
+// --- "Audio only" and "Loop" of an item, on every way to Live ---
+
+use crate::model::{PlayChoices, ServiceItem, SlideWrapMode};
+use crate::state::AppState;
+
+fn app(e: &Env) -> Arc<AppState> {
+    let data = e._dir.path().join("Data");
+    for sub in ["songs", "bibles", "custom", "songusage", "themes", "alerts", "media", "images", "presentations"] {
+        std::fs::create_dir_all(data.join(sub)).unwrap();
+    }
+    AppState::new(Arc::new(crate::db::Database::open(data).unwrap()), Arc::clone(&e.mpv), 0)
+}
+
+fn item(id: &str, kind: &str, more: Value) -> ServiceItem {
+    let mut v = json!({
+        "id": id, "kind": kind, "title": id, "slides": [{ "id": "s", "tag": "1", "openlp_key": null, "section_type": "other",
+        "text": "", "raw_text": "", "footer": null, "verse_ref": null, "bible_meta": null }]
+    });
+    v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    serde_json::from_value(v).unwrap()
+}
+
+const HEARD: PlayChoices = PlayChoices { audio_only: true, repeat: true };
+
+fn heard_video() -> ServiceItem {
+    item("film", "media", json!({ "media_path": "/m/film.mp4", "play": { "audio_only": true, "loop": true } }))
+}
+
+/// What mpv had been told of the picture and the loop when it got its last file.
+async fn went_on(e: &Env) -> (String, String) {
+    until("a file", || std::fs::read_to_string(&e.log).unwrap_or_default().contains("loadfile")).await;
+    let (mut vid, mut repeat, mut at_file) = Default::default();
+    for c in e.told() {
+        match (c[0].as_str().unwrap(), c[1].as_str()) {
+            ("set_property", Some("vid")) => vid = c[2].as_str().unwrap().to_string(),
+            ("set_property", Some("loop-file")) => repeat = c[2].as_str().unwrap().to_string(),
+            ("loadfile", _) => at_file = (vid.clone(), repeat.clone()),
+            _ => {}
+        }
+    }
+    at_file
+}
+
+async fn stopped(e: &Env) {
+    e.mpv.stop(e.mpv.ask_for()).await.unwrap();
+    e.told();
+}
+
+/// A request from this computer.
+async fn ask(app: axum::Router, method: &str, uri: &str, body: Value) {
+    use tower::ServiceExt;
+    let here = std::net::SocketAddr::from(([127, 0, 0, 1], 5000));
+    let req = axum::http::Request::builder().method(method).uri(uri).header("content-type", "application/json");
+    let app = app.layer(axum::extract::connect_info::MockConnectInfo(here));
+    let status = app.oneshot(req.body(axum::body::Body::from(body.to_string())).unwrap()).await.unwrap().status();
+    assert!(status.is_success(), "{uri}: {status}");
+}
+
+#[tokio::test]
+async fn an_audio_only_video_never_shows_its_picture() {
+    use crate::integrations::{Action, perform};
+    let e = env();
+    let state = app(&e);
+    for i in [item("a", "custom", json!({})), heard_video(), item("b", "custom", json!({}))] {
+        state.service_add(i);
+    }
+    let mut settings = state.get_settings();
+    settings.slide_wrap_mode = SlideWrapMode::NextItem;
+    state.update_settings(settings);
+    let api = |method, uri, body| ask(crate::api::router(Arc::clone(&state)), method, uri, body);
+
+    for way in ["service", "live", "preview", "next", "previous", "macro", "macro's preview", "openlp", "again"] {
+        match way {
+            "service" => api("POST", "/api/service/1/select", json!({ "live": true })).await,
+            "live" => api("POST", "/api/live", json!({ "item": heard_video() })).await,
+            "preview" => {
+                api("POST", "/api/preview", json!({ "item": heard_video() })).await;
+                api("POST", "/api/live/from-preview", json!(null)).await;
+            }
+            "next" => {
+                state.service_select(0, true);
+                state.live_next();
+            }
+            "previous" => {
+                state.service_select(2, true);
+                state.live_prev();
+            }
+            "macro" => drop(perform(&state, &Action::Item { n: 2 })),
+            "macro's preview" => {
+                state.service_select(1, false);
+                perform(&state, &Action::GoLive);
+            }
+            "openlp" => {
+                let (_stop, stopped) = tokio::sync::watch::channel(false);
+                ask(crate::integrations::openlp_api::router(Arc::clone(&state), 0, stopped), "POST", "/api/v2/service/show/film", json!({})).await;
+            }
+            _ => api("POST", "/api/live/background-audio", json!(null)).await,
+        }
+        assert_eq!(went_on(&e).await, ("no".to_string(), "inf".to_string()), "{way}");
+        assert!(state.mpv.status().audio_only && state.mpv.status().loop_file, "{way}");
+        assert_eq!(state.snapshot().layers.slide.item.unwrap().play, HEARD, "{way}");
+        stopped(&e).await;
+    }
+    // Without them it is a video as before, whatever played last.
+    api("POST", "/api/live", json!({ "item": item("v", "media", json!({ "media_path": "/m/film.mp4" })) })).await;
+    assert_eq!(went_on(&e).await, ("auto".to_string(), "no".to_string()));
+}
+
+#[tokio::test]
+async fn the_choices_change_later_also_while_it_plays() {
+    let e = env();
+    let state = app(&e);
+    state.service_add(item("film", "media", json!({ "media_path": "/m/film.mp4" })));
+    state.service_add(item("a", "custom", json!({})));
+    let choose = |i: usize, play: Value| {
+        let app = crate::api::router(Arc::clone(&state));
+        async move { ask(app, "PUT", &format!("/api/service/{i}/play"), play).await }
+    };
+    let vids = |told: Vec<Value>| told.into_iter().filter(|c| c[1] == "vid" || c[1] == "loop-file").map(|c| c[2].clone()).collect::<Vec<_>>();
+    let choices = || {
+        let s = state.snapshot();
+        [&s.service[0], s.preview.item.as_ref().unwrap(), s.layers.slide.item.as_ref().unwrap()].map(|i| i.play)
+    };
+
+    // On the projector, and in Preview too: the picture goes at once, everywhere it says so.
+    state.service_select(0, false);
+    state.service_select(0, true);
+    assert_eq!(went_on(&e).await.0, "auto");
+    until("playing", || state.mpv.status().playing).await;
+    e.told();
+    choose(0, json!({ "audio_only": true, "loop": true })).await;
+    until("sound only", || state.mpv.status().audio_only && state.mpv.status().loop_file).await;
+    until("told", || std::fs::read_to_string(&e.log).unwrap().contains("loop-file")).await;
+    assert_eq!(vids(e.told()), ["no", "inf"]);
+    assert_eq!(choices(), [HEARD; 3]);
+
+    // Undo takes them back, redo brings them again, in the copies too.
+    assert_eq!(state.snapshot().service_undo.unwrap().what, crate::service_history::StepKind::Play);
+    state.service_undo(false);
+    assert_eq!(choices(), [PlayChoices::default(); 3]);
+    until("a video again", || !state.mpv.status().audio_only).await;
+    state.service_undo(true);
+    assert_eq!(choices(), [HEARD; 3]);
+    until("sound only again", || state.mpv.status().audio_only).await;
+
+    // Something else plays: it is left alone. Only videos and audio have the choices.
+    stopped(&e).await;
+    e.video().await;
+    e.told();
+    choose(0, json!({ "audio_only": false, "loop": true })).await;
+    choose(1, json!({ "audio_only": true })).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(e.told(), Vec::<Value>::new());
+    assert!(!state.mpv.status().loop_file);
+    assert!(state.snapshot().service[1].play.is_default());
+
+    // Loop in the player bar is for this time: Live says so, the service keeps its own.
+    stopped(&e).await;
+    ask(crate::api::router(Arc::clone(&state)), "POST", "/api/mpv/loop", json!({ "loop_file": false })).await;
+    assert_eq!(choices().map(|p| p.repeat), [true, true, false]);
+    state.service_set_notes(1, "x".into());
+    state.service_undo(false);
+    assert_eq!(choices().map(|p| p.repeat), [true, true, false], "undoing something else leaves that alone");
 }

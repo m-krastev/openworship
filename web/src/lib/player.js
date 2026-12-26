@@ -8,6 +8,9 @@ const AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i;
 
 export const isAudioFile = (path) => AUDIO.test(path || '');
 
+/** A media item that is only heard: an audio file, or a video with "Audio only". */
+export const soundOnly = (item) => item?.kind === 'media' && (!!item.play?.audio_only || isAudioFile(item.media_path));
+
 /** Seconds into the file at `nowMs` (the server's clock). */
 export function playerPosition(mpv, nowMs) {
   if (!mpv?.playing) return 0;
@@ -30,12 +33,12 @@ export function playerTime(position, duration) {
 /**
  * What the bar is about, or null when there is nothing to show: whatever is playing, else the
  * live item's own video or audio, which can be started (again).
- *   { name, title, song, audio, replay: 'song' | path | null, playlist }
+ *   { name, title, song, audio, replay, playlist }
  * `playlist`: the music playlist that plays (PlaylistStatus in src/model.rs), if it is one.
  */
 export function playerSubject(mpv, liveItem) {
   const playlist = (mpv?.playing && mpv.playlist) || null;
-  if (playlist) return { name: playlist.title, title: playlist.title, more: 0, song: false, audio: true, replay: null, playlist };
+  if (playlist) return { name: playlist.title, title: playlist.title, more: 0, song: false, audio: true, replay: false, playlist };
   const tracks = liveItem?.background_audio || [];
   const own = liveItem?.kind === 'media' ? liveItem.media_path : null;
   const file = (mpv?.playing && mpv.file) || own || tracks[0];
@@ -46,7 +49,7 @@ export function playerSubject(mpv, liveItem) {
     title: song ? tracks.join('\n') : file,
     more: song ? tracks.length - 1 : 0,
     song,
-    audio: song || isAudioFile(file),
-    replay: song ? 'song' : own || null
+    audio: song || isAudioFile(file) || (mpv?.playing ? !!mpv.audio_only : soundOnly(liveItem)),
+    replay: song || !!own
   };
 }
