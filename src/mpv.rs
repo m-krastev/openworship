@@ -465,7 +465,8 @@ impl MpvController {
         let mut ready = false;
         for _ in 0..100 {
             #[cfg(unix)]
-            if std::path::Path::new(&self.ipc_path).exists() {
+            // (The file is there a moment before mpv listens.)
+            if tokio::net::UnixStream::connect(&self.ipc_path).await.is_ok() {
                 ready = true;
                 break;
             }

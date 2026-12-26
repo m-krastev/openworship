@@ -3,7 +3,7 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
-## 0.5.0
+## 0.5.0 (2026-12-27)
 
 ### Features
 
@@ -30,6 +30,7 @@ version is out.
 - Improved the player: it names files that are missing or can't be played, and its buttons are on only while something plays
 - Changed the stage monitor's clock and labels to follow the program's language
 - Changed the licence to GPL 3 or later, as OpenLP's
+- Fixed the first video sometimes not starting on a busy Mac or Linux computer
 - Removed the themes list beside the service; themes are in Settings → Themes…
 - Removed the light projector window (Windows); the slides always open in the browser
 
