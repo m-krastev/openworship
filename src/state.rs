@@ -295,6 +295,7 @@ impl AppState {
         db.bibles.set_preferred(inner.settings.default_bible_id.clone());
         db.bibles.set_ui_language(&inner.settings.language);
         mpv.prefer_audio_device(&inner.settings.audio_device, &inner.settings.audio_device_description);
+        mpv.prefer_decoding(inner.settings.video_decoding);
         let backup = crate::backup::BackupService::new(db.data_dir.clone(), inner.settings.backup.clone());
         let obs_text = crate::obs_text::ObsTextOutput::new();
         let overlays = crate::overlays::Overlays::open(&db.data_dir);
@@ -1038,7 +1039,7 @@ impl AppState {
 
     fn spawn_tracks(&self, tracks: Vec<String>, paused: bool, screen: u32) {
         let mpv = Arc::clone(&self.mpv);
-        let request = mpv.ask_for();
+        let request = mpv.ask_to_play(true);
         let me = self.me.clone();
         tokio::spawn(async move {
             if let Err(e) = mpv.play_tracks(request, &tracks, paused, screen).await {
@@ -1067,10 +1068,10 @@ impl AppState {
         }
         if let Some(path) = item.media_path.clone().filter(|p| !p.is_empty()) {
             let mpv = Arc::clone(&self.mpv);
-            let request = mpv.ask_for();
             let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
             let loop_file = self.mpv.take_loop_next();
             let audio_only = matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "wma" | "opus");
+            let request = mpv.ask_to_play(audio_only);
             let me = self.me.clone();
             tokio::spawn(async move {
                 if let Err(e) = mpv.play(request, &path, loop_file, audio_only, screen).await {
@@ -1207,6 +1208,8 @@ impl AppState {
         // And the audio output (set_audio_device, local console only).
         settings.audio_device = st.settings.audio_device.clone();
         settings.audio_device_description = st.settings.audio_device_description.clone();
+        settings.fade_out_secs = settings.fade_out_secs.min(10);
+        self.mpv.prefer_decoding(settings.video_decoding);
         // Logo image filename is managed via /api/settings/logo.
         settings.logo_image = st.settings.logo_image.clone();
         if !st.auto_loop.enabled {
