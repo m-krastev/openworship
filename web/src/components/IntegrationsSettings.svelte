@@ -39,7 +39,7 @@
   let newKey = $state('');
   let copied = $state(false);
 
-  const SCENE_KINDS = ['song', 'bible', 'custom', 'video', 'image', 'presentation', 'blank'];
+  const SCENE_KINDS = ['song', 'bible', 'custom', 'video', 'image', 'presentation', 'web', 'blank'];
 
   let st = $derived(data?.status ?? {});
   let controlUrl = $derived((info?.urls?.control || location.origin).replace(/\/control$/, '') + '/api/control');

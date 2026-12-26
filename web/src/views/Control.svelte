@@ -27,6 +27,7 @@
   import ShowWorkspace from '../components/console/ShowWorkspace.svelte';
   import StageDialog from '../components/console/StageDialog.svelte';
   import TemplateDialogs from '../components/console/TemplateDialogs.svelte';
+  import WebPageDialog from '../components/console/WebPageDialog.svelte';
   import ThemesPane from '../components/console/ThemesPane.svelte';
   import ToolDialogs from '../components/console/ToolDialogs.svelte';
 
@@ -92,6 +93,7 @@
 <StageDialog />
 <PcoDialog />
 <TemplateDialogs />
+<WebPageDialog />
 <ToolDialogs />
 <ContextMenu />
 <DisplayNotice />

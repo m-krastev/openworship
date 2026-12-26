@@ -10,6 +10,7 @@
   <div class="monitor-box live-monitor">
     <SlideCanvas
       slide={server.liveSlide}
+      page={server.livePage}
       theme={server.liveTheme}
       media={server.layers?.media}
       liveBackground={server.liveBackground}

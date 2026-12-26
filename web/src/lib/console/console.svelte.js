@@ -9,6 +9,7 @@ import { Library } from './library.svelte.js';
 import { Songs } from './songs.svelte.js';
 import { Bibles } from './bibles.svelte.js';
 import { Custom } from './custom.svelte.js';
+import { WebPages } from './webPages.svelte.js';
 import { Media } from './media.svelte.js';
 import { Playlists } from './playlists.svelte.js';
 import { Themes } from './themes.svelte.js';
@@ -48,6 +49,7 @@ class Console {
     this.songs = new Songs(this);
     this.bibles = new Bibles(this);
     this.custom = new Custom(this);
+    this.webPages = new WebPages(this);
     this.media = new Media(this);
     this.playlists = new Playlists(this);
     this.themes = new Themes(this);

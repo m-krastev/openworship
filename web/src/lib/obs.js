@@ -30,10 +30,10 @@ export function parseObsOptions(search = '') {
   };
 }
 
-/** Is there a slide with words live (not a picture, presentation page or video)? */
+/** Is there a slide with words live (not a picture, presentation page, video or web page)? */
 export function slideHasWords(item, slide) {
   if (!item || !slide || slide.image) return false;
-  return !['media', 'image', 'presentation'].includes(item.kind) && !!(slide.text || '').trim();
+  return !['media', 'image', 'presentation', 'web'].includes(item.kind) && !!(slide.text || '').trim();
 }
 
 /**

@@ -63,6 +63,13 @@ export const api = {
   checkUpdates: (by_hand = false) => req('/api/updates/check', { method: 'POST', body: JSON.stringify({ by_hand }) }),
   dismissUpdate: (version) => req('/api/updates/dismiss', { method: 'POST', body: JSON.stringify({ version }) }),
 
+  // Web pages (src/webpage.rs)
+  checkWebPage: (url) => req('/api/web/check', { method: 'POST', body: JSON.stringify({ url }) }),
+  webPageItem: (page) => req('/api/web/item', { method: 'POST', body: JSON.stringify(page) }),
+  changeWebPage: (page) => req('/api/web/change', { method: 'POST', body: JSON.stringify(page) }),
+  /** Look at the live page again, or show it whatever was found. */
+  retryWebPage: (anyway = false) => req('/api/web/live', { method: 'POST', body: JSON.stringify({ anyway }) }),
+
   // Bibles
   listBibles: () => req('/api/bibles'),
   listBooks: (bibleId) => req(`/api/bibles/${encodeURIComponent(bibleId)}/books`),

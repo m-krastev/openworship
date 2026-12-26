@@ -46,9 +46,17 @@ Object.assign(env, {
   OPENWORSHIP_OPENLP_SETTINGS: 'off',
   // File > Open: what the system's file dialog "answers" (helpers.js, pickFile).
   OPENWORSHIP_TEST_PICKER: path.join(root, 'pick.txt'),
-  OPENWORSHIP_DISPLAY_BROWSER: process.platform === 'win32' ? 'cmd /c rem' : '/usr/bin/true',
+  OPENWORSHIP_DISPLAY_BROWSER: process.platform === 'win32' ? 'cmd /c rem' : path.join(root, 'browser.sh'),
   RUST_LOG: env.RUST_LOG || 'warn'
 });
+
+// The projector's browser never opens a window here: it notes its process id and arguments
+// (web-pages.spec.js) and ends, or, for a web page over the slides, stays until it is closed.
+fs.writeFileSync(
+  path.join(root, 'browser.sh'),
+  `#!/bin/sh\necho "$$ $*" >> "${root}/browser.log"\ncase "$1" in --app=http://127.0.0.1:${port}/*) exit 0;; esac\nexec sleep 300\n`,
+  { mode: 0o755 }
+);
 
 // mpv without a picture or sound, so the tests never open a window over someone's screen:
 // OW_E2E_MPV, or the package's copy. Without either the player tests are skipped.

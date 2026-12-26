@@ -4,13 +4,14 @@
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../Icon.svelte';
 
-  const { t, server, custom, themes, drag, dialogs } = useConsole();
+  const { t, server, custom, webPages, themes, drag, dialogs } = useConsole();
 </script>
 
 <div class="panel-pad row-gap">
-  <Button variant="primary" size="sm" class="btn primary full" style="width: 100%;" onclick={() => (custom.draft ? (custom.draft = null) : custom.startNew())}>
+  <Button variant="primary" size="sm" class="btn primary" style="flex: 1;" onclick={() => (custom.draft ? (custom.draft = null) : custom.startNew())}>
     {custom.draft ? t('close') : t('new_custom')}
   </Button>
+  <Button variant="secondary" size="sm" class="btn web-page-new" title={t('web_new_hint')} onclick={webPages.startNew}>{t('web_new')}…</Button>
 </div>
 {#if custom.draft}
   <div class="panel-pad col-gap">

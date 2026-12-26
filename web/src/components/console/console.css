@@ -227,6 +227,7 @@
   border-radius: 3px;
   flex-shrink: 0;
 }
+.kind-dot.web,
 .kind-dot.image,
 .kind-dot.presentation {
   background: #14b8a6;

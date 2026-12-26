@@ -110,6 +110,7 @@
     <div class="monitor-box">
       <SlideCanvas
         slide={server.previewSlide}
+        page={server.previewPage}
         theme={server.previewTheme}
         media={server.layers?.media}
         propsLayer={null}

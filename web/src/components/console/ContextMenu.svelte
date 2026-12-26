@@ -8,7 +8,7 @@
   import MenuItem from '../../lib/ui/MenuItem.svelte';
   import SubMenu from '../../lib/ui/SubMenu.svelte';
 
-  const { t, server, songs, bibles, custom, themes, serviceList, dialogs, editors } = useConsole();
+  const { t, server, songs, bibles, custom, webPages, themes, serviceList, dialogs, editors } = useConsole();
 </script>
 
 {#if dialogs.ctxMenu}
@@ -40,6 +40,8 @@
         <MenuItem onclick={() => { const { item } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; dialogs.openSongEditor(item.source_id); }}>{t('edit_song')}…</MenuItem>
       {:else if dialogs.ctxMenu.target.item.kind === 'custom' && dialogs.ctxMenu.target.item.source_id}
         <MenuItem onclick={() => { const { item } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.edit(item.source_id); }}>{t('edit_custom')}…</MenuItem>
+      {:else if dialogs.ctxMenu.target.item.kind === 'web'}
+        <MenuItem onclick={() => { const { item } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; webPages.edit(item); }}>{t('web_edit')}…</MenuItem>
       {/if}
       <MenuItem onclick={() => { const { item } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; serviceList.toggleExpand(item); }}>{serviceList.expanded[dialogs.ctxMenu.target.item.id] ? t('collapse') : t('expand')}</MenuItem>
       <!-- OpenLP's "Auto play slides" submenu, flattened -->

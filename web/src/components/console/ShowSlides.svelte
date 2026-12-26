@@ -50,7 +50,7 @@
           <span class="kind-dot {server.live.item.kind}"></span>
           <span class="show-item-title" title={server.live.item.title}>{server.live.item.title}</span>
           <span class="show-item-meta">{t('show_not_in_service')}</span>
-          <Chip tone={server.offAir ? 'warn' : 'live'} dot class="deck-badge {server.offAir ? 'amber' : 'red'}">{t(server.offAir ? `mask_${server.mask}` : 'show_item_live')}</Chip>
+          <Chip tone={server.offAir ? 'warn' : 'live'} dot class="deck-badge {server.offAir ? 'amber' : 'red'}">{t(server.offAir ? server.offAirKey : 'show_item_live')}</Chip>
         </div>
         <SlideGrid
           item={server.live.item}
@@ -86,7 +86,7 @@
           <span class="show-item-meta">
             {t(`print_kind_${item.kind}`)} · {item.slides?.length ?? 0} {t((item.slides?.length ?? 0) === 1 ? 'slide_one' : 'slide_many')}
           </span>
-          {#if row === show.liveRow}<Chip tone={server.offAir ? 'warn' : 'live'} dot class="deck-badge {server.offAir ? 'amber' : 'red'}">{t(server.offAir ? `mask_${server.mask}` : 'show_item_live')}</Chip>{/if}
+          {#if row === show.liveRow}<Chip tone={server.offAir ? 'warn' : 'live'} dot class="deck-badge {server.offAir ? 'amber' : 'red'}">{t(server.offAir ? server.offAirKey : 'show_item_live')}</Chip>{/if}
           <button
             type="button"
             class="icon-btn"
