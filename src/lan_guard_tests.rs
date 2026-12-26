@@ -163,6 +163,31 @@ async fn web_pages_from_the_network_are_on_the_internet() {
 /// Downloading a video fills this computer's disk and starts a program on it: from the network only
 /// a device that has logged in may, and getting that program is for this computer alone.
 #[tokio::test]
+async fn the_live_web_page_is_seen_and_steered_only_from_a_console() {
+    let e = env();
+    let act = || Some(json!({ "item": "x", "do": "down" }));
+    let picture = "/api/web/picture?after=0";
+    // Without a password the network is open; there is no page, so nothing to see or do.
+    assert_eq!(send(&e, LAN, "GET", picture, &[], None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(send(&e, LAN, "POST", "/api/web/act", &[], act()).await.status, StatusCode::CONFLICT);
+    // Not from another website's page.
+    let foreign = [("origin", "http://evil.example"), ("host", "127.0.0.1:4316")];
+    assert_eq!(send(&e, LOCAL, "POST", "/api/web/act", &foreign, act()).await.status, StatusCode::FORBIDDEN);
+
+    with_password(&e);
+    assert!(e.state.auth.allow_viewers());
+    e.state.switch_lyrics(true);
+    for (method, uri, body) in [("GET", picture, None), ("HEAD", picture, None), ("GET", "/api/web/picture/", None), ("POST", "/api/web/act", act())] {
+        let status = send(&e, LAN, method, uri, &[], body).await.status;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}: a screen without a login gets nothing");
+    }
+    let cookie = log_in(&e, LAN).await;
+    let logged_in = [("cookie", cookie.as_str())];
+    assert_eq!(send(&e, LAN, "GET", picture, &logged_in, None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(send(&e, LAN, "POST", "/api/web/act", &logged_in, act()).await.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn youtube_downloads_are_for_this_computer_and_logged_in_devices() {
     let e = env();
     let link = json!({ "link": "https://youtu.be/dQw4w9WgXcQ" });

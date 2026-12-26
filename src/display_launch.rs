@@ -71,6 +71,7 @@ struct Opening {
     /// Whatever its browser starts ends with it, and all of it with us (Windows).
     #[cfg_attr(not(windows), allow(dead_code))]
     whole: bool,
+    args: Vec<String>,
 }
 
 fn own_page(port: u16, page: &str) -> String {
@@ -82,7 +83,7 @@ fn own_page(port: u16, page: &str) -> String {
 #[cfg(windows)]
 pub fn launch_on(port: u16, s: &crate::screens::Screen, view: &str) -> Result<u32> {
     let place = Place { left: s.left, top: s.top, width: s.width, height: s.height, kiosk: true };
-    launch_for(&Opening { on: s.device.clone(), url: own_page(port, &page(view)), place, whole: false }, None)
+    launch_for(&Opening { on: s.device.clone(), url: own_page(port, &page(view)), place, whole: false, args: Vec::new() }, None)
 }
 
 /// The page for what a screen shows (`SavedScreen::view`).
@@ -121,13 +122,13 @@ fn profile_name(on: &str) -> String {
 /// monitor coordinates (CSS pixels from the browser's Window Management API).
 pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
     let place = Place { left, top, width, height, kiosk };
-    launch_for(&Opening { on: String::new(), url: own_page(port, "/display"), place, whole: false }, None).map(drop)
+    launch_for(&Opening { on: String::new(), url: own_page(port, "/display"), place, whole: false, args: Vec::new() }, None).map(drop)
 }
 
 /// Open a web page over the slides (src/web_window.rs), in a browser of its own called `on`.
-/// `browser`: another program than the projector's, for tests. The process id.
-pub fn launch_page(on: &str, url: &str, place: Place, browser: Option<&Path>) -> Result<u32> {
-    launch_for(&Opening { on: on.into(), url: url.into(), place, whole: true }, browser)
+/// `args`: beside those of the projector's. `browser`: another program than the projector's, for tests. The process id.
+pub fn launch_page(on: &str, url: &str, place: Place, args: Vec<String>, browser: Option<&Path>) -> Result<u32> {
+    launch_for(&Opening { on: on.into(), url: url.into(), place, whole: true, args }, browser)
 }
 
 /// The folder of the browser called `on`. A separate one makes the browser honour the window
@@ -178,6 +179,7 @@ fn launch_for(o: &Opening, browser: Option<&Path>) -> Result<u32> {
         .arg("--disable-sync")
         .arg("--disable-default-apps")
         .arg("--disable-features=Translate,MediaRouter,OptimizationHints")
+        .args(&o.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

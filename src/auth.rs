@@ -788,6 +788,11 @@ impl Auth {
         self.own_names.iter().any(|n| n == h)
     }
 
+    /// The names this computer answers to, beside its addresses and `localhost`.
+    pub fn own_names(&self) -> &[String] {
+        &self.own_names
+    }
+
     /// Origin rule for state-changing requests: the page that sent it must come from this very
     /// address (same host and port as the request's Host).
     pub fn origin_matches(origin: &str, host: &str) -> bool {
