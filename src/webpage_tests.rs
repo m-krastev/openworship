@@ -164,9 +164,15 @@ async fn openworship_does_not_show_itself() {
     let db = Arc::new(crate::db::Database::open(dir.path().join("Data")).unwrap());
     let state = AppState::new(db, crate::mpv::MpvController::new(), 4999);
     let e = Env { _dir: dir, state, site: String::new() };
-    for host in ["127.0.0.1", "localhost", "[::1]", "0.0.0.0"] {
+    for host in ["127.0.0.1", "localhost", "localhost.", "[::1]", "0.0.0.0", "[::ffff:127.0.0.1]", "[::ffff:0.0.0.0]"] {
         assert_eq!(check(&e, LOCAL, &format!("http://{host}:4999/display")).await["why"], "own", "{host}");
         assert_eq!(call(&e, LOCAL, "/api/web/item", json!({ "url": format!("http://{host}:4999/") })).await.0, StatusCode::BAD_REQUEST);
+    }
+    // This computer's address on the network, also written the long way.
+    for ip in local_ip_address::list_afinet_netifas().unwrap_or_default().into_iter().filter_map(|(_, ip)| if let std::net::IpAddr::V4(ip) = ip { Some(ip) } else { None }) {
+        for host in [ip.to_string(), format!("[{}]", ip.to_ipv6_mapped())] {
+            assert_eq!(check(&e, LOCAL, &format!("http://{host}:4999/")).await["why"], "own", "{host}");
+        }
     }
 }
 
@@ -204,6 +210,123 @@ async fn a_page_that_cannot_be_shown_is_said_and_can_be_shown_anyway() {
     assert_eq!(v["web"]["state"], "shown");
     e.state.set_mask(MaskMode::Black);
     assert!(is(&e.state.set_mask(MaskMode::Normal), PageState::Shown, None), "asked once is enough");
+}
+
+#[tokio::test]
+async fn show_anyway_passes_only_over_a_look_that_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(crate::db::Database::open(dir.path().join("Data")).unwrap());
+    let state = AppState::new(db, crate::mpv::MpvController::new(), 4998);
+    let site = env().await;
+    let e = Env { _dir: dir, state, site: site.site.clone() };
+    let mut nothing = page(&e, "/", false);
+    nothing.web.as_mut().unwrap().url = String::new();
+    // As they may stand in a service file: OpenWorship itself, no address, a site that refuses.
+    let own = item(&address("http://127.0.0.1:4998/control").unwrap(), "", false);
+    for (it, why) in [(own, Why::Own), (nothing, Why::Address), (page(&e, "/deny", false), Why::Refuses)] {
+        e.state.go_live(it, 0, None);
+        until(&e, "the first look", |s| is(s, PageState::Failed, Some(why))).await;
+        let (_, v) = call(&e, LOCAL, "/api/web/live", json!({ "anyway": true })).await;
+        assert_ne!(v["web"]["state"], "shown", "{why:?}");
+        until(&e, "the second", |s| is(s, PageState::Failed, Some(why))).await;
+    }
+    // Nor before there is an answer.
+    e.state.go_live(page(&e, "/slow", false), 0, None);
+    let (_, v) = call(&e, LOCAL, "/api/web/live", json!({ "anyway": true })).await;
+    assert_eq!(v["web"]["state"], "checking");
+}
+
+/// What a browser would run, or read as another address than the one that was checked.
+const EVIL: &str = "javascript:fetch('/api/service/clear')//@example.org";
+const BARE: &str = "example.org/../control";
+
+#[tokio::test]
+async fn no_door_lets_in_an_address_that_was_not_checked() {
+    let e = env().await;
+    let evil = |url: &str| {
+        let mut it = serde_json::to_value(page(&e, "/", false)).unwrap();
+        it["id"] = json!(url);
+        it["web"]["url"] = json!(url);
+        it
+    };
+    // Every request that takes an item or an address.
+    e.state.service_add(page(&e, "/", false));
+    let id = e.state.snapshot().service[0].id.clone();
+    for peer in [LAN, LOCAL] {
+        for url in [EVIL, "https://name:word@example.org/", "data:text/html,<script>1</script>@example.org"] {
+            for (uri, body) in [
+                ("/api/service/add", evil(url)),
+                ("/api/service/insert", json!({ "index": 0, "item": evil(url) })),
+                ("/api/preview", json!({ "item": evil(url) })),
+                ("/api/live", json!({ "item": evil(url) })),
+                ("/api/web/item", json!({ "url": url })),
+                ("/api/web/change", json!({ "id": id, "url": url })),
+            ] {
+                assert_eq!(call(&e, peer, uri, body).await.0, StatusCode::BAD_REQUEST, "{uri} {url}");
+            }
+            assert_eq!(check(&e, peer, url).await["why"], "address");
+        }
+    }
+    let urls = |s: &AppSnapshot| -> Vec<String> {
+        let items = s.service.iter().chain(&s.preview.item).chain(&s.layers.slide.item);
+        items.filter_map(|i| i.web.as_ref()).map(|w| w.url.clone()).collect()
+    };
+    assert_eq!(urls(&e.state.snapshot()), [format!("{}/", e.site)]);
+
+    // An address that is only written in another way is put right.
+    for (uri, body) in [("/api/service/add", evil(BARE)), ("/api/preview", json!({ "item": evil(BARE) })), ("/api/live", json!({ "item": evil(BARE) }))] {
+        assert_eq!(call(&e, LOCAL, uri, body).await.0, StatusCode::OK, "{uri}");
+    }
+    assert_eq!(urls(&e.state.snapshot())[1..], ["https://example.org/control"; 3]);
+
+    // Undo and redo bring back only what was let in.
+    e.state.service_clear();
+    assert_eq!(urls(&e.state.service_undo(false))[1], "https://example.org/control");
+    e.state.live_undo();
+    assert!(urls(&e.state.snapshot()).iter().all(|u| u.starts_with("http")));
+
+    // A service saved as JSON: the rest of it opens, the address is gone.
+    let file = e._dir.path().join("service.json");
+    std::fs::write(&file, json!([evil(EVIL), evil(BARE)]).to_string()).unwrap();
+    let (status, v) = call(&e, LOCAL, "/api/service/open-recent", json!({ "path": file })).await;
+    assert_eq!((status, &v["imported"]), (StatusCode::OK, &json!(2)));
+    let service = e.state.snapshot().service;
+    let opened: Vec<_> = service.iter().map(|i| i.web.as_ref().unwrap().url.as_str()).collect();
+    assert_eq!(opened, ["", "https://example.org/control"]);
+    e.state.go_live(service[0].clone(), 0, Some(0));
+    until(&e, "no address", |s| is(s, PageState::Failed, Some(Why::Address))).await;
+
+    // The last session, changed by hand.
+    e.state.flush_persisted();
+    let data = e._dir.path().join("Data");
+    let file = find(e._dir.path(), "openworship_state.json").expect("the saved session");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    saved["service"][1]["web"]["url"] = json!(EVIL);
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let db = Arc::new(crate::db::Database::open(data).unwrap());
+    let again = AppState::new(db, crate::mpv::MpvController::new(), 0).snapshot();
+    assert_eq!(again.service.len(), 2, "the service itself is still there");
+    assert!(again.service.iter().all(|i| i.web.as_ref().unwrap().url.is_empty()));
+}
+
+fn find(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|f| {
+        let path = f.path();
+        if path.is_dir() { find(&path, name) } else { (f.file_name() == name).then_some(path) }
+    })
+}
+
+#[tokio::test]
+async fn no_page_of_ours_can_be_put_into_another() {
+    let e = env().await;
+    e.state.lyrics.switch(true, &e.state.snapshot().layers, &e.state.get_settings());
+    let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((LOCAL, 50000))));
+    for uri in ["/", "/control", "/display", "/display/lobby", "/stage", "/obs", "/remote", "/login", "/lyrics", "/api/state", "/index.html"] {
+        let resp = app.clone().oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(resp.headers()[header::X_FRAME_OPTIONS], "DENY", "{uri}");
+        let rules: Vec<_> = resp.headers().get_all(header::CONTENT_SECURITY_POLICY).iter().map(|v| v.to_str().unwrap()).collect();
+        assert!(rules.contains(&"frame-ancestors 'none'"), "{uri}: {rules:?}");
+    }
 }
 
 #[tokio::test]
@@ -282,7 +405,9 @@ async fn a_saved_service_keeps_the_page_and_openlp_sees_a_text() {
     assert_eq!((back.kind, &back.title, &back.web, &back.notes), (ServiceItemKind::Web, &it.title, &it.web, &it.notes));
     // A file made by somebody else can't bring in anything but a web address: then it is a text.
     let mut bad = osj;
-    bad[1]["serviceitem"]["header"]["openworship_web"]["url"] = json!("file:///etc/passwd");
-    let back = open(serde_json::to_vec(&bad).unwrap());
-    assert_eq!((back.kind, back.web), (ServiceItemKind::Custom, None));
+    for url in ["file:///etc/passwd", EVIL, "https://name:word@example.org/"] {
+        bad[1]["serviceitem"]["header"]["openworship_web"]["url"] = json!(url);
+        let back = open(serde_json::to_vec(&bad).unwrap());
+        assert_eq!((back.kind, back.web), (ServiceItemKind::Custom, None), "{url}");
+    }
 }
