@@ -7,11 +7,12 @@
   const { t, count, server, custom, webPages, themes, drag, dialogs } = useConsole();
 </script>
 
-<div class="panel-pad row-gap">
-  <Button variant="primary" size="sm" class="btn primary full" style="flex: 1;" onclick={() => (custom.draft ? (custom.draft = null) : custom.startNew())}>
+<!-- Side by side; where a language needs more room, the second takes a line of its own. -->
+<div class="panel-pad row-gap wrap">
+  <Button variant="primary" size="sm" class="btn primary full" style="flex: 1000;" onclick={() => (custom.draft ? (custom.draft = null) : custom.startNew())}>
     {custom.draft ? t('close') : t('new_custom')}
   </Button>
-  <Button variant="secondary" size="sm" class="btn web-page-new" title={t('web_new_hint')} onclick={webPages.startNew}>{t('web_new')}…</Button>
+  <Button variant="secondary" size="sm" class="btn web-page-new" style="flex: 1 auto;" title={t('web_new_hint')} onclick={webPages.startNew}>{t('web_new')}…</Button>
 </div>
 {#if custom.draft}
   <div class="panel-pad col-gap">

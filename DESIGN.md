@@ -8,6 +8,7 @@
 - **Primary surfaces:** `/control` (operator console), `/stage` & `/chords` (stage monitor), `/remote` (phone remote), settings and modal editors. *(The public download page `site/index.html` is a separate Persuade surface with its own brief in `.impeccable/surfaces/site-index-html.md`.)*
 - **Hardware floor:** ThinkPad X200s (Core 2 Duo, 4 GB RAM, Intel GMA 4500MHD, 1280×800 TN panel viewed off-axis, Windows 10).
 - **Language:** Bulgarian first (labels run ~30% longer than English and set layout widths); English second.
+- **Names:** a new label uses OpenLP's current English term when OpenLP has the same thing (look it up in its source or `resources/i18n`), so people who come from it find their way, unless ours is clearly plainer ("Next Service Item", "Set as Default Theme"). OpenLP's Bulgarian is followed case by case: it has gaps and mistakes. One thing has one name everywhere, on the phone and in the tray too. Commands say what to do ("Изтрий"); window titles name the action ("Импортиране на Библия"). American spelling in English, but "favourite", as in OpenLP.
 
 ## Visual World
 

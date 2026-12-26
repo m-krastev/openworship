@@ -103,7 +103,7 @@ export const INTEGRATION_STRINGS = {
     int_obs_scene_bible: 'Библия',
     int_obs_scene_custom: 'Потребителски слайд',
     int_obs_scene_video: 'Видео',
-    int_obs_scene_image: 'Изображения',
+    int_obs_scene_image: 'Картини',
     int_obs_scene_presentation: 'Презентация',
     int_obs_scene_blank: 'Черен екран, тема или работен плот',
     int_obs_scene_none: '(без промяна)',

@@ -100,7 +100,7 @@
   },
   "pick_images": {
     "en": "Select Image(s)",
-    "bg": "Избор на изображения",
+    "bg": "Избор на картини",
     "de": "Bilder auswählen",
     "es": "Seleccionar imágenes",
     "fr": "Sélectionner des images",
@@ -111,7 +111,7 @@
   },
   "images": {
     "en": "Images",
-    "bg": "Изображения",
+    "bg": "Картини",
     "de": "Bilder",
     "es": "Imágenes",
     "fr": "Images",
@@ -221,7 +221,7 @@
   },
   "pick_song_folder": {
     "en": "Select a folder to import songs from",
-    "bg": "Изберете папка за внасяне на песни",
+    "bg": "Изберете папка за импортиране на песни",
     "de": "Ordner mit Liedern auswählen",
     "es": "Seleccionar la carpeta con las canciones",
     "fr": "Sélectionner le dossier des chants",
@@ -253,7 +253,7 @@
     "ru": "Файлы с песнями"
   },
   "quit_app": {
-    "en": "Quit OpenWorship",
+    "en": "Exit OpenWorship",
     "bg": "Изход от OpenWorship",
     "de": "OpenWorship beenden",
     "es": "Salir de OpenWorship",
@@ -264,7 +264,7 @@
     "ru": "Выйти из OpenWorship"
   },
   "quit_confirm": {
-    "en": "Quit OpenWorship? The projector screen and any playing video will stop.",
+    "en": "Exit OpenWorship? The projector screen and any playing video will stop.",
     "bg": "Да се спре ли OpenWorship? Прожекцията и пуснатото видео ще спрат.",
     "de": "OpenWorship beenden? Die Projektion und laufende Videos werden gestoppt.",
     "es": "¿Salir de OpenWorship? La proyección y los videos se detendrán.",
@@ -297,7 +297,7 @@
     "ru": "Показать слайд"
   },
   "blank_screen": {
-    "en": "Blank to Screen",
+    "en": "Show Black",
     "bg": "Черен екран",
     "de": "Bildschirm schwarz",
     "es": "Pantalla negra",
@@ -308,7 +308,7 @@
     "ru": "Чёрный экран"
   },
   "blank_theme": {
-    "en": "Blank to Theme",
+    "en": "Show Theme",
     "bg": "Само тема",
     "de": "Nur Design",
     "es": "Solo el tema",

@@ -61,6 +61,6 @@ export const PCO_LINK_STRINGS = {
     pcol_why_title: 'същото заглавие',
     pcol_why_lyrics: 'същия текст',
     pcol_synced_linked: '{n} свързани',
-    pcol_import_linked: '„{title}“ е внесена в библиотеката и е свързана.'
+    pcol_import_linked: '„{title}“ е импортирана в библиотеката и е свързана.'
   }
 };

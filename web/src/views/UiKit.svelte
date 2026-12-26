@@ -327,7 +327,7 @@
       >
         {#snippet actions()}
           <Button variant="primary" size="sm" icon={mdiPlus}>Нова тема</Button>
-          <Button variant="secondary" size="sm">Внеси .otz</Button>
+          <Button variant="secondary" size="sm">Импортирай .otz</Button>
         {/snippet}
       </EmptyState>
     </section>

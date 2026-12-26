@@ -26,6 +26,6 @@ export const ASK_STRINGS = {
     ask_delete_overlay: 'Изтрий надписа',
     ask_delete_folder: 'Изтрий папката',
     ask_remove_library: 'Премахни от библиотеката',
-    ask_import_copy: 'Внеси още едно копие'
+    ask_import_copy: 'Импортирай още едно копие'
   }
 };

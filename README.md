@@ -25,7 +25,7 @@ On start, OpenWorship opens its console in the default browser. On Windows the s
 themselves (in Edge or Chrome), at start or as soon as a projector is connected; **View → Show display on screen**
 chooses another one. On macOS and Linux choose the screen there once; from then on the projector window opens on it
 by itself whenever it is connected (the browser asks once for permission to see the screens). Videos follow the same screen unless Settings → General →
-Video screen says otherwise. Starting OpenWorship a second time just reopens its console. **File → Quit
+Video screen says otherwise. Starting OpenWorship a second time just reopens its console. **File → Exit
 OpenWorship** stops it and closes the projector window and mpv. On Windows an icon next to the clock shows that
 OpenWorship is running: a click opens the console, a right click also offers Show, Black, Theme only and Desktop for
 the projector, what each screen shows (the slides, the stage view, chords, one of your outputs or nothing), and to quit
@@ -197,7 +197,7 @@ can't change the projector. Letter keys are matched by position when the layout 
 - `Shift` + any of those arrows/page keys — Next / previous service item (goes live)
 - `Enter` — Send Preview to Live
 - `1`–`9` — Jump to Verse 1–9 · `C` — Chorus · `B` — Bridge
-- `.` or `X` — Blank to black (`.` is the clicker blank key) · `L` — Blank to theme · `D` — Show desktop (each toggles)
+- `.` or `X` — Show black (`.` is the clicker blank key) · `L` — Show theme · `D` — Show desktop (each toggles)
 - `Delete` — Remove the selected service item
 - `F7` — Alerts · `Ctrl/Cmd + K` — Quick search · `Ctrl/Cmd + Z` — Live undo
 - `Ctrl/Cmd + U` / `Ctrl/Cmd + Shift + U` — Undo / redo in the service list (never changes what is live)
@@ -282,7 +282,7 @@ or open an issue that says what is wrong and what it should be:
   a folder's name too). Videos have a small picture in the list. mpv makes it the first time the video is on
   screen in the list, one at a time and never while a video plays, and it is kept in the user's cache folder
   (`OpenWorship/video-pictures`).
-- **Print Service**: File → Print Service… (or the printer button in the Service Manager, `Ctrl+P`) opens OpenLP's
+- **Print Service**: File → Print Service… (or the printer button in the Service panel, `Ctrl+P`) opens OpenLP's
   print dialog with a live A4 preview: title, service note text, slide text (song sections tagged V1, C1…, a section
   sung again shows only its tag), chords, page break before each text item, authors/copyright/CCLI, item notes and
   the play length of media items (asked from mpv, or ffprobe, only while the dialog is open). Print uses the browser's

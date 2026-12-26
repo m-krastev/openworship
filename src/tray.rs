@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn the_menu_speaks_the_console_language() {
-        assert_eq!(texts("en").quit, "Quit OpenWorship");
+        assert_eq!(texts("en").quit, "Exit OpenWorship");
         assert_eq!(texts("bg").quit, "Изход от OpenWorship");
         assert_eq!(texts("bg").open, "Отвори OpenWorship");
         // Anything unknown: English.

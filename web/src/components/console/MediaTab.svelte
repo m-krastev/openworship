@@ -128,6 +128,11 @@
   .mpv-trouble:has(.hint) {
     padding: 8px;
   }
+  .yt-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
   .yt-box:not(:has(> :global(*))) {
     display: none;
   }

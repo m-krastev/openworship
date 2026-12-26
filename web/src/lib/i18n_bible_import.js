@@ -41,11 +41,11 @@ export const BIBLE_IMPORT_STRINGS = {
   },
   bg: {
     import_bible_menu: 'Библия…',
-    bible_import_title: 'Внасяне на Библия',
+    bible_import_title: 'Импортиране на Библия',
     bible_import_mode_file: 'От файл',
     bible_import_mode_web: 'Уеб Библия',
     bible_import_file_hint:
-      'Внесете Библия от OpenLP (.sqlite), OSIS XML, Zefania XML, OpenSong XML (.xmm/.xml) или CSV (книга,глава,стих,текст). Запазва се като съвместима с OpenLP 3 база в Data/bibles/.',
+      'Импортирайте Библия от OpenLP (.sqlite), OSIS XML, Zefania XML, OpenSong XML (.xmm/.xml) или CSV (книга,глава,стих,текст). Запазва се като съвместима с OpenLP 3 база в Data/bibles/.',
     bible_import_format: 'Формат',
     bible_fmt_auto: 'Автоматично разпознаване',
     bible_fmt_open_lp_sqlite: 'OpenLP SQLite (.sqlite)',
@@ -57,9 +57,9 @@ export const BIBLE_IMPORT_STRINGS = {
     bible_import_drop_hint: 'Пуснете файл .sqlite, .xml, .xmm или .csv тук, или натиснете, за да изберете.',
     bible_import_custom_name: 'Име за показване (по избор)',
     bible_import_custom_name_ph: 'Оставете празно, за да се ползва името от файла',
-    bible_import_go: 'Внеси Библия',
-    bible_import_working: 'Внасяне…',
-    bible_import_done: 'Внесена е „{name}“ ({books} книги, {verses} стиха).',
+    bible_import_go: 'Импортирай Библия',
+    bible_import_working: 'Импортиране…',
+    bible_import_done: 'Импортирана е „{name}“ ({books} книги, {verses} стиха).',
     bible_import_web_done: 'Добавена е Уеб Библия „{name}“ ({source}). Главите ще се изтеглят при търсене.',
     bible_import_web_hint:
       'Добавете онлайн Библия от BibleGateway, BibleServer или Crosswalk. Главите се изтеглят автоматично при търсене на стих и остават кеширани офлайн в Data/bibles/.',
@@ -73,9 +73,9 @@ export const BIBLE_IMPORT_STRINGS = {
     bible_import_adding: 'Добавяне…',
     bible_import_need_file: 'Първо изберете файл с Библия.',
     bible_import_need_web_fields: 'Въведете име за показване и код на превода.',
-    bible_import_more: 'Внеси още',
+    bible_import_more: 'Импортирай още',
     bibles_empty_title: 'Няма инсталирани Библии',
-    bibles_empty_hint: 'Внесете файл с Библия (.sqlite, OSIS, Zefania, OpenSong, CSV) или добавете Уеб Библия, за да започнете.',
-    bibles_empty_btn: 'Внеси Библия…'
+    bibles_empty_hint: 'Импортирайте файл с Библия (.sqlite, OSIS, Zefania, OpenSong, CSV) или добавете Уеб Библия, за да започнете.',
+    bibles_empty_btn: 'Импортирай Библия…'
   }
 };

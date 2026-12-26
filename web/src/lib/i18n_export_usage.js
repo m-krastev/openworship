@@ -46,7 +46,7 @@ export const EXPORT_USAGE_STRINGS = {
     usage_to: 'To',
     usage_view_summary: 'Summary',
     usage_view_detailed: 'Detailed Log',
-    usage_ccli_licence: 'Church CCLI Licence',
+    usage_ccli_licence: 'Church CCLI License',
     usage_ccli_not_set: 'Not set (configure in Settings → General)',
     usage_total_plays: '{n} plays',
     usage_unique_songs: '{n} unique songs',
