@@ -59,6 +59,10 @@ jobs:
               echo "::error::Tag v$tag but Cargo.toml says $v"
               exit 1
             fi
+            if ! awk -v v="$tag" '/^## /{p=($2==v);next}p' CHANGELOG.md | grep -q '[^[:space:]]'; then
+              echo "::error::CHANGELOG.md says nothing about $tag"
+              exit 1
+            fi
           else
             v="$v-dev.$GITHUB_RUN_NUMBER"
           fi
@@ -160,6 +164,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # First: it empties the folder.
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: out
@@ -180,6 +187,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The notes are this version's part of CHANGELOG.md (looked for before the build).
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p=($2==v);next}p' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" \
             out/OpenWorship-Setup.exe \
             out/OpenWorship-windows-x64.zip \
@@ -189,4 +198,4 @@ jobs:
             out/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "OpenWorship ${GITHUB_REF_NAME#v}" \
-            --generate-notes
+            --notes-file notes.md
