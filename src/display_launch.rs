@@ -3,7 +3,7 @@
 //! that monitor. Edge ships with Windows, so this works out of the box on church PCs.
 
 use anyhow::{Result, bail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
@@ -51,25 +51,35 @@ pub fn browser_available() -> bool {
     candidates().iter().any(|p| p.exists())
 }
 
+/// Where a window goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    /// Fill the screen, or only this rectangle.
+    pub kiosk: bool,
+}
+
 /// A window to open, and where.
 struct Opening {
-    /// The monitor's id where Windows gave one, else empty.
+    /// The monitor's id where Windows gave one, else empty; for a web page the window's own name.
     on: String,
-    page: String,
-    port: u16,
-    left: i32,
-    top: i32,
-    width: u32,
-    height: u32,
-    /// Fill the screen, or only this rectangle.
-    kiosk: bool,
+    url: String,
+    place: Place,
+}
+
+fn own_page(port: u16, page: &str) -> String {
+    format!("http://127.0.0.1:{port}{page}")
 }
 
 /// Fill a monitor found by src/screens.rs, which then keeps the window on it (on the main screen it
 /// only opens it). The process id.
 #[cfg(windows)]
 pub fn launch_on(port: u16, s: &crate::screens::Screen, view: &str) -> Result<u32> {
-    launch_for(&Opening { on: s.device.clone(), page: page(view), port, left: s.left, top: s.top, width: s.width, height: s.height, kiosk: true })
+    let place = Place { left: s.left, top: s.top, width: s.width, height: s.height, kiosk: true };
+    launch_for(&Opening { on: s.device.clone(), url: own_page(port, &page(view)), place }, None)
 }
 
 /// The page for what a screen shows (`SavedScreen::view`).
@@ -83,7 +93,6 @@ fn page(view: &str) -> String {
 }
 
 /// Is the program started last for the monitor `on` still running?
-#[cfg(windows)]
 pub fn is_running(on: &str) -> bool {
     LAUNCHED.lock().unwrap().iter_mut().any(|l| l.on == on && matches!(l.child.try_wait(), Ok(None)))
 }
@@ -108,21 +117,32 @@ fn profile_name(on: &str) -> String {
 /// Launch `/display` fullscreen (or at a custom rectangle when `kiosk == false`) at the given
 /// monitor coordinates (CSS pixels from the browser's Window Management API).
 pub fn launch(port: u16, left: i32, top: i32, width: u32, height: u32, kiosk: bool) -> Result<()> {
-    launch_for(&Opening { on: String::new(), page: "/display".into(), port, left, top, width, height, kiosk }).map(drop)
+    let place = Place { left, top, width, height, kiosk };
+    launch_for(&Opening { on: String::new(), url: own_page(port, "/display"), place }, None).map(drop)
+}
+
+/// Open a web page over the slides (src/web_window.rs), in a browser of its own called `on`.
+/// `browser`: another program than the projector's, for tests. The process id.
+pub fn launch_page(on: &str, url: &str, place: Place, browser: Option<&Path>) -> Result<u32> {
+    launch_for(&Opening { on: on.into(), url: url.into(), place }, browser)
+}
+
+/// The folder of the browser called `on`. A separate one makes the browser honour the window
+/// flags even if it's already open.
+pub fn profile_dir(on: &str) -> PathBuf {
+    std::env::temp_dir().join(profile_name(on))
 }
 
 /// The process id.
-fn launch_for(o: &Opening) -> Result<u32> {
-    let Some(exe) = candidates().into_iter().find(|p| p.exists()) else {
+fn launch_for(o: &Opening, browser: Option<&Path>) -> Result<u32> {
+    let Some(exe) = browser.map(Path::to_path_buf).or_else(|| candidates().into_iter().find(|p| p.exists())) else {
         bail!("No Chrome, Edge or Chromium found to open the display window");
     };
-    // A separate profile makes the browser honour the window flags even if it's already open.
-    let profile = std::env::temp_dir().join(profile_name(&o.on));
-    let url = format!("http://127.0.0.1:{}{}", o.port, o.page);
+    let place = o.place;
     let edge = exe.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("msedge"));
     let mut cmd = Command::new(exe);
-    cmd.arg(format!("--app={}", url));
-    if o.kiosk {
+    cmd.arg(format!("--app={}", o.url));
+    if place.kiosk {
         cmd.arg("--kiosk");
         if edge {
             // Edge's other kiosk type is a browser with tabs that resets itself when idle.
@@ -130,13 +150,17 @@ fn launch_for(o: &Opening) -> Result<u32> {
         }
     }
     let child = cmd
-        .arg(format!("--window-position={},{}", o.left, o.top))
-        .arg(format!("--window-size={},{}", o.width.max(320), o.height.max(240)))
-        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg(format!("--window-position={},{}", place.left, place.top))
+        .arg(format!("--window-size={},{}", place.width.max(320), place.height.max(240)))
+        .arg(format!("--user-data-dir={}", profile_dir(&o.on).display()))
         .arg("--no-first-run")
         .arg("--no-default-browser-check")
         .arg("--disable-session-crashed-bubble")
         .arg("--noerrdialogs")
+        // Nobody sits at the projector to answer whether a page may use the microphone, or to
+        // close what it opens.
+        .arg("--deny-permission-prompts")
+        .arg("--block-new-web-contents")
         .arg("--autoplay-policy=no-user-gesture-required")
         // The projector window is often behind or beside other windows: Chrome must not
         // throttle its timers and video as if it were a background tab.
@@ -198,7 +222,6 @@ pub fn close_launched() {
 }
 
 /// Close the one on the monitor `on`.
-#[cfg(windows)]
 pub fn close_on(on: &str) {
     LAUNCHED.lock().unwrap().extract_if(.., |l| l.on == on).for_each(|l| close(l.child));
 }

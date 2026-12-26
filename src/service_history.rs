@@ -31,6 +31,8 @@ pub enum StepKind {
     Theme,
     Note,
     AutoPlay,
+    /// A web page's address or title.
+    Edit,
     /// New Service.
     New,
     /// A service file opened.
@@ -59,6 +61,8 @@ pub enum Change {
     Theme { at: usize, theme: Option<String> },
     Notes { at: usize, notes: String },
     AutoPlay { at: usize, auto_play: AutoPlay },
+    /// Another version of the same item.
+    Item { at: usize, item: Box<ServiceItem> },
 }
 
 impl Change {
@@ -114,6 +118,12 @@ impl Change {
                     std::mem::swap(&mut item.auto_play, &mut auto_play);
                 }
                 Change::AutoPlay { at, auto_play }
+            }
+            Change::Item { at, mut item } => {
+                if let Some(now) = service.get_mut(at) {
+                    std::mem::swap(now, &mut *item);
+                }
+                Change::Item { at, item }
             }
         }
     }

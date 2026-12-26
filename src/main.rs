@@ -29,6 +29,8 @@ mod extras_tests;
 #[cfg(test)]
 mod lan_guard_tests;
 #[cfg(test)]
+mod webpage_tests;
+#[cfg(test)]
 mod live_background_tests;
 mod file_picker;
 #[cfg(test)]
@@ -72,6 +74,8 @@ mod tray_mac;
 mod updates;
 mod web;
 mod webbible;
+mod webpage;
+mod web_window;
 mod xml;
 mod zip_limits;
 
@@ -428,6 +432,9 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let open_on_start = app_state.get_settings().open_on_start;
     let quit_state = Arc::clone(&app_state);
     let obs_state = Arc::clone(&app_state);
+    let web_state = Arc::clone(&app_state);
+    // A web page left over the slides when OpenWorship ended without closing it.
+    std::thread::spawn(web_window::close_leftover);
     // Daily backups: before the first song/custom-slide write of each day, and on a schedule.
     backup::install_hook(Arc::clone(&app_state.backup));
     backup::start(Arc::clone(&app_state.backup));
@@ -485,6 +492,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     .await;
     #[cfg(windows)]
     screens::stop();
+    web_state.web.stop();
     display_launch::close_launched();
     Ok(())
 }

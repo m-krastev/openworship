@@ -343,7 +343,8 @@ fn plugin_name(kind: ServiceItemKind) -> &'static str {
     match kind {
         ServiceItemKind::Song => "songs",
         ServiceItemKind::Bible => "bibles",
-        ServiceItemKind::Custom => "custom",
+        // OpenLP has no web pages: as in a saved service, a text slide with the address.
+        ServiceItemKind::Custom | ServiceItemKind::Web => "custom",
         ServiceItemKind::Media => "media",
         ServiceItemKind::Image => "images",
         ServiceItemKind::Presentation => "presentations",
@@ -351,7 +352,7 @@ fn plugin_name(kind: ServiceItemKind) -> &'static str {
 }
 
 fn is_text(item: &ServiceItem) -> bool {
-    matches!(item.kind, ServiceItemKind::Song | ServiceItemKind::Bible | ServiceItemKind::Custom)
+    matches!(item.kind, ServiceItemKind::Song | ServiceItemKind::Bible | ServiceItemKind::Custom | ServiceItemKind::Web)
 }
 
 /// The live item is this service item (by place, else by id).

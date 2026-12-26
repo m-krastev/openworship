@@ -88,10 +88,10 @@ impl ObsTexts {
     }
 }
 
-/// Slides that carry words: not pictures, presentation pages or videos (their slide text is a
-/// file name or nothing).
+/// Slides that carry words: not pictures, presentation pages, videos or web pages (their slide
+/// text is a name or nothing).
 fn has_text(item: &ServiceItem, slide: &Slide) -> bool {
-    slide.image.is_none() && !matches!(item.kind, ServiceItemKind::Media | ServiceItemKind::Image | ServiceItemKind::Presentation)
+    slide.image.is_none() && !matches!(item.kind, ServiceItemKind::Media | ServiceItemKind::Image | ServiceItemKind::Presentation | ServiceItemKind::Web)
 }
 
 fn one_line(s: &str) -> String {
@@ -417,6 +417,7 @@ mod tests {
             macro_id: None,
             background_audio: Vec::new(),
             auto_play: Default::default(),
+            web: None,
         }
     }
 

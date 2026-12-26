@@ -179,6 +179,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::server_port::routes())
         .merge(crate::autostart::routes())
         .merge(crate::updates::routes())
+        .merge(crate::webpage::routes())
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
         // (src/overlays_api.rs)
         .merge(crate::overlays_api::routes())
@@ -909,6 +910,12 @@ async fn service_import_osz(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         imported.items = kept;
         imported.skipped.extend(refused.into_iter().map(|i| format!("{} (files not on this computer's lists)", i.title)));
+        for item in std::mem::take(&mut imported.items) {
+            match crate::webpage::check_item(&state, &addr, &item).await {
+                Ok(()) => imported.items.push(item),
+                Err(_) => imported.skipped.push(format!("{} (not an address on the internet)", item.title)),
+            }
+        }
     }
     let count = imported.items.len();
     let replace = p.mode.as_deref() != Some("append");
@@ -1397,6 +1404,7 @@ struct ItemSlideReq {
 /// A service item sent by a console on another device may only name files OpenWorship already
 /// knows (see `api_pictures::check_item_files`); the computer running OpenWorship may name any.
 async fn check_client_item(state: &Arc<AppState>, addr: &std::net::SocketAddr, item: &ServiceItem) -> Result<(), (StatusCode, String)> {
+    crate::webpage::check_item(state, addr, item).await?;
     if local_only(addr).is_ok() || !crate::api_pictures::names_files(item) {
         return Ok(());
     }
@@ -2666,6 +2674,7 @@ mod tests {
             macro_id: None,
             background_audio: Vec::new(),
             auto_play: Default::default(),
+            web: None,
         };
         let osz_path = dir.path().join("Sunday-Service.osz");
         {

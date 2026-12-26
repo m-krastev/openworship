@@ -318,6 +318,14 @@ fn item_to_openlp(db: &Database, item: &ServiceItem) -> Option<Value> {
                 .collect();
             Some(json!({ "header": h, "data": text_data(&slides) }))
         }
+        ServiceItemKind::Web => {
+            // A text slide with the address for OpenLP. (Not updated on load: OpenLP would add it
+            // to its custom slides.)
+            let mut h = header("custom", item, vec![item.title.clone()], &[CAN_PREVIEW, CAN_LOOP, CAN_SOFT_BREAK, CAN_WORD_SPLIT]);
+            crate::webpage::write_header(item, &mut h);
+            let slides: Vec<(String, String)> = item.slides.iter().map(|s| (s.raw_text.clone(), "1".into())).collect();
+            Some(json!({ "header": h, "data": text_data(&slides) }))
+        }
         ServiceItemKind::Media | ServiceItemKind::Image | ServiceItemKind::Presentation => None,
     }
 }
@@ -580,6 +588,7 @@ pub fn import_with<R: Read + std::io::Seek>(
                     }
                 }
             }
+            "custom" if is_text && let Some(page) = crate::webpage::from_header(h, &title) => page,
             "custom" if is_text => {
                 let credits = footer
                     .first()
@@ -837,6 +846,7 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
         macro_id: None,
         background_audio: Vec::new(),
         auto_play: Default::default(),
+        web: None,
     }
 }
 

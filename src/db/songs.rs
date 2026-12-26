@@ -485,6 +485,7 @@ impl SongStore {
             macro_id: None,
             background_audio,
             auto_play: Default::default(),
+            web: None,
         }))
     }
 

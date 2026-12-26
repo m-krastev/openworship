@@ -160,6 +160,7 @@ pub enum LiveKind {
     Video,
     Image,
     Presentation,
+    Web,
     Blank,
 }
 
@@ -175,6 +176,7 @@ pub fn live_kind(snap: &AppSnapshot) -> LiveKind {
         Some(ServiceItemKind::Media) => LiveKind::Video,
         Some(ServiceItemKind::Image) => LiveKind::Image,
         Some(ServiceItemKind::Presentation) => LiveKind::Presentation,
+        Some(ServiceItemKind::Web) => LiveKind::Web,
     }
 }
 
@@ -186,6 +188,7 @@ pub fn scene_for<'a>(scenes: &'a ObsScenes, kind: LiveKind) -> Option<&'a str> {
         LiveKind::Video => &scenes.video,
         LiveKind::Image => &scenes.image,
         LiveKind::Presentation => &scenes.presentation,
+        LiveKind::Web => &scenes.web,
         LiveKind::Blank => &scenes.blank,
     };
     Some(s.trim()).filter(|s| !s.is_empty())
@@ -452,6 +455,7 @@ mod tests {
             macro_id: None,
             background_audio: Vec::new(),
             auto_play: Default::default(),
+            web: None,
         }
     }
 
