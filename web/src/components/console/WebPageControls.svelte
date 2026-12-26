@@ -7,6 +7,7 @@
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../Icon.svelte';
 
+  const id = $props.id();
   const { t, server, webPages } = useConsole();
   const page = $derived(server.live?.item?.web);
   const controls = $derived(server.webPage?.controls);
@@ -21,7 +22,9 @@
   <div class="web-controls web-unreachable" role="status">{t('web_unreachable')}</div>
 {:else if page?.window}
   <!-- (Also before it can be controlled and while it is closed, so that nothing here moves.) -->
-  <div class="web-controls" role="group" aria-label={t('web_title')}>
+  <div class="web-controls" role="group" aria-labelledby={id}>
+    <!-- (Not the arrows of the slides, which are near.) -->
+    <div class="web-caption" {id}><span class="live-dot"></span>{t('web_scroll_live')}</div>
     <div class="web-words">
       {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
         <Button size="sm" class="web-{act}" {icon} disabled={!controls} title={t(`web_${act}_hint`)} onclick={() => webPages.act({ do: act })}>{t(`web_${act}`)}</Button>
@@ -56,6 +59,18 @@
     padding: 0 8px 8px;
     background: var(--bg);
     font-size: var(--text-sm);
+  }
+  /* (Under the Black row.) */
+  :global(.show-side) .web-controls {
+    padding-top: 6px;
+  }
+  .web-caption {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-2);
   }
   .web-words {
     display: grid;
