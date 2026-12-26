@@ -210,3 +210,35 @@ test('another language chosen in Settings is there at once', async ({ page, api 
   await expect(page.locator('.menubar .menu-trigger').first()).toHaveText(texts('ru').menu_file);
   await expect.poll(async () => (await api.get('/api/settings')).language).toBe('ru');
 });
+
+test('the login page stays in the language chosen last', async ({ page }) => {
+  await page.route('**/api/auth/status', (r) => r.fulfill({ json: { logged_in: false, password_set: true } }));
+  let slow;
+  await page.route('**/assets/ru-*.js', async (r) => {
+    await new Promise((go) => (slow = go));
+    await r.continue();
+  });
+  await page.goto('/login');
+  const choice = page.locator('.langs select');
+  await choice.selectOption('ru');
+  await expect.poll(() => !!slow).toBe(true);
+  await choice.selectOption('de');
+  await expect(page.locator('h1')).toHaveText(texts('de').login_title);
+  const came = page.waitForResponse('**/assets/ru-*.js');
+  slow();
+  await (await came).finished();
+  await page.waitForTimeout(200);
+  await expect(page.locator('h1')).toHaveText(texts('de').login_title);
+  await expect(choice).toHaveValue('de');
+});
+
+test('the phone looks up "1. Kor 13,4" as a passage, not as words', async ({ page, api }) => {
+  await api.patchSettings({ language: 'de' });
+  await page.goto('/remote');
+  await page.locator('nav.tabs button').nth(2).click();
+  await page.getByRole('button', { name: texts('de').remote_kind_bible, exact: true }).click();
+  const asked = page.waitForRequest((r) => decodeURIComponent(r.url()).includes('1. Kor 13,4') || !!r.postData()?.includes('1. Kor 13,4'));
+  await page.getByPlaceholder(texts('de').remote_bible_placeholder).fill('1. Kor 13,4');
+  await page.keyboard.press('Enter');
+  expect((await asked).url()).toContain('/lookup?ref=');
+});

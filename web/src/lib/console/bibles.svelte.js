@@ -1,9 +1,5 @@
 import { api } from '../api.js';
-
-/** "Йоан 3:16", "1 Кор 13" — a book name followed by a chapter number. */
-function looksLikeReference(q) {
-  return /\S\s*\d+\s*([:,.]\s*\d+)?/.test(q) && /^\s*\d?\s*\p{L}/u.test(q);
-}
+import { looksLikeReference } from '../bibleReference.js';
 
 /** The Bibles tab: looking up a passage or a word, picking verses, sending them. */
 export class Bibles {

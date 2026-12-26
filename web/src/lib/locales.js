@@ -58,10 +58,10 @@ export function localeText(lang, key) {
   return undefined;
 }
 
-/** The key of the form a language uses for this number: "many__few" for 2-4 in Polish. */
-export const pluralKey = (lang, n, key) => `${key}__${new Intl.PluralRules(lang).select(n)}`;
-
 export const languageTag = (lang) => LANGUAGES.find((l) => l.id === lang)?.tag ?? 'en-GB';
+
+/** The key of the form a language uses for this number: "many__few" for 2-4 in Polish. */
+export const pluralKey = (lang, n, key) => `${key}__${new Intl.PluralRules(languageTag(lang)).select(n)}`;
 
 /** The code page old song files in this language are most likely in (as src/songimport/api.rs). */
 export const codepageFor = (lang) => ({ bg: 'cp1251', ru: 'cp1251', pl: 'cp1250', ro: 'cp1250' })[lang] ?? 'cp1252';

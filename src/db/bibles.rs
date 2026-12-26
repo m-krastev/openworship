@@ -1640,6 +1640,10 @@ pub fn parse_bible_reference(input: &str) -> Option<ParsedRef> {
         .map(|c| if matches!(c, '–' | '—' | '‒') { '-' } else { c })
         .filter(|c| !c.is_whitespace())
         .collect();
+    // "3:16--18": two dashes are one, not a verse below zero.
+    while rest.contains("--") {
+        rest = rest.replace("--", "-");
+    }
     if !rest.contains(':') {
         rest = rest.split(';').map(colon_between_chapter_and_verse).collect::<Vec<_>>().join(";");
     }
@@ -1779,20 +1783,21 @@ fn resolve_book<'a>(books: &'a [BookInfo], query: &str, bible: &str, ui: &str) -
             return Some(b);
         }
     }
-    // 5. Contains fallback
-    if let Some(b) = books.iter().find(|b| normalize_book_key(&b.name).contains(&q)) {
-        return Some(b);
-    }
-    // 6. Any other language, the names without their accents, and "II Kor" for "2 Kor"
+    // 5. A name in any other language ("Ин" is Иоанна, not Исус Навин)
     if let Some(b) = book_names::in_any(&q).and_then(by_ref) {
         return Some(b);
     }
+    // 6. Part of a name in this Bible
+    if let Some(b) = books.iter().find(|b| normalize_book_key(&b.name).contains(&q)) {
+        return Some(b);
+    }
+    // 7. The names without their accents, and "II Kor" for "2 Kor"
     let plain = book_names::fold(&q);
     if let Some(b) = books.iter().find(|b| book_names::fold(&normalize_book_key(&b.name)).starts_with(&plain)) {
         return Some(b);
     }
     let (count, name) = query.trim().split_once([' ', '.'])?;
-    let count = ["I", "II", "III", "IV"].iter().position(|r| *r == count)? + 1;
+    let count = ["I", "II", "III", "IV"].iter().position(|r| r.eq_ignore_ascii_case(count))? + 1;
     resolve_book(books, &format!("{count} {name}"), bible, ui)
 }
 
@@ -1920,6 +1925,8 @@ mod tests {
             vec![r(3, Some(16), 3, Some(16)), r(4, Some(1), 4, Some(3))]
         );
         assert_eq!(ranges("Псалм 23-24"), vec![r(23, None, 24, None)]);
+        assert_eq!(ranges("John 3:16--18"), ranges("John 3:16-18"));
+        assert_eq!(ranges("John 3:16 – -5"), ranges("John 3:16-5"));
         assert!(parse_bible_reference("Йоан").is_none());
         assert!(parse_bible_reference("Йоан 3:x").is_none());
     }
@@ -1935,6 +1942,7 @@ mod tests {
     #[test]
     fn a_comma_between_chapter_and_verse() {
         assert_eq!(ranges("Joh 3,16"), vec![r(3, Some(16), 3, Some(16))]);
+        assert_eq!(parse_bible_reference("1-е Коринфянам 13:4").unwrap().book_query, "1-е Коринфянам");
         assert_eq!(ranges("1. Kor 13, 4-7"), vec![r(13, Some(4), 13, Some(7))]);
         assert_eq!(ranges("Joh 3,16.18"), ranges("John 3:16,18"));
         assert_eq!(ranges("Mt 5,3.5.7-9"), ranges("Mt 5:3,5,7-9"));
@@ -2021,7 +2029,7 @@ mod tests {
         }
         let ru = bible(&[(9, "1-я Царств"), (23, "Исаия"), (24, "Иеремия"), (40, "От Матфея"), (43, "От Иоанна"), (46, "1-е Коринфянам"), (50, "Филиппийцам"), (57, "Филимону")]);
         assert_eq!(of(&ru), "ru");
-        for (q, id) in [("Ин", 43), ("Мф", 40), ("1 Кор", 46), ("Иоанна", 43), ("Ис", 23), ("Иер", 24), ("1 Цар", 9), ("Флп", 50), ("Флм", 57), ("John", 43)] {
+        for (q, id) in [("Ин", 43), ("Мф", 40), ("1 Кор", 46), ("Иоанна", 43), ("Ис", 23), ("Иер", 24), ("1 Цар", 9), ("Флп", 50), ("Флм", 57), ("John", 43), ("1-е Коринфянам", 46)] {
             assert_eq!(named(&ru, q, "bg"), Some(id), "{q}");
         }
         let pt = bible(&[(2, "Êxodo"), (18, "Jó"), (19, "Salmos"), (32, "Jonas"), (43, "João"), (58, "Hebreus")]);
@@ -2039,6 +2047,29 @@ mod tests {
         assert_eq!(named(&en, "Ин", "ru"), Some(43));
         assert_eq!(named(&en, "Apg", "en"), Some(44));
         assert_eq!(named(&en, "xyz", "de"), None);
+    }
+
+    /// A name in another language goes before a piece from the middle of a name in this Bible.
+    #[test]
+    fn a_piece_of_a_name_comes_last() {
+        let named = |books: &[BookInfo], q: &str| resolve_book(books, q, "", "bg").map(|b| b.book_reference_id);
+        let english = crate::bibleimport::books::CANONICAL_BOOKS.iter().filter(|b| b.ref_id <= 66).map(|b| book(b.ref_id, b.name)).collect::<Vec<_>>();
+        for (q, id) in [
+            ("ab", 31), ("at", 44), ("cl", 51), ("ct", 22), ("et", 17), ("Hes", 26), ("hi", 18), ("in", 43), ("ion", 32), ("Jó", 18),
+            ("lm", 25), ("Os", 28), ("Ri", 7), ("st", 59), ("tt", 56),
+        ] {
+            assert_eq!(named(&english, q), Some(id), "{q}");
+        }
+        let bulgarian = [book(6, "Исус Навиев"), book(13, "1 Летописи"), book(18, "Йов"), book(43, "Йоан"), book(46, "1 Коринтяни"), book(52, "1 Солунци"), book(54, "1 Тимотей"), book(60, "1 Петрово")];
+        for (q, id) in [
+            ("Ин", 43), ("Jó", 18),
+            ("Навиев", 6), ("Летописи", 13), ("Кор", 46), ("Сол", 52), ("Тим", 54), ("Пет", 60), // pieces, as before
+            ("I Кор", 46), ("i кор", 46), ("i. Kor", 46), ("i Tim", 54),
+        ] {
+            assert_eq!(named(&bulgarian, q), Some(id), "{q}");
+        }
+        assert_eq!(book_names::in_any("jo"), None, "João or Joël");
+        assert_eq!(book_names::in_any("jn"), None, "John or Jonas");
     }
 
     #[test]

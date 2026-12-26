@@ -8,6 +8,7 @@
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
   import { startLanguage } from '../lib/locales.js';
+  import { looksLikeReference } from '../lib/bibleReference.js';
   import { stripOpenLpTags } from '../lib/formatTags.js';
   import { mediaItem } from '../lib/items.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
@@ -162,9 +163,7 @@
     passage = null;
     hits = [];
     try {
-      // "Йоан 3:16", "1 Кор 13": a book name and a chapter. Anything else is a word search.
-      const isRef = /\S\s*\d+\s*([:,.]\s*\d+)?/.test(q) && /^\s*\d?\s*\p{L}/u.test(q);
-      const p = isRef ? await api.lookupBibleRef(bibleId, q).catch(() => null) : null;
+      const p = looksLikeReference(q) ? await api.lookupBibleRef(bibleId, q).catch(() => null) : null;
       if (p?.slides?.length) passage = p;
       else {
         hits = await api.searchBibleText(bibleId, q, 60).catch(() => []);

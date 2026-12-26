@@ -6,30 +6,40 @@ use crate::model::BookInfo;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// `name -> OpenLP's book number`, per language.
-type Names = HashMap<String, HashMap<String, i64>>;
+/// `name -> OpenLP's book number` in one language.
+struct Names {
+    /// As they are written.
+    written: HashMap<String, i64>,
+    /// Typed without the accents too, where that is no other book ("jo" is João, "jó" Job).
+    plain: HashMap<String, i64>,
+}
 
-fn all() -> &'static Names {
-    static ALL: OnceLock<Names> = OnceLock::new();
+impl Names {
+    fn get(&self, name: &str) -> Option<i64> {
+        self.written.get(name).or_else(|| self.plain.get(name)).copied()
+    }
+}
+
+fn all() -> &'static HashMap<String, Names> {
+    static ALL: OnceLock<HashMap<String, Names>> = OnceLock::new();
     ALL.get_or_init(|| {
         let file: HashMap<String, HashMap<i64, String>> =
             serde_json::from_str(include_str!("book_names.json")).expect("src/db/book_names.json");
         file.into_iter()
             .map(|(lang, books)| {
-                let mut names = HashMap::new();
+                let mut written = HashMap::new();
                 for (book, list) in &books {
-                    names.extend(list.split(' ').map(|n| (n.to_string(), *book)));
+                    written.extend(list.split(' ').map(|n| (n.to_string(), *book)));
                 }
-                // Typed without the accents too, where that is no other book ("jo" is João, "jó" Job).
                 let mut plain: HashMap<String, Option<i64>> = HashMap::new();
-                for (name, book) in &names {
+                for (name, book) in &written {
                     let p = fold(name);
-                    if !names.contains_key(&p) {
+                    if !written.contains_key(&p) {
                         plain.entry(p).and_modify(|b| *b = b.filter(|b| b == book)).or_insert(Some(*book));
                     }
                 }
-                names.extend(plain.into_iter().filter_map(|(n, b)| Some((n, b?))));
-                (lang, names)
+                let plain = plain.into_iter().filter_map(|(n, b)| Some((n, b?))).collect();
+                (lang, Names { written, plain })
             })
             .collect()
     })
@@ -64,20 +74,24 @@ pub fn fold(name: &str) -> String {
 /// The book a name or abbreviation means in one language. `name` is a key of `normalize_book_key`.
 pub fn in_language(language: &str, name: &str) -> Option<i64> {
     let names = all().get(language)?;
-    names.get(name).or_else(|| names.get(&fold(name))).copied()
+    names.get(name).or_else(|| names.get(&fold(name)))
 }
 
-/// The book this means in every language that knows the name.
+/// The book this means in every language that writes it so; if none does, in every language that knows
+/// it without its accents ("jó" is Job, though "jo" is another book in French).
 pub fn in_any(name: &str) -> Option<i64> {
-    let mut found = all().keys().filter_map(|l| in_language(l, name));
-    let first = found.next()?;
-    found.all(|b| b == first).then_some(first)
+    let agreed = |found: Vec<i64>| found.iter().all(|b| *b == found[0]).then(|| found.first().copied()).flatten();
+    let written: Vec<i64> = all().values().filter_map(|n| n.written.get(name).copied()).collect();
+    if !written.is_empty() {
+        return agreed(written);
+    }
+    agreed(all().keys().filter_map(|l| in_language(l, name)).collect())
 }
 
 /// The language most of a Bible's books are named in (None for English, Bulgarian and unknown ones).
 pub fn language_of(books: &[BookInfo], key: fn(&str) -> String) -> Option<&'static str> {
     let names: Vec<(String, i64)> = books.iter().map(|b| (key(&b.name), b.book_reference_id)).collect();
-    let known = |names_in: &HashMap<String, i64>| names.iter().filter(|(n, id)| names_in.get(n) == Some(id)).count();
+    let known = |names_in: &Names| names.iter().filter(|(n, id)| names_in.get(n) == Some(*id)).count();
     let (count, lang) = all().iter().map(|(l, n)| (known(n), l.as_str())).max()?;
     (count * 2 > books.len()).then_some(lang)
 }

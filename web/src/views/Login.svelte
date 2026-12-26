@@ -23,9 +23,12 @@
   let input = $state(null);
   let timer = null;
 
+  let wanted = '';
   async function setLanguage(id) {
+    wanted = id;
     await loadLocale(id);
-    lang = id;
+    // Another one was chosen while this one was on its way.
+    if (wanted === id) lang = id;
   }
 
   function go() {
