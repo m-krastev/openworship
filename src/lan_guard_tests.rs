@@ -88,6 +88,38 @@ async fn adding_library_files_by_path_is_local_only() {
     assert!(contains(&body, b"\"added\":1"));
 }
 
+/// The media library from a phone: its folders are the library's business, like the Images
+/// library's; a video's small picture is asked for by id, and only a video has one.
+#[tokio::test]
+async fn media_folders_and_thumbnails_from_the_network() {
+    let e = env();
+    let film = e.data.join("intro.mp4");
+    std::fs::write(&film, "not really a film").unwrap();
+    assert_eq!(call(&e, LOCAL, "POST", "/api/media/add", Some(json!({ "paths": [film, e.secret] }))).await.0, StatusCode::OK);
+    assert_eq!(call(&e, LAN, "POST", "/api/media/pick", Some(json!({}))).await.0, StatusCode::FORBIDDEN);
+    let (status, body) = call(&e, LAN, "POST", "/api/media/folders", Some(json!({ "name": "Коледа" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let folder = serde_json::from_slice::<Value>(&body).unwrap()["id"].as_i64().unwrap();
+    let tree: Value = serde_json::from_slice(&call(&e, LAN, "GET", "/api/media", None).await.1).unwrap();
+    let item = tree["items"].as_array().unwrap().iter().find(|i| i["name"] == "intro.mp4").unwrap();
+    assert_eq!((&item["kind"], item["thumb"].is_string()), (&json!("video"), true));
+    let id = item["id"].as_i64().unwrap();
+    let to = json!({ "ids": [id], "folder_id": folder });
+    assert_eq!(call(&e, LAN, "POST", "/api/media/move", Some(to)).await.0, StatusCode::OK);
+    let list: Value = serde_json::from_slice(&call(&e, LAN, "GET", "/api/media/library", None).await.1).unwrap();
+    assert!(list.as_array().unwrap().iter().any(|i| i["name"] == "intro.mp4" && i["folder"] == "Коледа"), "{list}");
+
+    // While a video plays none is made; nothing but a picture ever comes back, and no path.
+    e.state.mpv.pretend_playing(true, false);
+    for i in tree["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).chain([99]) {
+        let (status, body) = call(&e, LAN, "GET", &format!("/api/media/{i}/thumb"), None).await;
+        assert!(matches!(status, StatusCode::SERVICE_UNAVAILABLE | StatusCode::NOT_FOUND), "{status}");
+        assert!(body.is_empty());
+    }
+    with_password(&e);
+    assert_eq!(call(&e, LAN, "GET", &format!("/api/media/{id}/thumb"), None).await.0, StatusCode::UNAUTHORIZED);
+}
+
 #[tokio::test]
 async fn credentials_and_the_audio_output_are_local_only() {
     let e = env();

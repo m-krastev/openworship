@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>OpenWorship</title>
+<!-- The public page /lyrics (src/lyrics.rs): one small file for every phone in the hall, so
+     neither the console's bundle nor a framework. Browsers may translate it, unlike the others. -->
+<style>
+  :root { --bg: #fff; --fg: #16181d; --dim: #626873; --line: #d9dce2; }
+  :root.dark { --bg: #0b0c0f; --fg: #f4f5f7; --dim: #9aa1ad; --line: #2a2e36; }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body {
+    margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  main { flex: 1; display: flex; flex-direction: column; padding: 24px 20px; line-height: 1.35; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+  main p { margin: auto 0; white-space: pre-line; }
+  main.whole p { margin: 0 0 1.1em; opacity: .5; }
+  main.whole p.now { opacity: 1; }
+  main.whole p:first-child { margin-top: auto; }
+  main.whole p:last-child { margin-bottom: auto; }
+  main .wait { color: var(--dim); font-size: 18px; font-weight: 400; }
+  #footer { margin: 0; padding: 0 20px 14px; color: var(--dim); font-size: 13px; line-height: 1.4; text-align: center; white-space: pre-line; }
+  #offline { margin: 0; padding: 8px 20px; background: #8a4b00; color: #fff; font-size: 15px; text-align: center; position: sticky; top: 0; }
+  nav { position: sticky; bottom: 0; display: flex; justify-content: center; background: var(--bg); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  button { min-width: 56px; height: 48px; margin: 0 4px; border: 0; border-radius: 10px; background: none; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible { outline: 3px solid #4c8dff; }
+  button:disabled { opacity: .35; }
+  button[aria-pressed="true"] { background: var(--line); }
+  #smaller { font-size: 17px; }
+  #larger { font-size: 25px; }
+  svg { width: 24px; height: 24px; display: block; margin: auto; fill: currentColor; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<p id="offline" role="status" hidden></p>
+<main id="words" aria-live="polite"></main>
+<p id="footer"></p>
+<nav>
+  <button id="smaller" type="button">A−</button>
+  <button id="larger" type="button">A+</button>
+  <button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18V4a8 8 0 0 1 0 16Z"/></svg></button>
+  <button id="whole" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 4h16v2H4zm0 4h16v2H4zm0 4h10v2H4z"/></svg></button>
+</nav>
+<script>
+(function () {
+  const TEXTS = {
+    en: { wait: 'The words appear here when they are on the screen.', offline: 'No connection. Trying again…', smaller: 'Smaller text', larger: 'Larger text', theme: 'Light or dark', whole: 'Whole song' },
+    bg: { wait: 'Текстът се появява тук, когато е на екрана.', offline: 'Няма връзка. Опитвам отново…', smaller: 'По-малък текст', larger: 'По-голям текст', theme: 'Светло или тъмно', whole: 'Цялата песен' }
+  };
+  const root = document.documentElement;
+  const t = TEXTS[root.lang] || TEXTS.en;
+  const $ = (id) => document.getElementById(id);
+  for (const id of ['smaller', 'larger', 'theme', 'whole']) {
+    $(id).title = t[id];
+    $(id).setAttribute('aria-label', t[id]);
+  }
+  $('offline').textContent = t.offline;
+
+  // The reader's choices, on this phone. A private window may refuse to keep them.
+  const load = (key) => { try { return localStorage.getItem('ow.lyrics.' + key); } catch (e) { return null; } };
+  const save = (key, v) => { try { localStorage.setItem('ow.lyrics.' + key, v); } catch (e) {} };
+
+  const SIZES = [18, 22, 26, 30, 36, 44, 54, 66];
+  let size = SIZES.indexOf(Number(load('size')));
+  if (size < 0) size = 3;
+  let dark = load('theme') ? load('theme') === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches;
+  let whole = load('whole') === '1';
+  let now = { slides: [], at: 0, footer: '' };
+
+  function look() {
+    root.classList.toggle('dark', dark);
+    $('words').style.fontSize = SIZES[size] + 'px';
+    $('smaller').disabled = size === 0;
+    $('larger').disabled = size === SIZES.length - 1;
+  }
+
+  function show(moved) {
+    const box = $('words');
+    const song = now.slides.length > 1;
+    const all = whole && song;
+    box.className = all ? 'whole' : '';
+    box.textContent = '';
+    now.slides.forEach((text, i) => {
+      if (!text || (!all && i !== now.at)) return;
+      const p = document.createElement('p');
+      p.textContent = text;
+      if (i === now.at) p.className = 'now';
+      box.appendChild(p);
+    });
+    if (!box.firstChild) {
+      const p = document.createElement('p');
+      p.className = 'wait';
+      p.textContent = t.wait;
+      box.appendChild(p);
+    }
+    $('footer').textContent = now.footer;
+    $('whole').hidden = !song;
+    $('whole').setAttribute('aria-pressed', String(whole));
+    const mark = all && box.querySelector('.now');
+    if (mark) mark.scrollIntoView({ block: 'center', behavior: moved ? 'smooth' : 'auto' });
+    else scrollTo(0, 0);
+  }
+
+  $('smaller').onclick = () => { size = Math.max(0, size - 1); save('size', SIZES[size]); look(); };
+  $('larger').onclick = () => { size = Math.min(SIZES.length - 1, size + 1); save('size', SIZES[size]); look(); };
+  $('theme').onclick = () => { dark = !dark; save('theme', dark ? 'dark' : 'light'); look(); };
+  $('whole').onclick = () => { whole = !whole; save('whole', whole ? '1' : '0'); show(false); };
+  look();
+  show(false);
+
+  // The connection: the server says something at least every 20 seconds. Phones that lost it
+  // together (the program was restarted) don't all come back in the same moment.
+  const WAITS = [1000, 2000, 4000, 8000, 15000];
+  let ws = null;
+  let tries = 0;
+  let heard = 0;
+  let retry = 0;
+  let quiet = 0;
+  let gone = 0;
+
+  function lost() {
+    if (ws) {
+      const old = ws;
+      ws = null;
+      old.onopen = old.onmessage = old.onclose = null;
+      old.close();
+    }
+    clearTimeout(quiet);
+    clearTimeout(retry);
+    retry = setTimeout(connect, WAITS[Math.min(tries++, WAITS.length - 1)] * (0.5 + Math.random()));
+    // Words that may be old don't stay as if they were on the screen.
+    if (!gone) gone = setTimeout(() => {
+      $('offline').hidden = false;
+      now = { slides: [], at: 0, footer: '' };
+      show(false);
+    }, 5000);
+  }
+  function listen(ms) {
+    clearTimeout(quiet);
+    quiet = setTimeout(lost, ms);
+  }
+  function connect() {
+    if (ws) return;
+    clearTimeout(retry);
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/lyrics/live');
+    listen(10000);
+    ws.onmessage = (e) => {
+      heard = Date.now();
+      tries = 0;
+      listen(45000);
+      clearTimeout(gone);
+      gone = 0;
+      $('offline').hidden = true;
+      if (e.data === 'ping') return;
+      const had = now.slides.length > 0;
+      now = JSON.parse(e.data);
+      show(had);
+    };
+    ws.onclose = lost;
+  }
+
+  // The screen stays on where the browser allows it (only pages opened over https may ask).
+  let lock = null;
+  function awake() {
+    if (!navigator.wakeLock || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+    navigator.wakeLock.request('screen').then((l) => { lock = l; }, () => {});
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    awake();
+    // After the phone slept, a dead connection still looks open.
+    if (ws && Date.now() - heard > 25000) lost();
+    tries = 0;
+    connect();
+  });
+  addEventListener('online', connect);
+  addEventListener('click', awake);
+  awake();
+  connect();
+})();
+</script>
+</body>
+</html>

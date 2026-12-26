@@ -1,6 +1,6 @@
-//! HTTP routes for the Images and Presentations libraries (OpenLP's Images and Presentations
-//! plugins), right-sized pictures, and the per-item "Auto play slides" setting. The two
-//! libraries share one schema and one set of handlers (`K` = IMAGES or PRESENTATIONS).
+//! HTTP routes for the Images, Presentations and media libraries (OpenLP's Images, Presentations
+//! and Media plugins), right-sized pictures, and the per-item "Auto play slides" setting. The
+//! libraries share one schema and one set of handlers (`K` = IMAGES, PRESENTATIONS or MEDIA).
 
 use axum::{
     Json, Router,
@@ -26,9 +26,14 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
 
 const IMAGES: u8 = 0;
 const PRESENTATIONS: u8 = 1;
+const MEDIA: u8 = 2;
 
 fn library<const K: u8>(state: &AppState) -> &crate::db::library::FolderLibrary {
-    if K == IMAGES { &state.db.images } else { &state.db.presentations }
+    match K {
+        IMAGES => &state.db.images,
+        PRESENTATIONS => &state.db.presentations,
+        _ => &state.db.media,
+    }
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -55,6 +60,15 @@ pub fn routes() -> Router<Arc<AppState>> {
             put(lib_rename_folder::<PRESENTATIONS>).delete(lib_delete_folder::<PRESENTATIONS>),
         )
         .route("/api/presentations/{id}/thumb", get(presentation_thumb))
+        .route("/api/media", get(media_tree))
+        .route("/api/media/library", get(media_list))
+        .route("/api/media/pick", post(lib_pick::<MEDIA>))
+        .route("/api/media/add", post(lib_add::<MEDIA>))
+        .route("/api/media/move", post(lib_move::<MEDIA>))
+        .route("/api/media/delete", post(lib_delete::<MEDIA>))
+        .route("/api/media/folders", post(lib_add_folder::<MEDIA>))
+        .route("/api/media/folders/{id}", put(lib_rename_folder::<MEDIA>).delete(lib_delete_folder::<MEDIA>))
+        .route("/api/media/{id}/thumb", get(media_thumb))
         .route("/api/pictures/file", get(picture_file))
         .route("/api/live/background", get(live_background).post(set_live_background).delete(reset_live_background))
         .route("/api/service/{index}/auto-play", put(service_auto_play))
@@ -87,13 +101,59 @@ async fn lib_tree<const K: u8>(State(state): State<Arc<AppState>>) -> Result<Jso
     Ok(Json(json!({ "folders": tree.folders, "items": items })))
 }
 
+/// The media library's folders and files. `thumb`: a video on this computer has a small picture
+/// (`media_thumb`), and what to ask for it with, so a changed file gets a new one.
+async fn media_tree(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    blocking(move || {
+        let tree = state.db.media.tree()?;
+        let items: Vec<Value> = tree
+            .items
+            .iter()
+            .map(|i| {
+                let kind = crate::db::media::kind_of(&i.name);
+                let mut v = json!(i);
+                v["kind"] = json!(kind);
+                v["thumb"] = json!((i.exists && kind == "video").then(|| crate::pictures::version_of(std::path::Path::new(&i.path))));
+                v
+            })
+            .collect();
+        Ok(Json(json!({ "folders": tree.folders, "items": items })))
+    })
+    .await
+}
+
+/// The same in one list, for choosing a file: the phone page, playlists, a song's audio.
+async fn media_list(State(state): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    blocking(move || Ok(Json(json!(state.db.media.list()?)))).await
+}
+
+/// A library video's small picture, by its id. 404: there is none; 503: not while a video plays.
+async fn media_thumb(State(state): State<Arc<AppState>>, Path(id): Path<i64>) -> axum::response::Response {
+    use crate::video_thumbs::{Thumb, cache_dir, get};
+    let st = Arc::clone(&state);
+    let film = blocking(move || {
+        let item = st.db.media.get(id)?.filter(|i| i.exists && crate::db::media::kind_of(&i.name) == "video");
+        Ok(item.map(|i| (crate::pictures::version_of(std::path::Path::new(&i.path)), PathBuf::from(i.path))))
+    });
+    let Ok(Some((key, path))) = film.await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // A task of its own: a list that is scrolled on drops its request, not the work begun.
+    let made = tokio::spawn(async move { get(&state.mpv, &path, &key, &cache_dir()).await });
+    match made.await.unwrap_or(Thumb::Without) {
+        Thumb::Ready(file) => crate::api::serve_file_asset(Some(file)).await,
+        Thumb::Without => StatusCode::NOT_FOUND.into_response(),
+        Thumb::Later => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
 #[derive(Deserialize)]
 struct PickReq {
     #[serde(default)]
     folder_id: Option<i64>,
 }
 
-/// OpenLP's "Add new image(s)" / "Add new presentation": the system file dialog on the
+/// OpenLP's "Add new image(s)" / "Add new presentation" / "Load new media": the system file dialog on the
 /// computer running OpenWorship.
 async fn lib_pick<const K: u8>(
     State(state): State<Arc<AppState>>,
@@ -102,10 +162,10 @@ async fn lib_pick<const K: u8>(
 ) -> Result<Json<Value>, ApiError> {
     crate::api::local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
     let t = |key| text(&state.get_settings().language, key);
-    let (title, label, exts) = if K == IMAGES {
-        (t("pick_images"), t("images"), crate::pictures::IMAGE_EXTENSIONS)
-    } else {
-        (t("pick_presentations"), t("presentations"), crate::presentations::EXTENSIONS)
+    let (title, label, exts) = match K {
+        IMAGES => (t("pick_images"), t("images"), crate::pictures::IMAGE_EXTENSIONS),
+        PRESENTATIONS => (t("pick_presentations"), t("presentations"), crate::presentations::EXTENSIONS),
+        _ => (t("add_media"), t("media_files"), crate::file_picker::MEDIA_EXTENSIONS),
     };
     let paths = crate::file_picker::pick_files_labeled(title, label, exts).await.map_err(internal)?;
     add_files::<K>(&state, paths, req.folder_id).await
@@ -135,7 +195,12 @@ async fn add_files<const K: u8>(state: &Arc<AppState>, paths: Vec<String>, folde
         .into_iter()
         .filter(|p| {
             let p = std::path::Path::new(p);
-            if K == IMAGES { crate::pictures::is_picture(p) } else { crate::presentations::is_presentation(p) }
+            match K {
+                IMAGES => crate::pictures::is_picture(p),
+                PRESENTATIONS => crate::presentations::is_presentation(p),
+                // mpv plays more endings than the dialog offers.
+                _ => true,
+            }
         })
         .collect();
     let st = Arc::clone(state);
@@ -418,7 +483,7 @@ fn known_file(state: &AppState, path: &str, in_use: &mut Option<std::collections
     }
     state.db.images.contains_path(p)
         || state.db.presentations.contains_path(p)
-        || state.db.media.list().is_ok_and(|l| l.iter().any(|m| m.path == path))
+        || state.db.media.contains_path(p)
 }
 
 /// Refuse a service item from another device that names a file OpenWorship doesn't know

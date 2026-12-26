@@ -168,7 +168,6 @@ export const api = {
     req('/api/service-templates/rename', { method: 'POST', body: JSON.stringify({ name, to }) }),
   deleteServiceTemplate: (name) => req('/api/service-templates/delete', { method: 'POST', body: JSON.stringify({ name }) }),
   mediaLibrary: () => req('/api/media/library'),
-  mediaPick: () => req('/api/media/pick', { method: 'POST' }),
   mediaAdd: (paths) => req('/api/media/add', { method: 'POST', body: JSON.stringify({ paths }) }),
   // Alerts (OpenLP alerts.sqlite)
   listAlerts: () => req('/api/alerts'),

@@ -289,7 +289,7 @@ fn item_notes_travel_in_the_service_file() {
 }
 
 /// A real server for `peer` (as if every connection came from that address), on a free port.
-async fn serve_as(e: &Env, peer: [u8; 4]) -> u16 {
+pub(crate) async fn serve_as(e: &Env, peer: [u8; 4]) -> u16 {
     let app = crate::api::router(Arc::clone(&e.state)).layer(MockConnectInfo(SocketAddr::from((peer, 50000))));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -370,6 +370,57 @@ async fn team_notes_reach_only_the_screens_that_show_them() {
     };
     assert_eq!(next["preview"]["slide_index"], 1);
     assert_eq!(next["team_notes"], live_only);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn speaker_notes_reach_only_the_stage_of_a_known_device() {
+    let e = env();
+    // A presentation already drawn: its folder of page pictures, with the notes.
+    let deck = e._dir.path().join("ab".repeat(32));
+    std::fs::create_dir(&deck).unwrap();
+    std::fs::write(deck.join("notes.json"), r#"["For the speaker 1",""]"#).unwrap();
+    let pages: Vec<_> = (1..=2).map(|n| deck.join(format!("page-00{n}.jpg"))).collect();
+    let item = crate::presentations::service_item(std::path::Path::new("/talks/a.pptx"), &pages);
+    e.state.go_live(item.clone(), 0, None);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(e.state.snapshot().team_notes.speaker, None, "off by default");
+
+    let mut rx = e.state.subscribe();
+    let r = send(&e, LOCAL, "GET", "/api/settings", None, None).await;
+    let mut settings = r.json();
+    settings["stage_speaker_notes"] = json!(true);
+    let r = send(&e, LOCAL, "PUT", "/api/settings", None, Some(settings)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    // They are read in the background, and the screens told.
+    let told = async {
+        while rx.recv().await.unwrap().team_notes.speaker.is_none() {}
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), told).await.expect("the notes are sent when read");
+
+    let local = serve_as(&e, LOCAL).await;
+    let lan = serve_as(&e, LAN).await;
+    let speaker = |v: Result<Value, u16>| v.unwrap()["team_notes"]["speaker"].as_str().map(String::from);
+    let note = Some("For the speaker 1".to_string());
+    assert_eq!(speaker(ws_first(local, "role=stage", None).await), note);
+    // Without a password anybody on the network may open /stage.
+    for role in ["stage", "control", "remote", "chords"] {
+        assert_eq!(speaker(ws_first(lan, &format!("role={role}"), None).await), None, "{role}, no password set");
+    }
+    let state = send(&e, LAN, "GET", "/api/state", None, None).await.body;
+    assert!(!String::from_utf8_lossy(&state).contains("For the speaker"), "nor the API");
+    let cookie = phone_logged_in(&e).await;
+    assert_eq!(speaker(ws_first(lan, "role=stage", Some(&cookie)).await), note);
+    for role in ["display", "obs", "chords"] {
+        for (port, cookie) in [(local, None), (lan, Some(cookie.as_str())), (lan, None)] {
+            assert_eq!(speaker(ws_first(port, &format!("role={role}"), cookie).await), None, "{role}");
+        }
+    }
+    let r = ws_first(lan, "role=stage", None).await;
+    assert!(!r.unwrap().to_string().contains("For the speaker"), "a screen that hasn't logged in");
+
+    // A page without notes, and another item.
+    e.state.go_live(item, 1, None);
+    assert_eq!(e.state.snapshot().team_notes.speaker, None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

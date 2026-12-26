@@ -59,6 +59,8 @@ mod playlists_api;
 mod presentations;
 mod print;
 mod songexport;
+mod lyrics;
+mod speaker_notes;
 mod songimport;
 mod service_history;
 mod service_templates;
@@ -71,6 +73,7 @@ mod tray;
 #[cfg(target_os = "macos")]
 mod tray_mac;
 mod updates;
+mod video_thumbs;
 mod web;
 mod webbible;
 mod xml;

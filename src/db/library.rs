@@ -1,4 +1,4 @@
-//! OpenLP's folder libraries: `Data/images/images.sqlite` and
+//! OpenLP's folder libraries: `Data/images/images.sqlite`, `Data/media/media.sqlite` and
 //! `Data/presentations/presentations.sqlite` share one schema (OpenLP 3.1's `FolderMixin` /
 //! `ItemMixin`): `folder(id, name, parent_id)` and `item(id, name, file_path, file_hash,
 //! folder_id)`. OpenLP 3.1 writes a new item the way `FolderLibraryItem.validate_and_load`
@@ -37,13 +37,27 @@ pub struct LibraryTree {
     pub items: Vec<LibraryItem>,
 }
 
+impl LibraryTree {
+    /// "Christmas / 2024"; none at the top level.
+    pub fn folder_path(&self, mut id: Option<i64>) -> Option<String> {
+        let mut parts = Vec::new();
+        // At most 32 deep: a damaged database may have a folder inside itself.
+        while let Some(f) = id.filter(|_| parts.len() < 32).and_then(|id| self.folders.iter().find(|f| f.id == id)) {
+            parts.push(f.name.as_str());
+            id = f.parent_id;
+        }
+        parts.reverse();
+        (!parts.is_empty()).then(|| parts.join(" / "))
+    }
+}
+
 /// `item` columns: id, name, file_path, file_hash, folder_id.
 type ItemRow = (i64, String, Option<String>, Option<String>, Option<i64>);
 
 pub struct FolderLibrary {
     db_path: PathBuf,
     data_dir: PathBuf,
-    /// Images keeps OpenLP's schema version row (`metadata.version = 4`); presentations has none.
+    /// Images keeps OpenLP's schema version row (`metadata.version = 4`); the others have none.
     schema_version: Option<i64>,
 }
 
@@ -83,6 +97,12 @@ impl FolderLibrary {
                 PRIMARY KEY (id), FOREIGN KEY(folder_id) REFERENCES folder (id));
              CREATE INDEX IF NOT EXISTS ix_item_name ON item (name);",
         )?;
+        // An older database: `item` is there without the columns that came with folders.
+        for (column, kind) in [("file_path", "VARCHAR(255)"), ("file_hash", "VARCHAR(255)"), ("folder_id", "INTEGER REFERENCES folder (id)")] {
+            if !has_item_column(&conn, column) {
+                conn.execute_batch(&format!("ALTER TABLE item ADD COLUMN {column} {kind};"))?;
+            }
+        }
         if let (true, Some(v)) = (fresh, self.schema_version) {
             // What OpenLP's DBManager writes for a new database, so it doesn't try to upgrade it.
             conn.execute_batch(r#"CREATE TABLE IF NOT EXISTS metadata ("key" VARCHAR(64) NOT NULL, value TEXT, PRIMARY KEY ("key"));"#)?;
@@ -94,15 +114,17 @@ impl FolderLibrary {
     pub fn tree(&self) -> Result<LibraryTree> {
         let Some(conn) = self.read()? else { return Ok(LibraryTree::default()) };
         let mut out = LibraryTree::default();
-        let mut st = conn.prepare("SELECT id, name, parent_id FROM folder")?;
-        out.folders = st
-            .query_map([], |r| {
-                Ok(LibraryFolder { id: r.get(0)?, name: r.get(1)?, parent_id: r.get::<_, Option<i64>>(2)?.filter(|p| *p != 0) })
-            })?
-            .filter_map(|r| r.ok())
-            .collect();
+        // An older database may have no folders yet.
+        if let Ok(mut st) = conn.prepare("SELECT id, name, parent_id FROM folder") {
+            out.folders = st
+                .query_map([], |r| {
+                    Ok(LibraryFolder { id: r.get(0)?, name: r.get(1)?, parent_id: r.get::<_, Option<i64>>(2)?.filter(|p| *p != 0) })
+                })?
+                .filter_map(|r| r.ok())
+                .collect();
+        }
         out.folders.sort_by(|a, b| natural_key(&a.name).cmp(&natural_key(&b.name)));
-        let mut st = conn.prepare("SELECT id, name, file_path, file_hash, folder_id FROM item")?;
+        let mut st = conn.prepare(&select_items(&conn))?;
         let rows: Vec<ItemRow> = st
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
             .filter_map(|r| r.ok())
@@ -131,6 +153,10 @@ impl FolderLibrary {
     }
 
     fn resolve(&self, raw: &str) -> String {
+        // OpenLP's media library also holds addresses ("networkstream:…", "devicestream:…").
+        if raw.contains("://") || ["networkstream:", "devicestream:", "optical:"].iter().any(|s| raw.starts_with(s)) {
+            return raw.to_string();
+        }
         crate::db::songs::resolve_openlp_path(raw, Some(&self.data_dir))
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| raw.to_string())
@@ -141,7 +167,7 @@ impl FolderLibrary {
     pub fn get(&self, id: i64) -> Result<Option<LibraryItem>> {
         let Some(conn) = self.read()? else { return Ok(None) };
         let row: Option<ItemRow> = conn
-            .query_row("SELECT id, name, file_path, file_hash, folder_id FROM item WHERE id = ?1", [id], |r| {
+            .query_row(&format!("{} WHERE id = ?1", select_items(&conn)), [id], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })
             .optional()?;
@@ -163,7 +189,7 @@ impl FolderLibrary {
             if path.is_empty() || !Path::new(path).is_file() {
                 continue;
             }
-            let exists: i64 = conn.query_row("SELECT COUNT(*) FROM item WHERE file_path = ?1", [path], |r| r.get(0))?;
+            let exists: i64 = conn.query_row("SELECT COUNT(*) FROM item WHERE file_path = ?1 OR name = ?1", [path], |r| r.get(0))?;
             if exists > 0 {
                 continue;
             }
@@ -251,6 +277,16 @@ impl FolderLibrary {
             .flatten();
         direct.is_some() || self.tree().map(|t| t.items.iter().any(|i| Path::new(&i.path) == path)).unwrap_or(false)
     }
+}
+
+fn has_item_column(conn: &Connection, column: &str) -> bool {
+    conn.prepare(&format!("SELECT {column} FROM item LIMIT 0")).is_ok()
+}
+
+/// The `ItemRow` columns; the ones an older database doesn't have are NULL.
+fn select_items(conn: &Connection) -> String {
+    let columns = ["file_path", "file_hash", "folder_id"].map(|c| if has_item_column(conn, c) { c } else { "NULL" });
+    format!("SELECT id, name, {} FROM item", columns.join(", "))
 }
 
 pub fn file_name_of(path: &str) -> String {

@@ -87,6 +87,17 @@
     "ro": "Adăugare fișiere media",
     "ru": "Добавление медиафайлов"
   },
+  "media_files": {
+    "en": "Video and audio",
+    "bg": "Видео и аудио",
+    "de": "Video und Audio",
+    "es": "Video y audio",
+    "fr": "Vidéo et audio",
+    "pl": "Wideo i audio",
+    "pt-BR": "Vídeo e áudio",
+    "ro": "Video și audio",
+    "ru": "Видео и аудио"
+  },
   "pick_images": {
     "en": "Select Image(s)",
     "bg": "Избор на изображения",

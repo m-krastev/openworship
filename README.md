@@ -8,6 +8,7 @@ Fast, lightweight Rust + Svelte church presentation engine with zero-migration O
 - `/display` — 4-Layer Projector Output (double-click for fullscreen; Smart Reflow + readability scrim + next-slide preloading)
 - `/stage` — High-contrast Stage Monitor (Current + Next + Clock + Preacher Countdown + Private Messages + ChordPro toggle)
 - `/obs` — Transparent lower third for an OBS Browser Source (see [OBS](#obs))
+- `/lyrics` — For people in the hall, on their phones: the words on the screen with their footer, following along (text size, light/dark, whole song). Off by default; Settings → Network access switches it on and shows its address and QR code. No login needed, up to 300 phones, and it gets nothing but those words: no notes, service list, alerts or previews, and nothing while the screen is black, shows the desktop or has its text hidden. Set a password first, so that phones on the same Wi-Fi can't open the console
 
 ## Build & Run
 ```bash
@@ -257,7 +258,11 @@ or open an issue that says what is wrong and what it should be:
   or down; a file that is gone is marked. As in OpenLP, saving copies a file into `songs/audio/<song id>` and removing it
   deletes that copy, but nothing outside that folder and never over a file of the same name. OpenLP itself takes one file per song.
 - **Media**: OpenLP's media library (`media.sqlite`) played through mpv; Add files… opens the system file dialog and
-  adds to the same library; media service items play when sent live, fullscreen on the video screen.
+  adds to the same library; media service items play when sent live, fullscreen on the video screen. Files are kept in
+  OpenLP's own folders, as in Images: add, rename and remove them, drag files into them, and search in all of them (by
+  a folder's name too). Videos have a small picture in the list. mpv makes it the first time the video is on
+  screen in the list, one at a time and never while a video plays, and it is kept in the user's cache folder
+  (`OpenWorship/videos`).
 - **Print Service**: File → Print Service… (or the printer button in the Service Manager, `Ctrl+P`) opens OpenLP's
   print dialog with a live A4 preview: title, service note text, slide text (song sections tagged V1, C1…, a section
   sung again shows only its tag), chords, page break before each text item, authors/copyright/CCLI, item notes and
@@ -297,6 +302,9 @@ or open an issue that says what is wrong and what it should be:
     (`soffice --headless --convert-to pdf`, Windows/macOS/Linux; `OPENWORSHIP_SOFFICE` points at it). With neither
     installed only PDFs work. Slides play as still pages: no animations or embedded videos (OpenLP instead runs
     PowerPoint/Impress live).
+  - Speaker notes of `.pptx`, `.pptm`, `.ppsx` and `.odp` files can be shown large on `/stage` (Settings → Songs and
+    Bibles, off by default). They are never on the projector, in OBS or on `/chords`, and another device gets them only
+    after logging in with the password. If hidden slides make it unclear which notes belong to a page, none are shown.
   - `.osz`: presentations are saved as OpenLP presentation items (the document plus OpenLP's 360-pixel page
     thumbnails), so OpenLP opens them with its own PDF / PowerPoint / Impress support; presentations in OpenLP's
     service files are drawn the same way when opened here.

@@ -1,19 +1,22 @@
 <script>
-  // OpenLP's Images (and Presentations) library tab: a tree of folders and files from OpenLP's
-  // own database, with small cached thumbnails. Select one or more rows (Ctrl/Shift-click) and
+  // OpenLP's Images, Presentations and Media library tabs: a tree of folders and files from
+  // OpenLP's own database, with small cached thumbnails. Select one or more rows (Ctrl/Shift-click) and
   // Preview, Go Live or Add to Service; pictures selected together become one item with one
   // slide per picture, and a folder brings the pictures in it. Rows can be dragged to Preview,
-  // Live or the service, or onto a folder to move them there.
-  import { onMount, tick } from 'svelte';
+  // Live or the service, or onto a folder to move them there. Videos and audio are played with
+  // the controls under the list (MediaTab), so their toolbar has only what is about the list.
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import Icon from './Icon.svelte';
   import { ask } from '../lib/ask.js';
   import * as icons from '../lib/icons.js';
+  import { mediaItem } from '../lib/items.js';
+  import { VideoThumbs, onScreen } from '../lib/videoThumbs.js';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
 
   let {
-    kind = 'images', // 'images' | 'presentations'
+    kind = 'images', // 'images' | 'presentations' | 'media'
     t = (k) => k,
     startDrag = () => {},
     endDrag = () => {},
@@ -22,10 +25,18 @@
     /** Adds one item to the service where the console's layout puts it (Show: after the live one). */
     addToService = (item) => api.serviceAdd(item),
     /** Images: something with text is live, so a picture can go behind it. */
-    textLive = false
+    textLive = false,
+    /** Media: a video is playing, so no thumbnails are made now. */
+    videoPlaying = false,
+    /** Media: the one file selected. */
+    onSelect = null,
+    /** Media: show or play a file ((item, live) => …), as the controls under the list are set. */
+    onOpen = null,
+    /** Media: a double click goes live, not to Preview. */
+    openLive = false,
+    tree = $bindable({ folders: [], items: [] })
   } = $props();
 
-  let tree = $state({ folders: [], items: [] });
   let loaded = $state(false);
   let expanded = $state({}); // folder id -> true
   let selected = $state([]); // keys 'f:<id>' | 'i:<id>'
@@ -39,6 +50,13 @@
   let listEl = $state(null);
 
   const isImages = $derived(kind === 'images');
+  const isMedia = $derived(kind === 'media');
+  const addLabel = $derived(t(isImages ? 'pic_add_files' : isMedia ? 'media_add_files' : 'pres_add_files'));
+
+  let pictures = $state.raw({}); // media: version -> the thumbnail's address
+  const thumbs = new VideoThumbs((v, url) => (pictures = { ...pictures, [v]: url }));
+  $effect(() => thumbs.hold(videoPlaying));
+  onDestroy(() => thumbs.hold(true));
 
   export async function reload() {
     try {
@@ -71,7 +89,7 @@
     const q = query.trim().toLowerCase();
     if (q) {
       return tree.items
-        .filter((i) => `${i.name} ${i.path}`.toLowerCase().includes(q))
+        .filter((i) => `${folderPath(i.folder_id)} ${i.name} ${isMedia ? '' : i.path}`.toLowerCase().includes(q))
         .map((i) => ({ key: `i:${i.id}`, type: 'item', item: i, depth: 0, folderLabel: folderPath(i.folder_id) }));
     }
     const out = [];
@@ -126,6 +144,13 @@
     return itemById.get(Number(k.slice(2)))?.folder_id ?? null;
   });
 
+  $effect(() => {
+    if (onSelect && selItems.length === 1 && !selFolders.length) {
+      const item = untrack(() => itemById.get(selItems[0]));
+      if (item) untrack(() => onSelect(item));
+    }
+  });
+
   /** The one picture selected, if it can be the live background. */
   const backgroundPicture = $derived.by(() => {
     if (!isImages || selItems.length !== 1 || selFolders.length) return null;
@@ -152,10 +177,11 @@
       status = res.missing?.length ? t('pic_missing_some').replace('{n}', String(res.missing.length)) : '';
       return [res.item];
     }
-    // A presentation is one document; a folder brings each document in it.
-    const docIds = [...ids, ...tree.items.filter((i) => folderIds.includes(i.folder_id)).map((i) => i.id)];
+    // A presentation (a video, a song) is one document; a folder brings each document in it.
+    const docIds = [...new Set([...ids, ...tree.items.filter((i) => folderIds.includes(i.folder_id)).map((i) => i.id)])];
+    if (isMedia) return docIds.map((id) => mediaItem(itemById.get(id).path));
     const out = [];
-    for (const id of [...new Set(docIds)]) {
+    for (const id of docIds) {
       const name = itemById.get(id)?.name || '';
       status = `${t('pres_preparing')} ${name}…`;
       const res = await api.libItem(kind, [id], []);
@@ -170,6 +196,11 @@
     if (busy) return;
     busy = true;
     try {
+      if (isMedia && where !== 'service') {
+        const item = itemById.get(ids[0]);
+        if (item) await onOpen(item, where === 'live');
+        return;
+      }
       const items = await buildItems(ids, folderIds);
       if (!items.length) return;
       if (where === 'preview') await api.setPreview(items[0], 0);
@@ -328,7 +359,7 @@
 </script>
 
 <div class="lib-toolbar">
-  <button class="icon-btn" title={isImages ? t('pic_add_files') : t('pres_add_files')} onclick={addFiles}>
+  <button class="icon-btn" title={addLabel} onclick={addFiles}>
     <Icon path={isImages ? icons.mdiImagePlusOutline : icons.mdiFilePlusOutline} size={16} />
   </button>
   <button class="icon-btn" title={t('pic_new_folder')} onclick={newFolder}>
@@ -337,6 +368,7 @@
   <button class="icon-btn" title={t('pic_remove')} disabled={!selected.length} onclick={removeSelected}>
     <Icon path={icons.mdiDeleteOutline} size={16} />
   </button>
+  {#if !isMedia}
   <span class="tb-sep"></span>
   <button class="icon-btn" title={t('preview')} disabled={!selected.length || busy} onclick={() => act('preview', selItems, selFolders)}>
     <Icon path={icons.mdiMagnify} size={16} />
@@ -347,6 +379,7 @@
   <button class="icon-btn" title={t('add_to_service')} disabled={!selected.length || busy} onclick={() => act('service', selItems, selFolders)}>
     <Icon path={icons.mdiPlaylistPlay} size={17} />
   </button>
+  {/if}
 </div>
 {#if header}{@render header()}{/if}
 <div class="lib-search">
@@ -397,15 +430,23 @@
         class:missing={!row.item.exists}
         style="padding-left: {8 + row.depth * 16 + 14}px;"
         title={row.item.exists ? row.item.path : `${t('pic_missing_file')}: ${row.item.path}`}
-        draggable={row.item.exists}
+        draggable={row.item.exists || isMedia}
         ondragstart={(e) => dragRow(e, row)}
         ondragend={dragEnd}
         onclick={(e) => clickRow(row, e)}
-        ondblclick={() => act('preview', [row.item.id], [])}
+        ondblclick={() => act(openLive ? 'live' : 'preview', [row.item.id], [])}
         oncontextmenu={() => { if (!selected.includes(row.key)) { selected = [row.key]; anchor = row.key; } }}
       >
         <span class="thumb">
-          {#if isImages ? row.item.exists : row.item.thumb}
+          {#if isMedia}
+            {#if row.item.thumb && pictures[row.item.thumb]}
+              <img src={pictures[row.item.thumb]} alt="" decoding="async" />
+            {:else}
+              <span class="kind" {@attach row.item.thumb && onScreen(() => thumbs.want(row.item), () => thumbs.unwant(row.item))}>
+                <Icon path={row.item.kind === 'audio' ? icons.mdiMusicNote : icons.mdiFilmstrip} size={16} />
+              </span>
+            {/if}
+          {:else if isImages ? row.item.exists : row.item.thumb}
             <img src={thumbUrl(row.item)} alt="" loading="lazy" decoding="async" />
           {:else}
             <Icon path={icons.mdiImageOffOutline} size={16} />
@@ -419,7 +460,7 @@
     {/if}
   {/each}
   {#if loaded && tree.items.length === 0 && tree.folders.length === 0}
-    <div class="empty">{isImages ? t('pic_empty') : t('pres_empty')}</div>
+    <div class="empty">{t(isImages ? 'pic_empty' : isMedia ? 'media_empty' : 'pres_empty')}</div>
   {:else if loaded && query && rows.length === 0}
     <div class="empty">{t('pic_no_match')}</div>
   {/if}
@@ -436,7 +477,7 @@
       <MenuItem disabled={!textLive} title={textLive ? undefined : t('pic_live_bg_off')} onclick={() => useAsBackground(backgroundPicture.id)}>{t('pic_live_bg')}</MenuItem>
     {/if}
     <div class="ow-menu-sep"></div>
-    <MenuItem onclick={addFiles}>{isImages ? t('pic_add_files') : t('pres_add_files')}…</MenuItem>
+    <MenuItem onclick={addFiles}>{addLabel.replace(/…$/, '')}…</MenuItem>
     <MenuItem onclick={newFolder}>{t('pic_new_folder')}…</MenuItem>
     {#if selFolders.length === 1 && selItems.length === 0}
       <MenuItem onclick={() => renameFolder(selFolders[0])}>{t('pic_rename_folder')}…</MenuItem>

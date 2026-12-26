@@ -139,7 +139,7 @@ mod tests {
         assert!(!data.join("songs/audio").exists());
 
         // From the media library: by its id, from anywhere.
-        state.db.media.add_files(&[file.to_string_lossy().into_owned()]).unwrap();
+        state.db.media.add_files(&[file.to_string_lossy().into_owned()], None).unwrap();
         let (status, body) = call(&state, LAN, "PUT", &uri, Some(json!({ "items": [{ "media_id": 1 }, { "media_id": 77 }] }))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(!body.contains("songs/audio"), "no path of this computer: {body}");

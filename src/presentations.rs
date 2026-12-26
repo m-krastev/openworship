@@ -103,6 +103,7 @@ pub fn pages(doc: &Path) -> Result<Vec<PathBuf>> {
     if files.is_empty() {
         return Err(anyhow!("the document has no pages"));
     }
+    crate::speaker_notes::keep(doc, &dir, files.len());
     std::fs::write(dir.join("pages.txt"), files.len().to_string())?;
     tracing::info!("Presentation {} drawn as {} pages", doc.display(), files.len());
     Ok(files)

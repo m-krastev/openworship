@@ -89,9 +89,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/service/clear", post(service_clear))
         .route("/api/service/undo", post(service_undo))
         .route("/api/service/redo", post(service_redo))
-        .route("/api/media/library", get(media_library))
-        .route("/api/media/pick", post(media_pick))
-        .route("/api/media/add", post(media_add))
         .route("/api/alerts", get(list_alerts).post(save_alert))
         .route("/api/alerts/{id}", axum::routing::delete(delete_alert))
         .route("/api/alerts/show", post(show_alert))
@@ -172,10 +169,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         // File > Import > Songs & Bibles
         .merge(crate::songimport::api::routes())
         .merge(crate::bibleimport::api::routes())
-        // Images and Presentations libraries (api_pictures.rs)
+        // Images, Presentations and media libraries (api_pictures.rs)
         .merge(crate::api_pictures::routes())
         // Network access: login, pairing, devices (src/auth_api.rs)
         .merge(crate::auth_api::routes())
+        // The public page with the words on the screen (src/lyrics.rs)
+        .merge(crate::lyrics::routes())
         .merge(crate::server_port::routes())
         .merge(crate::autostart::routes())
         .merge(crate::updates::routes())
@@ -241,17 +240,21 @@ async fn ws_handler(
     ws.on_upgrade(move |socket| handle_ws(socket, state, is_display, access, notes, output))
 }
 
-/// Which team notes a WebSocket gets. They are for the band and the operators, not for the
+/// Which notes a WebSocket gets. Team notes are for the band and the operators, not for the
 /// congregation: the projector and OBS (drawn for everybody) get none, the stage and chord
-/// screens only the live item's (what they show), consoles and phones all of them.
+/// screens only the live item's (what they show), consoles and phones all of them. A
+/// presentation's speaker notes are the speaker's own: /stage, and consoles.
 ///
 /// The role is whatever the page asked for, so the rule also looks at who is asking: a screen
-/// opened without logging in (`Viewer`) never gets more than the live notes, whatever role it
-/// names.
+/// opened without logging in (`Viewer`) never gets more than the live team notes, whatever role
+/// it names. Without a password nobody on the network is known (`Open`): no speaker notes either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotesFor {
     None,
     Live,
+    /// The live team notes, and the speaker's.
+    Stage,
+    AllButSpeaker,
     All,
 }
 
@@ -260,25 +263,31 @@ impl NotesFor {
         use crate::auth::Access;
         let wanted = match role {
             Some("display" | "obs") => NotesFor::None,
-            Some("stage" | "chords") => NotesFor::Live,
+            Some("stage") => NotesFor::Stage,
+            Some("chords") => NotesFor::Live,
             _ => NotesFor::All,
         };
         let most = match access {
-            Access::Local | Access::Open | Access::Device(_) => NotesFor::All,
+            Access::Local | Access::Device(_) => NotesFor::All,
+            Access::Open => NotesFor::AllButSpeaker,
             Access::Viewer => NotesFor::Live,
             Access::None => NotesFor::None,
         };
         match (wanted, most) {
             (NotesFor::None, _) | (_, NotesFor::None) => NotesFor::None,
-            (NotesFor::Live, _) | (_, NotesFor::Live) => NotesFor::Live,
-            _ => NotesFor::All,
+            (NotesFor::Live, _) | (_, NotesFor::Live) | (NotesFor::Stage, NotesFor::AllButSpeaker) => NotesFor::Live,
+            (NotesFor::Stage, _) => NotesFor::Stage,
+            (_, most) => most,
         }
     }
 
     pub(crate) fn apply(self, snap: &mut AppSnapshot) {
+        if matches!(self, NotesFor::Stage | NotesFor::All) {
+            snap.team_notes.speaker_shown = snap.team_notes.speaker.take();
+        }
         match self {
-            NotesFor::All => {}
-            NotesFor::Live => {
+            NotesFor::All | NotesFor::AllButSpeaker => {}
+            NotesFor::Live | NotesFor::Stage => {
                 snap.team_notes.preview.clear();
                 snap.team_notes.service.clear();
             }
@@ -427,12 +436,20 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
             "stage": stage_url,
             "obs": obs_url,
             "remote": format!("{base}/remote"),
+            "lyrics": format!("{base}{}", crate::lyrics::PAGE),
         }
     }))
 }
 
+#[derive(Deserialize)]
+struct QrQuery {
+    /// "lyrics": the public page, else the phone remote.
+    page: Option<String>,
+}
+
 async fn get_qr_svg(
     State(state): State<Arc<AppState>>,
+    Query(q): Query<QrQuery>,
     axum::extract::ConnectInfo(peer): Peer,
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
@@ -445,7 +462,11 @@ async fn get_qr_svg(
     let same_origin = headers
         .get("sec-fetch-site")
         .is_none_or(|v| matches!(v.to_str().unwrap_or(""), "same-origin" | "none"));
-    let url = crate::auth_api::remote_url(&state, &peer, &crate::server_port::base_url(&ip, state.port), same_origin);
+    let base = crate::server_port::base_url(&ip, state.port);
+    let url = match q.page.as_deref() {
+        Some("lyrics") => format!("{base}{}", crate::lyrics::PAGE),
+        _ => crate::auth_api::remote_url(&state, &peer, &base, same_origin),
+    };
     let svg_str = QrCode::new(url.as_bytes())
         .map(|code| {
             code.render::<svg::Color>()
@@ -682,53 +703,6 @@ async fn quit_app(
     }
     state.quit.notify_one();
     StatusCode::NO_CONTENT
-}
-
-async fn media_library(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!(state.db.media.list().unwrap_or_default()))
-}
-
-/// Show the system "open files" dialog on this computer and add the chosen files to OpenLP's
-/// media library. Only for the computer running OpenWorship: the dialog appears on its screen.
-async fn media_pick(
-    State(state): State<Arc<AppState>>,
-    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
-    let title = crate::texts::text(&state.get_settings().language, "add_media");
-    let paths = crate::file_picker::pick_files(title, crate::file_picker::MEDIA_EXTENSIONS)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let added = add_media(&state, paths.clone()).await?;
-    Ok(Json(json!({ "paths": paths, "added": added })))
-}
-
-#[derive(Deserialize)]
-struct MediaAddReq {
-    paths: Vec<String>,
-}
-
-/// Add files by path (a typed path, or files dropped from somewhere that knows paths).
-async fn media_add(
-    State(state): State<Arc<AppState>>,
-    axum::extract::ConnectInfo(addr): Peer,
-    Json(req): Json<MediaAddReq>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    local_only(&addr)?;
-    let added = add_media(&state, req.paths).await?;
-    Ok(Json(json!({ "added": added })))
-}
-
-async fn add_media(state: &Arc<AppState>, paths: Vec<String>) -> Result<usize, (StatusCode, String)> {
-    if paths.is_empty() {
-        return Ok(0);
-    }
-    let st = Arc::clone(state);
-    // Hashing a long video takes a moment: keep it off the async workers.
-    tokio::task::spawn_blocking(move || st.db.media.add_files(&paths))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 async fn list_alerts(State(state): State<Arc<AppState>>) -> Json<Value> {

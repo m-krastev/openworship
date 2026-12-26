@@ -183,9 +183,9 @@ test('Bible: look up a passage, preview, live, add to the service', async ({ pag
 test('media: an empty library is asked for once, not again and again', async ({ page, lang, t }, ti) => {
   behaviourOnly(ti);
   let asked = 0;
-  await page.route('**/api/media/library', (route) => {
+  await page.route('**/api/media', (route) => {
     asked++;
-    return route.fulfill({ json: [] });
+    return route.fulfill({ json: { folders: [], items: [] } });
   });
   await openConsole(page, lang);
   await page.getByTitle(t('media_tab'), { exact: true }).first().click();

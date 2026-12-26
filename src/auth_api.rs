@@ -7,7 +7,8 @@
 //!    served by this same address (another website open in a browser on this computer).
 //!    Requests without Origin (curl, OBS's own requests) are not browsers' cross-site requests.
 //! 3. With a password set, devices other than this computer need their device cookie, except
-//!    for the login page and its files, and (when allowed) the read-only screens.
+//!    for the login page and its files, (when allowed) the read-only screens, and the public page
+//!    /lyrics with its own feed, which are 404 while it is off (src/lyrics.rs).
 
 use axum::{
     Json, Router,
@@ -68,7 +69,7 @@ fn is_static_file(path: &str) -> bool {
 /// Opens without a device cookie: the login page and what it needs.
 fn is_public(method: &Method, path: &str) -> bool {
     let p = trimmed(path);
-    (method == Method::GET && (p == "/login" || is_static_file(path)))
+    (method == Method::GET && (p == "/login" || is_static_file(path) || path == crate::lyrics::PAGE || path == crate::lyrics::FEED))
         || matches!(p, "/api/auth/status" | "/api/auth/login" | "/api/auth/pair" | "/api/auth/logout")
 }
 
@@ -335,7 +336,7 @@ fn local(peer: &SocketAddr) -> Result<(), Response> {
     crate::api::local_only(peer).map_err(|(s, m)| refuse(s, "local_only", &m))
 }
 
-fn settings_json(state: &AppState) -> serde_json::Value {
+pub fn settings_json(state: &AppState) -> serde_json::Value {
     let devices: Vec<_> = state
         .auth
         .devices()
@@ -346,6 +347,7 @@ fn settings_json(state: &AppState) -> serde_json::Value {
         "password_set": state.auth.password_set(),
         "unreadable": state.auth.unreadable(),
         "allow_viewers": state.auth.allow_viewers(),
+        "lyrics": state.lyrics.is_on(),
         "store_path": state.auth.store_path().map(|p| p.display().to_string()),
         "min_password": auth::MIN_PASSWORD,
         "devices": devices,

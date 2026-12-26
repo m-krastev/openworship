@@ -738,6 +738,13 @@
               </span>
               <input class="ow-switch" type="checkbox" bind:checked={draft.stage_show_clock} />
             </label>
+            <label class="ow-row ow-row-click">
+              <span class="ow-row-text">
+                <span class="ow-row-title">{t('settings_stage_speaker_notes')}</span>
+                <span class="ow-row-hint">{t('settings_stage_speaker_notes_hint')}</span>
+              </span>
+              <input class="ow-switch" type="checkbox" bind:checked={draft.stage_speaker_notes} />
+            </label>
             <div class="ow-row">
               <div class="ow-row-text">
                 <span class="ow-row-title">{t('settings_chord_notation')}</span>

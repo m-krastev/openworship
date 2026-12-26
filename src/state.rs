@@ -186,6 +186,10 @@ pub struct AppState {
     pub overlays: crate::overlays::Overlays,
     /// Companion / OpenLP API / OBS scenes / MIDI / OSC (src/integrations), all off by default.
     pub integrations: crate::integrations::Integrations,
+    /// The words on the screen for the public page /lyrics (src/lyrics.rs).
+    pub lyrics: crate::lyrics::Lyrics,
+    /// The speaker notes of presentations, for /stage (src/speaker_notes.rs).
+    pub speaker_notes: crate::speaker_notes::SpeakerNotes,
     /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
     pub outputs: crate::outputs::Outputs,
     /// Nobody chose a language yet: the first start with this data folder.
@@ -301,15 +305,20 @@ impl AppState {
         }
         // The restored live slide, if the OBS text files are on.
         obs_text.update(&inner.layers, &inner.settings);
+        let auth = crate::auth::Auth::open(crate::auth::default_store_path());
+        let lyrics = crate::lyrics::Lyrics::new();
+        lyrics.switch(auth.lyrics(), &inner.layers, &inner.settings);
         let state = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             background_audio_for: Mutex::new(None),
             obs_text,
-            auth: crate::auth::Auth::open(crate::auth::default_store_path()),
+            auth,
+            lyrics,
             backup,
             overlays,
             integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
             outputs,
+            speaker_notes: Default::default(),
             db,
             mpv,
             pco,
@@ -435,6 +444,8 @@ impl AppState {
                 preview: st.preview.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),
                 live: st.layers.slide.item.as_ref().map(|i| self.db.slide_notes.item_notes(i)).unwrap_or_default(),
                 service: st.service.iter().map(|i| self.db.slide_notes.item_notes(i)).collect(),
+                speaker: st.settings.stage_speaker_notes.then(|| self.speaker_notes.live(&st.layers.slide, &self.me)).flatten(),
+                speaker_shown: None,
             },
         }
     }
@@ -466,8 +477,14 @@ impl AppState {
         self.persister.enqueue(persisted, settings_to_write);
         // The single place every change goes through: keep the OBS text files in step.
         self.obs_text.update(&st.layers, &st.settings);
+        self.lyrics.update(&st.layers, &st.settings);
         let _ = self.tx.send(snap.clone());
         snap
+    }
+
+    pub fn switch_lyrics(&self, on: bool) {
+        let st = self.inner.lock().unwrap();
+        self.lyrics.switch(on, &st.layers, &st.settings);
     }
 
     /// Wait until queued state/settings writes have been flushed to disk (called on shutdown).
