@@ -1,8 +1,11 @@
 // What the console says about a download from YouTube (src/youtube): the job as the server tells it.
 import { YOUTUBE_STRINGS } from './i18n_youtube.js';
 
+/** The picture's lines at most, as the server takes them. */
+export const QUALITIES = [1080, 720, 480];
+
 /** Those an operator puts right in Settings: yt-dlp is missing or too old. */
-const FOR_SETTINGS = ['no_program', 'too_old', 'outdated', 'cannot_run', 'failed'];
+const FOR_SETTINGS = ['no_program', 'too_old', 'outdated', 'cannot_run', 'failed', 'option'];
 export const needsSettings = (code) => FOR_SETTINGS.includes(code);
 
 export const isRunning = (job) => ['looking', 'downloading', 'joining'].includes(job?.phase);
@@ -11,6 +14,24 @@ export const isRunning = (job) => ['looking', 'downloading', 'joining'].includes
 export function errorText(t, code) {
   const key = `yt_err_${code}`;
   return t(key in YOUTUBE_STRINGS.en ? key : 'yt_err_failed');
+}
+
+/** The same with what yt-dlp had against one of the operator's own options, which only this computer is told. */
+export const failedText = (t, { error, detail }) => errorText(t, error).replace('{why}', () => (error === 'option' && detail ? ` (${detail})` : ''));
+
+/** Not yt-dlp's doing, or said already. */
+const NOT_THE_OPTIONS = ['option', 'cannot_run', 'too_old', 'live', 'too_big', 'disk_full', 'not_saved', 'not_joined', 'not_added'];
+/** The operator's own options are the first thing to suspect. */
+export const maybeOptions = (job) => job?.phase === 'failed' && !!job.options && !NOT_THE_OPTIONS.includes(job.error);
+
+/** Why the options in Settings weren't taken, from the server's { code, option, these }: `these` are the ones that are. */
+export function optionText(t, answer) {
+  try {
+    const { code, option, these } = JSON.parse(answer);
+    return { said: t(`yt_opt_${code}`).replace('{option}', () => option), these };
+  } catch {
+    return { said: t('yt_err_not_saved'), these: [] };
+  }
 }
 
 const mb = (bytes) => String(Math.round(bytes / 1e6));

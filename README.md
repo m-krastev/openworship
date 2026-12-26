@@ -107,7 +107,8 @@ the console says so until it is plugged in again.
 ### Videos from YouTube
 Media → Video → YouTube… takes a link and downloads that video into the media library, where it is a file like any
 other: it plays without the internet and goes into services. It is taken as H.264 up to 1080p with AAC sound, which
-old computers play smoothly; where YouTube has only AV1 or VP9 the console says so and downloads nothing. The files are
+old computers play smoothly; where YouTube has only AV1 or VP9 the console says so and downloads nothing. Beside the link
+is the choice of a smaller picture, or of the sound alone (an `.m4a`, for playlists and a song's audio). The files are
 in the app-data folder (`OpenWorship/videos`) and are not part of the backups; a saved service carries the ones in it.
 Download only what your church may use: YouTube's terms and the video's rights are yours to keep.
 
@@ -119,8 +120,27 @@ published SHA-256 before it is started, and kept in `OpenWorship/youtube`. A yt-
 the `PATH` is used too (`OPENWORSHIP_YTDLP` names one). YouTube changes often: when downloads stop working, press Update.
 
 YouTube keeps picture and sound apart. OpenWorship puts them into one MP4 itself, without changing either; an `ffmpeg`
-that is installed is tried when it can't. No accounts or cookies are used, so private and age-restricted videos don't
-work. Other devices may download only after logging in with the network password, and never get programs.
+that is installed is tried when it can't. Other devices may download only after logging in with the network password, and never get programs.
+
+Under it are the quality the choice starts from (a video that is in the library already stays as it is) and a field for
+yt-dlp's own options, as on a command line. The options stay on this computer: only the console here shows them. Taken
+are the ones for how yt-dlp connects and what it tells YouTube, by their whole names; what runs programs, chooses files or
+changes them is refused, and so are passwords:
+
+- speed: `--limit-rate` (`-r`), `--throttled-rate`, `--concurrent-fragments` (`-N`), `--http-chunk-size`, `--buffer-size`,
+  `--resize-buffer`
+- trying again and waiting: `--retries` (`-R`), `--fragment-retries`, `--extractor-retries`, `--file-access-retries`,
+  `--retry-sleep`, `--socket-timeout`, `--sleep-requests`, `--sleep-interval`, `--max-sleep-interval`
+- connecting: `--proxy`, `--source-address`, `--force-ipv4` (`-4`), `--force-ipv6` (`-6`), `--impersonate`,
+  `--no-check-certificates`, `--legacy-server-connect`, `--prefer-insecure`, `--compat-options` with `no-certifi` or
+  `prefer-legacy-http-handler`
+- where you seem to be: `--xff`, `--geo-bypass`, `--geo-verification-proxy`
+- what YouTube is told: `--extractor-args`, `--user-agent`, `--referer`, `--add-headers`, `--cookies`,
+  `--cookies-from-browser`, `--mark-watched`
+- `--verbose` (`-v`)
+
+No accounts or cookies are used, so private and age-restricted videos don't work, unless you add `--cookies` or
+`--cookies-from-browser` there. YouTube may restrict an account that is used like this: better not the church's main one.
 
 ## OBS
 

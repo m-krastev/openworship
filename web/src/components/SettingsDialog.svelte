@@ -267,8 +267,9 @@
     });
   });
 
-  // Settings > Integrations keeps its own file and saves itself; it is asked before it goes away.
+  // Settings > Integrations keeps its own files and saves itself; it is asked before it goes away.
   let integrationsRef = $state(null);
+  let youtubeRef = $state(null);
 
   /** Save what was changed; true when all of it is saved. One save at a time: a change made
       while one is under way goes next, as it was when it was made (`pending`), so what is being
@@ -321,12 +322,13 @@
     if (draft.language !== lang) await loadLocale(draft.language); // no moment in English in between
     commit();
     integrationsRef?.saveIfChanged();
+    youtubeRef?.saveIfChanged();
   }
 
   /** Save what is still being typed; when something can't be saved, ask before leaving it. */
   async function settled() {
     if (isTextField(document.activeElement)) document.activeElement.blur();
-    const ok = [await commit(), (await integrationsRef?.saveIfChanged()) ?? true].every(Boolean);
+    const ok = [await commit(), (await integrationsRef?.saveIfChanged()) ?? true, (await youtubeRef?.saveIfChanged()) ?? true].every(Boolean);
     return ok || ask(t('settings_leave_unsaved'), t('ask_discard'), { no: t('ask_keep_editing') });
   }
   async function close() {
@@ -1028,7 +1030,7 @@
           <NetworkAccessSettings {lang} />
 
         {:else if activeTab === 'integrations'}
-          <YouTubeSettings />
+          <YouTubeSettings bind:this={youtubeRef} />
 
           <ObsSettings bind:enabled={draft.obs_text_files} saved={currentSettings?.obs_text_files ?? false} {lang} />
 

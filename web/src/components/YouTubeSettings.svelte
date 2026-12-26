@@ -3,18 +3,47 @@
   // got only with the button here, and only on the computer running OpenWorship.
   import { api } from '../lib/api.js';
   import { isLocalConsole } from '../lib/screens.js';
+  import { QUALITIES, errorText, optionText } from '../lib/youtube.js';
   import { useConsole } from '../lib/console/console.svelte.js';
   import Button from '../lib/ui/Button.svelte';
   import YouTubeProgress from './console/YouTubeProgress.svelte';
 
   const { t, youtube } = useConsole();
-  let program = $state(null); // { found: { path, version, old, runtime } | null, megabytes }
+  let program = $state(null); // { found: { path, version, old, runtime } | null, megabytes, settings }
+  let saved = null; // { lines, options }
+  let draft = $state(null);
+  let problem = $state(null); // { said, these: the options that can be used }
 
   // When the dialog opens, and again when something has ended.
   $effect(() => {
     if (!isLocalConsole || youtube.running) return;
-    api.youtubeProgram().then((p) => (program = p)).catch(() => {});
+    api
+      .youtubeProgram()
+      .then((p) => {
+        program = p;
+        saved ??= p.settings;
+        draft ??= { ...saved };
+      })
+      .catch(() => {});
   });
+
+  /** The dialog calls this after every change and before it closes; false when something was refused. */
+  export async function saveIfChanged() {
+    problem = null;
+    // One by one: what is wrong with the options doesn't keep the quality from being saved.
+    for (const key of ['lines', 'options']) {
+      const value = draft?.[key];
+      if (value === saved?.[key]) continue;
+      try {
+        await api.youtubeChoose({ [key]: value });
+        saved = { ...saved, [key]: value };
+      } catch (e) {
+        problem = key === 'options' && e.status === 400 ? optionText(t, e.message) : { said: errorText(t, 'not_saved'), these: [] };
+      }
+    }
+    youtube.look(); // the form in the Media tab starts from the quality
+    return !problem;
+  }
   youtube.look();
 
   const found = $derived(program?.found);
@@ -35,12 +64,41 @@
       </Button>
     {/if}
   </div>
+  {#if found && draft}
+    <label class="ow-row">
+      <span class="ow-row-title">{t('yt_quality')}</span>
+      <select class="ow-input ow-select-sm" bind:value={draft.lines}>
+        {#each QUALITIES as n (n)}<option value={n}>{n}p</option>{/each}
+      </select>
+    </label>
+    <label class="ow-row yt-options">
+      <span class="ow-row-text">
+        <span class="ow-row-title">{t('yt_options')}</span>
+        <span class="ow-row-hint" class:warn={problem} role={problem ? 'alert' : undefined}>{problem?.said ?? t('yt_options_hint')}</span>
+      </span>
+      <input class="ow-input ow-select" type="text" maxlength="2000" spellcheck="false" autocomplete="off" autocapitalize="off" bind:value={draft.options} />
+      {#if problem?.these.length}<span class="ow-row-hint yt-these">{t('yt_opt_these')}{#each problem.these as o (o)}{' '}<span>{o}</span>{/each}</span>{/if}
+    </label>
+  {/if}
   <div class="yt-state"><YouTubeProgress inSettings /></div>
 </div>
 
 <style>
-  .warn {
+  .ow-card .ow-row-hint.warn {
     color: #fbbf24;
+  }
+  .yt-options {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .yt-options .ow-row-text {
+    flex: 1 1 0;
+  }
+  .yt-these {
+    flex-basis: 100%;
+  }
+  .yt-these span {
+    white-space: nowrap;
   }
   .yt-state:not(:empty) {
     padding: 0 14px;

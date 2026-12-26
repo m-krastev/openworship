@@ -1,8 +1,9 @@
 <script>
-  // Media tab > Video and audio: a link to a YouTube video, which becomes a file in the library.
+  // Media tab > Video and audio: a link to a YouTube video, which becomes a file in the library,
+  // with its picture or only as sound.
   import { useConsole } from '../../lib/console/console.svelte.js';
   import { isLocalConsole } from '../../lib/screens.js';
-  import { errorText } from '../../lib/youtube.js';
+  import { QUALITIES, errorText } from '../../lib/youtube.js';
   import Button from '../../lib/ui/Button.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import YouTubeProgress from './YouTubeProgress.svelte';
@@ -22,6 +23,10 @@
   {:else}
     <form class="yt-form" onsubmit={(e) => { e.preventDefault(); youtube.download(); }}>
       <Field size="sm" class="yt-link" placeholder={t('yt_link')} aria-label={t('yt_link')} bind:value={youtube.link} />
+      <select class="input" aria-label={t('yt_want')} bind:value={() => youtube.want ?? youtube.status?.lines, (v) => (youtube.want = v)}>
+        {#each QUALITIES as n (n)}<option value={n}>{t('media_kind_video')} {n}p</option>{/each}
+        <option value="sound">{t('media_audio_only')}</option>
+      </select>
       <Button variant="primary" size="sm" type="submit" disabled={!youtube.link.trim() || youtube.asking}>{t('yt_download')}</Button>
     </form>
   {/if}
@@ -29,10 +34,17 @@
 {#if !(why && youtube.refused)}<YouTubeProgress />{/if}
 
 <style>
+  @import './console.css';
+
   .yt-form {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+  }
+  .yt-form select {
+    flex: 1;
+    min-width: 0;
   }
   .yt-why {
     display: flex;
@@ -42,7 +54,6 @@
     color: var(--muted);
   }
   .yt-form :global(.yt-link) {
-    flex: 1;
-    min-width: 0;
+    flex: 1 0 100%;
   }
 </style>
