@@ -75,7 +75,7 @@ export const YOUTUBE_STRINGS = {
     yt_small: 'Картината е малка ({n}p): YouTube предлага по-големите само като AV1 или VP9.',
     yt_mb: '{n} МБ',
     yt_mb_of: '{n} от {all} МБ',
-    yt_again: 'Опитай отново',
+    yt_again: 'Опитай пак',
     yt_set_up: 'Настрой…',
     yt_program_hint: 'yt-dlp изтегля видео от YouTube. Идва от страницата си в GitHub, проверява се и се пази при OpenWorship.',
     yt_program_none: 'На този компютър няма yt-dlp',

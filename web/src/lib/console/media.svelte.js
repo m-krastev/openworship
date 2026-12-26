@@ -6,7 +6,7 @@ import { isAudioFile } from '../player.js';
 export class Media {
   // mpv state
   path = $state('');
-  /** Counts what the operator does to the Media tab's choice: file, search, folders, kind of media. */
+  /** Counts what the operator does with the Media tab's choice: file, search, folders, kind of media, playing it. */
   changes = 0;
   /** The library in one list, for choosing files for a playlist. */
   list = $state([]);
@@ -31,6 +31,7 @@ export class Media {
   open = async (path, goLive = false) => {
     const clean = path?.trim();
     if (!clean) return;
+    this.changes += 1;
     if (goLive && (this.audioOnly || isAudioFile(clean))) {
       // Sound only (music, or a video with "Audio only" ticked) plays on under the slides: it
       // neither replaces what is live nor stops when the next song goes live.
