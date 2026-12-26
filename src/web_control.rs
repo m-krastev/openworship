@@ -656,7 +656,7 @@ where
             }
             "Page.frameNavigated" => {
                 if session == self.session && d["frame"]["parentId"].is_null() {
-                    self.arrived(&text(&d["frame"]["url"]));
+                    self.arrived(&whole(&d["frame"]));
                 }
                 self.find_out(Asked::Frame, &text(&d["frame"]["url"])).await?;
                 self.picture_in(400);
@@ -705,8 +705,9 @@ where
             Reply::Frames => {
                 (self.framed, self.asked_first) = (true, None);
                 let mut trees = vec![&r["frameTree"]];
-                if let Some(url) = r["frameTree"]["frame"]["url"].as_str().filter(|u| self.at.is_empty() && origin(u).is_some()) {
-                    self.arrived(url);
+                let url = whole(&r["frameTree"]["frame"]);
+                if self.at.is_empty() && origin(&url).is_some() {
+                    self.arrived(&url);
                 }
                 while let Some(t) = trees.pop() {
                     self.find_out(Asked::Frame, t["frame"]["url"].as_str().unwrap_or("")).await?;
@@ -892,6 +893,11 @@ where
         let film = json!({ "format": "jpeg", "quality": 60, "maxWidth": PICTURE.0, "maxHeight": PICTURE.1 });
         self.tell_page("Page.startScreencast", film).await
     }
+}
+
+/// A frame's address. What is after the "#" comes by itself, and some sites have their pages there.
+fn whole(frame: &Value) -> String {
+    format!("{}{}", frame["url"].as_str().unwrap_or(""), frame["urlFragment"].as_str().unwrap_or(""))
 }
 
 fn read_size(r: &Value) -> Option<(f64, f64, f64)> {
