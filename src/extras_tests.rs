@@ -467,3 +467,31 @@ async fn lagged_websocket_resyncs_with_fresh_snapshot() {
     assert_eq!(latest["version"].as_u64(), Some(expected_ver));
     assert_eq!(latest["layers"]["mask"].as_str(), Some("black"));
 }
+
+/// A fresh install speaks the system's language, told by the browser of this computer; after that
+/// (or in an install that has its settings) only Settings changes it.
+#[tokio::test]
+async fn the_first_page_opened_chooses_the_language() {
+    async fn page(state: &Arc<crate::state::AppState>, peer: [u8; 4], wants: &str) -> String {
+        let app = crate::api::router(Arc::clone(state)).layer(MockConnectInfo(SocketAddr::from((peer, 50000))));
+        let req = Request::get("/control").header("host", "127.0.0.1:4317").header("accept-language", wants);
+        let resp = app.oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+        String::from_utf8(axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap()
+    }
+    let e = env();
+    page(&e.state, LAN, "pl-PL").await;
+    assert_eq!(e.state.get_settings().language, "en", "a phone doesn't choose");
+    let html = page(&e.state, LOCAL, "ro-RO,ro;q=0.9,en;q=0.8").await;
+    assert_eq!(e.state.get_settings().language, "ro");
+    assert!(html.contains(r#"name="ow-language" content="ro""#), "and that very page is in it already");
+    page(&e.state, LOCAL, "de-DE").await;
+    assert_eq!(e.state.get_settings().language, "ro");
+
+    let old = tempfile::tempdir().unwrap();
+    let data = make_data(old.path());
+    std::fs::write(data.join("openworship_settings.json"), r#"{"language":"en"}"#).unwrap();
+    let db = Arc::new(crate::db::Database::open(data).unwrap());
+    let state = crate::state::AppState::new(db, crate::mpv::MpvController::new(), 0);
+    page(&state, LOCAL, "de-DE").await;
+    assert_eq!(state.get_settings().language, "en", "an install that is in use keeps its own");
+}

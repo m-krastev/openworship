@@ -43,15 +43,10 @@ async fn pick(
     Json(req): Json<PickReq>,
 ) -> Result<Json<Value>, ApiError> {
     crate::api::local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
-    let bg = state.get_settings().language == "bg";
+    let language = state.get_settings().language;
     let folder = req.folder || req.format.wants_folder();
-    let title = match (bg, folder) {
-        (true, true) => "Изберете папка за внасяне на песни",
-        (true, false) => "Изберете файлове с песни",
-        (false, true) => "Select a folder to import songs from",
-        (false, false) => "Select song files",
-    };
-    let label = if bg { "Файлове с песни" } else { "Song files" };
+    let title = crate::texts::text(&language, if folder { "pick_song_folder" } else { "pick_song_files" });
+    let label = crate::texts::text(&language, "song_files");
     let paths = crate::file_picker::pick_paths(title, label, req.format.extensions(), folder)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -90,8 +85,7 @@ struct FilePreview {
 fn codepage_or_default(state: &AppState, cp: Option<String>) -> String {
     match cp.filter(|c| text::is_supported(c)) {
         Some(c) => c,
-        // OpenLP suggests CP-1252; a Bulgarian church's old files are far more likely CP-1251.
-        None => if state.get_settings().language == "bg" { "cp1251".into() } else { "cp1252".into() },
+        None => crate::texts::codepage(&state.get_settings().language).into(),
     }
 }
 

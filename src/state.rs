@@ -188,6 +188,8 @@ pub struct AppState {
     pub integrations: crate::integrations::Integrations,
     /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
     pub outputs: crate::outputs::Outputs,
+    /// Nobody chose a language yet: the first start with this data folder.
+    language_open: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -205,6 +207,7 @@ impl AppState {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok());
 
+        let first_start = !state_file.exists() && !settings_file.exists();
         let inner = if let Some(p) = restored {
             let mut settings = restored_settings.unwrap_or(p.settings);
             if settings.default_theme.is_none() {
@@ -316,6 +319,7 @@ impl AppState {
             loop_task: Mutex::new(None),
             alert_seq: std::sync::atomic::AtomicU64::new(0),
             display_clients: std::sync::atomic::AtomicUsize::new(0),
+            language_open: std::sync::atomic::AtomicBool::new(first_start),
             display_launched_at: Mutex::new(None),
             quit: tokio::sync::Notify::new(),
             tx,
@@ -1138,6 +1142,15 @@ impl AppState {
         self.apply_settings(&mut st, settings)
     }
 
+    /// On a first start the console speaks the language of the system it is on. Only the first page
+    /// opened decides; after that it is the user's choice in Settings.
+    pub fn set_first_language(&self, language: &str) {
+        if self.language_open.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            let settings = AppSettings { language: language.into(), ..self.get_settings() };
+            self.update_settings(settings);
+        }
+    }
+
     /// Change only the fields in `changes`. Two consoles that save at the same moment (or a
     /// console that hasn't heard of the other's change yet) don't undo each other's work, as they
     /// would by sending all the settings back.
@@ -1152,6 +1165,7 @@ impl AppState {
     }
 
     fn apply_settings(&self, st: &mut InnerState, settings: AppSettings) -> AppSnapshot {
+        self.language_open.store(false, std::sync::atomic::Ordering::SeqCst);
         st.stage.show_chords = settings.stage_show_chords;
         self.db.bibles.set_preferred(settings.default_bible_id.clone());
         self.db.bibles.set_ui_language(&settings.language);

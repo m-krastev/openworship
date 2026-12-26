@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use crate::otz::{self, OnConflict, Outcome};
 use crate::state::AppState;
+use crate::texts::text;
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -71,12 +72,8 @@ async fn export_theme(State(state): State<Arc<AppState>>, Path(name): Path<Strin
 /// POST /api/otz/pick: the system "open files" dialog with OpenLP's filter, on this computer.
 async fn pick(State(state): State<Arc<AppState>>, ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Json<Value>, ApiError> {
     local_only(&addr)?;
-    let bg = state.get_settings().language == "bg";
-    let (title, label) = if bg {
-        ("Изберете файл за импортиране на тема", "Теми на OpenLP (*.otz)")
-    } else {
-        ("Select Theme Import File", "OpenLP Themes (*.otz)")
-    };
+    let language = state.get_settings().language;
+    let (title, label) = (text(&language, "pick_themes"), text(&language, "theme_files"));
     let paths = crate::file_picker::pick_files_labeled(title, label, crate::file_picker::THEME_EXTENSIONS)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

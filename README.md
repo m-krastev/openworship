@@ -186,6 +186,22 @@ can't change the projector. Letter keys are matched by position when the layout 
 - `Esc` closes menus; editors close with Cancel and ask before discarding changes. With nothing open, `Esc` can be
   given to an action (OpenLP uses it for Show Desktop).
 
+## Languages
+
+The console, the phone remote, the stage view and the login page speak English, Bulgarian, German, Spanish, French,
+Polish, Brazilian Portuguese, Romanian and Russian. A new install starts in the system's language when it is one of
+these, else in English; **Settings → General → Language** changes it.
+
+English and Bulgarian are complete. **The other seven have not been read by native speakers yet.** They use OpenLP's words
+where OpenLP has them; what a language lacks is shown in English. To correct a text or add a missing one, change the
+language's file in [`web/src/lib/locales/`](web/src/lib/locales) on GitHub (the pencil button there makes a pull request),
+or open an issue that says what is wrong and what it should be:
+
+- each line is `"key": "text"`; change only the text, and keep `{n}`, `{title}` and the like as they are;
+- keep short texts short: they sit on buttons made for the English and Bulgarian ones;
+- `node scripts/check-locales.mjs pl` lists what the Polish file lacks, has too much, or gets wrong;
+- the few texts of the menu at the clock and of the file dialogs are in [`src/texts.json`](src/texts.json).
+
 ## OpenLP compatibility
 - **Songs**: search by entire song, title, lyrics, author, songbook (`Песнарка 12` or `12`), topic, CCLI, copyright, theme.
   Saving keeps author roles, songbooks, topics, verse `lang` and OpenLP's exact lyrics XML (an unchanged save is byte-identical).
@@ -218,8 +234,8 @@ can't change the projector. Letter keys are matched by position when the layout 
   flagged and skipped unless you choose "Import anyway"; files that can't be read are listed with the reason.
   Songs are written to `songs.sqlite` the way OpenLP's importers write them (lyrics XML, verse order, authors with
   roles, topics, songbooks, search fields, "Author Unknown" when there's no author), so OpenLP shows them as its own.
-  Older non-Unicode files are read as Cyrillic (CP-1251) by default in the Bulgarian interface; the wizard lets you pick
-  another code page.
+  Older non-Unicode files are read as Cyrillic (CP-1251) by default in the Bulgarian and Russian interface and as Central
+  European (CP-1250) in the Polish and Romanian one; the wizard lets you pick another code page.
 - **Bible import** (File → Import → Bible…): OpenLP `.sqlite`, OSIS, Zefania and OpenSong XML, and CSV
   (`book,chapter,verse,text`; book names in English, Bulgarian or one of the other languages OpenLP knows), written as an OpenLP 3 Bible database. Web Bibles are added there too.
 - **Song export** (File → Export Songs…, or a song's right-click menu): OpenLyrics or ChordPro; chord sheets print with transposing.

@@ -64,11 +64,7 @@ async fn set_folder(
         FolderReq::Default => None,
         FolderReq::Set { folder } => Some(folder),
         FolderReq::Pick => {
-            let title = if state.get_settings().language == "bg" {
-                "Папка за текстовите файлове за OBS"
-            } else {
-                "Folder for the OBS text files"
-            };
+            let title = crate::texts::text(&state.get_settings().language, "obs_folder");
             let picked = crate::file_picker::pick_paths(title, "", &[], true)
                 .await
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

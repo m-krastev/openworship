@@ -6,6 +6,7 @@
  * itemFooter, itemNotes, media, customNotes, newPage) so the sheet reads the same way.
  */
 import { mediaLabel } from './items.js';
+import { trCount } from './i18n.js';
 import { isChord, parseChordLine } from './chords.js';
 
 const MEDIA_AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|wma|opus)$/i;
@@ -330,7 +331,7 @@ export function buildServiceSheet(service, o, ctx) {
       // how long it is. The file is named too when the title differs from it.
       const pages = (item.slides || []).length;
       const file = (item.media_path || '').split(/[\\/]/).pop() || '';
-      const parts = [pages === 1 ? t('print_page_one') : t('print_pages').replace('{n}', String(pages))];
+      const parts = [trCount(ctx.lang || 'en', pages, 'print_page_one', 'print_pages')];
       if (file && file !== item.title) parts.push(file);
       h.push(`<div class="itemMeta">${escapeHtml(parts.join(' · '))}</div>`);
       x.push(`   ${parts.join(' · ')}`);

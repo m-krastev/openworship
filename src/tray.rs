@@ -37,31 +37,19 @@ pub(crate) struct Texts {
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) const SCREEN: [MaskMode; 4] = [MaskMode::Normal, MaskMode::Black, MaskMode::Theme, MaskMode::Desktop];
 
-/// The console's language (Settings): English when it is English, else Bulgarian.
+/// In the console's language (Settings).
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
-pub(crate) fn texts(language: &str) -> &'static Texts {
-    if language == "en" {
-        &Texts {
-            open: "Open OpenWorship",
-            screen: ["Show slides", "Black screen", "Theme only", "Desktop"],
-            views: ["Nothing", "Slides", "Stage view", "Chords"],
-            screen_no: "Screen",
-            main_screen: "main",
-            quit: "Quit OpenWorship",
-            confirm: "Quit OpenWorship? The projector screen and any playing video will stop.",
-            cancel: "Cancel",
-        }
-    } else {
-        &Texts {
-            open: "Отвори OpenWorship",
-            screen: ["Покажи слайда", "Черен екран", "Само тема", "Работен плот"],
-            views: ["Нищо", "Слайдове", "Сцена", "Акорди"],
-            screen_no: "Екран",
-            main_screen: "основен",
-            quit: "Изход от OpenWorship",
-            confirm: "Да се спре ли OpenWorship? Прожекцията и пуснатото видео ще спрат.",
-            cancel: "Отказ",
-        }
+pub(crate) fn texts(language: &str) -> Texts {
+    let t = |key| crate::texts::text(language, key);
+    Texts {
+        open: t("tray_open"),
+        screen: [t("show_slide"), t("blank_screen"), t("blank_theme"), t("show_desktop")],
+        views: [t("tray_nothing"), t("tray_slides"), t("tray_stage"), t("tray_chords")],
+        screen_no: t("tray_screen"),
+        main_screen: t("tray_main"),
+        quit: t("quit_app"),
+        confirm: t("quit_confirm"),
+        cancel: t("cancel"),
     }
 }
 
@@ -408,7 +396,7 @@ mod win {
                 }
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
                 let screens = crate::screens::shown(&self.state);
-                let choices = choices(t, &self.state.outputs.list());
+                let choices = choices(&t, &self.state.outputs.list());
                 for (i, (s, view)) in screens.iter().enumerate() {
                     // (Gone with its parent.)
                     let sub = CreatePopupMenu();
@@ -420,7 +408,7 @@ mod win {
                     CheckMenuRadioItem(sub, first as u32, (first + VIEWS - 1) as u32, (first + now) as u32, MF_BYCOMMAND);
                     // The only screen: it has the console.
                     let only = if screens.len() < 2 && view.is_none() { MF_GRAYED } else { 0 };
-                    AppendMenuW(menu, MF_POPUP | only, sub as usize, wide(&screen_line(t, s, &choices[now].1)).as_ptr());
+                    AppendMenuW(menu, MF_POPUP | only, sub as usize, wide(&screen_line(&t, s, &choices[now].1)).as_ptr());
                 }
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
                 AppendMenuW(menu, MF_STRING, MENU_QUIT, wide(t.quit).as_ptr());
@@ -474,8 +462,8 @@ mod tests {
         assert_eq!(texts("en").quit, "Quit OpenWorship");
         assert_eq!(texts("bg").quit, "Изход от OpenWorship");
         assert_eq!(texts("bg").open, "Отвори OpenWorship");
-        // Anything unknown: Bulgarian.
-        assert_eq!(texts(""), texts("bg"));
+        // Anything unknown: English.
+        assert_eq!(texts(""), texts("en"));
     }
 
     #[test]
@@ -496,17 +484,17 @@ mod tests {
         let mut s = crate::screens::Screen {
             index: 1, device: "x".into(), label: "BenQ GL2460".into(), left: 1280, top: 0, width: 1920, height: 1080, primary: false,
         };
-        assert_eq!(screen_line(texts("en"), &s, "Slides"), "Screen 2 · BenQ GL2460: Slides");
+        assert_eq!(screen_line(&texts("en"), &s, "Slides"), "Screen 2 · BenQ GL2460: Slides");
         s.label = "Generic PnP Monitor".into();
         s.primary = true;
-        assert_eq!(screen_line(texts("bg"), &s, "Нищо"), "Екран 2 (основен) · 1920×1080: Нищо");
+        assert_eq!(screen_line(&texts("bg"), &s, "Нищо"), "Екран 2 (основен) · 1920×1080: Нищо");
     }
 
     #[test]
     fn a_screen_can_show_any_output() {
         use crate::outputs::Output;
         let lobby = Output { id: "lobby".into(), name: "Фоайе".into(), ..Output::default() };
-        let all = choices(texts("bg"), &[Output::main(), lobby]);
+        let all = choices(&texts("bg"), &[Output::main(), lobby]);
         assert_eq!(all[0], (None, "Нищо".into()));
         assert_eq!(all[1], (Some(String::new()), "Слайдове".into()));
         assert_eq!(all[4], (Some("lobby".into()), "Фоайе".into()));

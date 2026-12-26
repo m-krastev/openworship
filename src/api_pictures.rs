@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use crate::model::{AppSnapshot, AutoPlay, ServiceItem, ServiceItemKind};
 use crate::state::AppState;
+use crate::texts::text;
 
 type ApiError = (StatusCode, String);
 
@@ -100,12 +101,11 @@ async fn lib_pick<const K: u8>(
     Json(req): Json<PickReq>,
 ) -> Result<Json<Value>, ApiError> {
     crate::api::local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
-    let bg = state.get_settings().language == "bg";
-    let (title, label, exts) = match (K == IMAGES, bg) {
-        (true, true) => ("Избор на изображения", "Изображения", crate::pictures::IMAGE_EXTENSIONS),
-        (true, false) => ("Select Image(s)", "Images", crate::pictures::IMAGE_EXTENSIONS),
-        (false, true) => ("Избор на презентации", "Презентации", crate::presentations::EXTENSIONS),
-        (false, false) => ("Select Presentation(s)", "Presentations", crate::presentations::EXTENSIONS),
+    let t = |key| text(&state.get_settings().language, key);
+    let (title, label, exts) = if K == IMAGES {
+        (t("pick_images"), t("images"), crate::pictures::IMAGE_EXTENSIONS)
+    } else {
+        (t("pick_presentations"), t("presentations"), crate::presentations::EXTENSIONS)
     };
     let paths = crate::file_picker::pick_files_labeled(title, label, exts).await.map_err(internal)?;
     add_files::<K>(&state, paths, req.folder_id).await
@@ -194,7 +194,7 @@ async fn images_item(State(state): State<Arc<AppState>>, Json(req): Json<ItemReq
         ([], [_]) => Some(chosen[0].name.clone()),
         _ => None,
     }
-    .unwrap_or_else(|| if settings.language == "bg" { "Изображения" } else { "Images" }.to_string());
+    .unwrap_or_else(|| text(&settings.language, "images").to_string());
     let missing: Vec<String> = chosen.iter().filter(|i| !i.exists).map(|i| i.path.clone()).collect();
     let pictures: Vec<(PathBuf, String)> =
         chosen.iter().filter(|i| i.exists).map(|i| (PathBuf::from(&i.path), i.name.clone())).collect();

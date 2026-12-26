@@ -5,6 +5,7 @@
   // updates from the server never touch what is being typed.
   import { onDestroy, onMount } from 'svelte';
   import { tr } from '../lib/i18n.js';
+  import { languageTag } from '../lib/locales.js';
   import { ask } from '../lib/ask.js';
   import { authApi, portError } from '../lib/auth.js';
   import { api } from '../lib/api.js';
@@ -158,7 +159,7 @@
     if (!iso) return '';
     const d = new Date(iso);
     if (isNaN(d)) return iso;
-    return d.toLocaleString(lang === 'bg' ? 'bg-BG' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+    return d.toLocaleString(languageTag(lang), { dateStyle: 'medium', timeStyle: 'short' });
   }
 </script>
 

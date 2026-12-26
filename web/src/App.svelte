@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { connectWs, snapshot } from './lib/ws.js';
   import { applyLowPower } from './lib/integrations.js';
+  import { pageLanguage } from './lib/locales.js';
   import Control from './views/Control.svelte';
   import Display from './views/Display.svelte';
   import Stage from './views/Stage.svelte';
@@ -25,6 +26,11 @@
 
   // Low-power mode (Settings > General) on every page: console, projector, stage, OBS, phone.
   $effect(() => applyLowPower($snapshot?.settings));
+
+  $effect(() => {
+    const lang = $snapshot?.settings?.language;
+    if (lang) document.documentElement.lang = pageLanguage(lang);
+  });
 
   onMount(() => {
     // The login page has no access to the live state yet; the UI kit page doesn't need it.

@@ -695,7 +695,7 @@ async fn media_pick(
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     local_only(&addr).map_err(|(s, _)| (s, "Files can only be picked on the computer running OpenWorship".into()))?;
-    let title = if state.get_settings().language == "bg" { "Добавяне на медия" } else { "Add media" };
+    let title = crate::texts::text(&state.get_settings().language, "add_media");
     let paths = crate::file_picker::pick_files(title, crate::file_picker::MEDIA_EXTENSIONS)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

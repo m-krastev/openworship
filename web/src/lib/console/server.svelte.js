@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import { indexKeys, slideRefFor, slideRefKey } from '../layoutItems.js';
+import { startLanguage } from '../locales.js';
 import { overlaysApi } from '../overlaysApi.js';
 import { keepEqual, sectionButtons } from '../showLayout.js';
 import { notesAt } from '../slideNotes.js';
@@ -48,7 +49,7 @@ export class Server {
   defaultTheme = $derived(this.snap?.default_theme ?? null);
   liveTheme = $derived(this.snap?.live_theme ?? null);
   previewTheme = $derived(this.snap?.preview_theme ?? null);
-  lang = $derived(this.settings?.language || 'en');
+  lang = $derived(this.settings?.language || startLanguage());
   allCaps = $derived(this.settings?.all_caps ?? false);
   customFormatTags = $derived(this.settings?.custom_format_tags ?? NO_TAGS);
   autoLoop = $derived(this.snap?.auto_loop ?? { enabled: false, interval_secs: 8 });

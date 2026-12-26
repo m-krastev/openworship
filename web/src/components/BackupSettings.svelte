@@ -4,7 +4,7 @@
   // (the server refuses it from anywhere else); other consoles see the status.
   import { onDestroy } from 'svelte';
   import { backupApi, failureText, formatSize, nameDate, timeOf } from '../lib/backups.js';
-  import { tr } from '../lib/i18n.js';
+  import { tr, trCount } from '../lib/i18n.js';
   import Button from '../lib/ui/Button.svelte';
 
   let { lang = 'en', onManage = () => {} } = $props();
@@ -121,7 +121,7 @@
         <span class="ow-kv-label">{t('bk_last')}</span>
         <span class="ow-kv-val">
           {#if status.newest}
-            {nameDate(status.newest.name)} · {formatSize(status.newest.size)} · {status.count === 1 ? t('bk_in_folder_one') : t('bk_in_folder').replace('{n}', status.count).replace('{size}', formatSize(status.total_size))}
+            {nameDate(status.newest.name)} · {formatSize(status.newest.size)} · {trCount(lang, status.count, 'bk_in_folder_one', 'bk_in_folder').replace('{size}', formatSize(status.total_size))}
           {:else}
             {t('bk_none_yet')}
           {/if}

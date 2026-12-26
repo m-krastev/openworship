@@ -10,7 +10,7 @@
   import CustomTab from './CustomTab.svelte';
   import MediaTab from './MediaTab.svelte';
 
-  const { t, library, songs, drag, pco } = useConsole();
+  const { t, count, library, songs, drag, pco } = useConsole();
 </script>
 
 <section class="panel library-panel" data-no-focus-return>
@@ -48,6 +48,7 @@
     <div class="pco-host" class:hidden-tab={library.tab !== 'pco'}>
       <PcoPanel
         {t}
+        {count}
         startDrag={drag.start}
         endDrag={drag.end}
         onSongsChanged={songs.refresh}

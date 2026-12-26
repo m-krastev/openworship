@@ -3,6 +3,7 @@
   // one-time code in the console's QR code) and is then remembered by a cookie.
   import { onDestroy, onMount } from 'svelte';
   import { tr } from '../lib/i18n.js';
+  import { LANGUAGES, loadLocale, startLanguage } from '../lib/locales.js';
   import { authApi, safeNext, waitSeconds } from '../lib/auth.js';
 
   const params = new URLSearchParams(location.search);
@@ -10,7 +11,7 @@
   const next = safeNext(params.get('next'), mobile ? '/remote' : '/control');
   const pairCode = params.get('pair');
 
-  let lang = $state((navigator.language || '').toLowerCase().startsWith('bg') ? 'bg' : 'en');
+  let lang = $state(startLanguage());
   const t = (k) => tr(lang, k);
 
   let password = $state('');
@@ -21,6 +22,11 @@
   let waitLeft = $state(0);
   let input = $state(null);
   let timer = null;
+
+  async function setLanguage(id) {
+    await loadLocale(id);
+    lang = id;
+  }
 
   function go() {
     location.replace(next);
@@ -73,7 +79,6 @@
   onMount(async () => {
     try {
       const st = await authApi.status();
-      if (st.language === 'bg' || st.language === 'en') lang = st.language;
       // Nothing to do here (no password, this computer, or already logged in).
       if (st.logged_in) return go();
     } catch {
@@ -138,8 +143,9 @@
 
     <p class="hint">{t('login_hint_where')}</p>
     <div class="langs">
-      <button type="button" class:on={lang === 'bg'} onclick={() => (lang = 'bg')}>Български</button>
-      <button type="button" class:on={lang === 'en'} onclick={() => (lang = 'en')}>English</button>
+      <select aria-label="Language" value={lang} onchange={(e) => setLanguage(e.currentTarget.value)}>
+        {#each LANGUAGES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+      </select>
     </div>
   </form>
 </main>
@@ -237,19 +243,14 @@
   }
   .langs {
     display: flex;
-    gap: 4px;
     justify-content: center;
   }
-  .langs button {
-    background: transparent;
-    border: none;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    padding: 4px 8px;
-    border-radius: var(--r-xs);
-  }
-  .langs button.on {
-    color: var(--text);
+  .langs select {
     background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: 8px 10px;
+    font-size: var(--text-lg);
+    color: var(--text);
   }
 </style>

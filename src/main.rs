@@ -66,6 +66,7 @@ mod state;
 mod server_port;
 mod streaming;
 mod sync;
+mod texts;
 mod tray;
 #[cfg(target_os = "macos")]
 mod tray_mac;
