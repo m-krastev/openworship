@@ -176,6 +176,9 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await again({ job: { phase: 'done', title: 'Amazing Grace', small: true, lines: 360 } });
       await expect(job).toContainText(t.yt_small.replace('{n}', '360'));
       await check('youtube-small', '.library-panel');
+      await again({ job: { phase: 'looking' } });
+      await expect(job).toContainText(t.yt_looking);
+      await check('youtube-looking', '.library-panel');
       await again({ job: { phase: 'downloading', title: 'Amazing Grace', bytes: 112e6, total: 245e6 } });
       await expect(job).toContainText(t.yt_mb_of.replace('{n}', '112').replace('{all}', '245'));
       await check('youtube-running', '.library-panel');

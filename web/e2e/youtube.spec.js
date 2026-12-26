@@ -82,6 +82,14 @@ test('from nothing to a video that plays', async ({ page, api, lang, t }, ti) =>
   await expect(job(page)).toHaveCount(0);
 });
 
+test('first the video is checked', async ({ page, lang, t }, ti) => {
+  await page.route('**/api/youtube', (r) => r.fulfill({ json: { ready: true, allowed: true, lines: 1080, job: { id: 1, programs: false, phase: 'looking', title: '', bytes: 0, total: 0 } } }));
+  await openLink(page, lang, t);
+  await expect(job(page)).toContainText(lang === 'bg' ? 'Проверка на видеото…' : 'Checking the video…');
+  expect(await clippedIn(page, '.media-kinds ~ .panel-pad')).toEqual([]);
+  await evidence(page, ti, 'youtube-looking');
+});
+
 test('progress, seen from two consoles, and stopping it', async ({ page, api, lang, t, context }, ti) => {
   await getProgram(api);
   await openLink(page, lang, t);
