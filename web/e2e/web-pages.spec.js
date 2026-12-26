@@ -104,7 +104,8 @@ for (const layout of ['classic', 'show']) {
       await expect(frame).toHaveClass(/loaded/);
       await expect(display.frameLocator('iframe.web-page').locator('h1')).toHaveText('Дарения за сиропиталището');
       // Laid out for the screen's own pixels, and filling it.
-      await expect(display.frameLocator('iframe.web-page').locator('#size')).toHaveText('1280x720');
+      const { width } = display.viewportSize();
+      await expect(display.frameLocator('iframe.web-page').locator('#size')).toHaveText(`${width}x${(width * 9) / 16}`);
       await expect(display.locator('.main-text')).toHaveCount(0);
       // An alert is seen over it.
       await api.post('/api/alerts/show', { text: 'Кола СТ 1234 АВ' });
