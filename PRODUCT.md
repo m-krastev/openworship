@@ -50,3 +50,4 @@ It works on the church's existing OpenLP data in place (a superset: OpenWorship'
 2. A volunteer must never be stuck: plain words, visible keys, nothing hidden behind expertise.
 3. Lean beats lavish: every feature has to run on the old laptop.
 4. Bulgarian first, always complete in English too.
+5. Progressive disclosure over closed boxes: 1-click defaults on the surface, per-item choices where you act, and safe local-only escape hatches in Settings for external tools (`yt-dlp`, `mpv`, browsers) so real-world edge cases never require a new release.
