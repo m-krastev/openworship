@@ -20,6 +20,8 @@ use crate::webpage::Why;
 
 /// The page's browser: its name among the windows we opened, and so its profile's.
 const NAME: &str = "web page";
+/// The one for the page in Preview, which has no window.
+const HIDDEN: &str = "web preview";
 /// How often to look whether the window is still there.
 const TICK: Duration = Duration::from_millis(500);
 #[cfg(windows)]
@@ -27,6 +29,9 @@ const TICK_PLACING: Duration = Duration::from_millis(150);
 /// A slow laptop's browser may be nowhere to be seen for a while before its window is there.
 #[cfg(windows)]
 const STARTING: Duration = Duration::from_secs(10);
+
+/// Unit tests never open the browser that is on this computer.
+const TEST_BROWSER: Option<&str> = if cfg!(test) { Some("/usr/bin/true") } else { None };
 
 type Gone = Box<dyn Fn(u64, Why) + Send + Sync>;
 type Hear = Arc<dyn Fn(u64, News) + Send + Sync>;
@@ -54,22 +59,16 @@ pub struct WebWindow {
 
 impl WebWindow {
     pub fn new(state: Weak<AppState>, gone: impl Fn(u64, Why) + Send + Sync + 'static, hear: impl Fn(u64, News) + Send + Sync + 'static) -> Self {
-        // Unit tests never open the browser that is on this computer.
-        let browser = cfg!(test).then(|| PathBuf::from("/usr/bin/true"));
-        Self::with(NAME, state, browser, gone, hear)
+        Self::with(NAME, state, TEST_BROWSER.map(PathBuf::from), Box::new(gone), Arc::new(hear))
     }
 
-    fn with(name: &str, state: Weak<AppState>, browser: Option<PathBuf>, gone: impl Fn(u64, Why) + Send + Sync + 'static, hear: impl Fn(u64, News) + Send + Sync + 'static) -> Self {
-        let inner = Inner {
-            name: name.into(),
-            state,
-            browser,
-            want: Mutex::new(None),
-            busy: Mutex::new(()),
-            quitting: AtomicBool::new(false),
-            gone: Box::new(gone),
-            hear: Arc::new(hear),
-        };
+    /// For the page in Preview: every [`Visit`] is `hidden`.
+    pub fn hidden(state: Weak<AppState>, gone: impl Fn(u64, Why) + Send + Sync + 'static, hear: impl Fn(u64, News) + Send + Sync + 'static) -> Self {
+        Self::with(HIDDEN, state, TEST_BROWSER.map(PathBuf::from), Box::new(gone), Arc::new(hear))
+    }
+
+    fn with(name: &str, state: Weak<AppState>, browser: Option<PathBuf>, gone: Gone, hear: Hear) -> Self {
+        let inner = Inner { name: name.into(), state, browser, want: Mutex::new(None), busy: Mutex::new(()), quitting: AtomicBool::new(false), gone, hear };
         Self { inner: Arc::new(inner), worker: OnceLock::new() }
     }
 
@@ -113,6 +112,7 @@ impl Drop for WebWindow {
 /// At the start: a page's window from before a crash of ours.
 pub fn close_leftover() {
     close_browser(NAME);
+    close_browser(HIDDEN);
 }
 
 struct Up {
@@ -126,7 +126,7 @@ struct Up {
     /// Its scrolling and clicking, for as long as the window is there.
     control: Option<web_control::Control>,
     #[cfg(windows)]
-    window: crate::screens::PageWindow,
+    window: Option<crate::screens::PageWindow>,
 }
 
 struct Worker {
@@ -155,7 +155,13 @@ impl Worker {
     }
 
     fn open(&self, ask: u64, visit: Visit) -> Up {
-        let place = self.inner.state.upgrade().map_or(CORNER, |s| place(&s));
+        let mut place = self.inner.state.upgrade().map_or(CORNER, |s| place(&s));
+        if visit.hidden {
+            // As large as on the projector. (Out of sight: some versions show an empty window.)
+            place = Place { left: OUT_OF_SIGHT, top: OUT_OF_SIGHT, kiosk: false, ..place };
+        }
+        #[cfg(windows)]
+        let window = (!visit.hidden).then(|| crate::screens::PageWindow::new(place.kiosk));
         let opened = self.inner.open(&visit, place);
         if let Err(e) = &opened {
             tracing::warn!("Could not open the web page's window: {e:#}");
@@ -171,7 +177,7 @@ impl Worker {
             }),
             pid: opened.unwrap_or(0),
             #[cfg(windows)]
-            window: crate::screens::PageWindow::new(place.kiosk),
+            window,
         }
     }
 
@@ -179,7 +185,7 @@ impl Worker {
     fn watch(&mut self) -> Option<Duration> {
         let up = self.up.as_mut().filter(|u| !u.gone)?;
         #[cfg(windows)]
-        let patience = if up.window.appeared() { TICK } else { STARTING };
+        let patience = if up.window.as_ref().is_some_and(|w| w.appeared()) { TICK } else { STARTING };
         #[cfg(not(windows))]
         let patience = TICK;
         if display_launch::is_running(&self.inner.name) || owner(&self.inner.name).is_some() {
@@ -193,9 +199,9 @@ impl Worker {
             return None;
         }
         #[cfg(windows)]
-        if let Some(state) = self.inner.state.upgrade() {
+        if let (Some(window), Some(state)) = (&mut up.window, self.inner.state.upgrade()) {
             let pid = owner(&self.inner.name).unwrap_or(up.pid);
-            match up.window.keep(pid, &state) {
+            match window.keep(pid, &state) {
                 Some(moving) => return Some(if moving { TICK_PLACING } else { TICK }),
                 None => {
                     // Closed with its browser still running, or the projector is gone: Windows would
@@ -223,7 +229,10 @@ impl Inner {
         web_control::prepare(&display_launch::profile_dir(&self.name), visit.page.zoom);
         let state = self.state.upgrade();
         let own = state.as_ref().map(|s| crate::webpage::own_hosts(s)).unwrap_or_default();
-        let args = web_control::browser_args(&own, state.map_or(0, |s| s.port), place.kiosk);
+        let mut args = web_control::browser_args(&own, state.map_or(0, |s| s.port), place.kiosk);
+        if visit.hidden {
+            args.extend(["--headless=new".into(), "--mute-audio".into()]);
+        }
         let first = if visit.starts_empty() { web_control::EMPTY_PAGE } else { url.as_str() };
         display_launch::launch_page(&self.name, first, place, args, self.browser.as_deref())
     }
@@ -250,6 +259,8 @@ fn close_browser(name: &str) {
 
 /// Without a projector: a window that leaves the console in sight.
 const CORNER: Place = Place { left: 40, top: 40, width: 960, height: 540, kiosk: false };
+
+const OUT_OF_SIGHT: i32 = -10000;
 
 /// Where the slides are.
 #[cfg(not(windows))]
@@ -357,7 +368,7 @@ perl -e 'sleep 60' -- "$@" >/dev/null 2>&1 &
 ln -sfn "host-$!" "$profile/SingletonLock""#;
 
     fn page(url: &str) -> Visit {
-        Visit { page: crate::model::WebPage { url: url.into(), window: true, zoom: 100 }, spot: None }
+        Visit { page: crate::model::WebPage { url: url.into(), window: true, zoom: 100 }, spot: None, hidden: false }
     }
 
     impl Browser {
@@ -371,7 +382,7 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
         }
 
         fn window(&self, gone: impl Fn(u64, Why) + Send + Sync + 'static) -> WebWindow {
-            WebWindow::with(&self.name, Weak::new(), Some(self.dir.path().join("browser")), gone, |_, _| {})
+            WebWindow::with(&self.name, Weak::new(), Some(self.dir.path().join("browser")), Box::new(gone), Arc::new(|_, _| {}))
         }
 
         /// The command lines so far: process id and arguments.
@@ -420,6 +431,20 @@ ln -sfn "host-$!" "$profile/SingletonLock""#;
         w.want(None);
         wait("its end", || !b.running() && !alive(pid));
         assert_eq!(b.starts().len(), 1);
+    }
+
+    #[test]
+    fn the_one_for_preview_has_no_window_and_no_sound() {
+        let b = Browser::new(STAYS);
+        let w = b.window(|_, why| panic!("{why:?}"));
+        w.want(Some((1, Visit { hidden: true, ..page("https://example.org/") })));
+        wait("the browser", || !b.starts().is_empty());
+        let (_, args) = b.starts().remove(0);
+        assert!(args.starts_with("--app=data:text/html,"), "it goes to the page only when we are asked: {args}");
+        assert!(args.contains(" --headless=new") && args.contains(" --mute-audio") && !args.contains("--kiosk"), "{args}");
+        assert!(args.contains(" --window-position=-10000,-10000 --window-size=960,540 ") && args.contains(" --host-resolver-rules="), "{args}");
+        assert!(!args.contains("example.org"));
+        assert_ne!(display_launch::profile_dir(HIDDEN), display_launch::profile_dir(NAME));
     }
 
     #[test]

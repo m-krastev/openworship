@@ -58,17 +58,23 @@ async fn wait(what: &str, done: impl Fn() -> bool) {
     panic!("waited for {what}");
 }
 
+fn live(page: &WebPage) -> crate::model::ServiceItem {
+    let mut item = crate::webpage::item(&Url::parse(&page.url).unwrap(), "", true, page.zoom);
+    item.id = "it".into();
+    item
+}
+
 impl Env {
     fn page(&self, url: &str, zoom: u16) -> WebPage {
         WebPage { url: url.into(), window: true, zoom }
     }
 
     fn start(&self, page: WebPage) -> Control {
-        self.visit(self.dir.path().join("profile"), Visit { page, spot: None })
+        self.visit(self.dir.path().join("profile"), Visit { page, spot: None, hidden: false })
     }
 
     fn visit(&self, profile: PathBuf, visit: Visit) -> Control {
-        let ask = self.state.web.pretend(visit.page.clone());
+        let ask = self.state.web.pretend(&live(&visit.page));
         let state = Arc::clone(&self.state);
         start(profile, visit, Arc::downgrade(&self.state), move |news| {
             if state.web.hear(ask, news) {
@@ -82,25 +88,27 @@ impl Env {
     }
 
     fn act(&self, act: Act) {
-        self.state.web.link(Some("it")).expect("controls").acts.try_send(act).unwrap();
+        self.state.web.link("it").expect("controls").acts.try_send(Order::Act(act)).ok().unwrap();
     }
 }
 
 #[test]
 fn only_known_actions_with_sensible_numbers() {
     let read = |v: Value| serde_json::from_value::<ActReq>(v).ok().filter(|r| r.act.is_valid()).map(|r| r.act);
-    assert_eq!(read(json!({ "item": "it", "do": "click", "x": 0.25, "y": 1 })), Some(Act::Click { x: 0.25, y: 1.0 }));
-    assert_eq!(read(json!({ "item": "it", "do": "zoom_in" })), Some(Act::ZoomIn));
+    assert_eq!(read(json!({ "of": "live", "item": "it", "do": "click", "x": 0.25, "y": 1 })), Some(Act::Click { x: 0.25, y: 1.0 }));
+    assert_eq!(read(json!({ "of": "live", "item": "it", "do": "zoom_in" })), Some(Act::ZoomIn));
     for bad in [
-        json!({ "do": "up" }),
-        json!({ "item": "it" }),
-        json!({ "item": "it", "do": "evaluate", "expression": "1" }),
-        json!({ "item": "it", "do": "Page.navigate", "url": "http://127.0.0.1/" }),
-        json!({ "item": "it", "do": "click", "x": 0.5 }),
-        json!({ "item": "it", "do": "click", "x": "0.5", "y": 0.5 }),
-        json!({ "item": "it", "do": "click", "x": 1.01, "y": 0.5 }),
-        json!({ "item": "it", "do": "click", "x": 0.5, "y": -0.1 }),
-        json!({ "item": "it", "do": "wheel", "x": 0.5, "y": 0.5, "dy": 1e9 }),
+        json!({ "of": "live", "do": "up" }),
+        json!({ "item": "it", "do": "up" }),
+        json!({ "of": "both", "item": "it", "do": "up" }),
+        json!({ "of": "live", "item": "it" }),
+        json!({ "of": "live", "item": "it", "do": "evaluate", "expression": "1" }),
+        json!({ "of": "live", "item": "it", "do": "Page.navigate", "url": "http://127.0.0.1/" }),
+        json!({ "of": "live", "item": "it", "do": "click", "x": 0.5 }),
+        json!({ "of": "live", "item": "it", "do": "click", "x": "0.5", "y": 0.5 }),
+        json!({ "of": "live", "item": "it", "do": "click", "x": 1.01, "y": 0.5 }),
+        json!({ "of": "live", "item": "it", "do": "click", "x": 0.5, "y": -0.1 }),
+        json!({ "of": "live", "item": "it", "do": "wheel", "x": 0.5, "y": 0.5, "dy": 1e9 }),
     ] {
         assert_eq!(read(bad.clone()), None, "{bad}");
     }
@@ -322,7 +330,7 @@ async fn every_request_is_asked_about_and_nothing_else_opens() {
     // It turns up at our own address all the same: no more controls.
     b.event("Page.frameNavigated", json!({ "frame": { "url": own } })).await;
     wait("the end", || e.zoom().is_none()).await;
-    assert!(e.state.web.link(None).is_none());
+    assert!(e.state.web.link("it").is_none());
     assert_eq!(e.state.web.status().unwrap().state, crate::webpage::PageState::Shown, "the page stays");
 }
 
@@ -364,7 +372,7 @@ async fn a_page_opens_where_it_was_only_through_the_guard() {
         (near, own.as_str(), false),
     ] {
         let l = Browser::new(&e).await;
-        let _control = e.visit(e.dir.path().join("profile"), Visit { page: e.page(item, 100), spot: spot(was, 700.0) });
+        let _control = e.visit(e.dir.path().join("profile"), Visit { page: e.page(item, 100), spot: spot(was, 700.0), hidden: false });
         let mut b = Browser::accept(l).await;
         b.page_is(EMPTY_PAGE).await;
         assert_eq!(b.sent_to().await, was);
@@ -429,7 +437,7 @@ async fn pictures_only_for_somebody_and_the_zoom_without_a_reload() {
     wait("the controls", || e.zoom() == Some(150)).await;
     b.size(1280, 720, 1920).await;
     tokio::time::sleep(TICK * 5).await;
-    let link = e.state.web.link(None).unwrap();
+    let link = e.state.web.link("it").unwrap();
     let mut picture = link.picture.subscribe();
     let film = b.asked("Page.startScreencast").await;
     assert_eq!((&film["params"]["maxWidth"], &film["params"]["format"]), (&json!(800), &json!("jpeg")));
@@ -453,6 +461,7 @@ async fn pictures_only_for_somebody_and_the_zoom_without_a_reload() {
     e.act(Act::Look);
     b.asked("Page.startScreencast").await;
     let n = picture.wait_for(|p| p.old).await.unwrap().n;
+    b.asked("Page.stopScreencast").await;
     b.film(&[4]).await;
     let n = { let p = picture.wait_for(|p| !p.old).await.unwrap(); assert!(p.n > n); p.n };
     drop(picture);
@@ -482,7 +491,7 @@ async fn the_routes_are_about_the_live_item_and_the_next_picture() {
     use axum::extract::connect_info::MockConnectInfo;
     use tower::ServiceExt;
     let e = env().await;
-    let ask = e.state.web.pretend(e.page("http://127.0.0.1:1/", 100));
+    let ask = e.state.web.pretend(&live(&e.page("http://127.0.0.1:1/", 100)));
     let (link, mut acts) = Link::new();
     assert!(e.state.web.hear(ask, News::Controls(Arc::clone(&link), 100)));
     assert!(!e.state.web.hear(ask - 1, News::Lost), "an earlier page's end says nothing about this one");
@@ -492,18 +501,18 @@ async fn the_routes_are_about_the_live_item_and_the_next_picture() {
         let app = app.clone();
         async move { app.oneshot(r).await.unwrap().status() }
     };
-    assert_eq!(act(json!({ "item": "it", "do": "top" })).await, StatusCode::NO_CONTENT);
-    assert_eq!(acts.try_recv(), Ok(Act::Top));
-    assert_eq!(act(json!({ "item": "before", "do": "top" })).await, StatusCode::CONFLICT);
-    assert_eq!(act(json!({ "item": "it", "do": "click", "x": 7, "y": 0 })).await, StatusCode::BAD_REQUEST);
-    assert_eq!(act(json!({ "item": "it", "do": "script", "text": "1" })).await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(act(json!({ "of": "live", "item": "it", "do": "top" })).await, StatusCode::NO_CONTENT);
+    assert!(matches!(acts.try_recv(), Ok(Order::Act(Act::Top))));
+    assert_eq!(act(json!({ "of": "live", "item": "before", "do": "top" })).await, StatusCode::CONFLICT);
+    assert_eq!(act(json!({ "of": "live", "item": "it", "do": "click", "x": 7, "y": 0 })).await, StatusCode::BAD_REQUEST);
+    assert_eq!(act(json!({ "of": "live", "item": "it", "do": "script", "text": "1" })).await, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(acts.try_recv().is_err());
     for _ in 0..16 {
-        act(json!({ "item": "it", "do": "down" })).await;
+        act(json!({ "of": "live", "item": "it", "do": "down" })).await;
     }
-    assert_eq!(act(json!({ "item": "it", "do": "down" })).await, StatusCode::TOO_MANY_REQUESTS, "no long queue of old clicks");
+    assert_eq!(act(json!({ "of": "live", "item": "it", "do": "down" })).await, StatusCode::TOO_MANY_REQUESTS, "no long queue of old clicks");
 
-    let picture = |after: u64| tokio::spawn(app.clone().oneshot(axum::http::Request::get(format!("/api/web/picture?after={after}")).body(axum::body::Body::empty()).unwrap()));
+    let picture = |after: u64| tokio::spawn(app.clone().oneshot(axum::http::Request::get(format!("/api/web/picture?of=live&item=it&after={after}")).body(axum::body::Body::empty()).unwrap()));
     let waits = picture(0);
     wait("somebody to look", || link.is_watched()).await;
     link.put(vec![1, 2, 3]);
@@ -573,7 +582,7 @@ impl Running {
         let program = e.dir.path().join("chrome.sh");
         std::fs::write(&program, format!("#!/bin/sh\nexec '{}' --headless=new --use-mock-keychain \"$@\"\n", chrome.display())).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let name = format!("control-test-{}", std::process::id());
+        let name = format!("control-test-{}-{}", visit.hidden, std::process::id());
         prepare(&crate::display_launch::profile_dir(&name), visit.page.zoom);
         let place = crate::display_launch::Place { left: 0, top: 0, width: 1280, height: 720, kiosk: false };
         let args = browser_args(&crate::webpage::own_hosts(&e.state), e.state.port, place.kiosk);
@@ -620,6 +629,17 @@ fn site_page(own: u16) -> String {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
+    steer_a_real_browser(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn nor_does_the_one_for_preview() {
+    steer_a_real_browser(true).await;
+}
+
+#[cfg(unix)]
+async fn steer_a_real_browser(hidden: bool) {
     let Some(chrome) = chrome() else {
         eprintln!("skipped: no Chromium of Playwright's");
         return;
@@ -632,7 +652,7 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
         _ => Html(site_page(own)).into_response(),
     });
     let site = format!("http://{}/", serve(app).await);
-    let visit = Visit { page: e.page(&site, 125), spot: None };
+    let visit = Visit { page: e.page(&site, 125), spot: None, hidden };
     let browser = Running::new(&e, &chrome, &visit);
     let control = e.visit(browser.profile(), visit.clone());
     wait("the controls", || e.zoom() == Some(125)).await;
@@ -641,7 +661,7 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
     let at = |path: &str, y: u32, w: u32| format!("/at?{path},{y},{w}");
     let row = |i: u32| Act::Click { x: 0.5, y: (f64::from(i) * 16.0 + 8.0) / 100.0 };
     wait("the first page", || count(&at("/", 0, 1024)) > 0).await;
-    let mut picture = e.state.web.link(None).unwrap().picture.subscribe();
+    let mut picture = e.state.web.link("it").unwrap().picture.subscribe();
     let t = Instant::now();
     let first = picture.wait_for(|p| p.n > 0).await.unwrap().clone();
     eprintln!("the first picture: {:?}, {} bytes", t.elapsed(), first.jpeg.len());
@@ -704,7 +724,7 @@ async fn a_real_browser_scrolls_follows_links_and_never_reaches_us() {
     drop(control);
     drop(browser);
     let (homes, before) = (count("/"), count(&at("/two", 85, 853)) + count(&at("/two", 85, 854)));
-    let visit = Visit { page: e.page(&site, 150), spot: was.clone() };
+    let visit = Visit { page: e.page(&site, 150), spot: was.clone(), hidden };
     let browser = Running::new(&e, &chrome, &visit);
     let control = e.visit(browser.profile(), visit);
     wait("the place again", || count(&at("/two", 85, 853)) + count(&at("/two", 85, 854)) > before).await;

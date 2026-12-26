@@ -198,6 +198,7 @@ pub struct AppState {
     pub speaker_notes: crate::speaker_notes::SpeakerNotes,
     /// The live web page (src/webpage.rs).
     pub web: crate::webpage::LivePage,
+    pub web_preview: crate::web_preview::PreviewPage,
     /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
     pub outputs: crate::outputs::Outputs,
     /// Nobody chose a language yet: the first start with this data folder.
@@ -335,6 +336,7 @@ impl AppState {
             overlays,
             integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
             web: crate::webpage::LivePage::new(me.clone()),
+            web_preview: crate::web_preview::PreviewPage::new(me.clone()),
             outputs,
             speaker_notes: Default::default(),
             youtube: crate::youtube::YouTube::here(),
@@ -446,6 +448,7 @@ impl AppState {
             recent_passages: st.recent_passages.clone(),
             mpv: self.mpv.status(),
             web: self.web.status(),
+            web_preview: self.web_preview.status(),
             song_usage_tracking: st.settings.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
             return_to: st.return_to(),
@@ -475,7 +478,10 @@ impl AppState {
         st.version += 1;
         crate::screens::set_mask(st.layers.mask);
         let logo = st.layers.props.logo_visible && st.settings.logo_image.is_some();
-        self.web.follow(st.layers.slide.item.as_ref(), st.layers.mask == MaskMode::Normal && !logo);
+        let live = st.layers.slide.item.as_ref();
+        self.web.follow(live, st.layers.mask == MaskMode::Normal && !logo, live.and_then(|i| self.web_preview.reached(i)));
+        // (After it: what was in Preview may just have gone live.)
+        self.web_preview.follow(st.preview.item.as_ref());
         let snap = self.build_snapshot(st);
         let persisted = PersistedState {
             layers: st.layers.clone(),
@@ -513,6 +519,25 @@ impl AppState {
     /// Wait until queued state/settings writes have been flushed to disk (called on shutdown).
     pub fn flush_persisted(&self) {
         self.persister.flush();
+    }
+
+    /// A web page that is sent live although it is live already goes where it was brought in Preview.
+    fn web_page_on_live(&self, item: &ServiceItem) {
+        if let Some(reached) = self.web_preview.reached(item) {
+            if reached.moved {
+                self.web.go(item, reached.spot);
+            }
+            self.web_preview.sent();
+        }
+    }
+
+    /// The page in Preview was zoomed there: so it goes live.
+    pub fn zoom_preview(&self, id: &str, zoom: u16) -> AppSnapshot {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(page) = st.preview.item.as_mut().filter(|i| i.id == id).and_then(|i| i.web.as_mut()) {
+            page.zoom = zoom;
+        }
+        self.commit(&mut st)
     }
 
     fn maybe_log_song_usage(&self, st: &InnerState, item: &ServiceItem) {
@@ -583,6 +608,7 @@ impl AppState {
         self.start_media_if_needed(&item, st.settings.effective_video_screen());
         self.background_audio_on_live(&item, &st.settings);
         self.auto_play_on_live(&mut st, &item);
+        self.web_page_on_live(&item);
         st.layers.slide = st.layers.slide.with_item(item, idx);
         if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {
             st.layers.mask = MaskMode::Normal;
@@ -604,6 +630,7 @@ impl AppState {
             self.start_media_if_needed(&item, st.settings.effective_video_screen());
             self.background_audio_on_live(&item, &st.settings);
             self.auto_play_on_live(&mut st, &item);
+            self.web_page_on_live(&item);
             let matched_si = st.service.iter().position(|s| s.id == item.id);
             st.layers.slide = st.layers.slide.with_item(item, idx);
             if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {

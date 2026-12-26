@@ -129,7 +129,7 @@
   </div>
 
   <LiveMonitor />
-  <WebPageControls />
+  <WebPageControls of="live" />
   <PlayerBar mpv={server.mpv} item={server.live?.item} clockOffset={server.clockOffset} lang={server.lang} />
 </section>
 

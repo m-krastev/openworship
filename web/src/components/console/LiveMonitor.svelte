@@ -32,7 +32,7 @@
       logoBackground={server.settings?.logo_background_color || '#000000'}
     />
     {#if server.webPage?.controls}
-      {#key server.webPage.item_id}<WebPagePicture />{/key}
+      {#key server.webPage.item_id}<WebPagePicture of="live" item={server.webPage.item_id} />{/key}
     {/if}
   </div>
 </div>

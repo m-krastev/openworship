@@ -381,13 +381,19 @@ or open an issue that says what is wrong and what it should be:
     page again and zoom. The phone remote has up, down and back. Links that ask for a new window open in the same one;
     downloads, messages and typing are not possible, and no link leads to OpenWorship itself or, from a page on the internet,
     into your network.
-  - Only a page in its own window can be scrolled and clicked. In the slides it stands still; a button in the Live panel
+  - In Preview you see the page itself and can scroll, click and zoom in it with the same buttons before anybody else sees
+    it. Going live in its own window, it opens where you brought it; if it is live already, press Go Live again to bring it
+    there too. An item in the slides opens at its own address. The picture in Preview has a blue frame, the one of the
+    projector a red one. For this a second browser runs without a window and without sound, only while a web page is in
+    Preview and a console shows it. It has cookies of its own, so a page may ask about them once more on the projector.
+  - Live, only a page in its own window can be scrolled and clicked. In the slides it stands still; a button in the Live panel
     moves it to its own window.
   - Zoom (100, 125, 150 or 200 %) is chosen with the page and works both ways: the text of an ordinary site is too small for
     the back rows.
   - A page loads when it goes live and is gone as soon as it isn't. If it doesn't answer, the projector keeps the
     background and the Live panel says why, with buttons to try again or show it anyway.
-  - The console, the phone and the stage view show its title and address instead of a second copy of the page; OBS, the
+  - The phone and the stage view show its title and address instead of the page, and so does the console where it has no
+    picture of it (in the slides, or without Chrome, Edge or Chromium); OBS, the
     named outputs and the text files show nothing.
   - From another device only addresses on the internet can be added. A saved `.osz` keeps the page; OpenLP opens it as a
     text slide with the title and address.

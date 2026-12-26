@@ -79,10 +79,10 @@ export class WebPages {
     if (item?.web) await api.changeWebPage({ id: item.id, url: item.web.url, title: item.title, window: true, zoom: item.web.zoom });
   };
 
-  /** To the live page in its own window. (Nothing to say when it is gone by now.) */
-  act = (what) => {
-    const item = this.app.server.webPage?.item_id;
-    if (item) api.actOnWebPage(item, what).catch(() => {});
+  /** To the page on the projector ('live') or the one in Preview ('preview'). (Nothing to say when it is gone by now.) */
+  act = (of, what) => {
+    const page = this.app.server.webPages[of];
+    if (page?.controls) api.actOnWebPage(of, page.item_id, what).catch(() => {});
   };
 
   constructor(app) {

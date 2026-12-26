@@ -42,6 +42,9 @@ export class Server {
   mpv = $derived(this.snap?.mpv);
   /** The live web page: { state: 'checking' | 'shown' | 'failed', why }, or null. */
   webPage = $derived(this.snap?.web ?? null);
+  /** The same for the one in Preview, which is the page itself without a window. */
+  webPreview = $derived(this.snap?.web_preview ?? null);
+  webPages = $derived({ live: this.webPage, preview: this.webPreview });
   mask = $derived(this.layers?.mask || 'normal');
   /** The projector doesn't show the live slide (black, theme only, desktop, a web page that didn't
       open): the live marks turn amber and the badge names what is on instead of saying the slide

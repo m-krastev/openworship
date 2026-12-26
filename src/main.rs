@@ -86,6 +86,7 @@ mod web;
 mod webbible;
 mod webpage;
 mod web_control;
+mod web_preview;
 mod web_window;
 mod xml;
 mod youtube;
@@ -489,7 +490,10 @@ async fn run(args: Args) -> anyhow::Result<()> {
                 _ = quit_state.quit.notified() => tracing::info!("Quit from the console"),
             }
             // Now, not when every console has its answer: some wait for a picture of the page.
-            tokio::task::spawn_blocking(move || quit_state.web.stop());
+            tokio::task::spawn_blocking(move || {
+                quit_state.web.stop();
+                quit_state.web_preview.stop();
+            });
         })
         .await?;
     if own_port {
@@ -507,6 +511,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     #[cfg(windows)]
     screens::stop();
     web_state.web.stop();
+    web_state.web_preview.stop();
     display_launch::close_launched();
     Ok(())
 }

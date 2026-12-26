@@ -1211,6 +1211,9 @@ pub struct AppSnapshot {
     /// How the live web page is doing (absent: none is to be on the projector).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<crate::webpage::PageStatus>,
+    /// The same for the one in Preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_preview: Option<crate::webpage::PageStatus>,
     pub song_usage_tracking: bool,
     pub can_undo: bool,
     /// Something from outside the service is live over one of its items: where the way back goes.

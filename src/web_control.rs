@@ -112,16 +112,23 @@ struct Picture {
 
 static PICTURES: AtomicU64 = AtomicU64::new(0);
 
+/// What the link takes.
+pub enum Order {
+    Act(Act),
+    /// From us, never from a console: there it is to be (`None`: at the item's own address).
+    Go(Option<Spot>),
+}
+
 /// A page that can be controlled now.
 pub struct Link {
-    acts: mpsc::Sender<Act>,
+    acts: mpsc::Sender<Order>,
     picture: watch::Sender<Picture>,
     /// When somebody last waited for a picture.
     seen: Mutex<Instant>,
 }
 
 impl Link {
-    fn new() -> (Arc<Self>, mpsc::Receiver<Act>) {
+    pub fn new() -> (Arc<Self>, mpsc::Receiver<Order>) {
         let (acts, rx) = mpsc::channel(16);
         (Arc::new(Self { acts, picture: watch::Sender::new(Picture::default()), seen: Mutex::new(Instant::now()) }), rx)
     }
@@ -135,6 +142,14 @@ impl Link {
             }
             new
         });
+    }
+
+    fn act(&self, act: Act) -> bool {
+        self.acts.try_send(Order::Act(act)).is_ok()
+    }
+
+    pub fn go(&self, spot: Option<Spot>) {
+        let _ = self.acts.try_send(Order::Go(spot));
     }
 
     fn is_old(&self) {
@@ -157,18 +172,34 @@ pub struct Spot {
     pub tall: f64,
 }
 
+impl Spot {
+    pub fn same(a: Option<&Spot>, b: Option<&Spot>) -> bool {
+        match (a, b) {
+            (Some(a), Some(b)) => a.url == b.url && (a.y - b.y).abs() < 2.0,
+            (a, b) => a.is_none() && b.is_none(),
+        }
+    }
+}
+
 /// What a browser is to show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Visit {
     /// The item's page. Its address decides what the rules allow, wherever the page goes.
     pub page: WebPage,
     pub spot: Option<Spot>,
+    /// In Preview: it has no window (src/web_preview.rs).
+    pub hidden: bool,
 }
 
 impl Visit {
     /// It starts with an empty page, and goes on when we are connected.
     pub fn starts_empty(&self) -> bool {
-        self.spot.is_some()
+        self.hidden || self.spot.is_some()
+    }
+
+    /// How long its browser may take to start, and then its page to come.
+    fn patience(&self) -> Duration {
+        if self.starts_empty() && !self.hidden { CONNECT_DARK } else { CONNECT }
     }
 }
 
@@ -194,7 +225,7 @@ pub fn start(profile: PathBuf, visit: Visit, state: Weak<AppState>, tell: impl F
     let run = move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         let work = async {
-            let ws = find(&profile, if visit.starts_empty() { CONNECT_DARK } else { CONNECT }).await?;
+            let ws = find(&profile, visit.patience()).await?;
             follow(&ws, &visit, state.clone(), &tell).await
         };
         rt.block_on(async {
@@ -369,6 +400,7 @@ struct Page<'a, S> {
     steered: bool,
     /// Nothing was loaded before we were asked.
     strict: bool,
+    patience: Duration,
     /// The address on its way after an empty page.
     opening: Option<(String, Instant)>,
     /// Where the page is to be. Taken when it is opened.
@@ -409,10 +441,20 @@ struct Page<'a, S> {
 }
 
 async fn follow(address: &str, visit: &Visit, state: Weak<AppState>, tell: &impl Fn(News)) -> Result<(), String> {
-    let (ws, _) = tokio::time::timeout(LOST, tokio_tungstenite::connect_async(address))
-        .await
-        .map_err(|_| "its browser doesn't answer")?
-        .map_err(|e| e.to_string())?;
+    // (A slow laptop's browser may still be busy starting.)
+    let mut tries = 0;
+    let ws = loop {
+        tries += 1;
+        let why = match tokio::time::timeout(LOST, tokio_tungstenite::connect_async(address)).await {
+            Ok(Ok((ws, _))) => break ws,
+            Ok(Err(e)) => e.to_string(),
+            Err(_) => "its browser doesn't answer".into(),
+        };
+        if tries == 4 {
+            return Err(why);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
     let page = &visit.page;
     let home = crate::webpage::address(&page.url).ok_or("not a web address")?;
     let at = place_of(&*state.upgrade().ok_or("quitting")?, &home).await;
@@ -425,6 +467,7 @@ async fn follow(address: &str, visit: &Visit, state: Weak<AppState>, tell: &impl
         near: at == Place::Near,
         steered: false,
         strict: visit.starts_empty(),
+        patience: visit.patience(),
         opening: None,
         spot: visit.spot.clone(),
         restoring: None,
@@ -463,7 +506,10 @@ async fn follow(address: &str, visit: &Visit, state: Weak<AppState>, tell: &impl
                 Some(Err(e)) => return Err(e.to_string()),
             },
             Some((asked, site, place)) = found.recv() => p.judge(asked, site, place).await?,
-            Some(act) = acts.recv() => p.act(act).await?,
+            Some(order) = acts.recv() => match order {
+                Order::Act(act) => p.act(act).await?,
+                Order::Go(spot) => p.go(spot).await?,
+            },
             _ = tick.tick() => p.look().await?,
         }
         if p.guarded && p.framed && p.unsure == 0 {
@@ -571,10 +617,14 @@ where
             Asked::Request { session, id, main } => {
                 // A public page that leads itself into the network is shown as without controls;
                 // it only loses them, below.
-                let as_before = main && !self.strict && !self.steered && place == Place::Near;
+                let as_before = main && !self.strict && self.opening.is_none() && !self.steered && place == Place::Near;
                 self.answer(&session, &id, go || as_before).await?;
                 match &self.opening {
                     Some((url, _)) if main && !go && *url != self.home => self.open(self.home.to_string()).await,
+                    Some(_) if main && !go && self.link.is_some() => {
+                        self.opening = None;
+                        Ok(())
+                    }
                     Some(_) if main && !go => Err("its address may not be opened".into()),
                     _ => Ok(()),
                 }
@@ -593,6 +643,20 @@ where
             None => self.home.to_string(),
         };
         self.open(url).await
+    }
+
+    async fn go(&mut self, spot: Option<Spot>) -> Result<(), String> {
+        let Some(spot) = spot else { return self.act(Act::Home).await };
+        self.steered = true;
+        self.acted = Some(Instant::now());
+        self.after_act();
+        if spot.url == self.at {
+            self.restoring = Some((spot, Instant::now()));
+            return Ok(());
+        }
+        self.restoring = None;
+        self.spot = Some(spot);
+        self.open_first().await
     }
 
     async fn open(&mut self, url: String) -> Result<(), String> {
@@ -663,7 +727,11 @@ where
                 self.where_in(400);
             }
             "Page.navigatedWithinDocument" if d["frameId"] == *self.target => {
-                self.at = text(&d["url"]);
+                let url = text(&d["url"]);
+                if self.opening.as_ref().is_some_and(|(asked, _)| *asked == url) {
+                    self.arrived(&url);
+                }
+                self.at = url;
                 self.where_in(200);
             }
             "Page.loadEventFired" => {
@@ -847,8 +915,11 @@ where
             self.tell_page("Page.navigate", json!({ "url": self.home })).await?;
             return self.ask("Page.getFrameTree", json!({}), Reply::Frames).await;
         }
-        if self.opening.as_ref().is_some_and(|(_, t)| now - *t > CONNECT_DARK) {
-            return Err("its address doesn't open".into());
+        if self.opening.as_ref().is_some_and(|(_, t)| now - *t > self.patience) {
+            if self.link.is_none() {
+                return Err("its address doesn't open".into());
+            }
+            (self.opening, self.spot) = (None, None);
         }
         if self.link.is_none() {
             return Ok(());
@@ -883,7 +954,11 @@ where
         }
         match self.taking {
             Some(t) if now - t < LOST => return Ok(()),
-            Some(_) => link.is_old(),
+            Some(_) => {
+                link.is_old();
+                // (Seen when the computer's screen went to sleep: the film stood still.)
+                self.tell_page("Page.stopScreencast", json!({})).await?;
+            }
             None => {}
         }
         self.due.retain(|t| *t > now);
@@ -915,9 +990,18 @@ fn browser_zoom(page: f64, window: f64) -> u16 {
 // ---------------------------------------------------------------------------------------------
 // For the consoles
 
+/// Which of the two pages is meant. It is always said, and always with its item: a click in Preview
+/// never reaches the projector, and a late one isn't for the next page.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Of {
+    Live,
+    Preview,
+}
+
 #[derive(Deserialize)]
 pub struct ActReq {
-    /// The live item the operator sees: a late click isn't for the next page.
+    of: Of,
     item: String,
     #[serde(flatten)]
     act: Act,
@@ -927,15 +1011,21 @@ pub async fn act(State(state): State<Arc<AppState>>, Json(req): Json<ActReq>) ->
     if !req.act.is_valid() {
         return StatusCode::BAD_REQUEST;
     }
-    match state.web.link(Some(&req.item)) {
+    let link = match req.of {
+        Of::Live => state.web.link(&req.item),
+        Of::Preview => state.web_preview.link(&req.item),
+    };
+    match link {
         None => StatusCode::CONFLICT,
-        Some(link) if link.acts.try_send(req.act).is_err() => StatusCode::TOO_MANY_REQUESTS,
+        Some(link) if !link.act(req.act) => StatusCode::TOO_MANY_REQUESTS,
         Some(_) => StatusCode::NO_CONTENT,
     }
 }
 
 #[derive(Deserialize)]
 pub struct PictureReq {
+    of: Of,
+    item: String,
     /// The number of the picture that the console has.
     #[serde(default)]
     after: u64,
@@ -943,10 +1033,14 @@ pub struct PictureReq {
 
 pub const PICTURE_NUMBER: HeaderName = HeaderName::from_static("x-ow-picture");
 
-/// The next picture of the live page, as soon as there is one; 503 while the page gives none. While
-/// somebody waits here, and only then, pictures are taken.
+/// The next picture of the page, as soon as there is one; 503 while the page gives none. While
+/// somebody waits here, and only then, pictures are taken (and there is a browser for Preview).
 pub async fn picture(State(state): State<Arc<AppState>>, Extension(access): Extension<crate::auth::Access>, Query(req): Query<PictureReq>) -> Response {
-    let Some(link) = state.web.link(None) else { return StatusCode::NO_CONTENT.into_response() };
+    let link = match req.of {
+        Of::Live => state.web.link(&req.item),
+        Of::Preview => state.web_preview.look(&req.item),
+    };
+    let Some(link) = link else { return StatusCode::NO_CONTENT.into_response() };
     let mut pictures = link.picture.subscribe();
     *link.seen.lock().unwrap() = Instant::now();
     let link = Arc::downgrade(&link);
