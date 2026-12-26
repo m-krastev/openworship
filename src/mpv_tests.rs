@@ -459,3 +459,238 @@ async fn the_choices_change_later_also_while_it_plays() {
     state.service_undo(false);
     assert_eq!(choices().map(|p| p.repeat), [true, true, false], "undoing something else leaves that alone");
 }
+
+// --- Undo of what went live, and the way back to the service (src/live_steps.rs) ---
+
+use crate::model::{LoopState, MaskMode};
+
+/// Three service items; `more` for the middle one.
+fn service(e: &Env, kind: &str, more: Value) -> Arc<AppState> {
+    let state = app(e);
+    for i in [item("a", "custom", json!({})), item("b", kind, more), item("c", "custom", json!({}))] {
+        state.service_add(i);
+    }
+    state
+}
+
+fn live(state: &AppState) -> (String, Option<usize>) {
+    let s = state.snapshot();
+    (s.layers.slide.item.map(|i| i.id).unwrap_or_default(), s.active_service_index)
+}
+
+fn at(id: &str, row: usize) -> (String, Option<usize>) {
+    (id.to_string(), Some(row))
+}
+
+/// Go to a moment in what plays, once mpv has begun it (its news of that sets the time to 0).
+async fn seek(state: &AppState, position: f64) {
+    until("playing", || state.mpv.status().playing).await;
+    for _ in 0..50 {
+        state.mpv.seek_to(position).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if state.mpv.status().position >= position {
+            return;
+        }
+    }
+    panic!("never at {position}");
+}
+
+#[tokio::test]
+async fn undo_goes_back_to_the_items_place_in_the_service() {
+    let e = env();
+    let state = service(&e, "custom", json!({}));
+    let mut settings = state.get_settings();
+    settings.auto_preview_next = true;
+    settings.slide_wrap_mode = SlideWrapMode::NextItem;
+    state.update_settings(settings);
+    let preview = || state.snapshot().preview.item.map(|i| i.id);
+
+    state.service_select(0, true);
+    state.service_select(1, true);
+    state.live_undo();
+    assert_eq!((live(&state), preview()), (at("a", 0), Some("b".into())));
+    state.live_next();
+    assert_eq!(live(&state), at("b", 1), "the next item is not passed over");
+
+    // Its row moved or went meanwhile.
+    state.service_move(1, 0);
+    state.live_undo();
+    assert_eq!(live(&state), at("a", 1));
+    state.service_select(2, true);
+    state.service_remove(1);
+    state.live_undo();
+    assert_eq!(live(&state), ("a".to_string(), None));
+
+    // Back to nothing on the projector: the first click was a mistake too.
+    while state.snapshot().can_undo {
+        state.live_undo();
+    }
+    assert_eq!(live(&state), (String::new(), None));
+}
+
+#[tokio::test]
+async fn undo_stops_a_video_started_by_mistake_and_brings_back_one_that_was_stopped() {
+    let e = env();
+    let state = service(&e, "media", json!({ "media_path": "/m/film.mp4", "play": { "audio_only": false, "loop": true } }));
+    let playing = || state.mpv.status().playing;
+
+    state.service_select(0, true);
+    state.service_select(1, true);
+    until("the video", playing).await;
+    state.live_undo();
+    until("stopped", || !playing()).await;
+    assert_eq!(live(&state), at("a", 0));
+
+    // The other way round: the video goes on from where it was, as it was.
+    for paused in [false, true] {
+        state.service_select(1, true);
+        until("the video", playing).await;
+        seek(&state, 73.0).await;
+        if paused {
+            state.mpv.toggle_pause().await.unwrap();
+        }
+        e.told();
+        state.service_select(2, true);
+        until("stopped", || !playing()).await;
+        state.live_undo();
+        until("there again", || playing() && state.mpv.status().position >= 73.0).await;
+        let st = state.mpv.status();
+        assert!(st.position < 75.0 && st.paused == paused && st.loop_file && !st.audio_only, "{st:?}");
+        let told: Vec<_> = e.told().into_iter().filter(|c| c[0] == "loadfile" || c[0] == "seek" || c[1] == "pause").collect();
+        assert_eq!((&told[0], &told[1][1]), (&json!(["set_property", "pause", true]), &json!("/m/film.mp4")), "held until it is there");
+        assert!(told[2][0] == "seek" && told[2][1].as_f64().unwrap() >= 73.0 && told[3] == json!(["set_property", "pause", paused]), "{told:?}");
+        state.service_select(0, true);
+        until("stopped", || !playing()).await;
+    }
+
+    // A slide back in the same item leaves its video alone, and so does one that had ended.
+    state.service_select(1, true);
+    until("the video", playing).await;
+    stopped(&e).await;
+    state.service_select(2, true);
+    state.live_undo();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(!playing(), "it had ended");
+}
+
+#[tokio::test]
+async fn a_songs_own_audio_goes_on_with_the_track_that_was_heard() {
+    let e = env();
+    let state = service(&e, "song", json!({ "background_audio": ["/m/1.mp3", "/m/2.mp3", "/m/3.mp3"] }));
+    state.service_select(1, true);
+    until("the song", || state.mpv.status().playing).await;
+    until("all tracks", || std::fs::read_to_string(&e.log).unwrap().contains("/m/3.mp3")).await;
+    seek(&state, 20.0).await;
+    state.service_select(2, true);
+    until("stopped", || !state.mpv.status().playing).await;
+    e.told();
+    state.live_undo();
+    until("again", || state.mpv.status().position >= 20.0).await;
+    let files: Vec<_> = e.told().into_iter().filter(|c| c[0] == "loadfile").map(|c| c[1].clone()).collect();
+    assert_eq!(files, ["/m/1.mp3", "/m/2.mp3", "/m/3.mp3"]);
+
+    // Music started by hand plays on whatever goes live, and whatever is undone.
+    e.playlist().await;
+    state.media_started_by_hand();
+    state.service_select(0, true);
+    state.live_undo();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(state.mpv.status().playlist.is_some() || state.mpv.status().playing);
+}
+
+#[tokio::test]
+async fn undo_brings_back_black_and_clear_all_but_not_over_the_operators_own_choice() {
+    let e = env();
+    let state = service(&e, "custom", json!({}));
+    let mask = || state.snapshot().layers.mask;
+    let mut settings = state.get_settings();
+    settings.unblank_on_live = true;
+    state.update_settings(settings);
+
+    // "Clear All" as it was, the logo too.
+    state.service_select(0, true);
+    let mut props = state.snapshot().layers.props;
+    props.logo_visible = true;
+    state.update_props(props);
+    state.clear_layer("all");
+    assert_eq!((live(&state).0.as_str(), mask()), ("", MaskMode::Black));
+    state.live_undo();
+    assert_eq!((live(&state), mask(), state.snapshot().layers.props.logo_visible), (at("a", 0), MaskMode::Normal, true));
+
+    // Something sent live uncovered the screen by mistake: it is covered again.
+    state.set_mask(MaskMode::Black);
+    state.service_select(1, true);
+    assert_eq!(mask(), MaskMode::Normal);
+    state.live_undo();
+    assert_eq!(mask(), MaskMode::Black);
+
+    // Black pressed after the slide: Undo changes the slide behind it and uncovers nothing.
+    state.set_mask(MaskMode::Normal);
+    state.service_select(1, true);
+    state.set_mask(MaskMode::Black);
+    state.live_undo();
+    assert_eq!((live(&state), mask()), (at("a", 0), MaskMode::Black));
+}
+
+#[tokio::test]
+async fn undo_stops_slides_that_change_by_themselves_and_starts_them_again() {
+    let e = env();
+    let state = service(&e, "custom", json!({ "auto_play": { "mode": "loop", "interval_secs": 3 } }));
+    let auto = || {
+        let LoopState { enabled, interval_secs, .. } = state.snapshot().auto_loop;
+        (enabled, interval_secs)
+    };
+    state.service_select(0, true);
+    state.service_select(1, true);
+    assert_eq!(auto(), (true, 3));
+    state.live_undo();
+    assert!(!auto().0);
+    state.service_select(1, true);
+    state.service_select(2, true);
+    assert!(!auto().0);
+    state.live_undo();
+    assert_eq!(auto(), (true, 3));
+}
+
+#[tokio::test]
+async fn the_way_back_after_an_interruption() {
+    let e = env();
+    let state = service(&e, "media", json!({ "media_path": "/m/film.mp4" }));
+    let back = || state.snapshot().return_to.map(|r| r.title);
+    let call = || ask(crate::api::router(Arc::clone(&state)), "POST", "/api/live/return", json!(null));
+    let passage = |id: &str| state.go_live(item(id, "bible", json!({})), 0, None);
+
+    // Going through the service is no interruption.
+    state.service_select(0, true);
+    state.service_select(1, true);
+    assert_eq!(back(), None);
+    until("the video", || state.mpv.status().playing).await;
+    seek(&state, 40.0).await;
+
+    // Two passages from the Bible, and slides in them: still back to where the service was left.
+    passage("p1");
+    state.live_next();
+    passage("p2");
+    assert_eq!((back(), live(&state)), (Some("b".into()), at("p2", 1)));
+    until("stopped", || !state.mpv.status().playing).await;
+    call().await;
+    assert_eq!((back(), live(&state)), (None, at("b", 1)));
+    until("on from there", || state.mpv.status().position >= 40.0).await;
+
+    // Undo takes the way back back.
+    state.live_undo();
+    assert_eq!((back(), live(&state)), (Some("b".into()), at("p2", 1)));
+    state.live_undo();
+    state.live_undo();
+    assert_eq!((back(), live(&state).0.as_str()), (None, "b"));
+
+    // The service went on, or the item isn't in it any more: nothing to go back to.
+    passage("p1");
+    state.service_select(2, true);
+    assert_eq!(back(), None);
+    passage("p1");
+    state.service_remove(2);
+    assert_eq!(back(), None);
+    call().await;
+    assert_eq!(live(&state).0, "p1");
+}

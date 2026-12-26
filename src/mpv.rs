@@ -637,8 +637,65 @@ impl MpvController {
     /// Play `path`; videos open fullscreen on `screen` (1 = main screen).
     pub async fn play(&self, request: u64, path: &str, loop_file: bool, audio_only: bool, screen: u32) -> Result<MpvStatus> {
         let _gate = self.gate.lock().await;
-        self.start(request, path, loop_file, audio_only, screen).await?;
+        self.start(request, path, loop_file, audio_only, screen, false).await?;
         Ok(self.status())
+    }
+
+    /// Where mpv is in what it plays now, to go on from there later.
+    pub fn place(&self) -> Option<Place> {
+        let files = self.files.lock().unwrap();
+        let st = self.status.lock().unwrap();
+        if !st.playing {
+            return None;
+        }
+        let entry = self.entry.load(Ordering::SeqCst);
+        let heard = files.given.iter().find(|(e, _)| *e == entry).map(|(_, p)| p.clone());
+        Some(Place { path: heard.or_else(|| st.file.clone())?, position: st.position_now(now_ms()), paused: st.paused })
+    }
+
+    /// Play a file from `place` on.
+    pub async fn play_from(&self, request: u64, place: &Place, loop_file: bool, audio_only: bool, screen: u32) -> Result<()> {
+        let _gate = self.gate.lock().await;
+        if self.start(request, &place.path, loop_file, audio_only, screen, true).await? {
+            self.go_to(request, place).await;
+        }
+        Ok(())
+    }
+
+    /// A song's audio from `place` on: the track that was heard, then the ones after it.
+    pub async fn play_tracks_from(&self, request: u64, tracks: &[String], place: &Place, screen: u32) -> Result<()> {
+        let at = tracks.iter().position(|t| *t == place.path).unwrap_or(0);
+        let Some((first, rest)) = tracks[at..].split_first() else { return Ok(()) };
+        let _gate = self.gate.lock().await;
+        if self.start(request, first, false, true, screen, true).await? && self.append(request, rest).await {
+            self.go_to(request, place).await;
+        }
+        Ok(())
+    }
+
+    /// The file just given to mpv, held at its start, goes on from `place` (with the gate held).
+    /// mpv can go nowhere in it before it has opened it.
+    async fn go_to(&self, request: u64, place: &Place) {
+        for _ in 0..200 {
+            // Its "start-file" first: before that, mpv's news may still be of the file that stopped.
+            let begun = self.files.lock().unwrap().given.first().is_none_or(|(e, _)| *e == self.entry.load(Ordering::SeqCst));
+            if !self.newest(request) || begun && !self.status.lock().unwrap().playing {
+                return;
+            }
+            if begun && self.query_ipc(json!(["get_property", "seekable"])).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        if place.position > 0.5 {
+            self.send_ipc(json!({ "command": ["seek", place.position, "absolute"] })).await.ok();
+        }
+        self.send_ipc(json!({ "command": ["set_property", "pause", place.paused] })).await.ok();
+        let mut st = self.status.lock().unwrap();
+        if st.playing {
+            st.set_position(place.position, now_ms());
+            st.set_paused(place.paused, now_ms());
+        }
     }
 
     /// What mpv needs to know before it gets a file. False: something newer was asked for.
@@ -699,20 +756,35 @@ impl MpvController {
         crate::video_surface::set_active(!audio_only);
     }
 
-    /// Start one file (with the gate held). False: something newer was asked for meanwhile.
-    async fn start(&self, request: u64, path: &str, loop_file: bool, audio_only: bool, screen: u32) -> Result<bool> {
+    /// Start one file (with the gate held); `held`: paused, for `go_to`. False: something newer was
+    /// asked for meanwhile.
+    async fn start(&self, request: u64, path: &str, loop_file: bool, audio_only: bool, screen: u32, held: bool) -> Result<bool> {
         if !self.prepare(request, loop_file, false, audio_only, screen).await? {
             return Ok(false);
+        }
+        if held {
+            self.send_ipc(json!({ "command": ["set_property", "pause", true] })).await.ok();
         }
         self.starting(path, loop_file, audio_only, None);
         if let Err(e) = self.load(path, "replace").await {
             ended(&mut self.status.lock().unwrap(), now_ms());
             return Err(e);
         }
-        self.send_ipc(json!({ "command": ["set_property", "pause", false] }))
-            .await
-            .ok();
+        if !held {
+            self.send_ipc(json!({ "command": ["set_property", "pause", false] })).await.ok();
+        }
         Ok(true)
+    }
+
+    /// The tracks after the one that was started. False: something newer was asked for meanwhile.
+    async fn append(&self, request: u64, tracks: &[String]) -> bool {
+        for t in tracks {
+            if !self.newest(request) {
+                return false;
+            }
+            self.load(t, "append").await.ok();
+        }
+        true
     }
 
     /// mpv's `loadfile`. Returns mpv's number for the new entry in its list.
@@ -742,14 +814,8 @@ impl MpvController {
             return Ok(self.status());
         };
         let _gate = self.gate.lock().await;
-        if !self.start(request, first, false, true, screen).await? {
+        if !self.start(request, first, false, true, screen, false).await? || !self.append(request, rest).await {
             return Ok(self.status());
-        }
-        for t in rest {
-            if !self.newest(request) {
-                return Ok(self.status());
-            }
-            self.load(t, "append").await.ok();
         }
         if start_paused {
             self.send_ipc(json!({ "command": ["set_property", "pause", true] })).await.ok();
@@ -1202,6 +1268,14 @@ fn runs(binary: &Path) -> Result<(), Option<i32>> {
         Ok(s) => Err(s.code()),
         Err(_) => Err(None),
     }
+}
+
+/// A moment in a file mpv played.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub path: String,
+    pub position: f64,
+    pub paused: bool,
 }
 
 /// One track of a playlist that plays.

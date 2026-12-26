@@ -11,6 +11,10 @@ use crate::mpv::MpvController;
 use crate::pco::PcoClient;
 use crate::service_history::{Change, ServiceHistory, StepKind};
 
+#[path = "live_steps.rs"]
+mod live_steps;
+use live_steps::LiveStep;
+
 const MAX_RECENT_SERVICES: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -152,7 +156,9 @@ struct InnerState {
     recent_services: Vec<RecentService>,
     settings: AppSettings,
     auto_loop: LoopState,
-    undo_stack: Vec<SlideLayer>,
+    undo_stack: Vec<LiveStep>,
+    /// The service item something from outside the service went live over, for the way back.
+    interrupted: Option<Arc<LiveStep>>,
 }
 
 pub struct AppState {
@@ -260,6 +266,7 @@ impl AppState {
                     once: false,
                 },
                 undo_stack: Vec::new(),
+                interrupted: None,
             }
         } else {
             let settings = restored_settings.unwrap_or_default();
@@ -289,6 +296,7 @@ impl AppState {
                     once: false,
                 },
                 undo_stack: Vec::new(),
+                interrupted: None,
             }
         };
 
@@ -440,6 +448,7 @@ impl AppState {
             web: self.web.status(),
             song_usage_tracking: st.settings.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
+            return_to: st.return_to(),
             next_preload_media,
             default_theme: st.settings.default_theme.clone(),
             live_theme,
@@ -506,15 +515,6 @@ impl AppState {
         self.persister.flush();
     }
 
-    fn push_undo(st: &mut InnerState) {
-        if st.layers.slide.item.is_some() {
-            st.undo_stack.push(st.layers.slide.clone());
-            if st.undo_stack.len() > 25 {
-                st.undo_stack.remove(0);
-            }
-        }
-    }
-
     fn maybe_log_song_usage(&self, st: &InnerState, item: &ServiceItem) {
         if st.settings.song_usage_tracking && item.kind == ServiceItemKind::Song {
             let _ = self.db.usage.record_live_song(item);
@@ -575,7 +575,8 @@ impl AppState {
         service_index: Option<usize>,
     ) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        Self::push_undo(&mut st);
+        let step = self.step(&st);
+        self.push_undo_item(&mut st, step, &item);
         let idx = slide_index.min(item.slides.len().saturating_sub(1));
         Self::record_recent_passage(&mut st, &item);
         self.maybe_log_song_usage(&st, &item);
@@ -588,15 +589,7 @@ impl AppState {
         }
         if let Some(si) = service_index {
             st.active_service_index = Some(si);
-            if st.settings.auto_preview_next {
-                if let Some(next_item) = st.service.get(si + 1).cloned() {
-                    st.preview = SlideLayer {
-                        item: Some(next_item),
-                        slide_index: 0,
-                        ..Default::default()
-                    };
-                }
-            }
+            st.preview_next(si);
         }
         self.commit(&mut st)
     }
@@ -605,7 +598,8 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         if let Some(item) = st.preview.item.clone() {
             let idx = st.preview.slide_index;
-            Self::push_undo(&mut st);
+            let step = self.step(&st);
+            self.push_undo_item(&mut st, step, &item);
             self.maybe_log_song_usage(&st, &item);
             self.start_media_if_needed(&item, st.settings.effective_video_screen());
             self.background_audio_on_live(&item, &st.settings);
@@ -617,15 +611,7 @@ impl AppState {
             }
             if let Some(si) = matched_si {
                 st.active_service_index = Some(si);
-                if st.settings.auto_preview_next {
-                    if let Some(next_item) = st.service.get(si + 1).cloned() {
-                        st.preview = SlideLayer {
-                            item: Some(next_item),
-                            slide_index: 0,
-                            ..Default::default()
-                        };
-                    }
-                }
+                st.preview_next(si);
             }
         }
         self.commit(&mut st)
@@ -635,7 +621,7 @@ impl AppState {
         let mut st = self.inner.lock().unwrap();
         if let Some(ref item) = st.layers.slide.item {
             if slide_index < item.slides.len() {
-                Self::push_undo(&mut st);
+                self.push_undo(&mut st);
                 st.layers.slide.slide_index = slide_index;
                 if st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                     st.layers.mask = MaskMode::Normal;
@@ -652,7 +638,7 @@ impl AppState {
             let tags: Vec<&str> = item.slides.iter().map(|s| s.tag.as_str()).collect();
             let found = section_jump_target(&tags, tag_prefix, st.layers.slide.slide_index);
             if let Some(idx) = found {
-                Self::push_undo(&mut st);
+                self.push_undo(&mut st);
                 st.layers.slide.slide_index = idx;
                 if st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                     st.layers.mask = MaskMode::Normal;
@@ -668,7 +654,7 @@ impl AppState {
         let cur_idx = st.layers.slide.slide_index;
         let seamless = st.settings.seamless_verse_stepping;
         let wrap_mode = st.settings.slide_wrap_mode;
-        let prev_snap = st.layers.slide.clone();
+        let before = self.step(&st);
         let mut stepped = false;
         let mut switched_item: Option<(usize, ServiceItem)> = None;
 
@@ -706,15 +692,7 @@ impl AppState {
             self.auto_play_on_live(&mut st, &next_item);
             st.layers.slide = st.layers.slide.with_item(next_item, 0);
             st.active_service_index = Some(next_si);
-            if st.settings.auto_preview_next {
-                if let Some(preview_item) = st.service.get(next_si + 1).cloned() {
-                    st.preview = SlideLayer {
-                        item: Some(preview_item),
-                        slide_index: 0,
-                        ..Default::default()
-                    };
-                }
-            }
+            st.preview_next(next_si);
             if st.settings.unblank_on_live || st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                 st.layers.mask = MaskMode::Normal;
             }
@@ -723,10 +701,7 @@ impl AppState {
             st.layers.mask = MaskMode::Normal;
         }
         if stepped {
-            st.undo_stack.push(prev_snap);
-            if st.undo_stack.len() > 25 {
-                st.undo_stack.remove(0);
-            }
+            self.push_step(&mut st, before);
         }
         self.commit(&mut st)
     }
@@ -737,7 +712,7 @@ impl AppState {
         let cur_idx = st.layers.slide.slide_index;
         let seamless = st.settings.seamless_verse_stepping;
         let wrap_mode = st.settings.slide_wrap_mode;
-        let prev_snap = st.layers.slide.clone();
+        let before = self.step(&st);
         let mut stepped = false;
         let mut switched_item: Option<(usize, ServiceItem)> = None;
 
@@ -776,15 +751,7 @@ impl AppState {
             self.auto_play_on_live(&mut st, &prev_item);
             st.layers.slide = st.layers.slide.with_item(prev_item, last_slide);
             st.active_service_index = Some(prev_si);
-            if st.settings.auto_preview_next {
-                if let Some(preview_item) = st.service.get(prev_si + 1).cloned() {
-                    st.preview = SlideLayer {
-                        item: Some(preview_item),
-                        slide_index: 0,
-                        ..Default::default()
-                    };
-                }
-            }
+            st.preview_next(prev_si);
             if st.settings.unblank_on_live || st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                 st.layers.mask = MaskMode::Normal;
             }
@@ -793,24 +760,7 @@ impl AppState {
             st.layers.mask = MaskMode::Normal;
         }
         if stepped {
-            st.undo_stack.push(prev_snap);
-            if st.undo_stack.len() > 25 {
-                st.undo_stack.remove(0);
-            }
-        }
-        self.commit(&mut st)
-    }
-
-    pub fn live_undo(&self) -> AppSnapshot {
-        let mut st = self.inner.lock().unwrap();
-        if let Some(mut prev) = st.undo_stack.pop() {
-            // Back a slide in the same item: its background stays as it is now. Back to another
-            // item: with the background it had.
-            let id = |l: &SlideLayer| l.item.as_ref().map(|i| i.id.clone());
-            if id(&prev) == id(&st.layers.slide) {
-                prev.background = st.layers.slide.background.take();
-            }
-            st.layers.slide = prev;
+            self.push_step(&mut st, before);
         }
         self.commit(&mut st)
     }
@@ -858,6 +808,7 @@ impl AppState {
     pub fn set_mask(&self, mode: MaskMode) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         st.layers.mask = mode;
+        st.mask_chosen();
         self.commit(&mut st)
     }
 
@@ -866,6 +817,7 @@ impl AppState {
         match layer {
             "text" => {
                 st.layers.mask = MaskMode::ClearText;
+                st.mask_chosen();
             }
             "media" => {
                 st.layers.media = MediaLayer::default();
@@ -879,7 +831,7 @@ impl AppState {
                 st.layers.props.alert_text = None;
             }
             "all" => {
-                Self::push_undo(&mut st);
+                self.push_undo_all(&mut st);
                 st.layers.slide = SlideLayer::default();
                 st.layers.props.logo_visible = false;
                 st.layers.props.countdown_target = None;
@@ -1299,6 +1251,13 @@ impl AppState {
                     prev_item.slides = f.slides.clone();
                 }
             }
+            InnerState::each_remembered(&mut st.undo_stack, &mut st.interrupted, |item| {
+                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
+                    item.title = f.title.clone();
+                    item.theme_name = f.theme_name.clone();
+                    item.slides = f.slides.clone();
+                }
+            });
             for item in st.service.iter_mut().chain(st.history.items_mut()) {
                 if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
                     item.title = f.title.clone();
@@ -1317,11 +1276,11 @@ impl AppState {
         let Some(fresh) = self.db.songs.get_service_item(song_id).ok().flatten().map(|i| i.background_audio) else { return };
         let mut st = self.inner.lock().unwrap();
         let follow = st.settings.update_service_on_song_edit;
-        let InnerState { layers, preview, service, history, .. } = &mut *st;
+        let InnerState { layers, preview, service, history, undo_stack, interrupted, .. } = &mut *st;
         let mut changed = false;
-        for item in layers.slide.item.iter_mut().chain(preview.item.iter_mut()).chain(service.iter_mut()).chain(history.items_mut()) {
+        let mut refresh = |item: &mut ServiceItem| {
             if item.kind != ServiceItemKind::Song || item.source_id != Some(song_id) {
-                continue;
+                return;
             }
             let mut now = if follow { fresh.clone() } else { item.background_audio.clone() };
             if !follow {
@@ -1331,7 +1290,9 @@ impl AppState {
                 item.background_audio = now;
                 changed = true;
             }
-        }
+        };
+        layers.slide.item.iter_mut().chain(preview.item.iter_mut()).chain(service.iter_mut()).chain(history.items_mut()).for_each(&mut refresh);
+        InnerState::each_remembered(undo_stack, interrupted, refresh);
         if changed {
             self.commit(&mut st);
         }
@@ -1592,16 +1553,16 @@ impl AppState {
     /// The service's videos in Preview, in Live and in what "Undo live" brings back are to be played
     /// as it now says there: a video that is only to be heard must not show its picture from a copy.
     fn follow_play_choices(&self, st: &mut InnerState) {
-        let InnerState { service, preview, layers, undo_stack, .. } = st;
-        let change = |copy: &mut Option<ServiceItem>| {
-            let copy = copy.as_mut().filter(|i| i.kind == ServiceItemKind::Media)?;
+        let InnerState { service, preview, layers, undo_stack, interrupted, .. } = st;
+        let change = |copy: &mut ServiceItem| {
+            let copy = Some(copy).filter(|i| i.kind == ServiceItemKind::Media)?;
             let play = service.iter().find(|i| i.id == copy.id).map(|i| i.play).filter(|p| *p != copy.play)?;
             copy.play = play;
             Some(copy.clone())
         };
-        change(&mut preview.item);
-        undo_stack.iter_mut().for_each(|l| drop(change(&mut l.item)));
-        if let Some(live) = change(&mut layers.slide.item) {
+        preview.item.as_mut().map(change);
+        InnerState::each_remembered(undo_stack, interrupted, |i| drop(change(i)));
+        if let Some(live) = layers.slide.item.as_mut().and_then(change) {
             let mpv = Arc::clone(&self.mpv);
             tokio::spawn(async move {
                 mpv.change_choices(live.media_path.as_deref().unwrap_or_default(), live.play.repeat, live.sound_only()).await;
@@ -1661,6 +1622,11 @@ impl AppState {
                     prev_item.slides = fresh.slides.clone();
                 }
             }
+            InnerState::each_remembered(&mut st.undo_stack, &mut st.interrupted, |item| {
+                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
+                    item.slides = fresh.slides.clone();
+                }
+            });
             // Refresh Service items
             for item in st.service.iter_mut().chain(st.history.items_mut()) {
                 if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {

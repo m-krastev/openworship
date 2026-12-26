@@ -1183,6 +1183,13 @@ impl Default for LoopState {
     }
 }
 
+/// The service item to go back to after an interruption, and its slide's tag ("V2").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReturnTo {
+    pub title: String,
+    pub tag: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSnapshot {
     pub version: u64,
@@ -1206,6 +1213,9 @@ pub struct AppSnapshot {
     pub web: Option<crate::webpage::PageStatus>,
     pub song_usage_tracking: bool,
     pub can_undo: bool,
+    /// Something from outside the service is live over one of its items: where the way back goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_to: Option<ReturnTo>,
     pub next_preload_media: Option<String>,
     pub default_theme: Option<String>,
     pub live_theme: Option<OpenLpTheme>,

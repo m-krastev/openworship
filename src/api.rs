@@ -74,6 +74,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/live/next", post(live_next))
         .route("/api/live/prev", post(live_prev))
         .route("/api/live/undo", post(live_undo))
+        .route("/api/live/return", post(live_return))
         .route("/api/live/loop", post(set_auto_loop))
         .route("/api/live/background-audio", post(replay_live_media))
         .route("/api/layers/mask", post(set_mask))
@@ -1439,6 +1440,10 @@ async fn live_next(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
 
 async fn live_prev(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
     Json(state.live_prev())
+}
+
+async fn live_return(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
+    Json(state.live_return())
 }
 
 async fn live_undo(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
