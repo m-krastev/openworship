@@ -196,6 +196,11 @@ impl Visit {
     pub fn starts_empty(&self) -> bool {
         self.hidden || self.spot.is_some()
     }
+
+    /// How long its browser may take to start, and then its page to come.
+    fn patience(&self) -> Duration {
+        if self.starts_empty() && !self.hidden { CONNECT_DARK } else { CONNECT }
+    }
 }
 
 /// Black, like the projector around it.
@@ -220,7 +225,7 @@ pub fn start(profile: PathBuf, visit: Visit, state: Weak<AppState>, tell: impl F
     let run = move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         let work = async {
-            let ws = find(&profile, if visit.starts_empty() && !visit.hidden { CONNECT_DARK } else { CONNECT }).await?;
+            let ws = find(&profile, visit.patience()).await?;
             follow(&ws, &visit, state.clone(), &tell).await
         };
         rt.block_on(async {
@@ -395,6 +400,7 @@ struct Page<'a, S> {
     steered: bool,
     /// Nothing was loaded before we were asked.
     strict: bool,
+    patience: Duration,
     /// The address on its way after an empty page.
     opening: Option<(String, Instant)>,
     /// Where the page is to be. Taken when it is opened.
@@ -451,6 +457,7 @@ async fn follow(address: &str, visit: &Visit, state: Weak<AppState>, tell: &impl
         near: at == Place::Near,
         steered: false,
         strict: visit.starts_empty(),
+        patience: visit.patience(),
         opening: None,
         spot: visit.spot.clone(),
         restoring: None,
@@ -898,7 +905,7 @@ where
             self.tell_page("Page.navigate", json!({ "url": self.home })).await?;
             return self.ask("Page.getFrameTree", json!({}), Reply::Frames).await;
         }
-        if self.opening.as_ref().is_some_and(|(_, t)| now - *t > CONNECT_DARK) {
+        if self.opening.as_ref().is_some_and(|(_, t)| now - *t > self.patience) {
             if self.link.is_none() {
                 return Err("its address doesn't open".into());
             }

@@ -28,7 +28,7 @@
   <!-- (Also before it can be controlled and while it is closed, so that nothing here moves.) -->
   <div class="web-controls" role="group" aria-labelledby={id}>
     <!-- (Not the arrows of the slides, which are near.) -->
-    <div class="web-caption" {id}><span class={live ? 'live-dot' : 'preview-dot'}></span>{t(`web_scroll_${of}`)}</div>
+    <div class="web-caption" {id}><span class={live ? 'live-dot' : 'preview-dot'}></span>{t(live || controls ? `web_scroll_${of}` : 'web_checking')}</div>
     <div class="web-words">
       {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
         <Button size="sm" class="web-{act}" {icon} disabled={!controls} title={t(`web_${act}_hint`)} onclick={() => webPages.act(of, { do: act })}>{t(`web_${act}`)}</Button>
