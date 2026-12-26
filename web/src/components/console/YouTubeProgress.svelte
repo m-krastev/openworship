@@ -11,33 +11,36 @@
   const { t, youtube, dialogs } = useConsole();
 
   const job = $derived(youtube.job);
-  const code = $derived(youtube.refused || (job?.phase === 'failed' ? job.error : ''));
+  // What this console was refused comes before how the last thing ended; each in its own place.
+  const refused = $derived(youtube.refused?.programs === inSettings ? youtube.refused : null);
+  const ended = $derived(!youtube.running && !refused && !!job?.programs === inSettings ? job : null);
+  const code = $derived(refused ? refused.code : ended?.phase === 'failed' ? ended.error : '');
   const said = $derived.by(() => {
     if (youtube.running) return job.programs ? t('yt_getting') : job.phase === 'downloading' ? job.title : t(`yt_${job.phase}`);
     if (code) return errorText(t, code);
-    if (job?.phase !== 'done') return '';
-    return job.programs ? t('yt_got') : t('yt_done').replace('{title}', () => job.title);
+    if (ended?.phase !== 'done') return '';
+    return ended.programs ? t('yt_got') : t('yt_done').replace('{title}', () => ended.title);
   });
 </script>
 
-{#if said && (youtube.running || youtube.refused || inSettings === !!job.programs)}
+{#if said}
   <div class="yt-job" class:bad={code} role="status">
     <div class="yt-line">
-      <span class="yt-said" title={code ? (job?.detail ?? '') : said}>{said}</span>
+      <span class="yt-said" title={code ? (ended?.detail ?? '') : said}>{said}</span>
       {#if youtube.running && sizeText(t, job)}<span class="row-muted">{sizeText(t, job)}</span>{/if}
       {#if youtube.running}
         {#if isLocalConsole || (youtube.status.allowed && !job.programs)}
           <Button variant="secondary" size="sm" onclick={youtube.cancel}>{t('cancel')}</Button>
         {/if}
       {:else}
-        <Button variant="ghost" size="sm" iconOnly icon={icons.mdiClose} title={t('close')} onclick={youtube.cancel} />
+        <Button variant="ghost" size="sm" iconOnly icon={icons.mdiClose} title={t('close')} onclick={youtube.dismiss} />
       {/if}
     </div>
     {#if !inSettings && isLocalConsole && needsSettings(code)}
       <Button variant="secondary" size="sm" onclick={() => dialogs.openSettings('youtube')}>{t('yt_set_up')}</Button>
     {/if}
     {#if youtube.running}<progress value={fraction(job)}></progress>{/if}
-    {#if job?.phase === 'done' && job.small}<div class="row-muted">{t('yt_small').replace('{n}', job.lines)}</div>{/if}
+    {#if ended?.phase === 'done' && ended.small}<div class="row-muted">{t('yt_small').replace('{n}', ended.lines)}</div>{/if}
   </div>
 {/if}
 

@@ -30,7 +30,7 @@
       <span class="ow-row-hint">{t(!isLocalConsole ? 'yt_local_only' : program && !program.megabytes ? 'yt_by_hand' : 'yt_program_hint')}</span>
     </div>
     {#if program?.megabytes && !youtube.running}
-      <Button variant={found && !found.old && found.runtime ? 'secondary' : 'primary'} size="sm" onclick={youtube.getProgram}>
+      <Button variant={found && !found.old && found.runtime ? 'secondary' : 'primary'} size="sm" disabled={youtube.asking} onclick={youtube.getProgram}>
         {t(found ? 'yt_update' : 'yt_get').replace('{n}', program.megabytes)}
       </Button>
     {/if}

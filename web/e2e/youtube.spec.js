@@ -112,3 +112,60 @@ test('trouble is said in plain words', async ({ page, api, lang, t }, ti) => {
   await expect(job(page)).toContainText(t('yt_small').replace('{n}', '360'));
   await evidence(page, ti, 'youtube-small');
 });
+
+test('what one console does with its messages leaves the other alone', async ({ page, api, lang, t, context }) => {
+  await getProgram(api);
+  await openLink(page, lang, t);
+  await ask(page, t, 'private_vid');
+  await expect(job(page)).toContainText(t('yt_err_private'));
+  // Another one is under way since: putting the old message away here doesn't stop it.
+  await api.post('/api/youtube', { link: link('steady_vid_') });
+  await job(page).getByTitle(t('close')).click();
+  await expect(job(page)).toHaveCount(0);
+  expect((await api.get('/api/youtube')).job.phase).not.toBe('failed');
+
+  // Asking for one now shows the other's, and that one isn't taken for the one asked for here.
+  await ask(page, t, 'good_video1');
+  await expect(job(page).locator('progress')).toBeVisible();
+  await expect(job(page)).toHaveText(new RegExp(t('yt_done').split('{title}')[1]), { timeout: 15_000 });
+  await expect(page.getByPlaceholder(t('media_path'), { exact: true })).toHaveValue('');
+  await expect(page.getByPlaceholder(t('yt_link'))).toHaveValue(link('good_video1'));
+
+  // A device that may not download can't put a message away for all, but it can for itself.
+  const phone = await context.newPage();
+  const { job: done } = await api.get('/api/youtube');
+  await phone.route('**/api/youtube', (r) => r.fulfill({ json: { ready: true, allowed: false, job: done } }));
+  await phone.route('**/api/youtube/cancel', (r) => r.fulfill({ status: 403, body: 'not_allowed' }));
+  await openLink(phone, lang, t);
+  await job(phone).getByTitle(t('close')).click();
+  await expect(job(phone)).toHaveCount(0);
+});
+
+test('slow answers: one press is one download, and an old answer changes nothing', async ({ page, api, lang, t }) => {
+  await getProgram(api);
+  let letGo;
+  const held = new Promise((r) => (letGo = r));
+  let looks = 0;
+  let asked = 0;
+  await page.route('**/api/youtube', async (r) => {
+    if (r.request().method() === 'POST') {
+      asked += 1;
+      await page.waitForTimeout(500);
+      return r.continue();
+    }
+    const first = looks++ === 0;
+    const answer = await r.fetch();
+    if (first) await held;
+    return r.fulfill({ response: answer });
+  });
+  await openLink(page, lang, t);
+  await page.getByPlaceholder(t('yt_link')).fill(link('private_vid'));
+  for (let i = 0; i < 3; i++) await page.getByPlaceholder(t('yt_link')).press('Enter');
+  await expect(job(page)).toContainText(t('yt_err_private'));
+  expect(asked).toBe(1);
+  const late = page.waitForResponse('**/api/youtube');
+  letGo();
+  await late;
+  await page.waitForTimeout(200);
+  await expect(job(page)).toContainText(t('yt_err_private'));
+});
