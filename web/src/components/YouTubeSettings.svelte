@@ -3,9 +3,11 @@
   // got only with the button here, and only on the computer running OpenWorship.
   import { api } from '../lib/api.js';
   import { isLocalConsole } from '../lib/screens.js';
-  import { QUALITIES, errorText, optionText } from '../lib/youtube.js';
+  import { optionText } from '../lib/extraOptions.js';
+  import { QUALITIES, errorText } from '../lib/youtube.js';
   import { useConsole } from '../lib/console/console.svelte.js';
   import Button from '../lib/ui/Button.svelte';
+  import ExtraOptions from './ExtraOptions.svelte';
   import YouTubeProgress from './console/YouTubeProgress.svelte';
 
   const { t, youtube } = useConsole();
@@ -71,14 +73,7 @@
         {#each QUALITIES as n (n)}<option value={n}>{n}p</option>{/each}
       </select>
     </label>
-    <label class="ow-row yt-options">
-      <span class="ow-row-text">
-        <span class="ow-row-title">{t('yt_options')}</span>
-        <span class="ow-row-hint" class:warn={problem} role={problem ? 'alert' : undefined}>{problem?.said ?? t('yt_options_hint')}</span>
-      </span>
-      <input class="ow-input ow-select" type="text" maxlength="2000" spellcheck="false" autocomplete="off" autocapitalize="off" bind:value={draft.options} />
-      {#if problem?.these.length}<span class="ow-row-hint yt-these">{t('yt_opt_these')}{#each problem.these as o (o)}{' '}<span>{o}</span>{/each}</span>{/if}
-    </label>
+    <ExtraOptions title={t('yt_options')} hint={t('yt_options_hint')} bind:value={draft.options} {problem} />
   {/if}
   <div class="yt-state"><YouTubeProgress inSettings /></div>
 </div>
@@ -86,19 +81,6 @@
 <style>
   .ow-card .ow-row-hint.warn {
     color: #fbbf24;
-  }
-  .yt-options {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-  .yt-options .ow-row-text {
-    flex: 1 1 0;
-  }
-  .yt-these {
-    flex-basis: 100%;
-  }
-  .yt-these span {
-    white-space: nowrap;
   }
   .yt-state:not(:empty) {
     padding: 0 14px;

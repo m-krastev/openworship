@@ -180,6 +180,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::updates::routes())
         .merge(crate::webpage::routes())
         .merge(crate::youtube::routes())
+        .merge(crate::mpv_options::routes())
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
         // (src/overlays_api.rs)
         .merge(crate::overlays_api::routes())
@@ -438,7 +439,10 @@ async fn get_info(State(state): State<Arc<AppState>>) -> Json<Value> {
             "obs": obs_url,
             "remote": format!("{base}/remote"),
             "lyrics": format!("{base}{}", crate::lyrics::PAGE),
-        }
+        },
+        // For Settings: what this computer can decode videos with, and what decides it already.
+        "windows": cfg!(windows),
+        "mpv_hwdec_env": crate::mpv::hwdec_from_env(),
     }))
 }
 
@@ -1688,7 +1692,7 @@ async fn mpv_play(
     }
     state
         .mpv
-        .play(state.mpv.ask_for(), &req.path, req.loop_file, req.audio_only, state.get_settings().effective_video_screen())
+        .play(state.mpv.ask_to_play(req.audio_only), &req.path, req.loop_file, req.audio_only, state.get_settings().effective_video_screen())
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     state.media_started_by_hand();
@@ -1775,13 +1779,23 @@ async fn mpv_stop(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {
 #[derive(Deserialize)]
 struct VolumeReq {
     volume: f64,
+    /// Whose; without it, of what plays (or played last).
+    #[serde(default)]
+    kind: Option<Sound>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Sound {
+    Music,
+    Video,
 }
 
 async fn mpv_volume(
     State(state): State<Arc<AppState>>,
     Json(req): Json<VolumeReq>,
 ) -> Json<AppSnapshot> {
-    let _ = state.mpv.set_volume(req.volume).await;
+    let _ = state.mpv.set_volume(req.kind.map(|k| k == Sound::Music), req.volume).await;
     Json(state.broadcast_now())
 }
 

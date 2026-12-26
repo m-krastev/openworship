@@ -32,4 +32,5 @@ test('wholeNumbers: emptied fields go back, the rest are whole and within limits
     display_width: 320
   });
   assert.equal(wholeNumbers(base, { ...base, default_loop_interval_secs: 999 }).default_loop_interval_secs, 180);
+  assert.equal(wholeNumbers({ fade_out_secs: 3 }, { fade_out_secs: 60 }).fade_out_secs, 10);
 });

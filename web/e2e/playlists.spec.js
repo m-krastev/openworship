@@ -219,7 +219,7 @@ test('playlists: play on under songs; what has its own sound, Stop and Clear All
 
 test('playlists: Fade out takes 3 seconds and leaves the volume and what is started meanwhile alone', async ({ page, api, lang }) => {
   const id = await playlist(api, 'Затихване', [sound('f1.wav', 60), sound('f2.wav', 60)]);
-  await api.post('/api/mpv/volume', { volume: 55 });
+  await api.post('/api/mpv/volume', { volume: 55, kind: 'music' });
   await openConsole(page, lang);
   await api.post(`/api/playlists/${id}/play`);
   const fade = page.locator('.live-panel .pb-fade');
@@ -230,7 +230,7 @@ test('playlists: Fade out takes 3 seconds and leaves the volume and what is star
   expect((await api.state()).mpv.playing, 'still fading').toBe(true);
   await api.waitState((x) => !x.mpv.playing, 'silence');
   expect(Date.now() - t0).toBeGreaterThan(2500);
-  expect((await api.state()).mpv.volume).toBe(55);
+  expect((await api.state()).mpv.music_volume).toBe(55);
 
   // A video goes live in the middle of the fade: it isn't faded away.
   await api.post(`/api/playlists/${id}/play`);
@@ -239,8 +239,8 @@ test('playlists: Fade out takes 3 seconds and leaves the volume and what is star
   await api.post('/api/mpv/play', { path: sound('greeting.wav', 60), loop_file: false, audio_only: false });
   await page.waitForTimeout(3500);
   const st = await api.state();
-  expect([st.mpv.playing, st.mpv.file.endsWith('greeting.wav'), st.mpv.volume]).toEqual([true, true, 55]);
-  await api.post('/api/mpv/volume', { volume: 100 });
+  expect([st.mpv.playing, st.mpv.file.endsWith('greeting.wav'), st.mpv.volume, st.mpv.music_volume]).toEqual([true, true, 100, 55]);
+  await api.post('/api/mpv/volume', { volume: 100, kind: 'music' });
 });
 
 test('playlists: shuffle plays each track once, and changes while it plays are followed', async ({ api }) => {

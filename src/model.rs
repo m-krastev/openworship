@@ -373,7 +373,13 @@ pub struct MpvStatus {
     pub position_at: i64,
     /// The file's length in seconds; 0 = not known (yet), or a stream without one.
     pub duration: f64,
+    /// Of what was asked for last: one of the two after it.
     pub volume: f64,
+    /// Music (what plays as sound only: playlists, a song's audio) and videos have a volume each.
+    #[serde(default = "full_volume")]
+    pub music_volume: f64,
+    #[serde(default = "full_volume")]
+    pub video_volume: f64,
     pub loop_file: bool,
     pub muted: bool,
     /// True when the active playback is sound-only (video output disabled); videos stop whenever
@@ -390,6 +396,9 @@ pub struct MpvStatus {
     /// Why mpv could not be started, if it couldn't.
     #[serde(default)]
     pub error: Option<String>,
+    /// mpv didn't start with the extra options from Settings, or ended: it does without them now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub options_failed: bool,
     /// The audio output chosen in Settings, as mpv names it ("auto" = the system default).
     #[serde(default = "default_audio_device")]
     pub audio_device: String,
@@ -421,7 +430,15 @@ fn default_audio_device() -> String {
     crate::mpv::AUTO_DEVICE.to_string()
 }
 
+fn full_volume() -> f64 {
+    100.0
+}
+
 impl MpvStatus {
+    pub fn volume_of(&mut self, music: bool) -> &mut f64 {
+        if music { &mut self.music_volume } else { &mut self.video_volume }
+    }
+
     /// Seconds into the file at `now` (server clock, ms).
     pub fn position_now(&self, now: i64) -> f64 {
         let moved = if self.playing && !self.paused { (now - self.position_at).max(0) as f64 / 1000.0 } else { 0.0 };
@@ -452,13 +469,16 @@ impl Default for MpvStatus {
             position: 0.0,
             position_at: 0,
             duration: 0.0,
-            volume: 100.0,
+            volume: full_volume(),
+            music_volume: full_volume(),
+            video_volume: full_volume(),
             loop_file: false,
             muted: false,
             audio_only: false,
             path: None,
             expected_files: String::new(),
             error: None,
+            options_failed: false,
             audio_device: default_audio_device(),
             audio_device_missing: None,
             playlist: None,
@@ -666,6 +686,29 @@ pub enum WebBibleMode {
     Off,
 }
 
+/// What decodes videos. The names people see are in Settings; `hwdec` has mpv's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoDecoding {
+    #[default]
+    Auto,
+    /// For an old graphics chip that has DXVA2 but no Direct3D 11 decoding (Intel GMA 4500).
+    /// Windows only.
+    Dxva2,
+    Software,
+}
+
+impl VideoDecoding {
+    pub fn hwdec(self) -> &'static str {
+        match self {
+            Self::Dxva2 if cfg!(windows) => "dxva2-copy",
+            Self::Software => "no",
+            // Hardware decoding where mpv trusts it.
+            _ => "auto-safe",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default = "default_lang")]
@@ -697,6 +740,11 @@ pub struct AppSettings {
     /// screen as the projector window. mpv uses the main screen when the number doesn't exist.
     #[serde(default)]
     pub video_screen: u32,
+    #[serde(default)]
+    pub video_decoding: VideoDecoding,
+    /// How long the consoles' "Fade out" takes, in seconds (0 to 10).
+    #[serde(default = "default_fade_out")]
+    pub fade_out_secs: u32,
     /// The monitor the projector window was last opened on, so it can open there by itself.
     #[serde(default)]
     pub display_screen: Option<SavedScreen>,
@@ -865,6 +913,10 @@ pub struct AppSettings {
     pub show_logo_on_startup: bool,
 }
 
+fn default_fade_out() -> u32 {
+    3
+}
+
 fn default_loop_interval() -> u64 {
     5
 }
@@ -944,6 +996,8 @@ impl Default for AppSettings {
             bible_layout_style: BibleLayoutStyle::VersePerSlide,
             web_bible_mode: WebBibleMode::Keep,
             video_screen: 0,
+            video_decoding: VideoDecoding::Auto,
+            fade_out_secs: default_fade_out(),
             display_screen: None,
             display_extra: Vec::new(),
             open_on_start: true,

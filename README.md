@@ -104,6 +104,20 @@ system's). Only the computer running OpenWorship can change it. It is sent to mp
 every file it plays; if the chosen output is unplugged (a USB interface), mpv plays through the system default and
 the console says so until it is plugged in again.
 
+Under it, **Videos and music** has:
+- **Video decoding**: Automatic, the graphics chip the older way (DXVA2, Windows only; for an old Intel GMA 4500 that has
+  it but no Direct3D 11 decoding), or the processor only. `OPENWORSHIP_MPV_HWDEC=<mpv's name>` wins over it.
+- **Fade-out time**: how long the consoles' Fade out takes, 0 to 10 seconds.
+- **Extra mpv options**, such as `--af=loudnorm` (one loudness for all), `--deinterlace`, `--sub-font-size=50` or
+  `--profile=fast`. Taken are options for picture, sound, subtitles and reading files, by their whole names (the list is
+  in [mpv_options.rs](src/mpv_options.rs)); what runs scripts, reads or writes files or is OpenWorship's business is
+  refused. mpv tries them when they are saved. They stay on the OpenWorship computer, and only its own console shows them.
+  When mpv doesn't start with them in a service, it is started without them and the console says so.
+
+A change counts from the next file on. Music (what plays as sound only: playlists, audio files, a song's own audio) and
+videos have a volume each, so turning the music down before the service doesn't make the next video quiet. The slider is
+for what plays, and its name says which. Both are 100% when OpenWorship starts.
+
 ### Videos from YouTube
 Media → Video → YouTube… takes a link and downloads that video into the media library, where it is a file like any
 other: it plays without the internet and goes into services. It is taken as H.264 up to 1080p with AAC sound, which

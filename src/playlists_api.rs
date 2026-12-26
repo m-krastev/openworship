@@ -165,7 +165,7 @@ struct PlayReq {
 async fn play(State(state): St, Path(id): Path<String>, Json(req): Json<PlayReq>) -> Result<Json<AppSnapshot>, ApiError> {
     let p = state.db.playlists.get(&id).ok_or_else(no_such)?;
     // Before the files are looked for, which can take seconds: a Stop meanwhile is the newer wish.
-    let request = state.mpv.ask_for();
+    let request = state.mpv.ask_to_play(true);
     let mut queue = blocking(move || queue_of(p, None)).await?;
     if queue.tracks.is_empty() {
         return Err((StatusCode::NOT_FOUND, "None of the playlist's files is on this computer".into()));

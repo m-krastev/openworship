@@ -28,11 +28,6 @@ export const YOUTUBE_STRINGS = {
     yt_options: 'Extra yt-dlp options',
     yt_options_hint: 'As on a command line, for example --limit-rate 2M.',
     yt_options_set: 'Extra yt-dlp options are set in Settings: try without them.',
-    yt_opt_not_here: '{option} can’t be used here.',
-    yt_opt_these: 'These can:',
-    yt_opt_no_value: '{option} needs a value after it.',
-    yt_opt_no_file: '{option}: there is no such file. Give its whole path.',
-    yt_opt_quote: 'A quotation mark is missing.',
 
     yt_err_bad_link: 'This is not a link to YouTube.',
     yt_err_no_video: 'This link is not to one video. Open the video and copy its link.',
@@ -92,11 +87,6 @@ export const YOUTUBE_STRINGS = {
     yt_options: 'Допълнителни опции за yt-dlp',
     yt_options_hint: 'Както в командния ред, например --limit-rate 2M.',
     yt_options_set: 'В настройките има допълнителни опции за yt-dlp: опитайте без тях.',
-    yt_opt_not_here: '{option} не може да се използва тук.',
-    yt_opt_these: 'Могат да се използват:',
-    yt_opt_no_value: 'След {option} трябва да има стойност.',
-    yt_opt_no_file: '{option}: няма такъв файл. Напишете целия път до него.',
-    yt_opt_quote: 'Липсва кавичка.',
 
     yt_err_bad_link: 'Това не е връзка към YouTube.',
     yt_err_no_video: 'Връзката не води към едно видео. Отворете видеото и копирайте неговата връзка.',

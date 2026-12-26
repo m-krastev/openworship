@@ -19,7 +19,8 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 
-use crate::model::{MpvStatus, PlaylistStatus};
+use crate::model::{MpvStatus, PlaylistStatus, VideoDecoding};
+use crate::mpv_options::Extra;
 use crate::overlays::now_ms;
 
 /// mpv's own name for "the system's default output".
@@ -74,8 +75,25 @@ pub struct MpvController {
     /// so late news from what played before can't be taken for a track of the playlist.
     entry: AtomicU64,
     fading: AtomicBool,
+    /// What was asked for last is music (sound only) and not a video: its volume is the one meant.
+    for_music: AtomicBool,
+    fade: Mutex<Option<Fade>>,
+    decoding: Mutex<VideoDecoding>,
+    extra: Mutex<Extra>,
+    /// What the running mpv was started with (`wanted_args`).
+    running_args: Mutex<Vec<String>>,
+    /// Counts the mpvs started: the end of an earlier one is no news.
+    run: AtomicU64,
     /// Called when mpv changed something by itself (a video ended, a new length or time).
     on_change: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+/// A fade under way: how much of the chosen volume is heard (0 to 1). The chosen one doesn't change
+/// for it, so it is there for whatever plays next, however the fade ends.
+struct Fade {
+    id: u64,
+    request: u64,
+    share: f64,
 }
 
 /// Windows' "a DLL the program needs is missing" exit code (STATUS_DLL_NOT_FOUND).
@@ -144,6 +162,12 @@ impl MpvController {
 
     fn with(binary: Option<PathBuf>, problem: Option<(PathBuf, String)>) -> Arc<Self> {
         let pid = std::process::id();
+        // The tests have several in one program.
+        #[cfg(test)]
+        let pid = {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            format!("{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+        };
         #[cfg(unix)]
         let ipc_path = format!("/tmp/openworship-mpv-{}.sock", pid);
         #[cfg(windows)]
@@ -164,6 +188,9 @@ impl MpvController {
             ),
         }
 
+        let (extra, fine) = Extra::open(Extra::default_file());
+        status.options_failed = !fine;
+
         Arc::new_cyclic(|me| Self {
             ipc_path,
             loop_next: AtomicBool::new(false),
@@ -179,6 +206,12 @@ impl MpvController {
             queue: Mutex::new(None),
             entry: AtomicU64::new(0),
             fading: AtomicBool::new(false),
+            for_music: AtomicBool::new(false),
+            fade: Mutex::new(None),
+            decoding: Mutex::new(VideoDecoding::Auto),
+            extra: Mutex::new(extra),
+            running_args: Mutex::new(Vec::new()),
+            run: AtomicU64::new(0),
             on_change: Mutex::new(None),
         })
     }
@@ -192,6 +225,16 @@ impl MpvController {
     pub fn pretend_playing(&self, playing: bool, audio_only: bool) {
         let mut st = self.status.lock().unwrap();
         (st.playing, st.audio_only) = (playing, audio_only);
+    }
+
+    /// As if it had crashed.
+    #[cfg(all(test, unix))]
+    pub async fn kill(&self) {
+        let child = self.child.lock().unwrap().take();
+        if let Some(mut c) = child {
+            c.kill().await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
     /// The mpv program, if there is one that runs.
@@ -213,6 +256,7 @@ impl MpvController {
 
     pub fn status(&self) -> MpvStatus {
         let mut st = self.status.lock().unwrap().clone();
+        st.volume = *st.volume_of(self.for_music.load(Ordering::SeqCst));
         if st.playing {
             st.playlist = self.queue.lock().unwrap().as_ref().and_then(|q| q.status(self.entry.load(Ordering::SeqCst)));
         }
@@ -229,6 +273,54 @@ impl MpvController {
         if name == AUTO_DEVICE {
             st.audio_device_missing = None;
         }
+    }
+
+    /// How videos are decoded (Settings). For the next file on; `outdated` sees to it.
+    pub fn prefer_decoding(&self, decoding: VideoDecoding) {
+        *self.decoding.lock().unwrap() = decoding;
+        self.end_outdated();
+    }
+
+    /// The extra options from Settings, as they were typed.
+    pub fn options(&self) -> String {
+        self.extra.lock().unwrap().text.clone()
+    }
+
+    /// Other extra options (`args`: what `mpv_options::parse` made of the text), for the next file on.
+    pub fn use_options(&self, text: &str, args: Vec<String>) -> std::io::Result<()> {
+        self.extra.lock().unwrap().change(text, args)?;
+        self.status.lock().unwrap().options_failed = false;
+        self.end_outdated();
+        Ok(())
+    }
+
+    /// What was chosen for how mpv is started: the decoder, and the extra options unless it didn't
+    /// start with them.
+    fn wanted_args(&self) -> Vec<String> {
+        let failed = self.status.lock().unwrap().options_failed;
+        let extra = if failed { Vec::new() } else { self.extra.lock().unwrap().args.clone() };
+        extra.into_iter().chain([format!("--hwdec={}", self.hwdec())]).collect()
+    }
+
+    fn hwdec(&self) -> String {
+        hwdec_from_env().unwrap_or_else(|| self.decoding.lock().unwrap().hwdec().to_string())
+    }
+
+    /// The running mpv was started before something else was chosen in Settings.
+    fn outdated(&self) -> bool {
+        self.is_running() && *self.running_args.lock().unwrap() != self.wanted_args()
+    }
+
+    /// An outdated mpv that only waits is ended now, and the next file starts a new one. One that
+    /// plays (or is paused) is left alone until then (`prepare`).
+    fn end_outdated(&self) {
+        let (Some(me), true) = (self.me.upgrade(), self.outdated()) else { return };
+        tokio::spawn(async move {
+            let _gate = me.gate.lock().await;
+            if me.outdated() && !me.status.lock().unwrap().playing {
+                me.quit().await;
+            }
+        });
     }
 
     /// The audio outputs mpv sees now (starting mpv, without a window, if it isn't running).
@@ -303,108 +395,119 @@ impl MpvController {
         }
     }
 
+    /// Whatever the extra options are, there is an mpv after this: when it doesn't start with them,
+    /// or ends at once, it is started without, and the console says so (`options_failed`).
     async fn ensure_running(&self) -> Result<()> {
         let Some(binary) = self.binary.clone() else {
             anyhow::bail!("mpv was not found: the OpenWorship package has it next to the program ({PACKAGE_FILES})");
         };
-        let needs_spawn = {
-            let mut guard = self.child.lock().unwrap();
-            match guard.as_mut() {
-                Some(c) => c.try_wait().ok().flatten().is_some(),
-                None => true,
+        if self.is_running() {
+            return Ok(());
+        }
+        let args = self.wanted_args();
+        let started = self.launch(&binary, &args).await;
+        if started.is_ok() || args.len() == 1 {
+            return started;
+        }
+        tracing::warn!("mpv did not start with the extra options from Settings: starting it without them");
+        self.status.lock().unwrap().options_failed = true;
+        self.launch(&binary, &self.wanted_args()).await
+    }
+
+    async fn launch(&self, binary: &Path, args: &[String]) -> Result<()> {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.ipc_path);
+
+        // Not known for a new mpv (its mpv.conf may name one): the first check always sets it.
+        *self.audio_applied.lock().unwrap() = None;
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut window: Vec<String> = Vec::new();
+        #[cfg(windows)]
+        if let Some(w) = crate::video_surface::handle() {
+            window.push(format!("--wid={w}"));
+        }
+        let spawned = Command::new(binary)
+            .args(["--show-in-taskbar=no"].iter().filter(|_| cfg!(windows)))
+            .args(&window)
+            .args(args)
+            .args([
+                "--idle=yes",
+                "--no-terminal",
+                "--force-window=no",
+                "--keep-open=no",
+                // Videos cover the projector, above the browser display window.
+                "--fullscreen",
+                "--ontop",
+                "--no-osc",
+                "--no-input-default-bindings",
+                &format!("--input-ipc-server={}", self.ipc_path),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .with_context(|| format!("starting {}", binary.display()));
+        let child = match spawned {
+            Ok(c) => c,
+            Err(e) => {
+                self.status.lock().unwrap().error = Some(format!("{e:#}"));
+                return Err(e);
             }
         };
+        *self.child.lock().unwrap() = Some(child);
 
-        if needs_spawn {
+        // Give mpv a moment to open its IPC socket / pipe (an old laptop needs a few
+        // seconds the first time). Not ready by then: stopped and reported, so the next
+        // play starts a new one instead of talking to a pipe that isn't there.
+        let mut ready = false;
+        for _ in 0..100 {
             #[cfg(unix)]
-            let _ = std::fs::remove_file(&self.ipc_path);
-
-            // Not known for a new mpv (its mpv.conf may name one): the first check always sets it.
-            *self.audio_applied.lock().unwrap() = None;
-            let hwdec = format!("--hwdec={}", hwdec_choice(std::env::var("OPENWORSHIP_MPV_HWDEC").ok().as_deref()));
-            #[cfg_attr(not(windows), allow(unused_mut))]
-            let mut window: Vec<String> = Vec::new();
-            #[cfg(windows)]
-            if let Some(w) = crate::video_surface::handle() {
-                window.push(format!("--wid={w}"));
+            if std::path::Path::new(&self.ipc_path).exists() {
+                ready = true;
+                break;
             }
-            let spawned = Command::new(&binary)
-                .args(["--show-in-taskbar=no"].iter().filter(|_| cfg!(windows)))
-                .args(&window)
-                .args([
-                    "--idle=yes",
-                    "--no-terminal",
-                    "--force-window=no",
-                    &hwdec,
-                    "--keep-open=no",
-                    // Videos cover the projector, above the browser display window.
-                    "--fullscreen",
-                    "--ontop",
-                    "--no-osc",
-                    "--no-input-default-bindings",
-                    &format!("--input-ipc-server={}", self.ipc_path),
-                ])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .kill_on_drop(true)
-                .spawn()
-                .with_context(|| format!("starting {}", binary.display()));
-            let child = match spawned {
-                Ok(c) => c,
-                Err(e) => {
-                    self.status.lock().unwrap().error = Some(format!("{e:#}"));
-                    return Err(e);
-                }
-            };
-            *self.child.lock().unwrap() = Some(child);
-
-            // Give mpv a moment to open its IPC socket / pipe (an old laptop needs a few
-            // seconds the first time). Not ready by then: stopped and reported, so the next
-            // play starts a new one instead of talking to a pipe that isn't there.
-            let mut ready = false;
-            for _ in 0..100 {
-                #[cfg(unix)]
-                if std::path::Path::new(&self.ipc_path).exists() {
+            #[cfg(windows)]
+            match tokio::net::windows::named_pipe::ClientOptions::new().open(&self.ipc_path) {
+                // Busy (231): the pipe is there, another client is just connecting.
+                Ok(_) => {
                     ready = true;
                     break;
                 }
-                #[cfg(windows)]
-                match tokio::net::windows::named_pipe::ClientOptions::new().open(&self.ipc_path) {
-                    // Busy (231): the pipe is there, another client is just connecting.
-                    Ok(_) => {
-                        ready = true;
-                        break;
-                    }
-                    Err(e) if e.raw_os_error() == Some(231) => {
-                        ready = true;
-                        break;
-                    }
-                    Err(_) => {}
+                Err(e) if e.raw_os_error() == Some(231) => {
+                    ready = true;
+                    break;
                 }
-                let exited = self.child.lock().unwrap().as_mut().and_then(|c| c.try_wait().ok().flatten());
-                if let Some(code) = exited {
-                    let why = exit_problem(&binary, code.code());
-                    tracing::warn!("{why}");
-                    self.status.lock().unwrap().error = Some(why.clone());
-                    *self.child.lock().unwrap() = None;
-                    return Err(anyhow!(why));
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                Err(_) => {}
             }
-            if !ready {
-                let child = self.child.lock().unwrap().take();
-                if let Some(mut c) = child {
-                    let _ = c.kill().await;
-                }
-                let why = "mpv did not start in time (no answer on its control pipe)".to_string();
+            let exited = self.child.lock().unwrap().as_mut().and_then(|c| c.try_wait().ok().flatten());
+            if let Some(code) = exited {
+                let why = exit_problem(binary, code.code());
                 tracing::warn!("{why}");
                 self.status.lock().unwrap().error = Some(why.clone());
+                *self.child.lock().unwrap() = None;
                 return Err(anyhow!(why));
             }
-            self.status.lock().unwrap().error = None;
-            tokio::spawn(follow(self.me.clone(), self.ipc_path.clone()));
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        // With the extra options it may be there and gone again: it has to answer.
+        if ready && args.len() > 1 {
+            ready = self.query_ipc(json!(["get_property", "mpv-version"])).await.is_ok();
+        }
+        if !ready {
+            let child = self.child.lock().unwrap().take();
+            if let Some(mut c) = child {
+                let _ = c.kill().await;
+            }
+            let why = "mpv did not start in time (no answer on its control pipe)".to_string();
+            tracing::warn!("{why}");
+            self.status.lock().unwrap().error = Some(why.clone());
+            return Err(anyhow!(why));
+        }
+        self.status.lock().unwrap().error = None;
+        *self.running_args.lock().unwrap() = args.to_vec();
+        let run = self.run.fetch_add(1, Ordering::SeqCst) + 1;
+        tokio::spawn(follow(self.me.clone(), self.ipc_path.clone(), run));
         Ok(())
     }
 
@@ -427,15 +530,18 @@ impl MpvController {
         ask
     }
 
-    /// mpv went away (closed, crashed): nothing plays any more.
+    /// mpv went away by itself (it crashed): nothing plays any more. The next one goes without the
+    /// extra options, if it had any.
     fn gone(&self) {
-        let was = {
+        let blamed = self.running_args.lock().unwrap().len() > 1;
+        let news = {
             let mut st = self.status.lock().unwrap();
-            let was = st.playing;
+            let news = st.playing || blamed;
+            st.options_failed |= blamed;
             ended(&mut st, now_ms());
-            was
+            news
         };
-        if was {
+        if news {
             self.changed();
         }
     }
@@ -483,6 +589,11 @@ impl MpvController {
     pub async fn shutdown(&self) {
         #[cfg(windows)]
         crate::video_surface::set_active(false);
+        self.quit().await;
+    }
+
+    async fn quit(&self) {
+        self.run.fetch_add(1, Ordering::SeqCst);
         let _ = self.send_ipc(json!({ "command": ["quit"] })).await;
         let child = self.child.lock().unwrap().take();
         if let Some(mut c) = child {
@@ -517,6 +628,12 @@ impl MpvController {
         self.asked.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    /// The same for something to play. `music`: only its sound.
+    pub fn ask_to_play(&self, music: bool) -> u64 {
+        self.for_music.store(music, Ordering::SeqCst);
+        self.ask_for()
+    }
+
     fn newest(&self, request: u64) -> bool {
         self.asked.load(Ordering::SeqCst) == request
     }
@@ -533,15 +650,27 @@ impl MpvController {
         if !self.newest(request) {
             return Ok(false);
         }
-        self.ensure_running().await?;
+        // What plays goes first when it is heard at another volume than what comes: neither may be
+        // heard at the other's, not even for a moment. Two videos follow each other without a gap.
+        let faded = self.fade.lock().unwrap().take_if(|f| f.request != request).is_some();
+        let other = {
+            let st = self.status.lock().unwrap();
+            st.playing && (faded || st.audio_only != audio_only)
+        };
+        if self.outdated() {
+            self.quit().await;
+            ended(&mut self.status.lock().unwrap(), now_ms());
+        } else if other {
+            self.send_ipc(json!({ "command": ["stop"] })).await.ok();
+        }
+        self.ensure_running().await.inspect_err(|_| self.changed())?;
         // Before the file opens its audio output: the chosen device, or the default if it is gone.
         self.check_audio_device().await;
         if !self.newest(request) {
             return Ok(false);
         }
         let idx = screen.max(1) - 1;
-        // A volume chosen before mpv was running (or lowered by a fade) hasn't reached it yet.
-        let volume = self.status.lock().unwrap().volume;
+        let volume = self.volume_heard(audio_only);
         for (name, value) in [
             ("fs-screen", json!(idx.to_string())),
             ("screen", json!(idx.to_string())),
@@ -560,6 +689,7 @@ impl MpvController {
     /// file (it can't be opened, its length) must come after this.
     fn starting(&self, path: &str, loop_file: bool, audio_only: bool, queue: Option<Queue>) {
         *self.queue.lock().unwrap() = queue;
+        self.for_music.store(audio_only, Ordering::SeqCst);
         let mut st = self.status.lock().unwrap();
         st.playing = true;
         st.paused = false;
@@ -772,16 +902,28 @@ impl MpvController {
         ended(&mut self.status.lock().unwrap(), now_ms());
     }
 
-    pub async fn set_volume(&self, volume: f64) -> Result<MpvStatus> {
-        let vol = volume.clamp(0.0, 130.0);
-        if self.status.lock().unwrap().available {
-            let _ = self
-                .send_ipc(json!({ "command": ["set_property", "volume", vol] }))
-                .await;
+    /// The volume of music or of videos; None: of what was asked for last.
+    pub async fn set_volume(&self, music: Option<bool>, volume: f64) -> Result<MpvStatus> {
+        let music = music.unwrap_or_else(|| self.for_music.load(Ordering::SeqCst));
+        *self.status.lock().unwrap().volume_of(music) = volume.clamp(0.0, 130.0);
+        self.apply_volume().await;
+        Ok(self.status())
+    }
+
+    /// The chosen volume, or what a fade leaves of it.
+    fn volume_heard(&self, music: bool) -> f64 {
+        let share = self.fade.lock().unwrap().as_ref().filter(|f| self.newest(f.request)).map_or(1.0, |f| f.share);
+        *self.status.lock().unwrap().volume_of(music) * share
+    }
+
+    async fn apply_volume(&self) {
+        let (available, music) = {
+            let st = self.status.lock().unwrap();
+            (st.available, st.audio_only)
+        };
+        if available {
+            let _ = self.send_ipc(json!({ "command": ["set_property", "volume", self.volume_heard(music)] })).await;
         }
-        let mut st = self.status.lock().unwrap();
-        st.volume = vol;
-        Ok(st.clone())
     }
 
     pub async fn set_loop(&self, loop_file: bool) -> Result<MpvStatus> {
@@ -792,9 +934,8 @@ impl MpvController {
                 }))
                 .await;
         }
-        let mut st = self.status.lock().unwrap();
-        st.loop_file = loop_file;
-        Ok(st.clone())
+        self.status.lock().unwrap().loop_file = loop_file;
+        Ok(self.status())
     }
 
     pub async fn seek(&self, seconds: f64) -> Result<MpvStatus> {
@@ -823,44 +964,25 @@ impl MpvController {
         Ok(self.status())
     }
 
-    /// Fade what plays to silence over `duration_ms`, then stop. The chosen volume stays as it
-    /// is, for what plays next; something started meanwhile ends the fade at once.
+    /// Fade what plays to silence over `duration_ms`, then stop. Something started meanwhile ends
+    /// the fade at once.
     pub async fn fade_out(&self, duration_ms: u64) -> Result<MpvStatus> {
         // On its own: the console that asked may be closed before the end.
-        if let Some(me) = self.me.upgrade() {
-            if !self.fading.swap(true, Ordering::SeqCst) {
-                let request = self.asked.load(Ordering::SeqCst);
-                let _ = tokio::spawn(async move {
-                    me.fade(request, duration_ms.min(30_000)).await;
-                    me.fading.store(false, Ordering::SeqCst);
-                })
-                .await;
-            }
+        if let Some(me) = self.me.upgrade()
+            && !self.fading.swap(true, Ordering::SeqCst)
+        {
+            let request = self.asked.load(Ordering::SeqCst);
+            let _ = tokio::spawn(async move {
+                me.fade(request, duration_ms.min(30_000)).await;
+                me.fading.store(false, Ordering::SeqCst);
+            })
+            .await;
         }
         Ok(self.status())
     }
 
     async fn fade(&self, request: u64, duration_ms: u64) {
-        const STEP_MS: u64 = 75;
-        let steps = (duration_ms / STEP_MS).max(1);
-        for i in 1..=steps {
-            {
-                let _gate = self.gate.lock().await;
-                let (heard, volume) = {
-                    let st = self.status.lock().unwrap();
-                    (st.playing && !st.paused, st.volume)
-                };
-                if !self.newest(request) {
-                    return;
-                }
-                if !heard {
-                    break;
-                }
-                let v = volume * (1.0 - i as f64 / steps as f64);
-                let _ = self.send_ipc(json!({ "command": ["set_property", "volume", v] })).await;
-            }
-            tokio::time::sleep(Duration::from_millis(STEP_MS)).await;
-        }
+        let Some(id) = self.ramp(request, None, 0.0, duration_ms).await else { return };
         let _gate = self.gate.lock().await;
         if self.newest(request) && self.status.lock().unwrap().playing {
             self.ask_for();
@@ -869,19 +991,60 @@ impl MpvController {
             // any more.
             self.changed();
         }
+        self.fade.lock().unwrap().take_if(|f| f.id == id);
     }
 
-    /// Smoothly fade audio volume up to `target_volume` over `duration_ms`.
+    /// Choose `target_volume` for what was asked for last, and get there from silence over
+    /// `duration_ms`.
     pub async fn fade_in(&self, duration_ms: u64, target_volume: f64) -> Result<MpvStatus> {
-        let target = target_volume.clamp(0.0, 100.0);
-        let steps = 20u64;
-        let step_ms = (duration_ms / steps).max(15);
-        for i in 0..=steps {
-            let v = target * (i as f64 / steps as f64);
-            let _ = self.set_volume(v).await;
-            tokio::time::sleep(Duration::from_millis(step_ms)).await;
+        if let Some(me) = self.me.upgrade() {
+            let music = self.for_music.load(Ordering::SeqCst);
+            *self.status.lock().unwrap().volume_of(music) = target_volume.clamp(0.0, 100.0);
+            let request = self.asked.load(Ordering::SeqCst);
+            let _ = tokio::spawn(async move {
+                if let Some(id) = me.ramp(request, Some(0.0), 1.0, duration_ms.min(60_000)).await {
+                    me.fade.lock().unwrap().take_if(|f| f.id == id);
+                }
+            })
+            .await;
         }
         Ok(self.status())
+    }
+
+    /// Take what is heard from one share of its volume (None: from where an earlier fade has it) to
+    /// another. None when something else came in between: a new file, another fade.
+    async fn ramp(&self, request: u64, from: Option<f64>, to: f64, duration_ms: u64) -> Option<u64> {
+        const STEP_MS: u64 = 75;
+        let steps = (duration_ms / STEP_MS).max(1);
+        let id = self.next_request.fetch_add(1, Ordering::Relaxed);
+        let from = {
+            let mut fade = self.fade.lock().unwrap();
+            let from = from.or(fade.as_ref().filter(|f| f.request == request).map(|f| f.share)).unwrap_or(1.0);
+            *fade = Some(Fade { id, request, share: from });
+            from
+        };
+        for i in 0..=steps {
+            {
+                let _gate = self.gate.lock().await;
+                {
+                    let mut fade = self.fade.lock().unwrap();
+                    let fade = fade.as_mut().filter(|f| f.id == id && self.newest(request))?;
+                    fade.share = from + (to - from) * (i as f64 / steps as f64);
+                }
+                let heard = {
+                    let st = self.status.lock().unwrap();
+                    st.playing && !st.paused
+                };
+                if to == 0.0 && !heard {
+                    break;
+                }
+                self.apply_volume().await;
+            }
+            if i < steps {
+                tokio::time::sleep(Duration::from_millis(STEP_MS)).await;
+            }
+        }
+        Some(id)
     }
 }
 
@@ -912,14 +1075,15 @@ fn mpv_in(dir: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// mpv's video decoder: `auto-safe` (hardware decoding where mpv trusts it), unless
-/// `OPENWORSHIP_MPV_HWDEC` names another, e.g. `dxva2-copy` for an old Intel GMA 4500 that has
-/// DXVA2 but no Direct3D 11 video decoding, or `no` for software decoding.
-fn hwdec_choice(env: Option<&str>) -> String {
-    match env.map(str::trim) {
-        Some(v) if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ',')) => v.to_string(),
-        _ => "auto-safe".to_string(),
-    }
+/// `OPENWORSHIP_MPV_HWDEC` names the video decoder, in mpv's words, and wins over the setting.
+pub fn hwdec_from_env() -> Option<String> {
+    hwdec_name(&std::env::var("OPENWORSHIP_MPV_HWDEC").ok()?)
+}
+
+fn hwdec_name(value: &str) -> Option<String> {
+    let name = value.trim();
+    let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ','));
+    (plain && !name.is_empty()).then(|| name.to_string())
 }
 
 /// Where to look for mpv, in order: OPENWORSHIP_MPV, next to the OpenWorship program (the
@@ -1117,18 +1281,18 @@ fn set_duration(st: &mut MpvStatus, data: Option<&Value>) -> bool {
 /// Follow the running mpv until it closes: what it does by itself (a video ends or can't be
 /// opened, its length, where a seek landed) goes into the status. mpv's time isn't observed (it
 /// would tell every frame), only asked for after a jump and now and then.
-async fn follow(me: Weak<MpvController>, ipc_path: String) {
+async fn follow(me: Weak<MpvController>, ipc_path: String, run: u64) {
     #[cfg(unix)]
     let stream = tokio::net::UnixStream::connect(&ipc_path).await;
     #[cfg(windows)]
     let stream = open_pipe(&ipc_path).await;
     match stream {
-        Ok(s) => follow_stream(&me, s).await,
+        Ok(s) => follow_stream(&me, s, run).await,
         Err(e) => tracing::warn!("Can't follow mpv, so the console shows no time: {e}"),
     }
 }
 
-async fn follow_stream<S>(me: &Weak<MpvController>, stream: S)
+async fn follow_stream<S>(me: &Weak<MpvController>, stream: S, run: u64)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite,
 {
@@ -1150,7 +1314,7 @@ where
         }
         tokio::select! {
             line = lines.next_line() => {
-                let Some(mpv) = me.upgrade() else { return };
+                let Some(mpv) = me.upgrade().filter(|m| m.run.load(Ordering::SeqCst) == run) else { return };
                 match line {
                     Ok(Some(line)) => ask = mpv.take_line(&line),
                     _ => return mpv.gone(),
@@ -1469,13 +1633,15 @@ mod tests {
     }
 
     #[test]
-    fn hwdec_defaults_to_auto_safe_and_takes_a_plain_name() {
-        assert_eq!(hwdec_choice(None), "auto-safe");
-        assert_eq!(hwdec_choice(Some("  ")), "auto-safe");
-        assert_eq!(hwdec_choice(Some("dxva2-copy")), "dxva2-copy");
-        assert_eq!(hwdec_choice(Some("d3d11va,dxva2-copy")), "d3d11va,dxva2-copy");
+    fn the_decoder_is_named_plainly() {
+        assert_eq!(hwdec_name("  "), None);
+        assert_eq!(hwdec_name(" dxva2-copy ").as_deref(), Some("dxva2-copy"));
+        assert_eq!(hwdec_name("d3d11va,dxva2-copy").as_deref(), Some("d3d11va,dxva2-copy"));
         // Not an mpv option smuggled in through the value.
-        assert_eq!(hwdec_choice(Some("no --vo=null")), "auto-safe");
+        assert_eq!(hwdec_name("no --vo=null"), None);
+        assert_eq!(VideoDecoding::Auto.hwdec(), "auto-safe");
+        assert_eq!(VideoDecoding::Software.hwdec(), "no");
+        assert_eq!(VideoDecoding::Dxva2.hwdec(), if cfg!(windows) { "dxva2-copy" } else { "auto-safe" });
     }
 
     #[test]
