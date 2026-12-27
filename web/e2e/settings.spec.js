@@ -137,7 +137,8 @@ test.describe('OpenLP parity settings', () => {
     await expect.poll(async () => (await api.settings()).all_caps).toBe(true);
     await expect(page.locator(DLG)).toBeVisible();
     // Several at once: none is lost.
-    for (const k of ['settings_fade', 'settings_slide_num_footer', 'settings_unblank_on_live', 'settings_auto_preview_next'])
+    await page.getByRole('combobox', { name: t('settings_transition'), exact: true }).selectOption('none');
+    for (const k of ['settings_slide_num_footer', 'settings_unblank_on_live', 'settings_auto_preview_next'])
       await page.locator(`${DLG} label.ow-row`).filter({ hasText: t(k) }).locator('input').click();
     await expect.poll(async () => {
       const s = await api.settings();

@@ -19,7 +19,6 @@
       mask="normal"
       allCaps={server.allCaps}
       customFormatTags={server.customFormatTags}
-      animate={false}
       showProps={false}
       imageBackground={server.settings?.image_background_color}
       slideItems={server.previewSlideItems}

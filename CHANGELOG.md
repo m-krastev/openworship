@@ -3,6 +3,16 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
+## 0.5.3 (2026-12-27)
+
+- Added eight slide transitions besides the fade: fade out then in, slide, float, wipe, zoom in, zoom out, convex and concave (Settings > General)
+- Added the direction of a transition: left, right, up or down
+- Added the transition time: Fast, Normal, Slow, or any number of milliseconds
+- Added a sample in Settings that plays the chosen transition
+- Improved the fade: the old words fade out while the new ones fade in, instead of vanishing at once
+- Improved the change of song: the new background fades in over the old one
+- Changed going back a slide to play the transition the other way round
+
 ## 0.5.2 (2026-12-27)
 
 - Fixed Go Live and other buttons not answering for a while on slow computers after switching to the Show layout

@@ -304,7 +304,6 @@
             media={null}
             propsLayer={null}
             mask="normal"
-            animate={false}
             showProps={false}
           />
         </div>

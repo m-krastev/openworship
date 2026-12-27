@@ -20,7 +20,6 @@
       mask={server.mask}
       allCaps={server.allCaps}
       customFormatTags={server.customFormatTags}
-      animate={false}
       showProps={true}
       imageBackground={server.settings?.image_background_color}
       slideItems={server.liveSlideItems}

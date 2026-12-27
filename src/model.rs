@@ -692,6 +692,31 @@ pub enum BibleVerseDisplayStyle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum SlideTransition {
+    #[default]
+    Fade,
+    FadeOutIn,
+    Slide,
+    Float,
+    Wipe,
+    ZoomIn,
+    ZoomOut,
+    Convex,
+    Concave,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionDirection {
+    #[default]
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SlideWrapMode {
     #[default]
     Remain,
@@ -766,6 +791,14 @@ pub struct AppSettings {
     pub all_caps: bool,
     #[serde(default = "default_true")]
     pub slide_transitions: bool,
+    /// How one slide gives way to the next while they are on, and how long it takes
+    /// (web/src/lib/slideTransition.js).
+    #[serde(default)]
+    pub transition: SlideTransition,
+    #[serde(default)]
+    pub transition_direction: TransitionDirection,
+    #[serde(default = "default_transition_ms")]
+    pub transition_ms: u32,
     /// "Even out wrapped lines": the projector (and the console's previews) give slide text
     /// CSS `text-wrap: balance`, so a long line wraps into two even halves. Explicit line
     /// breaks stay. Off by default (OpenLP wraps greedily).
@@ -1022,6 +1055,10 @@ impl AppSettings {
     }
 }
 
+fn default_transition_ms() -> u32 {
+    200
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1034,6 +1071,9 @@ impl Default for AppSettings {
             default_theme: None,
             all_caps: false,
             slide_transitions: true,
+            transition: SlideTransition::Fade,
+            transition_direction: TransitionDirection::Left,
+            transition_ms: default_transition_ms(),
             balance_lines: false,
             seamless_verse_stepping: true,
             default_bible_id: None,

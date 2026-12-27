@@ -25,7 +25,7 @@ export function followSettings(base, draft, now) {
   return out;
 }
 
-const LIMITS = { default_loop_interval_secs: [1, 180], fade_out_secs: [0, 10], display_width: [320, 32767], display_height: [240, 32767] };
+const LIMITS = { default_loop_interval_secs: [1, 180], fade_out_secs: [0, 10], transition_ms: [50, 3000], display_width: [320, 32767], display_height: [240, 32767] };
 
 /** Numbers as the server takes them: whole and within their limits; an emptied field goes back to
     what it was. */

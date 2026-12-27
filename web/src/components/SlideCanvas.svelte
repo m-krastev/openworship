@@ -9,6 +9,7 @@
   import { renderBalancedLines } from '../lib/balancedLines.js';
   import { capsForSlide } from '../lib/caps.js';
   import { pictures } from '../lib/pictures.js';
+  import { enter, fade, leave, stay } from '../lib/slideTransition.js';
 
   let {
     slide = null,
@@ -20,7 +21,10 @@
     mask = 'normal',
     allCaps = false,
     customFormatTags = [],
-    animate = true,
+    /** How a slide gives way to the next (lib/slideTransition.js); null = at once. `back`: to an
+        earlier slide. */
+    transition = null,
+    back = false,
     showProps = true,
     /** True on the real projector output: masks show nothing there, only in operator previews. */
     isOutput = false,
@@ -240,6 +244,8 @@
   // picture of the one before.
   let shownBackground = $derived(wantedBackground ? loadedBackground : '');
 
+  let backdrop = $derived(shownBackground ? { kind: 'image', value: shownBackground } : shownBg);
+
   // Exact OpenLP main text box geometry (1920x1080 reference canvas)
   let mainBoxStyle = $derived.by(() => {
     const x = theme ? theme.font_main_x : 80;
@@ -369,31 +375,24 @@
 <div class="canvas-wrapper" bind:this={wrapperEl} style={background ? `background: ${background};` : ''}>
   <div class="stage-1080p" style="transform: translate(-50%, -50%) scale({scale});{background ? ` background: ${background};` : ''}">
     <!-- Layer 1: Background / Theme -->
-    {#if background}
-      <!-- A named output's own background: no theme picture or video to load at all. -->
-    {:else if shownBackground}
-      <div class="bg-layer bg-image bg-replaced" style="background-image: {cssUrl(shownBackground)};"></div>
-    {:else if shownBg.kind === 'image'}
-      <div
-        class="bg-layer bg-image"
-        style="background-image: {cssUrl(shownBg.value)};"
-      ></div>
-    {:else if shownBg.kind === 'video' && isOutput}
-      <video
-        class="bg-layer bg-video"
-        src={shownBg.value}
-        autoplay
-        loop
-        muted
-        playsinline
-      ></video>
-    {:else if shownBg.kind === 'video'}
-      <!-- Operator previews show the video's first frame, not the playing video: decoding the
-           same video two or three times over (Preview, Live, projector) is too much for an old
-           laptop. OpenLP's previews don't play theme videos either (they show a plain colour). -->
-      <video class="bg-layer bg-video" src={shownBg.value} preload="metadata" muted playsinline></video>
-    {:else}
-      <div class="bg-layer" style="background: {shownBg.value};"></div>
+    {#if !background}
+      <!-- (A named output's own background: no theme picture or video to load at all.) -->
+      {#key `${backdrop.kind} ${backdrop.value}`}
+        <div class="backdrop" in:fade={{ how: transition }} out:stay={{ how: transition }}>
+          {#if backdrop.kind === 'image'}
+            <div class="bg-layer bg-image" class:bg-replaced={!!shownBackground} style="background-image: {cssUrl(backdrop.value)};"></div>
+          {:else if backdrop.kind === 'video' && isOutput}
+            <video class="bg-layer bg-video" src={backdrop.value} autoplay loop muted playsinline></video>
+          {:else if backdrop.kind === 'video'}
+            <!-- Operator previews show the video's first frame, not the playing video: decoding the
+                 same video two or three times over (Preview, Live, projector) is too much for an old
+                 laptop. OpenLP's previews don't play theme videos either (they show a plain colour). -->
+            <video class="bg-layer bg-video" src={backdrop.value} preload="metadata" muted playsinline></video>
+          {:else}
+            <div class="bg-layer" style="background: {backdrop.value};"></div>
+          {/if}
+        </div>
+      {/key}
     {/if}
 
     <!-- Scrim: over the default background (no OpenLP theme) or a replaced live background -->
@@ -407,13 +406,13 @@
     {:else if showText && isPicture}
       {#if shownPicture}
         {#key shownPicture}
-          <img class="slide-picture" class:animated={animate} src={shownPicture} alt="" />
+          <img class="slide-picture" src={shownPicture} alt="" in:enter|global={{ how: transition, back }} out:leave|global={{ how: transition, back, picture: true }} />
         {/key}
       {/if}
     <!-- Layer 2: Slide Text (exact 1920x1080 OpenLP coordinates) -->
     {:else if showText}
       {#key `${slide?.id}-${slide?.text}-${allCaps}`}
-        <div class="main-box" class:animated={animate} style={mainBoxStyle}>
+        <div class="main-box" style={mainBoxStyle} in:enter|global={{ how: transition, back }} out:leave|global={{ how: transition, back }}>
           {#if renderedSecondHtml != null}
             <div class="main-text dual" class:balanced={balanceLines}>
               <div>{@html renderedHtml}</div>
@@ -426,7 +425,9 @@
       {/key}
 
       {#if showFooter}
-        <div class="footer-box" style={footerBoxStyle}>{footerText}</div>
+        {#key footerText}
+          <div class="footer-box" style={footerBoxStyle} in:fade|global={{ how: transition }} out:fade|global={{ how: transition }}>{footerText}</div>
+        {/key}
       {/if}
       <!-- Items placed on this slide (they belong to its text: hidden with it) -->
       {#if slideItems?.items?.length}
@@ -501,6 +502,7 @@
     width: 100%;
   }
 
+  .backdrop,
   .bg-layer,
   .scrim-layer,
   .black-mask {
@@ -521,10 +523,6 @@
     object-fit: contain;
     z-index: 2;
   }
-  .slide-picture.animated {
-    animation: fadeIn 180ms ease-out;
-  }
-
   .bg-video {
     width: 100%;
     height: 100%;
@@ -543,19 +541,6 @@
   .main-inner {
     width: 100%;
     max-height: 100%;
-  }
-
-  .main-box.animated {
-    animation: fadeIn 180ms ease-out;
-  }
-
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
   }
 
 

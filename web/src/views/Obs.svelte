@@ -10,6 +10,7 @@
   import { fitLines, parseObsOptions, slideHasWords } from '../lib/obs.js';
   import ItemLayer from '../components/ItemLayer.svelte';
   import { capsForItem } from '../lib/caps.js';
+  import { slideTransition } from '../lib/slideTransition.js';
 
   let {
     /** A named output's lower-third settings (src/outputs.rs), instead of the address's. */
@@ -40,7 +41,8 @@
   let isBible = $derived(item?.kind === 'bible');
   let reference = $derived(opts.ref && isBible ? slide?.verse_ref || '' : '');
   let allCaps = $derived(capsForItem(settings?.all_caps ?? false, item));
-  let animate = $derived(settings?.slide_transitions ?? true);
+  // Over a camera picture the words only fade, whatever the projector does; in the same time.
+  let transition = $derived(slideTransition(settings));
   // Overlays marked "also on /obs", on a 1920x1080 stage scaled to the page. Black and Desktop
   // hide them as they hide the projector picture; Clear and Theme keep them.
   let ovSnap = $derived($snapshot?.overlays);
@@ -110,7 +112,7 @@
 <div class={[rootClass, isBible && 'ow-obs--bible', allCaps && 'ow-obs--caps']} style={rootStyle}>
   {#if visible && html}
     {#key html + reference + allCaps}
-      <div class={['ow-obs-band', animate && 'ow-obs-fade']} bind:this={band} style={fit < 1 ? `--ow-fit: ${fit};` : ''}>
+      <div class={['ow-obs-band', transition && 'ow-obs-fade']} bind:this={band} style="{fit < 1 ? `--ow-fit: ${fit};` : ''}{transition ? `--ow-fade: ${transition.ms}ms;` : ''}">
         {#if reference}
           <div class="ow-obs-ref">{reference}</div>
         {/if}
@@ -244,7 +246,7 @@
     }
 
     :where(.ow-obs-fade) {
-      animation: ow-obs-fade 160ms ease-out;
+      animation: ow-obs-fade var(--ow-fade, 200ms) ease-out;
     }
     @keyframes ow-obs-fade {
       from {

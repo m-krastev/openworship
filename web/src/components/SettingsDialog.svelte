@@ -28,6 +28,7 @@
   import Button from '../lib/ui/Button.svelte';
   import { programScreens } from '../lib/screens.js';
   import Dialog from '../lib/ui/Dialog.svelte';
+  import TransitionSettings from './TransitionSettings.svelte';
 
   let {
     open = false,
@@ -450,12 +451,7 @@
               </span>
               <input class="ow-switch" type="checkbox" bind:checked={draft.all_caps} />
             </label>
-            <label class="ow-row ow-row-click">
-              <span class="ow-row-text">
-                <span class="ow-row-title">{t('settings_fade')}</span>
-              </span>
-              <input class="ow-switch" type="checkbox" bind:checked={draft.slide_transitions} />
-            </label>
+            <TransitionSettings bind:draft {t} {commit} />
             <label class="ow-row ow-row-click">
               <span class="ow-row-text">
                 <span class="ow-row-title">{t('settings_low_power')}</span>

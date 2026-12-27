@@ -1232,6 +1232,7 @@ impl AppState {
         settings.audio_device = st.settings.audio_device.clone();
         settings.audio_device_description = st.settings.audio_device_description.clone();
         settings.fade_out_secs = settings.fade_out_secs.min(10);
+        settings.transition_ms = settings.transition_ms.clamp(50, 3000);
         self.mpv.prefer_decoding(settings.video_decoding);
         // Logo image filename is managed via /api/settings/logo.
         settings.logo_image = st.settings.logo_image.clone();

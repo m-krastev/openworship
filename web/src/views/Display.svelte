@@ -2,6 +2,7 @@
   import { snapshot } from '../lib/ws.js';
   import SlideCanvas from '../components/SlideCanvas.svelte';
   import Obs from './Obs.svelte';
+  import { slideTransition } from '../lib/slideTransition.js';
   import { outputFromPath, outputLook, outputPath } from '../lib/outputs.js';
 
   // /display is the projector; /display/<id> a named output (src/outputs.rs). The server
@@ -26,7 +27,15 @@
   let settings = $derived($snapshot?.settings);
   let allCaps = $derived(settings?.all_caps ?? false);
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
-  let slideTransitions = $derived(settings?.slide_transitions ?? true);
+  let transition = $derived(slideTransition(settings));
+  // Is this an earlier slide, or an earlier item, than the last one?
+  let place = null;
+  let back = $derived.by(() => {
+    const now = [$snapshot?.active_service_index ?? -1, slideIdx];
+    const was = place ?? now;
+    place = now;
+    return now[0] < was[0] || (now[0] === was[0] && now[1] < was[1]);
+  });
   let ahead = $derived({ background: $snapshot?.next_background, picture: $snapshot?.next_picture });
   // Overlays and the live slide's items (src/overlays.rs), timed by the server's clock.
   let ov = $derived($snapshot?.overlays);
@@ -75,7 +84,8 @@
     mask={layers?.mask || 'normal'}
     {allCaps}
     {customFormatTags}
-    animate={slideTransitions}
+    {transition}
+    {back}
     showProps={true}
     isOutput={true}
     imageBackground={settings?.image_background_color}

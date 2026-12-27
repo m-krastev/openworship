@@ -372,7 +372,7 @@
     {#if tab === 'live'}
       {#if showPreview}
         <div class="preview">
-          <SlideCanvas slide={liveSlide} page={liveItem?.web ? { url: liveItem.web.url, title: liveItem.title, shown: $snapshot?.web?.state === 'shown' } : null} theme={$snapshot?.live_theme ?? null} media={layers?.media} liveBackground={layers?.slide?.background} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} animate={false} imageBackground={settings?.image_background_color} />
+          <SlideCanvas slide={liveSlide} page={liveItem?.web ? { url: liveItem.web.url, title: liveItem.title, shown: $snapshot?.web?.state === 'shown' } : null} theme={$snapshot?.live_theme ?? null} media={layers?.media} liveBackground={layers?.slide?.background} {mask} allCaps={settings?.all_caps ?? false} customFormatTags={settings?.custom_format_tags ?? []} imageBackground={settings?.image_background_color} />
         </div>
       {/if}
       {#if $snapshot?.web?.state === 'failed'}<p class="web-failed" role="status">{t('web_failed')} {t(`web_why_${$snapshot.web.why}`)}</p>{/if}

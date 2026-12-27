@@ -416,7 +416,6 @@
           mask="normal"
           {allCaps}
           {customFormatTags}
-          animate={false}
           showProps={false}
           {imageBackground}
           slideItems={editingSlideItems}

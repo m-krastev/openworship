@@ -23,7 +23,7 @@ test('Preview → Live → projector, and the Live toolbar masks (Classic)', asy
   await api.waitState((s) => s.layers.slide.item?.title === 'Велик е Бог', 'song live');
 
   const display = await openDisplay(context);
-  const text = display.locator('.main-text');
+  const text = display.locator('.main-box:not([inert]) .main-text');
   const black = display.locator('.black-mask.active');
   await expect(text).toContainText('Велик е Бог, велик е Той');
   await page.keyboard.press('ArrowDown');

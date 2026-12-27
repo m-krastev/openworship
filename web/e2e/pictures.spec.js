@@ -46,7 +46,7 @@ test('Show asks for two pictures at a time, and the projector keeps the last bac
   const projector = await context.newPage();
   await projector.goto('/display');
   await api.goLive(0);
-  const shown = () => projector.locator('.bg-layer').evaluate((el) => el.style.backgroundImage || el.style.background);
+  const shown = () => projector.locator('.bg-layer').last().evaluate((el) => el.style.backgroundImage || el.style.background);
   await expect.poll(shown).toContain('/slow-bg/0');
   // The next one was loaded ahead.
   hold = 1500;
