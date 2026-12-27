@@ -139,20 +139,35 @@ export function showClick(service, row, slideIndex, liveRow) {
 }
 
 /**
- * The slide after the live one: the next slide of the live item, else the first slide of the
- * next service row (with slides) after the live row. Null at the end.
+ * What the Next key does from the live slide, as the server's live_next does it, and what "next
+ * service item" does. `row` is the live row, `active` the server's row for the next item (they
+ * differ while something from outside the service is live).
+ *   key: 'slide'  the next slide of the live item
+ *        'verse'  the Bible's next verse is added to the passage
+ *        'start'  from the last slide back to the first
+ *        'item'   on to the next service item
+ *        'stay'   nothing: this is the last slide
+ *        null     nothing is live
+ *   card: { item, slide, index, row } the key brings, when it is known here
+ *   item: { item, row, slide } the next service item, or null at the end
  */
-export function nextSlide(service, liveRow, liveItem, slideIndex) {
+export function whatNext(service, active, liveRow, liveItem, slideIndex, settings) {
   const slides = liveItem?.slides ?? [];
-  if (slideIndex + 1 < slides.length) {
-    return { item: liveItem, slide: slides[slideIndex + 1], index: slideIndex + 1, row: liveRow, sameItem: true };
+  const row = (active ?? -1) + 1;
+  const next = service?.[row];
+  const item = next ? { item: next, row, slide: next.slides?.[0] ?? null } : null;
+  const same = (index) => ({ item: liveItem, slide: slides[index], index, row: liveRow });
+  if (!liveItem) return { key: null, card: null, item };
+  if (slideIndex + 1 < slides.length) return { key: 'slide', card: same(slideIndex + 1), item };
+  const stays = { key: 'stay', card: null, item };
+  if (liveItem.kind === 'bible' && (settings?.seamless_verse_stepping ?? true)) {
+    return slides.at(-1)?.bible_meta ? { key: 'verse', card: null, item } : stays;
   }
-  if (liveRow < 0 || !Array.isArray(service)) return null;
-  for (let r = liveRow + 1; r < service.length; r++) {
-    const it = service[r];
-    if (it?.slides?.length) return { item: it, slide: it.slides[0], index: 0, row: r, sameItem: false };
+  if (settings?.slide_wrap_mode === 'wrap' && slides.length > 1) return { key: 'start', card: same(0), item };
+  if (settings?.slide_wrap_mode === 'next_item' && active != null && item) {
+    return { key: 'item', card: item.slide && { item: next, slide: item.slide, index: 0, row }, item };
   }
-  return null;
+  return stays;
 }
 
 /**

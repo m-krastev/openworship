@@ -14,6 +14,7 @@
   import SlideViewToggle from '../SlideViewToggle.svelte';
   import SectionBar from './SectionBar.svelte';
   import LoopControls from './LoopControls.svelte';
+  import ReturnButton from './ReturnButton.svelte';
   import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
   import WebPageControls from './WebPageControls.svelte';
   import WebPageNotice from './WebPageNotice.svelte';
@@ -98,6 +99,7 @@
   <WebPageNotice />
   <!-- Section jump bar at the bottom, next to the slide keys (under the slides). -->
   <SectionBar atBottom />
+  <ReturnButton />
 
   <div class="deck-toolbar" {@attach fitToolbar}>
     <div class="row-gap">

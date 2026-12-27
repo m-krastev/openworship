@@ -51,6 +51,7 @@ export const SHORTCUT_ACTIONS = [
   { id: 'theme', cat: 'live', label: 'sc_theme', keys: ['L', ''] },
   { id: 'desktop', cat: 'live', label: 'sc_desktop', keys: ['D', ''] },
   { id: 'undo_live', cat: 'live', label: 'live_undo', keys: ['Ctrl+Z', ''] },
+  { id: 'return_live', cat: 'live', label: 'sc_return_live', keys: ['R', ''] },
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
     id: `tag_v${n}`,
     cat: 'tags',

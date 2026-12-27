@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { api } from '../api.js';
-import { itemThemeName, keepEqual, liveServiceIndex, loadSplit, nextSlide, showClick } from '../showLayout.js';
+import { itemThemeName, keepEqual, liveServiceIndex, loadSplit, showClick, whatNext } from '../showLayout.js';
 import { GRID_SIZES, loadSlidePref, saveSlidePref } from '../slideGrid.js';
 
 /** The Show layout: the service as one scrolling grid, what comes next, and the preview area. */
@@ -28,7 +28,12 @@ export class Show {
 
   // Show layout: which service row is live, what comes next, and what a click on a slide does.
   liveRow = $derived(liveServiceIndex(this.app.server.service, this.app.server.activeServiceIdx, this.app.server.live?.item));
-  upNext = $derived(this.app.layout.mode === 'show' ? nextSlide(this.app.server.service, this.liveRow, this.app.server.live?.item, this.app.server.live?.slide_index ?? 0) : null);
+  next = $derived.by(() => {
+    const { service, activeServiceIdx, live, settings } = this.app.server;
+    return whatNext(service, activeServiceIdx, this.liveRow, live?.item, live?.slide_index ?? 0, settings);
+  });
+  /** The slide on the "next" card: the one the Next key brings, else the next service item's first. */
+  upNext = $derived(this.next.card ?? (this.next.item?.slide ? { ...this.next.item, index: 0 } : null));
   upNextItem = $derived(
     this.upNext ? { id: `next|${this.upNext.item.id}|${this.upNext.index}`, kind: this.upNext.item.kind, title: this.upNext.item.title, media_path: this.upNext.item.media_path, play: this.upNext.item.play, slides: [this.upNext.slide] } : null
   );

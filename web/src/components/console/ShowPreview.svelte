@@ -44,6 +44,7 @@
       <WebPageControls of="preview" />
     </div>
   {:else}
+  {#if server.preview?.item}<div class="show-private">{t('show_preview_private')}</div>{/if}
   <SlideGrid
     item={server.preview?.item}
     index={server.preview?.slide_index ?? 0}
@@ -104,7 +105,16 @@
     flex-wrap: wrap;
   }
   .show-preview-bar {
-    border-top: none;
+    background: var(--accent-tint);
+    border-top: 2px solid var(--accent);
+  }
+  /* The same cards as above, where one click is enough: here it takes two. */
+  .show-private {
+    flex-shrink: 0;
+    padding: 6px 10px 0;
+    background: var(--bg);
+    font-size: var(--text-xs);
+    color: var(--accent-hover);
   }
   .show-preview-label {
     flex-shrink: 0;

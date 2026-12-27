@@ -143,6 +143,8 @@ export const api = {
   liveJumpTag: (tag) => req(`/api/live/tag/${encodeURIComponent(tag)}`, { method: 'POST' }),
   liveNext: () => req('/api/live/next', { method: 'POST' }),
   livePrev: () => req('/api/live/prev', { method: 'POST' }),
+  /** Back to the service after an interruption (src/live_steps.rs). */
+  liveReturn: () => req('/api/live/return', { method: 'POST' }),
   liveUndo: () => req('/api/live/undo', { method: 'POST' }),
   /** OpenLP's "Replace Background": a picture of the Images library behind the live text. */
   setLiveBackground: (image_id) => req('/api/live/background', { method: 'POST', body: JSON.stringify({ image_id }) }),

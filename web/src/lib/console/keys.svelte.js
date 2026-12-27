@@ -55,6 +55,7 @@ export class Keys {
     theme: () => api.setMask(this.app.server.mask === 'theme' ? 'normal' : 'theme'),
     desktop: () => api.setMask(this.app.server.mask === 'desktop' ? 'normal' : 'desktop'),
     undo_live: () => api.liveUndo(),
+    return_live: () => this.app.server.returnTo && api.liveReturn(),
     delete_item: () => {
       if (this.app.serviceList.selected == null || !document.activeElement?.closest?.('.service-panel')) return false;
       this.app.serviceList.remove(this.app.serviceList.selected);

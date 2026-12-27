@@ -130,6 +130,8 @@ test('cards draw text in the theme box, larger only while it still fits', async 
   assert.ok(Math.abs(box.size - 2.78) < 0.01);
   // A short song line gets the readable size, a full Bible slide stays near the theme's size.
   assert.equal(cardFontSize(lineLengths('Amazing grace'), box), CARD_TEXT_MAX);
+  // Two long lines wrap rather than being tiny.
+  assert.ok(cardFontSize(lineLengths('Amazing grace, how sweet the sound\nThat saved a wretch like me'), box) > 7.5);
   const verse = 'a'.repeat(320);
   const s = cardFontSize(lineLengths(verse), box);
   assert.ok(s < CARD_TEXT_MAX && s >= box.size, String(s));

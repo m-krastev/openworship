@@ -3,9 +3,18 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
-## 0.5.1
+## 0.5.1 (2026-12-27)
 
+- Fixed Undo (`Ctrl+Z`) leaving a video or audio playing that was started by mistake
+- Added a way back to the song after an interruption, such as a Bible passage: one button, or `R`
+- Changed the Next card in Show to always match the Next key; the next service item is shown apart, with its key
+- Fixed Undo skipping an item of the service afterwards, keeping slides changing by themselves, and leaving the screen black after Clear All
+- Improved Undo: a video or audio it brings back goes on from where it was
 - Added the page itself to Preview: scroll, click and zoom a web page before it goes live, where it opens at the same place
+- Improved the slide cards: larger words, and the first line under each card
+- Improved the Show layout: Undo has a label, buttons show their keys, and slides that change by themselves are in a menu
+- Added a note on the Live picture when the screen is black, and when the sound goes on
+- Improved the preview in Show: it says that nothing there is on the screen yet
 
 ## 0.5.0 (2026-12-27)
 

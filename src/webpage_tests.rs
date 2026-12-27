@@ -191,7 +191,8 @@ async fn the_live_page_is_there_only_while_it_is_live() {
     assert_eq!(e.state.clear_layer("all").web, None);
     e.state.set_mask(MaskMode::Normal);
     // Undo brings it back like any other slide, and another item ends it.
-    until(&e, "undo", |_| is(&e.state.live_undo(), PageState::Shown, None) || is(&e.state.snapshot(), PageState::Shown, None)).await;
+    e.state.live_undo();
+    until(&e, "undo", |s| is(s, PageState::Shown, None)).await;
     let mut song = page(&e, "/", false);
     (song.kind, song.web) = (ServiceItemKind::Custom, None);
     assert_eq!(e.state.go_live(song, 0, None).web, None);

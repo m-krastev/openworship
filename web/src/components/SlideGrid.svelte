@@ -101,7 +101,8 @@
         text,
         parts: text ? cardTextParts(sl.text, (t) => stripOpenLpTags(t, customFormatTags)) : [],
         lens: lineLengths(text),
-        name: media ? mediaName : sl.image ? sl.text : '',
+        // Under a card with words: how they begin, in the console's own letters.
+        name: media ? mediaName : sl.image ? sl.text : (text.split('\n').find((l) => l.trim()) ?? '').trim(),
         color: sectionColor(sl.section_type),
         num
       };

@@ -53,6 +53,8 @@ export class Server {
   /** The text for that badge. */
   offAirKey = $derived(this.mask !== 'normal' ? `mask_${this.mask}` : 'web_off');
   canUndo = $derived(this.snap?.can_undo || false);
+  /** Something from outside the service is live: { title, tag } of where it was left, or null. */
+  returnTo = $derived(this.snap?.return_to ?? null);
   stage = $derived(this.snap?.stage);
   defaultTheme = $derived(this.snap?.default_theme ?? null);
   liveTheme = $derived(this.snap?.live_theme ?? null);

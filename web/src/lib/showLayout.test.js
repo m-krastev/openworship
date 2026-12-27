@@ -9,7 +9,7 @@ import {
   liveServiceIndex,
   loadLayout,
   loadSplit,
-  nextSlide,
+  whatNext,
   saveLayout,
   saveSplit,
   sectionButtons,
@@ -118,18 +118,29 @@ test('a click in the Show grid steps the live item or puts another item live', (
   assert.equal(showClick(svc, 0, 7, 0), null);
 });
 
-test('next slide: in the live item, then the next service item with slides', () => {
-  const svc = [song('a', ['V1', 'C1']), { id: 'empty', kind: 'custom', slides: [] }, song('b', ['V1'])];
-  assert.equal(nextSlide(svc, 0, svc[0], 0).slide.tag, 'C1');
-  assert.equal(nextSlide(svc, 0, svc[0], 0).sameItem, true);
-  const n = nextSlide(svc, 0, svc[0], 1);
-  assert.equal(n.item.id, 'b');
-  assert.equal(n.row, 2);
-  assert.equal(n.sameItem, false);
-  assert.equal(nextSlide(svc, 2, svc[2], 0), null);
-  // Something from the library is live: only its own slides follow.
-  assert.equal(nextSlide(svc, -1, song('lib', ['V1']), 0), null);
-  assert.equal(nextSlide(svc, -1, null, 0), null);
+test('what the Next key does, and which service item comes after', () => {
+  const svc = [song('a', ['V1', 'C1']), song('empty', []), song('b', ['V1'])];
+  const next = (row, item, slideIndex, settings, active = row) => {
+    const n = whatNext(svc, active, row, item, slideIndex, settings);
+    return [n.key, n.card && `${n.card.item.id}/${n.card.index}`, n.item?.item.id ?? null];
+  };
+  // The same as live_next in src/state.rs, for each setting.
+  assert.deepEqual(next(0, svc[0], 0, {}), ['slide', 'a/1', 'empty']);
+  assert.deepEqual(next(0, svc[0], 1, {}), ['stay', null, 'empty']);
+  assert.deepEqual(next(0, svc[0], 1, { slide_wrap_mode: 'remain' }), ['stay', null, 'empty']);
+  assert.deepEqual(next(0, svc[0], 1, { slide_wrap_mode: 'wrap' }), ['start', 'a/0', 'empty']);
+  assert.deepEqual(next(2, svc[2], 0, { slide_wrap_mode: 'wrap' }), ['stay', null, null]);
+  assert.deepEqual(next(1, svc[1], 0, { slide_wrap_mode: 'next_item' }), ['item', 'b/0', 'b']);
+  assert.deepEqual(next(2, svc[2], 0, { slide_wrap_mode: 'next_item' }), ['stay', null, null]);
+  // A passage goes on with the Bible's next verse, whatever the setting says.
+  const passage = { ...song('p', ['1']), kind: 'bible' };
+  passage.slides[0].bible_meta = { verse: 1 };
+  assert.deepEqual(next(-1, passage, 0, { slide_wrap_mode: 'wrap' }, 0), ['verse', null, 'empty']);
+  assert.deepEqual(next(-1, passage, 0, { seamless_verse_stepping: false }, 0), ['stay', null, 'empty']);
+  // From the library over the first item: the service goes on after that one.
+  assert.deepEqual(next(-1, song('lib', ['V1']), 0, {}, 0), ['stay', null, 'empty']);
+  // Nothing is live yet.
+  assert.deepEqual(next(-1, null, 0, {}, null), [null, null, 'a']);
 });
 
 test('item themes follow the server: pictures, song level, Bible theme, default', () => {

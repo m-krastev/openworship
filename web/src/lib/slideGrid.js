@@ -139,10 +139,12 @@ export function baseName(path) {
 // but only as far as the text still fits the theme's box: an estimate from the character counts,
 // no measuring (a whole service of cards must stay cheap on an old laptop).
 
-/** The largest card text, in cqw (about 13 px on a 240 px card). */
-export const CARD_TEXT_MAX = 5.4;
+/** The largest card text, in cqw (about 12 px on the Show layout's medium cards at 1280x800). */
+export const CARD_TEXT_MAX = 8.5;
 /** Average character width as a share of the font size (bold Cyrillic and Latin). */
 const CHAR_WIDTH = 0.56;
+/** How much of a wrapped line its words fill, on average. */
+const WRAPPED = 0.82;
 
 /** The theme's main text box and text style on a card (OpenLP's 1920x1080 geometry). */
 export function cardTextBox(theme) {
@@ -206,7 +208,7 @@ export function cardFontSize(lens, box) {
   const fits = (s) => {
     const perLine = Math.max(1, box.width / (CHAR_WIDTH * s));
     let lines = 0;
-    for (const n of lens) lines += Math.max(1, Math.ceil(n / perLine));
+    for (const n of lens) lines += n <= perLine ? 1 : Math.ceil(n / (perLine * WRAPPED));
     return lines * s * box.lineHeight <= box.heightCqw;
   };
   for (let s = CARD_TEXT_MAX; s > box.size; s *= 0.92) if (fits(s)) return Math.round(s * 100) / 100;

@@ -240,7 +240,7 @@ can't change the projector. Letter keys are matched by position when the layout 
 - `1`–`9` — Jump to Verse 1–9 · `C` — Chorus · `B` — Bridge
 - `.` or `X` — Show black (`.` is the clicker blank key) · `L` — Show theme · `D` — Show desktop (each toggles)
 - `Delete` — Remove the selected service item
-- `F7` — Alerts · `Ctrl/Cmd + K` — Quick search · `Ctrl/Cmd + Z` — Live undo
+- `F7` — Alerts · `Ctrl/Cmd + K` — Quick search · `Ctrl/Cmd + Z` — Live undo · `R` — Back to the service after an interruption
 - `Ctrl/Cmd + U` / `Ctrl/Cmd + Shift + U` — Undo / redo in the service list (never changes what is live)
 - `Ctrl/Cmd + S` — Save service (.osz) · `Ctrl/Cmd + O` — Open service · `Ctrl/Cmd + P` — Print service · `Ctrl/Cmd + ,` — Settings
 - `Esc` closes menus; editors close with Cancel and ask before discarding changes. With nothing open, `Esc` can be
@@ -283,6 +283,10 @@ or open an issue that says what is wrong and what it should be:
 - **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides, images, presentations, videos and audio; songs re-link to the local library like OpenLP does, and a song that isn't in the library is added to it from the OpenLyrics copy inside the service, as OpenLP does by default; turn this off in Settings ▸ Songs ▸ "Import missing songs from service files". Opening the same service again never adds a song twice). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder. Videos and audio items travel inside the file too, as OpenLP's media items (a service file can be up to 4 GB); opened on another computer they are kept in `OpenWorship/service-files`, and on the computer where the same file still is, that one is used and nothing is copied. An item whose file is gone is left out and named. OpenLP's device and network streams aren't supported.
 - **Undo in the service**: the last 50 changes to the service list (adding, removing, moving, themes, notes, auto play, New
   Service, opening a file, Planning Center), from any console or phone. It never touches what is live; Live has its own undo.
+- **Undo of Live** (`Ctrl/Cmd + Z`): what was live before, whole: the slide, its place in the service, Black, slides that
+  change by themselves, and a video or audio from where it was.
+- **After an interruption**: when something from outside the service goes live in the middle of it (a passage somebody asks
+  for), a button above Next leads back to the slide where the service was left (`R`).
 - **Service templates** (File → Save as Template…, New from Template; on the OpenWorship computer only): ordinary `.osz` files
   in the Data folder (`openworship_service_templates`), so the daily backups hold them (restored with the settings). A new
   service from one takes its songs as they are in the library now (else as stored), and is unsaved.

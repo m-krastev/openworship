@@ -4,10 +4,9 @@
   import * as icons from '../../lib/icons.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Icon from '../Icon.svelte';
+  import LoopDelay from './LoopDelay.svelte';
 
   const { t, server, serviceList } = useConsole();
-
-  const LOOP_DELAYS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180];
 </script>
 
 <!-- OpenLP's "Play Slides in Loop" / "Play Slides to End" and "Delay between slides" -->
@@ -27,29 +26,8 @@
 >
   <Icon path={icons.mdiRepeatOnce} size={16} />
 </button>
-<select
-  class="loop-sel"
-  title={t('slide_delay')}
-  value={server.autoLoop.enabled ? server.autoLoop.interval_secs : serviceList.loopInterval}
-  onchange={(e) => {
-    serviceList.loopInterval = Number(e.target.value);
-    if (server.autoLoop.enabled) api.setAutoLoop(true, serviceList.loopInterval, server.autoLoop.once);
-  }}
->
-  {#each LOOP_DELAYS.includes(server.autoLoop.interval_secs) ? LOOP_DELAYS : [...LOOP_DELAYS, server.autoLoop.interval_secs].sort((a, b) => a - b) as s}
-    <option value={s}>{s}s</option>
-  {/each}
-</select>
+<LoopDelay />
 
 <style>
   @import './console.css';
-
-  .loop-sel {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    font-size: var(--text-xs);
-    padding: 2px 4px;
-    color: var(--muted);
-  }
 </style>

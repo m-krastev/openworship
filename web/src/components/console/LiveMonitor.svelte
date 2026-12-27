@@ -4,7 +4,7 @@
   import SlideCanvas from '../SlideCanvas.svelte';
   import WebPagePicture from './WebPagePicture.svelte';
 
-  const { server } = useConsole();
+  const { t, server } = useConsole();
 </script>
 
 <div class="monitor-wrap">
@@ -31,6 +31,13 @@
       logoImage={server.settings?.logo_image ?? null}
       logoBackground={server.settings?.logo_background_color || '#000000'}
     />
+    <!-- Black looks like an empty slide, and what is still heard can't be seen. -->
+    {#if server.mask !== 'normal'}
+      <div class="mask-note" role="status">
+        <strong>{t(server.mask === 'black' ? 'black_on' : server.offAirKey)}</strong>
+        {#if server.mpv?.playing && !server.mpv.paused}<span>{t('black_sound')}</span>{/if}
+      </div>
+    {/if}
     {#if server.webPage?.controls}
       {#key server.webPage.item_id}<WebPagePicture of="live" item={server.webPage.item_id} />{/key}
     {/if}
@@ -42,6 +49,24 @@
 
   .live-monitor {
     position: relative;
+  }
+  .mask-note {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 16px);
+    padding: 3px 8px;
+    background: rgba(0, 0, 0, 0.8);
+    border: 1px solid var(--warn);
+    border-radius: var(--r-xs);
+    font-size: var(--text-xs);
+    color: #fde68a;
+    white-space: nowrap;
+    pointer-events: none;
   }
   :global(.off-air) .live-monitor {
     border-color: var(--warn);
