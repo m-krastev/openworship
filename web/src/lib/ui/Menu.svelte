@@ -81,8 +81,10 @@
       if (inside) opener?.focus?.();
       close('escape');
     };
+    // Only when its button moves away with it: slides that scroll elsewhere (they follow Live)
+    // must not take an open menu away.
     const scroll = (e) => {
-      if (!node.contains(e.target)) close('scroll');
+      if (e.target.contains(opener)) close('scroll');
     };
     const resize = () => close('resize');
     window.addEventListener('pointerdown', down, true);

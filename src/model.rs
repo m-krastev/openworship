@@ -1219,7 +1219,10 @@ pub struct AppSnapshot {
     /// Something from outside the service is live over one of its items: where the way back goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub return_to: Option<ReturnTo>,
-    pub next_preload_media: Option<String>,
+    /// What the projector loads before it is asked for: the next item's background (its theme's
+    /// `bg_url`), and the next slide's picture.
+    pub next_background: Option<String>,
+    pub next_picture: Option<String>,
     pub default_theme: Option<String>,
     pub live_theme: Option<OpenLpTheme>,
     pub preview_theme: Option<OpenLpTheme>,

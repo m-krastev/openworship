@@ -238,8 +238,12 @@ impl AppState {
             if settings.show_logo_on_startup {
                 layers.props.logo_visible = true;
             }
+            // (Chords that an earlier version took for words.)
+            let mut last_service = p.service;
+            let songs = last_service.iter_mut().chain(layers.slide.item.as_mut()).filter(|i| i.kind == ServiceItemKind::Song);
+            songs.flat_map(|i| &mut i.slides).for_each(|s| s.text = crate::xml::strip_chords(&s.text));
             let (service, active_service_index, service_modified) = if settings.auto_open_last_service {
-                (p.service, p.active_service_index, p.service_modified)
+                (last_service, p.active_service_index, p.service_modified)
             } else {
                 (Vec::new(), None, false)
             };
@@ -416,11 +420,13 @@ impl AppState {
     }
 
     fn build_snapshot(&self, st: &InnerState) -> AppSnapshot {
-        let next_preload_media = st
-            .active_service_index
-            .and_then(|idx| st.service.get(idx + 1))
-            .filter(|item| item.kind == ServiceItemKind::Media)
-            .and_then(|item| item.media_path.clone());
+        let next_item = st.active_service_index.and_then(|idx| st.service.get(idx + 1));
+        let next_background = next_item
+            .and_then(|item| self.resolve_theme(Some(item), &st.settings))
+            .filter(|t| t.background_type == "image")
+            .and_then(|t| t.bg_url);
+        let picture = |item: Option<&ServiceItem>, i: usize| item.and_then(|item| item.slides.get(i)?.image.clone());
+        let next_picture = picture(st.layers.slide.item.as_ref(), st.layers.slide.slide_index + 1).or_else(|| picture(next_item, 0));
 
         let live_theme = self.resolve_theme(st.layers.slide.item.as_ref(), &st.settings);
         let preview_theme = self.resolve_theme(st.preview.item.as_ref(), &st.settings);
@@ -452,7 +458,8 @@ impl AppState {
             song_usage_tracking: st.settings.song_usage_tracking,
             can_undo: !st.undo_stack.is_empty(),
             return_to: st.return_to(),
-            next_preload_media,
+            next_background,
+            next_picture,
             default_theme: st.settings.default_theme.clone(),
             live_theme,
             preview_theme,
@@ -474,6 +481,27 @@ impl AppState {
         }
     }
 
+    /// The pictures behind the service's songs, scaled down before they are needed (src/bgcache.rs).
+    fn prepare_backgrounds(&self, st: &InnerState) {
+        if cfg!(test) {
+            return;
+        }
+        let mut pictures: Vec<PathBuf> = Vec::new();
+        for item in st.service.iter().map(Some).chain([None]) {
+            let theme = self.resolve_theme(item, &st.settings).filter(|t| t.background_type == "image");
+            if let Some(p) = theme.and_then(|t| self.db.themes.bg_path(&t.name)).filter(|p| !pictures.contains(p)) {
+                pictures.push(p);
+            }
+        }
+        let mpv = Arc::clone(&self.mpv);
+        crate::bgcache::prepare(pictures, move || mpv.is_playing_video());
+    }
+
+    /// At the start: the last service's.
+    pub fn prepare_last_service(&self) {
+        self.prepare_backgrounds(&self.inner.lock().unwrap());
+    }
+
     fn commit(&self, st: &mut InnerState) -> AppSnapshot {
         st.version += 1;
         crate::screens::set_mask(st.layers.mask);
@@ -482,6 +510,7 @@ impl AppState {
         self.web.follow(live, st.layers.mask == MaskMode::Normal && !logo, live.and_then(|i| self.web_preview.reached(i)));
         // (After it: what was in Preview may just have gone live.)
         self.web_preview.follow(st.preview.item.as_ref());
+        self.prepare_backgrounds(st);
         let snap = self.build_snapshot(st);
         let persisted = PersistedState {
             layers: st.layers.clone(),

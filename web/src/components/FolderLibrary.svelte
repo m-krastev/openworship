@@ -7,6 +7,7 @@
   // the controls under the list (MediaTab), so their toolbar has only what is about the list.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { api } from '../lib/api.js';
+  import { inTurn } from '../lib/pictures.js';
   import Icon from './Icon.svelte';
   import { ask } from '../lib/ask.js';
   import * as icons from '../lib/icons.js';
@@ -479,7 +480,7 @@
               </span>
             {/if}
           {:else if isImages ? row.item.exists : row.item.thumb}
-            <img src={thumbUrl(row.item)} alt="" loading="lazy" decoding="async" />
+            <img {@attach inTurn(thumbUrl(row.item))} alt="" decoding="async" />
           {:else}
             <Icon path={icons.mdiImageOffOutline} size={16} />
           {/if}

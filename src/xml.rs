@@ -130,7 +130,8 @@ pub(crate) fn is_chord_token(s: &str) -> bool {
     if trimmed.is_empty() || trimmed.len() > 12 {
         return false;
     }
-    let mut chars = trimmed.chars();
+    // As in web/src/lib/chords.js, after OpenLP: "(C/D)", an optional chord, is one too.
+    let mut chars = trimmed.trim_start_matches(['(', '=', '|']).chars();
     let Some(first) = chars.next() else {
         return false;
     };
@@ -664,8 +665,9 @@ mod tests {
 
     #[test]
     fn strips_chordpro_preserves_cyrillic() {
-        let raw = "[G]Хвалете с [Em]възторг не[Am]бесния [D7]Цар!\n[припев] остава";
+        let raw = "[G]Хвалете с [Em]възторг не[Am]бесния [D7]Цар![(C/D)]\n[припев] остава";
         let clean = strip_chords(raw);
+        assert_eq!(strip_chords("[(x2)] [(припев)] [()]"), "[(x2)] [(припев)] [()]");
         assert_eq!(clean, "Хвалете с възторг небесния Цар!\n[припев] остава");
     }
 

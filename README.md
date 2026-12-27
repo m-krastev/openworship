@@ -4,7 +4,7 @@ Fast, lightweight Rust + Svelte church presentation engine with zero-migration O
 
 ## Views
 - `/control` — Operator console (desktop or laptop; Tools → Phone remote shows a QR code for `/remote`)
-- `/remote` — Phone console like OpenLP's remote: Live, Service (reorder/remove), Search (songs, Bible, media, custom slides) and Alerts; the Show/Black/Theme/Desktop and slide/item buttons stay at the bottom on every tab
+- `/remote` — Phone console like OpenLP's remote: Live, Service (drag to reorder, remove), Search (songs, Bible, media, custom slides) and Alerts; the Show/Black/Theme/Desktop and slide/item buttons stay at the bottom on every tab
 - `/display` — 4-Layer Projector Output (double-click for fullscreen; Smart Reflow + readability scrim + next-slide preloading)
 - `/stage` — High-contrast Stage Monitor (Current + Next + Clock + Preacher Countdown + Private Messages + ChordPro toggle)
 - `/obs` — Transparent lower third for an OBS Browser Source (see [OBS](#obs))

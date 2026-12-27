@@ -8,6 +8,7 @@
   import { footerAlignCss } from '../lib/themeAlign.js';
   import { renderBalancedLines } from '../lib/balancedLines.js';
   import { capsForSlide } from '../lib/caps.js';
+  import { pictures } from '../lib/pictures.js';
 
   let {
     slide = null,
@@ -46,7 +47,9 @@
     page = null,
     /** A named output's own background (src/outputs.rs): 'transparent' or a colour instead of
         the theme's, also under Black. null = the theme's, as always. */
-    background = null
+    background = null,
+    /** What is likely shown next: { background: a theme's bg_url, picture: a slide's image }. */
+    ahead = null
   } = $props();
 
   let alertCss = $derived.by(() => {
@@ -144,13 +147,13 @@
     return BG_WIDTHS.find((w) => w >= px) ?? null;
   });
 
+  const sizedBackground = (url) => (bgWidth ? `${url}${url.includes('?') ? '&' : '?'}w=${bgWidth}` : url);
   let bgValue = $derived.by(() => {
     if (isPicture && !theme) return imageBackground || '#000000';
     if (theme) {
       if (theme.background_type === 'image' && theme.bg_url) {
         if (bgWidth === 0) return ''; // not laid out yet: don't fetch the full-size picture
-        if (!bgWidth) return theme.bg_url;
-        return `${theme.bg_url}${theme.bg_url.includes('?') ? '&' : '?'}w=${bgWidth}`;
+        return sizedBackground(theme.bg_url);
       }
       if (theme.background_type === 'image' || theme.background_type === 'video') {
         return theme.bg_url || theme.background_color;
@@ -174,6 +177,25 @@
     return media?.value || 'radial-gradient(ellipse at 30% 20%, #1b2a4a 0%, #0b1020 65%, #05070e 100%)';
   });
 
+  // The background that is on stays until the next one is loaded and decoded: never black between
+  // two songs. Before the first one: the theme's colour.
+  let arrived = $state(0);
+  let last = null;
+  let shownBg = $derived.by(() => {
+    void arrived;
+    if (bgKind === 'image' && !pictures.has(bgValue)) return last ?? { kind: 'solid', value: theme.background_color || '#000000' };
+    return (last = { kind: bgKind, value: bgValue });
+  });
+  $effect(() => {
+    if (bgKind !== 'image' || !bgValue) return;
+    pictures.get(bgValue, { first: true, keep: true }).then(() => (arrived += 1));
+  });
+  // Then the next one, so that it is there when it is asked for.
+  $effect(() => {
+    if (ahead?.background && bgWidth !== 0) pictures.get(sizedBackground(ahead.background), { keep: true });
+    if (ahead?.picture && picWidth) pictures.get(pictureUrl(ahead.picture, picWidth), { keep: true });
+  });
+
   // The picture comes from the server scaled to one of a few fixed widths and cached there, so
   // neither the console nor the projector ever decodes a multi-megapixel original.
   const PIC_WIDTHS = [960, 1280, 1920];
@@ -192,12 +214,9 @@
       shownPicture = '';
       return;
     }
-    const img = new Image();
-    img.src = src;
-    const done = () => {
+    pictures.get(src, { first: true, keep: true }).then(() => {
       if (wantedPicture === src) shownPicture = src;
-    };
-    img.decode().then(done, done);
+    });
   });
 
   // A replaced live background, sized like a theme's picture. The background that is on stays
@@ -213,12 +232,9 @@
       loadedBackground = '';
       return;
     }
-    const img = new Image();
-    img.src = src;
-    const done = (url) => {
-      if (wantedBackground === src) loadedBackground = url;
-    };
-    img.decode().then(() => done(src), () => done(''));
+    pictures.get(src, { first: true, keep: true }).then((ok) => {
+      if (wantedBackground === src) loadedBackground = ok ? src : '';
+    });
   });
   // Read together with what is wanted now, so another item never shows for a moment on the
   // picture of the one before.
@@ -357,27 +373,27 @@
       <!-- A named output's own background: no theme picture or video to load at all. -->
     {:else if shownBackground}
       <div class="bg-layer bg-image bg-replaced" style="background-image: {cssUrl(shownBackground)};"></div>
-    {:else if bgKind === 'image'}
+    {:else if shownBg.kind === 'image'}
       <div
         class="bg-layer bg-image"
-        style={bgValue ? `background-image: ${cssUrl(bgValue)};` : ''}
+        style="background-image: {cssUrl(shownBg.value)};"
       ></div>
-    {:else if bgKind === 'video' && isOutput}
+    {:else if shownBg.kind === 'video' && isOutput}
       <video
         class="bg-layer bg-video"
-        src={bgValue}
+        src={shownBg.value}
         autoplay
         loop
         muted
         playsinline
       ></video>
-    {:else if bgKind === 'video'}
+    {:else if shownBg.kind === 'video'}
       <!-- Operator previews show the video's first frame, not the playing video: decoding the
            same video two or three times over (Preview, Live, projector) is too much for an old
            laptop. OpenLP's previews don't play theme videos either (they show a plain colour). -->
-      <video class="bg-layer bg-video" src={bgValue} preload="metadata" muted playsinline></video>
+      <video class="bg-layer bg-video" src={shownBg.value} preload="metadata" muted playsinline></video>
     {:else}
-      <div class="bg-layer" style="background: {bgValue};"></div>
+      <div class="bg-layer" style="background: {shownBg.value};"></div>
     {/if}
 
     <!-- Scrim: over the default background (no OpenLP theme) or a replaced live background -->

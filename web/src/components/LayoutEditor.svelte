@@ -23,6 +23,7 @@
     mdiTimerOutline,
     mdiUndo
   } from '@mdi/js';
+  import { inTurn } from '../lib/pictures.js';
   import Icon from './Icon.svelte';
   import SlideCanvas from './SlideCanvas.svelte';
   import { api } from '../lib/api.js';
@@ -692,7 +693,7 @@
       {:else}
         {#each imgPicker.items as pic (pic.id)}
           <button type="button" class="le-pic" title={pic.path} onclick={() => choosePicture(pic.path)}>
-            <img src={`/api/images/${pic.id}/thumb?w=160`} alt="" loading="lazy" decoding="async" draggable="false" />
+            <img {@attach inTurn(`/api/images/${pic.id}/thumb?w=160`)} alt="" decoding="async" draggable="false" />
             <span>{pic.name}</span>
           </button>
         {/each}

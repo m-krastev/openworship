@@ -479,7 +479,9 @@ pub fn tailor(
     }
     // Nothing for the operators on a screen for everybody.
     snap.overlays.preview_items.clear();
-    snap.next_preload_media = snap.next_preload_media.take().filter(|_| out.slides);
+    if !out.slides {
+        (snap.next_background, snap.next_picture) = (None, None);
+    }
 }
 
 /// The JSON frame for a page of output `id` (None: not a display page, the snapshot as is).
@@ -635,7 +637,7 @@ mod tests {
                                         "raw_text": "Words", "footer": "Song", "verse_ref": null, "bible_meta": null }] });
         snap.layers.slide.item = Some(serde_json::from_value(item).unwrap());
         snap.live_theme = None;
-        snap.next_preload_media = Some("x.mp4".into());
+        snap.next_picture = Some("x.jpg".into());
         snap.layers.props.alert_text = Some("Car".into());
         snap.overlays.active = ["o1", "o2"].iter().map(|id| ActiveOverlay { id: id.to_string(), ..Default::default() }).collect();
         snap
@@ -653,7 +655,7 @@ mod tests {
         assert!(snap.layers.slide.item.is_some());
         assert_eq!(snap.layers.props.alert_text.as_deref(), Some("Car"));
         assert_eq!(snap.overlays.active.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["o1"]);
-        assert!(snap.next_preload_media.is_some());
+        assert!(snap.next_picture.is_some());
 
         let lobby = out(json!({ "id": "lobby", "slides": false, "alerts": false, "theme": "Nope" }));
         let mut snap = snapshot_with(&e, "song");
@@ -662,7 +664,7 @@ mod tests {
         assert_eq!(snap.live_theme.as_ref().map(|t| t.name.as_str()), Some("Default"), "no such theme: the default one");
         assert!(snap.layers.props.alert_text.is_none());
         assert_eq!(snap.overlays.active.len(), 2);
-        assert!(snap.next_preload_media.is_none());
+        assert!(snap.next_picture.is_none());
 
         let second = out(json!({ "id": "second", "theme": "Big", "overlays": false }));
         let mut snap = snapshot_with(&e, "song");

@@ -442,6 +442,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let mpv = mpv::MpvController::new();
     let mpv_for_shutdown = std::sync::Arc::clone(&mpv);
     let app_state = state::AppState::new(database, mpv, port);
+    app_state.prepare_last_service();
     let open_on_start = app_state.get_settings().open_on_start;
     let quit_state = Arc::clone(&app_state);
     let obs_state = Arc::clone(&app_state);

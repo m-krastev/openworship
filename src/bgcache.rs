@@ -12,6 +12,7 @@ use image::{DynamicImage, GenericImageView, ImageReader, imageops::FilterType, m
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Condvar, Mutex};
 
 /// Three fixed sizes: the console's slide-grid cards (320), its previews (960 stays sharp on
 /// high-density screens) and a 1080p projector. A request is rounded up to one of them;
@@ -37,7 +38,45 @@ fn cache_dir() -> PathBuf {
 /// The file to serve for `original` drawn `requested` pixels wide: the original itself when it
 /// is already small enough (or isn't a still image we can read), otherwise a cached smaller copy.
 pub fn sized(original: &Path, requested: u32) -> PathBuf {
-    match sized_inner(original, requested) {
+    sized_for(original, requested, if requested > WIDTHS[0] { Need::Shown } else { Need::Card })
+}
+
+/// How soon a copy is needed, the soonest last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Need {
+    Later,
+    Card,
+    Shown,
+}
+
+/// One background at a time, and the one that is on the screen before those of the console's cards
+/// and those made ahead, however long they have waited.
+struct Turn(());
+static TURNS: Mutex<(bool, [usize; 3])> = Mutex::new((false, [0; 3]));
+static TURN_ENDED: Condvar = Condvar::new();
+
+impl Turn {
+    fn wait(need: Need) -> Turn {
+        let mut t = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+        t.1[need as usize] += 1;
+        while t.0 || t.1[need as usize + 1..].iter().any(|&n| n > 0) {
+            t = TURN_ENDED.wait(t).unwrap_or_else(|e| e.into_inner());
+        }
+        t.1[need as usize] -= 1;
+        t.0 = true;
+        Turn(())
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        TURNS.lock().unwrap_or_else(|e| e.into_inner()).0 = false;
+        TURN_ENDED.notify_all();
+    }
+}
+
+fn sized_for(original: &Path, requested: u32, need: Need) -> PathBuf {
+    match sized_inner(original, requested, need) {
         Ok(p) => p,
         Err(e) => {
             tracing::warn!("Could not resize {}: {e:#}", original.display());
@@ -46,7 +85,7 @@ pub fn sized(original: &Path, requested: u32) -> PathBuf {
     }
 }
 
-fn sized_inner(original: &Path, requested: u32) -> Result<PathBuf> {
+fn sized_inner(original: &Path, requested: u32, need: Need) -> Result<PathBuf> {
     let Some(target_w) = bucket(requested) else {
         return Ok(original.to_path_buf());
     };
@@ -73,40 +112,63 @@ fn sized_inner(original: &Path, requested: u32) -> Result<PathBuf> {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let mut h = Sha256::new();
-    h.update(original.to_string_lossy().as_bytes());
-    h.update(meta.len().to_le_bytes());
-    h.update(mtime.to_le_bytes());
-    h.update(target_w.to_le_bytes());
-    // "o": made with EXIF orientation applied (copies made before were not).
-    h.update(b"o");
-    let key: String = h.finalize().iter().take(12).map(|b| format!("{b:02x}")).collect();
+    let key = |w: u32| -> String {
+        let mut h = Sha256::new();
+        h.update(original.to_string_lossy().as_bytes());
+        h.update(meta.len().to_le_bytes());
+        h.update(mtime.to_le_bytes());
+        h.update(w.to_le_bytes());
+        // "o": made with EXIF orientation applied (copies made before were not).
+        h.update(b"o");
+        h.finalize().iter().take(12).map(|b| format!("{b:02x}")).collect()
+    };
 
     let dir = cache_dir();
-    let cached = || ["jpg", "png"].iter().map(|ext| dir.join(format!("{key}.{ext}"))).find(|p| p.exists());
-    if let Some(p) = cached() {
+    let cached = |w: u32| ["jpg", "png"].iter().map(|ext| dir.join(format!("{}.{ext}", key(w)))).find(|p| p.exists());
+    if let Some(p) = cached(target_w) {
         return Ok(p);
     }
     // One big decode at a time (shared with pictures): Preview and Live asking for the same new
     // background at once decode it once, the second finds the first one's copy.
-    let _slot = crate::pictures::decode_slot(target_w);
-    if let Some(p) = cached() {
+    let _turn = Turn::wait(need);
+    if let Some(p) = cached(target_w) {
+        return Ok(p);
+    }
+    let _slot = crate::pictures::decode_slot(u32::MAX);
+    if let Some(p) = cached(target_w) {
         return Ok(p);
     }
 
-    let img = crate::pictures::decode_oriented(original)?;
-    let (sw, sh) = img.dimensions();
-    let s = (bw as f64 / sw as f64).max(bh as f64 / sh as f64);
-    let (nw, nh) = (((sw as f64 * s).ceil() as u32).max(1), ((sh as f64 * s).ceil() as u32).max(1));
-    let small = img.resize_exact(nw, nh, FilterType::Triangle);
-    drop(img);
+    // Reading the photo is what takes long (seconds on an old laptop): every size is made from the
+    // one reading, each from the bigger one before it.
+    let mut img = crate::pictures::decode_oriented(original)?;
     std::fs::create_dir_all(&dir)?;
-    let (ext, small) = if has_transparency(&small) {
-        ("png", small)
-    } else {
-        ("jpg", DynamicImage::ImageRgb8(small.to_rgb8()))
-    };
-    let out = dir.join(format!("{key}.{ext}"));
+    let mut made = None;
+    for &w in WIDTHS.iter().rev() {
+        let (sw, sh) = img.dimensions();
+        let (bw, bh) = needed_box(w);
+        if (bw as f64 / iw as f64).max(bh as f64 / ih as f64) >= 0.8 {
+            continue; // the original serves this size
+        }
+        let s = (bw as f64 / sw as f64).max(bh as f64 / sh as f64);
+        let (nw, nh) = (((sw as f64 * s).ceil() as u32).max(1), ((sh as f64 * s).ceil() as u32).max(1));
+        img = img.resize_exact(nw, nh, FilterType::Triangle);
+        let copy = match cached(w) {
+            Some(p) => Ok(p),
+            None => store(&img, &dir, &key(w)).or_else(|e| cached(w).ok_or(e)),
+        };
+        if w == target_w {
+            made = Some(copy?);
+        }
+    }
+    tracing::info!("Background {} ({iw}x{ih}) scaled down", original.display());
+    made.context("no copy of this size")
+}
+
+/// Write one copy; its name appears only when it is whole.
+fn store(img: &DynamicImage, dir: &Path, key: &str) -> Result<PathBuf> {
+    let png = has_transparency(img);
+    let out = dir.join(format!("{key}.{}", if png { "png" } else { "jpg" }));
     // A temp file of this request's own (created new, never shared), renamed into place whole.
     static SEQ: AtomicU32 = AtomicU32::new(0);
     let (tmp, file) = loop {
@@ -119,27 +181,63 @@ fn sized_inner(original: &Path, requested: u32) -> Result<PathBuf> {
     };
     let written = (|| -> Result<()> {
         let mut f = std::io::BufWriter::new(file);
-        match ext {
-            "png" => small.write_to(&mut f, image::ImageFormat::Png)?,
-            _ => image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 90).encode_image(&small)?,
+        if png {
+            img.write_to(&mut f, image::ImageFormat::Png)?;
+        } else {
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut f, 90).encode_image(&img.to_rgb8())?;
         }
         std::io::Write::flush(&mut f)?;
         Ok(())
     })();
+    // (On Windows a copy that is being read can't be replaced: the caller then uses that one.)
     if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, &out).map_err(Into::into)) {
         let _ = std::fs::remove_file(&tmp);
-        // Another OpenWorship (or this one on Windows, where a file being read can't be
-        // replaced) may have put the same copy there meanwhile.
-        if let Some(p) = cached() {
-            return Ok(p);
-        }
         return Err(e);
     }
-    tracing::info!(
-        "Background {} ({iw}x{ih}) scaled to {nw}x{nh} for {target_w}px",
-        original.display()
-    );
     Ok(out)
+}
+
+/// The backgrounds of the service, made ahead in the order of the service, one after another on a
+/// thread of their own: nobody waits for one when its song goes live. Not while `busy` (a video
+/// plays, which needs the old laptop's two cores).
+pub fn prepare(originals: Vec<PathBuf>, busy: impl Fn() -> bool + Send + 'static) {
+    #[derive(Default)]
+    struct Ahead {
+        last: Vec<PathBuf>,
+        left: std::collections::VecDeque<PathBuf>,
+        working: bool,
+    }
+    static AHEAD: Mutex<Option<Ahead>> = Mutex::new(None);
+    let lock = || AHEAD.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut guard = lock();
+        let ahead = guard.get_or_insert_default();
+        if ahead.last == originals {
+            return;
+        }
+        ahead.left = originals.iter().filter(|p| !ahead.last.contains(p)).chain(ahead.left.iter().filter(|p| originals.contains(p))).cloned().collect();
+        ahead.last = originals;
+        if ahead.working || ahead.left.is_empty() {
+            return;
+        }
+        ahead.working = true;
+    }
+    std::thread::spawn(move || {
+        loop {
+            while busy() {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            let next = {
+                let mut guard = lock();
+                let ahead = guard.get_or_insert_default();
+                let next = ahead.left.pop_front();
+                ahead.working = next.is_some();
+                next
+            };
+            let Some(p) = next else { return };
+            sized_for(&p, WIDTHS[0], Need::Later);
+        }
+    });
 }
 
 fn has_transparency(img: &DynamicImage) -> bool {
@@ -149,6 +247,27 @@ fn has_transparency(img: &DynamicImage) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_background_on_the_screen_goes_first() {
+        let order = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let first = Turn::wait(Need::Shown);
+        let waiting: Vec<_> = [Need::Later, Need::Card, Need::Shown]
+            .map(|need| {
+                let order = std::sync::Arc::clone(&order);
+                let t = std::thread::spawn(move || {
+                    let _turn = Turn::wait(need);
+                    order.lock().unwrap().push(need as usize);
+                });
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                t
+            })
+            .into_iter()
+            .collect();
+        drop(first);
+        waiting.into_iter().for_each(|t| t.join().unwrap());
+        assert_eq!(*order.lock().unwrap(), [2, 1, 0]);
+    }
 
     #[test]
     fn scales_big_pictures_and_leaves_small_ones() {
@@ -168,6 +287,11 @@ mod tests {
         let (w, h) = image::image_dimensions(&p).unwrap();
         assert_eq!((w, h), (1080, 540));
         assert_eq!(p.extension().unwrap(), "jpg");
+        // The one reading made the other sizes too.
+        let turn = Turn::wait(Need::Shown);
+        assert_eq!(image::image_dimensions(sized(&big, 1920)).unwrap(), (2160, 1080));
+        assert_eq!(image::image_dimensions(sized(&big, 320)).unwrap(), (360, 180));
+        drop(turn);
         // Same request again comes from the cache.
         assert_eq!(sized(&big, 950), p);
         // Slide-grid cards get a small still: 320 wide -> covers 320x180 -> 360x180.

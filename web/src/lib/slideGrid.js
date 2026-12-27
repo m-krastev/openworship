@@ -100,15 +100,21 @@ export function cssColor(value, fallback = '#000000') {
  * picture as a small cached still. A video theme shows its fallback colour: a card never plays
  * or decodes video.
  */
-export function cardBackground(theme) {
+export function cardPicture(theme) {
+  if (theme?.background_type !== 'image' || !theme.bg_url) return '';
+  return `${theme.bg_url}${theme.bg_url.includes('?') ? '&' : '?'}w=${CARD_PICTURE_WIDTH}`;
+}
+
+/** `loaded`: its picture (cardPicture) is here; until then the theme's colour. */
+export function cardBackground(theme, loaded = true) {
   if (!theme) return '#000000';
   const color = cssColor(theme.background_color);
   switch (theme.background_type) {
     case 'image':
-      if (!theme.bg_url) return color;
+      if (!theme.bg_url || !loaded) return color;
       // A light shade over the picture keeps the small text readable without a text shadow
       // (shadows are slow to draw without a GPU).
-      return `linear-gradient(${CARD_SHADE}, ${CARD_SHADE}), ${color} ${cssUrl(`${theme.bg_url}${theme.bg_url.includes('?') ? '&' : '?'}w=${CARD_PICTURE_WIDTH}`)} center / cover no-repeat`;
+      return `linear-gradient(${CARD_SHADE}, ${CARD_SHADE}), ${color} ${cssUrl(cardPicture(theme))} center / cover no-repeat`;
     case 'gradient': {
       const a = cssColor(theme.background_start_color, color);
       const b = cssColor(theme.background_end_color, color);

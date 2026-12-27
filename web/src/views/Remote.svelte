@@ -13,11 +13,13 @@
   import { mediaItem } from '../lib/items.js';
   import MediaMarks from '../components/MediaMarks.svelte';
   import SlideCanvas from '../components/SlideCanvas.svelte';
+  import { inTurn } from '../lib/pictures.js';
   import Icon from '../components/Icon.svelte';
   import { ask } from '../lib/ask.js';
   import Ask from '../lib/ui/Ask.svelte';
   import * as icons from '../lib/icons.js';
-  import { mdiStar, mdiStarOutline } from '@mdi/js';
+  import { mdiDragHorizontalVariant, mdiRefresh, mdiStar, mdiStarOutline } from '@mdi/js';
+  import { aside, landing } from '../lib/reorder.js';
   import { favouriteSet, filterFavourites, toggledValue } from '../lib/favourites.js';
 
   let settings = $derived($snapshot?.settings);
@@ -115,7 +117,69 @@
       presentation: icons.mdiPresentation,
       web: icons.mdiWeb
     })[k] || icons.mdiTextBoxOutline;
-  const move = (from, to) => run(() => api.serviceMove(from, to));
+  // Dragged by its handle, so that a swipe over the list still scrolls it.
+  let mainEl = $state(null);
+  let listEl = $state(null);
+  let drag = $state(null); // { id, from, to, dy, height, heights, y, top, pointer }
+  function dragStart(e, idx) {
+    if (e.button || drag) return;
+    const gap = 6;
+    const heights = [...listEl.children].map((el) => el.offsetHeight + gap);
+    drag = { id: service[idx].id, from: idx, to: idx, dy: 0, height: heights[idx], heights, y: e.clientY, top: mainEl.scrollTop, pointer: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    requestAnimationFrame(dragScroll);
+  }
+  function dragTo(y) {
+    if (!drag) return;
+    drag.pointer = y;
+    drag.dy = y - drag.y + mainEl.scrollTop - drag.top;
+    drag.to = landing(drag.heights, drag.from, drag.dy);
+  }
+  /** Near an edge the list scrolls under the finger. */
+  function dragScroll() {
+    if (!drag) return;
+    const box = mainEl.getBoundingClientRect();
+    const near = drag.pointer < box.top + 48 ? -7 : drag.pointer > box.bottom - 48 ? 7 : 0;
+    if (near) {
+      mainEl.scrollTop += near;
+      dragTo(drag.pointer);
+    }
+    requestAnimationFrame(dragScroll);
+  }
+  async function dragEnd(drop) {
+    if (!drag) return;
+    const { id, from, to } = drag;
+    // Somebody changed the service at the console meanwhile: then it stays as it is there.
+    if (drop && to !== from && service[from]?.id === id) await run(() => api.serviceMove(from, to));
+    drag = null;
+  }
+  function dragKey(e, idx) {
+    const to = idx + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] ?? 0);
+    if (to === idx || !service[to]) return;
+    e.preventDefault();
+    run(() => api.serviceMove(idx, to));
+  }
+
+  // Pulling the page down loads it again. The browser's own way covers the title with a box; it is
+  // off here (overscroll-behavior below), and only an icon comes down.
+  const PULL = 80;
+  let pull = $state(0);
+  let pullFrom = null;
+  function pullStart(e) {
+    pullFrom = e.touches.length === 1 && mainEl.scrollTop <= 0 && !drag ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }
+  function pullMove(e) {
+    if (!pullFrom || drag) return;
+    const dy = e.touches[0].clientY - pullFrom.y;
+    // Up, or sideways: a scroll or a swipe, not a pull.
+    if (!pull && (dy < 0 || Math.abs(e.touches[0].clientX - pullFrom.x) > Math.abs(dy))) pullFrom = null;
+    else pull = Math.max(0, Math.min(PULL * 1.25, dy * 0.5));
+  }
+  function pullEnd() {
+    if (pull >= PULL) location.reload();
+    else pull = 0;
+    pullFrom = null;
+  }
   async function remove(idx) {
     const id = service[idx]?.id;
     if (!(await ask(t('remote_remove_confirm').replace('{title}', service[idx]?.title ?? ''), t('remote_remove')))) return;
@@ -298,7 +362,13 @@
     {/if}
   </header>
 
-  <main>
+  {#if pull > 0}
+    <div class="pull" class:ready={pull >= PULL} style="transform: translateY({pull}px) rotate({pull * 3}deg); opacity: {Math.min(1, pull / PULL)};">
+      <Icon path={mdiRefresh} size={30} />
+    </div>
+  {/if}
+
+  <main bind:this={mainEl} ontouchstart={pullStart} ontouchmove={pullMove} ontouchend={pullEnd} ontouchcancel={() => (pull = 0)}>
     {#if tab === 'live'}
       {#if showPreview}
         <div class="preview">
@@ -338,9 +408,15 @@
       {#if service.length === 0}
         <p class="empty">{t('remote_service_empty')}</p>
       {/if}
-      <div class="list">
+      <div class="list" bind:this={listEl}>
         {#each service as item, idx (item.id)}
-          <div class="row" class:current={idx === activeService}>
+          <div
+            class="row"
+            class:current={idx === activeService}
+            class:dragged={drag?.id === item.id}
+            class:moving={drag && drag.id !== item.id}
+            style={drag ? `transform: translateY(${drag.id === item.id ? drag.dy : aside(idx, drag.from, drag.to, drag.height)}px);` : ''}
+          >
             <button class="row-hit" disabled={editing} onclick={() => run(() => api.serviceSelect(idx, true).then(() => (tab = 'live')))}>
               <Icon path={kindIcon(item.kind)} size={20} />
               <span class="row-main">
@@ -350,9 +426,19 @@
               <MediaMarks {item} {t} size={18} />
             </button>
             {#if editing}
-              <button class="act" aria-label={t('remote_move_up')} disabled={idx === 0} onclick={() => move(idx, idx - 1)}><Icon path={icons.mdiArrowUp} size={20} /></button>
-              <button class="act" aria-label={t('remote_move_down')} disabled={idx === service.length - 1} onclick={() => move(idx, idx + 1)}><Icon path={icons.mdiArrowDown} size={20} /></button>
               <button class="act danger" aria-label={t('remote_remove')} onclick={() => remove(idx)}><Icon path={icons.mdiDeleteOutline} size={20} /></button>
+            {/if}
+            {#if service.length > 1}
+              <button
+                class="act handle"
+                aria-label={t('remote_move')}
+                title={t('remote_move')}
+                onpointerdown={(e) => dragStart(e, idx)}
+                onpointermove={(e) => dragTo(e.clientY)}
+                onpointerup={() => dragEnd(true)}
+                onpointercancel={() => dragEnd(false)}
+                onkeydown={(e) => dragKey(e, idx)}
+              ><Icon path={mdiDragHorizontalVariant} size={24} /></button>
             {/if}
           </div>
         {/each}
@@ -449,7 +535,7 @@
               {#if r.folder}
                 <Icon path={icons.mdiFolderOutline} size={22} />
               {:else if r.exists}
-                <img class="pic-thumb" src={`/api/images/${r.id}/thumb?w=160`} alt="" loading="lazy" />
+                <img class="pic-thumb" {@attach inTurn(`/api/images/${r.id}/thumb?w=160`)} alt="" />
               {:else}
                 <Icon path={icons.mdiImageOffOutline} size={22} />
               {/if}
@@ -593,9 +679,31 @@
   .badge.alert {
     background: #7c3aed;
   }
+  :global(html:has(.remote)),
+  :global(body:has(.remote)) {
+    overscroll-behavior: none;
+  }
+  header,
+  .controls,
+  .tabs {
+    touch-action: none;
+  }
+  .pull {
+    position: absolute;
+    top: 0;
+    left: calc(50% - 15px);
+    z-index: 5;
+    height: 30px;
+    color: var(--text-2);
+    pointer-events: none;
+  }
+  .pull.ready {
+    color: var(--accent);
+  }
   main {
     flex: 1;
     overflow-y: auto;
+    overscroll-behavior: none;
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
@@ -642,11 +750,7 @@
   }
   .text {
     white-space: pre-line;
-    display: -webkit-box;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     line-height: 1.35;
   }
   .bar {
@@ -691,6 +795,25 @@
   .row.current {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  }
+  .row.dragged {
+    position: relative;
+    z-index: 2;
+    border-color: var(--accent);
+    background: var(--panel-2);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  }
+  .row.moving {
+    transition: transform 0.15s;
+  }
+  .act.handle {
+    border-color: transparent;
+    color: var(--muted);
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   .row.missing {
     opacity: 0.55;

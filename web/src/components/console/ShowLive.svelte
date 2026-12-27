@@ -51,16 +51,16 @@
   <!-- Blank / Black / Theme / Clear: always on screen in this layout. -->
   <div class="mask-row" role="group" aria-label={t('live')}>
     <button type="button" class="mask-btn mask-show" class:on={server.mask === 'normal'} aria-pressed={server.mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
-      <span class="mask-top"><Icon path={icons.mdiMonitor} size={16} /></span><span>{t('mask_show')}</span>
+      <span class="mask-top"><Icon path={icons.mdiMonitor} size={20} /></span><span>{t('mask_show')}</span>
     </button>
     <button type="button" class="mask-btn mask-black" class:on={server.mask === 'black'} aria-pressed={server.mask === 'black'} title={keys.tip(t('blank_screen'), 'blank')} onclick={() => api.setMask(server.mask === 'black' ? 'normal' : 'black')}>
-      <span class="mask-top"><Icon path={icons.mdiMonitorOff} size={16} />{#if keys.of('blank')}<Keycap key={keys.of('blank')} />{/if}</span><span>{t('mask_black')}</span>
+      <span class="mask-top"><Icon path={icons.mdiMonitorOff} size={20} />{#if keys.of('blank')}<Keycap key={keys.of('blank')} />{/if}</span><span>{t('mask_black')}</span>
     </button>
     <button type="button" class="mask-btn mask-theme" class:on={server.mask === 'theme'} aria-pressed={server.mask === 'theme'} title={keys.tip(t('blank_theme'), 'theme')} onclick={() => api.setMask(server.mask === 'theme' ? 'normal' : 'theme')}>
-      <span class="mask-top"><Icon path={icons.mdiImageOutline} size={16} />{#if keys.of('theme')}<Keycap key={keys.of('theme')} />{/if}</span><span>{t('mask_theme')}</span>
+      <span class="mask-top"><Icon path={icons.mdiPaletteOutline} size={20} />{#if keys.of('theme')}<Keycap key={keys.of('theme')} />{/if}</span><span>{t('mask_theme')}</span>
     </button>
     <button type="button" class="mask-btn mask-desktop" class:on={server.mask === 'desktop'} aria-pressed={server.mask === 'desktop'} title={keys.tip(t('show_desktop'), 'desktop')} onclick={() => api.setMask(server.mask === 'desktop' ? 'normal' : 'desktop')}>
-      <span class="mask-top"><Icon path={icons.mdiLaptop} size={16} />{#if keys.of('desktop')}<Keycap key={keys.of('desktop')} />{/if}</span><span>{t('mask_desktop')}</span>
+      <span class="mask-top"><Icon path={icons.mdiLaptop} size={20} />{#if keys.of('desktop')}<Keycap key={keys.of('desktop')} />{/if}</span><span>{t('mask_desktop')}</span>
     </button>
   </div>
   <WebPageControls of="live" />
@@ -68,10 +68,10 @@
   <div class="deck-toolbar">
     <div class="row-gap">
       <button class="icon-btn big" title={keys.tip(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
-        <Icon path={icons.mdiArrowUp} size={18} />
+        <Icon path={icons.mdiChevronLeft} size={24} />
       </button>
       <button class="icon-btn big" title={keys.tip(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
-        <Icon path={icons.mdiArrowDown} size={18} />
+        <Icon path={icons.mdiChevronRight} size={24} />
       </button>
       <Button size="sm" class="show-undo" icon={icons.mdiUndo} title={t('live_undo')} disabled={!server.canUndo} keycap={keys.of('undo_live')} onclick={() => api.liveUndo()}>{t('show_undo')}</Button>
     </div>

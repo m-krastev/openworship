@@ -119,7 +119,7 @@
         <Icon path={icons.mdiMonitor} size={16} />
       </button>
       <button class="icon-btn" class:active-ico={server.mask === 'theme'} title={keys.tip(t('blank_theme'), 'theme')} onclick={() => api.setMask('theme')}>
-        <Icon path={icons.mdiImageOutline} size={16} />
+        <Icon path={icons.mdiPaletteOutline} size={16} />
       </button>
       <button class="icon-btn" class:active-ico={server.mask === 'desktop'} title={keys.tip(t('show_desktop'), 'desktop')} onclick={() => api.setMask(server.mask === 'desktop' ? 'normal' : 'desktop')}>
         <Icon path={icons.mdiLaptop} size={16} />

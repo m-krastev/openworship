@@ -3,6 +3,18 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
+## 0.5.2 (2026-12-27)
+
+- Fixed Go Live and other buttons not answering for a while on slow computers after switching to the Show layout
+- Fixed the screen staying without a background for a second or two when another song goes live
+- Fixed chords such as `[(C/D)]` showing among the words
+- Changed the phone page to show all the words of each slide
+- Added moving service items on the phone by dragging them
+- Improved backgrounds: the service's pictures are prepared ahead, and the next one is loaded before it is needed
+- Changed pulling down on the phone page to show only a refresh icon, without a box over the page
+- Changed the console's icons for Theme and for the next and previous slide to those of the phone page
+- Fixed menus closing by themselves when the slides scroll
+
 ## 0.5.1 (2026-12-27)
 
 - Fixed Undo (`Ctrl+Z`) leaving a video or audio playing that was started by mistake

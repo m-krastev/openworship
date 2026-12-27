@@ -19,6 +19,7 @@
     CARD_PICTURE_WIDTH,
     cardBackground,
     cardFontSize,
+    cardPicture,
     cardTextBox,
     cardTextColor,
     cardTextParts,
@@ -29,6 +30,7 @@
     lineLengths
   } from '../lib/slideGrid.js';
   import { capsForItem } from '../lib/caps.js';
+  import { inTurn, pictures } from '../lib/pictures.js';
 
   let {
     item = null,
@@ -113,10 +115,18 @@
     return out;
   });
 
+  // The theme's picture waits its turn (lib/pictures.js): the colour until it is here.
+  let backdrop = $derived(cardPicture(theme));
+  let loadedBackdrop = $state('');
+  $effect(() => {
+    const url = backdrop;
+    if (url) pictures.get(url).then(() => url === backdrop && (loadedBackdrop = url));
+  });
+
   // One background for all text cards of the item, set once on the grid (not per card).
   let gridStyle = $derived.by(() => {
     const pictures = cards.some((c) => c.picture);
-    const bg = pictures && !theme ? cssColor(imageBackground) : cardBackground(theme);
+    const bg = pictures && !theme ? cssColor(imageBackground) : cardBackground(theme, loadedBackdrop === backdrop);
     return `--sg-bg: ${bg}; --sg-fg: ${cardTextColor(theme)}; ${cardTextVars(textBox)};`;
   });
   // The theme's text box, so a card draws its text where and how the projector does.
@@ -236,7 +246,7 @@
       >
         <span class="sg-face" class:pic={c.picture} class:media={c.media}>
           {#if c.picture}
-            <img src={c.picture} alt="" loading="lazy" decoding="async" draggable="false" />
+            <img {@attach inTurn(c.picture)} alt="" decoding="async" draggable="false" />
           {:else if c.media}
             <Icon path={c.media} size={22} />
           {:else}

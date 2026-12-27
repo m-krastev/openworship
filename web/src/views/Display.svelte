@@ -27,7 +27,7 @@
   let allCaps = $derived(settings?.all_caps ?? false);
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
   let slideTransitions = $derived(settings?.slide_transitions ?? true);
-  let nextPreload = $derived($snapshot?.next_preload_media);
+  let ahead = $derived({ background: $snapshot?.next_background, picture: $snapshot?.next_picture });
   // Overlays and the live slide's items (src/overlays.rs), timed by the server's clock.
   let ov = $derived($snapshot?.overlays);
   let clockOffset = $derived(ov?.now_ms ? ov.now_ms - Date.now() : 0);
@@ -87,13 +87,11 @@
     logoImage={settings?.logo_image ?? null}
     logoBackground={settings?.logo_background_color || '#000000'}
     background={look.background}
+    {ahead}
   />
   </div>
   {/if}
 
-  {#if nextPreload}
-    <img class="preload" src={nextPreload} alt="" />
-  {/if}
 </div>
 
 <style>
@@ -113,13 +111,5 @@
     display: flex;
     align-items: center;
     justify-content: center;
-  }
-
-  .preload {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
   }
 </style>
