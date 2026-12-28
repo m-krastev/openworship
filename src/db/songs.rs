@@ -7,7 +7,7 @@ use crate::model::{
     EditableSong, EditableVerse, SectionType, ServiceItem, ServiceItemKind, Slide,
     SongArrangement, SongFirstSlide, SongLibraryMeta, SongSummary, SongbookEntry,
 };
-use crate::xml::{ParsedVerse, build_song_slides, openlp_clean_string, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords, update_verse_in_xml};
+use crate::xml::{ParsedVerse, build_song_slides, openlp_clean_string, openlp_search_lyrics, openlp_search_title, parse_openlp_xml, serialize_openlp_xml, strip_chords};
 use std::collections::HashMap;
 
 pub mod audio;
@@ -487,44 +487,8 @@ impl SongStore {
             auto_play: Default::default(),
             play: Default::default(),
             web: None,
+            own_words: false,
         }))
-    }
-
-    /// Quick Edit: update a single verse inside `songs.sqlite` and refresh the in-memory FTS5 index.
-    pub fn quick_edit_verse(
-        &self,
-        song_id: i64,
-        openlp_key: &str,
-        new_raw_text: &str,
-        original_raw_text: Option<&str>,
-    ) -> Result<Option<ServiceItem>> {
-        if !self.db_path.exists() {
-            return Ok(None);
-        }
-        {
-            let disk = self.open_disk(false)?;
-            let current_xml: String = disk.query_row(
-                "SELECT lyrics FROM songs WHERE id = ?1",
-                params![song_id],
-                |r| r.get(0),
-            )?;
-            let new_xml = update_verse_in_xml(&current_xml, openlp_key, new_raw_text, original_raw_text);
-            if new_xml == current_xml {
-                // Nothing changed: leave the row (and its last_modified) alone.
-                drop(disk);
-                return self.get_service_item(song_id);
-            }
-            let verses = parse_openlp_xml(&new_xml);
-            let search_lyrics = openlp_search_lyrics(&verses);
-            let now = openlp_now();
-
-            disk.execute(
-                "UPDATE songs SET lyrics = ?1, search_lyrics = ?2, last_modified = ?3 WHERE id = ?4",
-                params![new_xml, search_lyrics, now, song_id],
-            )?;
-        }
-        self.rebuild_index()?;
-        self.get_service_item(song_id)
     }
 
     fn load_all_arrangements(&self) -> HashMap<i64, Vec<SongArrangement>> {

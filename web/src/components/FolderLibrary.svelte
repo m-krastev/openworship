@@ -503,28 +503,28 @@
 {#if menu}
   {#key menu}
   <Menu class="lib-menu" at={menu} onClose={() => (menu = null)}>
-    <MenuItem disabled={!canShow} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
-    <MenuItem disabled={!canShow} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</MenuItem>
-    <MenuItem disabled={!selected.length} onclick={() => { menu = null; act('service', selItems, selFolders); }}>{t('add_to_service')}</MenuItem>
+    <MenuItem icon={icons.mdiMagnify} disabled={!canShow} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
+    <MenuItem icon={icons.mdiMonitor} disabled={!canShow} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</MenuItem>
+    <MenuItem icon={icons.mdiPlaylistPlay} disabled={!selected.length} onclick={() => { menu = null; act('service', selItems, selFolders); }}>{t('add_to_service')}</MenuItem>
     {#if backgroundPicture}
-      <MenuItem disabled={!textLive} title={textLive ? undefined : t('pic_live_bg_off')} onclick={() => useAsBackground(backgroundPicture.id)}>{t('pic_live_bg')}</MenuItem>
+      <MenuItem icon={icons.mdiWallpaper} disabled={!textLive} title={textLive ? undefined : t('pic_live_bg_off')} onclick={() => useAsBackground(backgroundPicture.id)}>{t('pic_live_bg')}</MenuItem>
     {/if}
     <div class="ow-menu-sep"></div>
-    <MenuItem onclick={addFiles}>{addLabel.replace(/…$/, '')}…</MenuItem>
-    <MenuItem onclick={newFolder}>{t('pic_new_folder')}…</MenuItem>
+    <MenuItem icon={isImages ? icons.mdiImagePlusOutline : icons.mdiFilePlusOutline} onclick={addFiles}>{addLabel.replace(/…$/, '')}…</MenuItem>
+    <MenuItem icon={icons.mdiFolderPlusOutline} onclick={newFolder}>{t('pic_new_folder')}…</MenuItem>
     {#if selFolders.length === 1 && selItems.length === 0}
-      <MenuItem onclick={() => renameFolder(selFolders[0])}>{t('pic_rename_folder')}…</MenuItem>
+      <MenuItem icon={icons.mdiPencilOutline} onclick={() => renameFolder(selFolders[0])}>{t('pic_rename_folder')}…</MenuItem>
     {/if}
     {#if selItems.length && tree.folders.length}
       <div class="ow-menu-sep"></div>
       <div class="ow-menu-label">{t('pic_move_to')}</div>
-      <MenuItem onclick={async () => { menu = null; await api.libMove(kind, selItems, null); await reload(); }}>— {t('pic_top_level')} —</MenuItem>
+      <MenuItem icon={icons.mdiFolderOutline} onclick={async () => { menu = null; await api.libMove(kind, selItems, null); await reload(); }}>— {t('pic_top_level')} —</MenuItem>
       {#each tree.folders as f (f.id)}
-        <MenuItem onclick={async () => { menu = null; await api.libMove(kind, selItems, f.id); expanded = { ...expanded, [f.id]: true }; await reload(); }}>{folderPath(f.id)}</MenuItem>
+        <MenuItem icon={icons.mdiFolderOutline} onclick={async () => { menu = null; await api.libMove(kind, selItems, f.id); expanded = { ...expanded, [f.id]: true }; await reload(); }}>{folderPath(f.id)}</MenuItem>
       {/each}
     {/if}
     <div class="ow-menu-sep"></div>
-    <MenuItem danger disabled={!selected.length} onclick={removeSelected}>{t('pic_remove')}</MenuItem>
+    <MenuItem icon={icons.mdiDeleteOutline} danger disabled={!selected.length} onclick={removeSelected}>{t('pic_remove')}</MenuItem>
   </Menu>
   {/key}
 {/if}

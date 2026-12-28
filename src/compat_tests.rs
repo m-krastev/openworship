@@ -35,20 +35,6 @@ fn a_song_saved_without_a_change_is_not_rewritten() {
     changed.title = "Amazing Grace (2)".into();
     db.songs.save_song(&changed).unwrap();
     assert_ne!(last_modified(&data, 12), "2020-01-01 10:00:00");
-
-    // Quick Edit closed without a change: nothing is written either.
-    set_last_modified(&data, 336, "2020-01-01 10:00:00");
-    let before: String = rusqlite::Connection::open(data.join("songs/songs.sqlite"))
-        .unwrap()
-        .query_row("SELECT lyrics FROM songs WHERE id = 336", [], |r| r.get(0))
-        .unwrap();
-    db.songs.quick_edit_verse(336, "v1", "Първи куплет", Some("Първи куплет")).unwrap();
-    let after: String = rusqlite::Connection::open(data.join("songs/songs.sqlite"))
-        .unwrap()
-        .query_row("SELECT lyrics FROM songs WHERE id = 336", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(before, after);
-    assert_eq!(last_modified(&data, 336), "2020-01-01 10:00:00");
 }
 
 #[test]

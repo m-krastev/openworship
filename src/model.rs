@@ -157,6 +157,38 @@ impl PlayChoices {
     }
 }
 
+/// A row of the service: the item itself, wherever it is by now, or a place in the list. The
+/// console and the phone name the item: another device may have moved it since they drew it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum Row {
+    At(usize),
+    Id(String),
+}
+
+impl Row {
+    /// As a part of an address: a place (`3`) or `id:` and the item's id.
+    pub fn in_path(text: &str) -> Option<Self> {
+        match text.strip_prefix("id:") {
+            Some(id) => Some(Row::Id(id.to_string())),
+            None => text.parse().ok().map(Row::At),
+        }
+    }
+
+    pub fn find(&self, service: &[ServiceItem]) -> Option<usize> {
+        match self {
+            Row::At(at) => Some(*at).filter(|at| *at < service.len()),
+            Row::Id(id) => service.iter().position(|i| i.id == *id),
+        }
+    }
+}
+
+impl From<usize> for Row {
+    fn from(at: usize) -> Self {
+        Row::At(at)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceItem {
     pub id: String,
@@ -185,6 +217,9 @@ pub struct ServiceItem {
     /// Web pages: what to show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<WebPage>,
+    /// Its words were changed for this service only (src/own_words.rs).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_words: bool,
 }
 
 impl ServiceItem {
@@ -236,13 +271,18 @@ pub struct SlideLayer {
     /// theme's background. It belongs to the item on Live and goes when another one comes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<LiveBackground>,
+    /// Live only: the last step went back (Previous, an earlier slide or item, Undo), so the
+    /// projector's transition goes the other way. The slide's number doesn't tell: a Bible's verse
+    /// before the first becomes number one itself, and after the last slide the first may follow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
 }
 
 impl SlideLayer {
     /// This layer with `item` on it: a replaced background stays only while the item does.
     pub fn with_item(&self, item: ServiceItem, slide_index: usize) -> Self {
         let same = self.item.as_ref().is_some_and(|cur| cur.id == item.id);
-        Self { background: self.background.clone().filter(|_| same), item: Some(item), slide_index }
+        Self { background: self.background.clone().filter(|_| same), item: Some(item), slide_index, back: false }
     }
 }
 
@@ -1046,6 +1086,12 @@ impl SavedScreen {
 }
 
 impl AppSettings {
+    /// Also for a settings file that was changed by hand.
+    pub fn within_limits(&mut self) {
+        self.fade_out_secs = self.fade_out_secs.min(10);
+        self.transition_ms = self.transition_ms.clamp(50, 3000);
+    }
+
     /// The 1-based screen mpv should use: the chosen one, or the projector's.
     pub fn effective_video_screen(&self) -> u32 {
         match self.video_screen {

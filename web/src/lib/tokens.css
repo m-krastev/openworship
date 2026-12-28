@@ -52,20 +52,22 @@
   --sec-other: #a1a1aa;
   --sec-other-tint: rgba(161, 161, 170, 0.16);
 
-  /* ── Typography (fixed px scale, zero web fonts) ──────────────────── */
+  /* ── Typography (px scale, zero web fonts) ────────────────────────── */
+  /* Settings > General: the console's text size (as --text-md) and font (lib/uiText.js). */
+  --ui-scale: 1;
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --text-xs: 12px;
-  --lh-xs: 16px;
-  --text-sm: 13px;
-  --lh-sm: 18px;
-  --text-md: 14px;
-  --lh-md: 20px;
-  --text-lyric: 15px;
-  --lh-lyric: 21px;
-  --text-lg: 16px;
-  --lh-lg: 22px;
-  --text-xl: 20px;
-  --lh-xl: 26px;
+  --text-xs: calc(12px * var(--ui-scale));
+  --lh-xs: calc(16px * var(--ui-scale));
+  --text-sm: calc(13px * var(--ui-scale));
+  --lh-sm: calc(18px * var(--ui-scale));
+  --text-md: calc(14px * var(--ui-scale));
+  --lh-md: calc(20px * var(--ui-scale));
+  --text-lyric: calc(15px * var(--ui-scale));
+  --lh-lyric: calc(21px * var(--ui-scale));
+  --text-lg: calc(16px * var(--ui-scale));
+  --lh-lg: calc(22px * var(--ui-scale));
+  --text-xl: calc(20px * var(--ui-scale));
+  --lh-xl: calc(26px * var(--ui-scale));
 
   /* ── Spacing ──────────────────────────────────────────────────────── */
   --sp-1: 4px;

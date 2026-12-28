@@ -89,8 +89,8 @@
 {#if menu}
   {#key menu}
     <Menu at={menu} onClose={() => (menu = null)}>
-      <MenuItem onclick={() => { const { p } = menu; menu = null; playlists.naming = { id: p.id, name: p.name }; }}>{t('pl_rename')}…</MenuItem>
-      <MenuItem danger onclick={() => { const { p } = menu; menu = null; playlists.remove(p); }}>{t('pl_delete')}…</MenuItem>
+      <MenuItem icon={icons.mdiPencilOutline} onclick={() => { const { p } = menu; menu = null; playlists.naming = { id: p.id, name: p.name }; }}>{t('pl_rename')}…</MenuItem>
+      <MenuItem icon={icons.mdiDeleteOutline} danger onclick={() => { const { p } = menu; menu = null; playlists.remove(p); }}>{t('pl_delete')}…</MenuItem>
     </Menu>
   {/key}
 {/if}
@@ -106,8 +106,9 @@
 {/if}
 
 {#if playlists.picking}
-  <Dialog open title={`${t('pl_add')} — ${playlists.selected?.name ?? ''}`} width="560px" height="520px" flush closeLabel={t('close')} onClose={() => (playlists.picking = null)}>
+  <Dialog open title={t('pl_add')} width="560px" height="520px" flush closeLabel={t('close')} onClose={() => (playlists.picking = null)}>
     <div class="panel-pad">
+      <p class="dialog-subject"><span>{playlists.selected?.name}</span></p>
       <Field size="sm" icon={icons.mdiMagnify} type="search" placeholder={t('media_filter')} data-autofocus bind:value={playlists.picking.query} />
       {#if media.status}<div class="hint pl-pick-status" role="status">{media.status}</div>{/if}
     </div>

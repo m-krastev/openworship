@@ -5,6 +5,7 @@
   import { onPreviewSet } from '../lib/api.js';
   import { question } from '../lib/ask.js';
   import { createConsole } from '../lib/console/console.svelte.js';
+  import { showUiText } from '../lib/uiText.js';
   import { snapshot } from '../lib/ws.js';
   import OverlayPanel from '../components/OverlayPanel.svelte';
   import AboutDialog from '../components/console/AboutDialog.svelte';
@@ -20,7 +21,7 @@
   import PcoDialog from '../components/console/PcoDialog.svelte';
   import PreviewPane from '../components/console/PreviewPane.svelte';
   import QrDialog from '../components/console/QrDialog.svelte';
-  import QuickEditDialog from '../components/console/QuickEditDialog.svelte';
+  import WordsDialog from '../components/console/WordsDialog.svelte';
   import QuickSearch from '../components/console/QuickSearch.svelte';
   import ScreenPicker from '../components/console/ScreenPicker.svelte';
   import ServicePane from '../components/console/ServicePane.svelte';
@@ -30,6 +31,7 @@
   import WebPageDialog from '../components/console/WebPageDialog.svelte';
   import ToolDialogs from '../components/console/ToolDialogs.svelte';
 
+  showUiText();
   const app = createConsole({ snapshot: () => $snapshot, question: () => $question });
   const { t, server, layout, show, dialogs, keys } = app;
 
@@ -86,7 +88,7 @@
 
 <!-- Dialogs, in the order they may lie over each other -->
 <QuickSearch />
-<QuickEditDialog />
+<WordsDialog />
 <QrDialog />
 <StageDialog />
 <PcoDialog />

@@ -15,6 +15,13 @@
 
   let step = $state(0);
   const play = () => (step += 1);
+  // A click on the sample out of the time's box also ends the typing there: once is enough.
+  let typed = 0;
+  function timeTyped() {
+    typed = performance.now();
+    play();
+  }
+  const clicked = () => performance.now() - typed > 300 && play();
   let how = $derived(slideTransition(draft));
 </script>
 
@@ -59,7 +66,7 @@
         commit();
       }}
     />
-    <input class="ow-input ow-num" type="number" min="50" max="3000" step="50" aria-label={t('settings_transition_ms')} bind:value={draft.transition_ms} onchange={play} />
+    <input class="ow-input ow-num" type="number" min="50" max="3000" step="50" aria-label={t('settings_transition_ms')} bind:value={draft.transition_ms} onchange={timeTyped} />
     <span class="ow-row-hint">{t('unit_ms')}</span>
   </div>
   <div class="ow-row">
@@ -67,11 +74,11 @@
       <span class="ow-row-title">{t('settings_transition_sample')}</span>
       <span class="ow-row-hint">{t('settings_transition_sample_hint')}</span>
     </div>
-    <button type="button" class="sample" aria-label={t('settings_transition_sample')} onclick={play}>
+    <button type="button" class="sample" aria-label={t('settings_transition_sample')} onclick={clicked}>
       <span class="screen">
         <span class="stage">
           {#key step}
-            <span class="words" in:enter={{ how }} out:leave={{ how }}>{step % 2 ? 'Свят, свят, свят' : 'Алилуя!'}</span>
+            <span class="words" in:enter={{ how }} out:leave={{ how }}>{t(step % 2 ? 'transition_sample_1' : 'transition_sample_2')}</span>
           {/key}
         </span>
       </span>
@@ -110,7 +117,8 @@
     inset: 0;
     display: grid;
     place-items: center;
-    font-size: 190px;
+    text-align: center;
+    font-size: 170px;
     font-weight: 700;
     color: #fff;
   }

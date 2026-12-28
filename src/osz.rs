@@ -164,6 +164,8 @@ fn read_slide_notes(h: &Value) -> std::collections::BTreeMap<usize, String> {
 }
 
 fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i64]) -> serde_json::Map<String, Value> {
+    // Words of its own: OpenLP is not to put the library's in their place.
+    let capabilities: Vec<i64> = capabilities.iter().copied().filter(|c| !(item.own_words && *c == ON_LOAD_UPDATE)).collect();
     let v = json!({
         "name": name,
         "plugin": name,
@@ -193,7 +195,10 @@ fn header(name: &str, item: &ServiceItem, footer: Vec<String>, capabilities: &[i
         "stored_filename": null
     });
     match v {
-        Value::Object(m) => m,
+        Value::Object(mut m) => {
+            crate::own_words::mark(item, &mut m);
+            m
+        }
         _ => unreachable!(),
     }
 }
@@ -544,8 +549,9 @@ pub fn import_with<R: Read + std::io::Seek>(
                         None => None,
                     };
                 }
-                match local {
-                    Some(mut it) => {
+                match local.map(|it| crate::own_words::from_file(it, h, &data)) {
+                    Some(Ok(it)) => it,
+                    Some(Err(mut it)) => {
                         // Keep the slide order the service was built with (verse order / arrangement).
                         it.slides = rebuild_song_slides(&it, &data);
                         it
@@ -597,7 +603,9 @@ pub fn import_with<R: Read + std::io::Seek>(
                 match db.custom.find_for_service(&title, &credits).ok().flatten()
                     .and_then(|id| db.custom.get_service_item(id).ok().flatten())
                 {
-                    Some(it) => it,
+                    // A template has the slide as it is now.
+                    Some(it) if find_song.is_some() => it,
+                    Some(it) => crate::own_words::from_file(it, h, &data).unwrap_or_else(|it| it),
                     None => text_item(ServiceItemKind::Custom, &title, &data, Some(credits).filter(|c| !c.is_empty()), SectionType::Custom),
                 }
             }
@@ -848,6 +856,7 @@ fn text_item(kind: ServiceItemKind, title: &str, data: &[Value], subtitle: Optio
         auto_play: Default::default(),
         play: Default::default(),
         web: None,
+        own_words: false,
     }
 }
 

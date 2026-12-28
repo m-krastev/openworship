@@ -1,14 +1,13 @@
 <script>
   // The Preview's actions: Classic's Preview toolbar (icons) and Show's preview area
   // (Send live and Add to service with their labels).
-  import { mdiFileDocumentEditOutline } from '@mdi/js';
   import { api } from '../../lib/api.js';
   import * as icons from '../../lib/icons.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Icon from '../Icon.svelte';
 
   let { labelled = false } = $props();
-  const { t, server, custom, webPages, serviceList, dialogs, editors } = useConsole();
+  const { t, server, webPages, serviceList } = useConsole();
 </script>
 
 <!-- The Preview's actions: Classic's Preview toolbar (icons) and Show's preview area
@@ -44,22 +43,7 @@
       <Icon path={icons.mdiPlusCircleOutline} size={16} />
     {/if}
   </button>
-  {#if server.preview.item.kind === 'song' && server.preview.item.source_id}
-    <button
-      class="icon-btn"
-      title={t('quick_edit_slide')}
-      disabled={!server.previewSlide?.openlp_key}
-      onclick={() => editors.openQuickEdit(server.preview.item, server.previewSlide)}
-    ><Icon path={icons.mdiPencilOutline} size={16} /></button>
-    <button class="icon-btn text-btn" title={t('edit_song')} aria-label={t('edit_song')} onclick={() => dialogs.openSongEditor(server.preview.item.source_id)}>
-      <span class="tb-icon"><Icon path={mdiFileDocumentEditOutline} size={16} /></span>
-      <span class="tb-label">{t('edit_song')}</span>
-    </button>
-  {:else if server.preview.item.kind === 'custom' && server.preview.item.source_id}
-    <button class="icon-btn" title={t('edit_custom')} onclick={() => custom.edit(server.preview.item.source_id)}>
-      <Icon path={icons.mdiPencilOutline} size={16} />
-    </button>
-  {:else if server.preview.item.kind === 'web'}
+  {#if server.preview.item.kind === 'web'}
     <button class="icon-btn" title={t('web_edit')} onclick={() => webPages.edit(server.preview.item)}>
       <Icon path={icons.mdiPencilOutline} size={16} />
     </button>

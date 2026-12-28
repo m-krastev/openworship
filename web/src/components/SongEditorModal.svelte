@@ -14,6 +14,8 @@
     songId = null, // null = create new song
     themes = [],
     lang = 'en',
+    /** The song on the screen, if saving it here changes it there. */
+    onScreen = null,
     onClose = () => {},
     onSaved = () => {},
     onPrintChordSheet = null
@@ -226,7 +228,9 @@
   <Dialog
     open flush
     class="ed-window"
-    title={(draft.id != null ? `${t('edit_song')} — ${draft.title}` : t('new_song')) + (dirty ? ' •' : '')}
+    title={t(draft.id != null ? 'edit_song' : 'new_song') + (dirty ? ' •' : '')}
+    info={tab === 'arrangements' ? t('arrangements_hint') : ''}
+    infoLabel={t('info')}
     width="820px" height="660px"
     closeLabel={t('close')} onClose={requestClose}
   >
@@ -238,6 +242,7 @@
     </div>
 
     <div class="ed-body">
+      {#if tab !== 'lyrics' && draft.title}<p class="dialog-subject"><span>{draft.title}</span></p>{/if}
       {#if tab === 'lyrics'}
         <div class="row-2">
           <label class="field">
@@ -355,7 +360,6 @@
         </div>
 
       {:else if tab === 'arrangements'}
-        <p class="hint">{t('arrangements_hint')}</p>
         {#each draft.arrangements || [] as arr, idx}
           <div class="arr-row">
             <strong>{arr.name}</strong>
@@ -394,7 +398,7 @@
       <div class="ed-btns">
         <Button variant="secondary" size="sm" class="btn-sm" onclick={requestClose}>{t('cancel')}</Button>
         <Button variant="primary" size="sm" class="btn-sm primary" disabled={saving} onclick={save} title="Ctrl/Cmd+S">
-          {saving ? t('saving') : t('save')}
+          {saving ? t('saving') : t(draft.id != null && draft.id === onScreen ? 'save_show' : 'save')}
         </Button>
       </div>
     {/snippet}

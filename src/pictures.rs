@@ -231,6 +231,7 @@ pub fn picture_item(kind: ServiceItemKind, title: &str, pictures: Vec<(PathBuf, 
         auto_play: Default::default(),
         play: Default::default(),
         web: None,
+        own_words: false,
     }
 }
 

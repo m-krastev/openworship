@@ -180,12 +180,26 @@ fn a_zoom_in_preview_goes_with_the_item_and_keeps_the_browser() {
     assert_eq!((live.zoom, live.window, live.url.as_str()), (150, false, "http://192.0.2.1/give"));
     assert!(acts.try_recv().is_err());
 
+    // Zoomed again; something else changes before the item knows of it.
+    e.preview().now.lock().unwrap().wanted.as_mut().unwrap().page.zoom = 200;
+    let ask = e.ask();
+    e.state.set_mask(crate::model::MaskMode::Black);
+    assert_eq!((e.ask(), e.preview().status().unwrap().controls), (ask, Some(Controls { zoom: 200 })));
+    e.preview().now.lock().unwrap().wanted.as_mut().unwrap().page.zoom = 150;
+
     // From the service, too; but what is chosen in the dialog counts.
     let zoom = |item: &ServiceItem| e.preview().reached(item).unwrap().zoom;
     let mut one = one;
     assert_eq!(zoom(&one), 150);
     one.web.as_mut().unwrap().zoom = 200;
     assert_eq!(zoom(&one), 200);
+
+    // Another page doesn't take the zoom of the one before.
+    let other = page(false);
+    e.state.set_preview(page(false), 0);
+    e.preview().now.lock().unwrap().wanted.as_mut().unwrap().page.zoom = 150;
+    e.state.set_preview(other.clone(), 0);
+    assert_eq!(zoom(&other), 100);
 }
 
 #[tokio::test]

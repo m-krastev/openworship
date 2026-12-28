@@ -214,7 +214,7 @@ async fn options_that_are_refused_are_named_and_change_nothing() {
     assert!(said["these"].as_array().unwrap().contains(&json!("--limit-rate")));
     assert!(e.call("POST", "/api/youtube/settings", json!({ "lines": 4320 })).await.0.is_client_error());
     let program: Value = serde_json::from_str(&e.call("GET", "/api/youtube/program", Value::Null).await.1).unwrap();
-    assert_eq!(program["settings"], json!({ "lines": 1080, "options": "-4" }));
+    assert_eq!(program["settings"], json!({ "format": "h264", "lines": 1080, "rate": 0, "cookies": "", "ipv4": false, "proxy": "", "options": "-4" }));
 
     // yt-dlp itself has the last word: one it doesn't know, and a value it can't read.
     for (options, why) in [("-4 --impersonate chrome", "--impersonate"), ("--limit-rate fast", "invalid rate limit \"fast\" given")] {
@@ -284,6 +284,33 @@ async fn no_better_than_the_operator_wants_but_what_is_here_stays() {
 }
 
 #[tokio::test]
+async fn in_the_format_that_was_chosen() {
+    let e = env("2026.12.12");
+    for (format, ids, ending) in [("vp9", "248,251", ".webm"), ("av1", "399,140", ".mp4"), ("best", "137,140", ".mp4")] {
+        e.choose(json!({ "format": format })).await;
+        let job = e.download("good_video1").await;
+        assert_eq!((&job["phase"], &job["lines"], &job["kept"], &job["small"]), (&json!("done"), &json!(1080), &json!(false), &json!(false)), "{job}");
+        assert!(e.calls().last().unwrap().contains(&ids.to_string()), "{format}");
+        let path = job["path"].as_str().unwrap();
+        assert!(path.ends_with(ending), "{path}");
+        assert_eq!(e.in_videos(), ["good_video1"]);
+        // Asked for again in whatever format, the one in the library stays.
+        e.choose(json!({ "format": "h264" })).await;
+        assert_eq!(e.download("good_video1").await["path"], json!(path));
+        let list = e.state.db.media.list().unwrap();
+        assert_eq!((list.len(), &list[0].kind[..]), (1, "video"));
+        e.state.db.media.delete_items(&[list[0].id]).unwrap();
+    }
+    // Only as AV1: not for an operator who wants H.264, but for one who wants VP9.
+    assert_eq!(e.download("av1only_vid").await["error"], json!("no_h264"));
+    e.choose(json!({ "format": "vp9", "cookies": "firefox", "rate": 2, "ipv4": true })).await;
+    let job = e.download("av1only_vid").await;
+    assert_eq!((&job["phase"], &job["options"]), (&json!("done"), &json!(true)), "{job}");
+    let call = e.calls().pop().unwrap();
+    assert!(["--limit-rate=2M", "--cookies-from-browser=firefox", "--force-ipv4"].iter().all(|a| call.iter().any(|c| c == a)), "{call:?}");
+}
+
+#[tokio::test]
 async fn the_sound_alone_is_a_file_of_its_own() {
     let e = env("2026.12.12");
     let sound = json!({ "sound": true });
@@ -306,7 +333,7 @@ async fn the_sound_alone_is_a_file_of_its_own() {
     let mut kinds: Vec<_> = e.state.db.media.list().unwrap().iter().map(|m| m.kind).collect();
     kinds.sort();
     assert_eq!(kinds, ["audio", "audio", "video"]);
-    let (status, _) = e.call("POST", "/api/youtube", json!({ "link": "https://youtu.be/good_video1", "lines": 2160 })).await;
+    let (status, _) = e.call("POST", "/api/youtube", json!({ "link": "https://youtu.be/good_video1", "lines": 4320 })).await;
     assert!(status.is_client_error());
 }
 

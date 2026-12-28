@@ -41,7 +41,7 @@ export class Drag {
       const m = payload.meta;
       return await api.biblePassage(m.bible_id, [[m.book_id, m.chapter, m.verse]], this.app.bibles.second);
     }
-    if (payload.type === 'service') return this.app.server.service[payload.index] || null;
+    if (payload.type === 'service') return this.app.server.service.find((i) => i.id === payload.id) || null;
     // Images/Presentations library rows build their item on drop.
     if (payload.type === 'built') return await payload.build();
     return null;
@@ -62,7 +62,7 @@ export class Drag {
     this.end();
     if (!p) return;
     if (p.type === 'service') {
-      await api.serviceSelect(p.index, true);
+      await api.serviceSelect(p.id, true);
       return;
     }
     const item = await this.#resolve(p);
@@ -76,10 +76,10 @@ export class Drag {
     this.end();
     if (!p) return;
     if (p.type === 'service') {
-      const target = insertAt != null ? insertAt : this.app.server.service.length - 1;
-      if (p.index !== target && target >= 0 && target < this.app.server.service.length) {
-        await api.serviceMove(p.index, target);
-        this.app.serviceList.selected = target;
+      const target = insertAt ?? this.app.server.service.length - 1;
+      if (this.app.server.service[target] && this.app.server.service[target].id !== p.id) {
+        this.app.serviceList.selectedId = p.id;
+        await api.serviceMove(p.id, target);
       }
       return;
     }

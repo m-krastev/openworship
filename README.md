@@ -4,7 +4,7 @@ Fast, lightweight Rust + Svelte church presentation engine with zero-migration O
 
 ## Views
 - `/control` — Operator console (desktop or laptop; Tools → Phone remote shows a QR code for `/remote`)
-- `/remote` — Phone console like OpenLP's remote: Live, Service (drag to reorder, remove), Search (songs, Bible, media, custom slides) and Alerts; the Show/Black/Theme/Desktop and slide/item buttons stay at the bottom on every tab
+- `/remote` — Phone console like OpenLP's remote: Live, Service (Edit: drag to reorder, remove), Search (songs, Bible, media, custom slides) and Alerts; the Show/Black/Theme/Desktop and slide/item buttons stay at the bottom on every tab
 - `/display` — 4-Layer Projector Output (double-click for fullscreen; Smart Reflow + readability scrim + next-slide preloading)
 - `/stage` — High-contrast Stage Monitor (Current + Next + Clock + Preacher Countdown + Private Messages + ChordPro toggle)
 - `/obs` — Transparent lower third for an OBS Browser Source (see [OBS](#obs))
@@ -128,7 +128,9 @@ playlist goes on to the next track and says which it skipped.
 ### Videos from YouTube
 Media → Video → YouTube… takes a link and downloads that video into the media library, where it is a file like any
 other: it plays without the internet and goes into services. It is taken as H.264 up to 1080p with AAC sound, which
-old computers play smoothly; where YouTube has only AV1 or VP9 the console says so and downloads nothing. Beside the link
+old computers play smoothly; where YouTube has only AV1 or VP9 the console says so and downloads nothing. Settings →
+Integrations → YouTube has the other formats: VP9 (a `.webm` with Opus sound), AV1, or whichever has the largest picture,
+up to 2160p. Where a video doesn't have that format, another is taken. Beside the link
 is the choice of a smaller picture, or of the sound alone (an `.m4a`, for playlists and a song's audio). The files are
 in the app-data folder (`OpenWorship/videos`) and are not part of the backups; a saved service carries the ones in it.
 Download only what your church may use: YouTube's terms and the video's rights are yours to keep.
@@ -140,12 +142,13 @@ pressed on this computer. It comes from yt-dlp's own release on GitHub together 
 published SHA-256 before it is started, and kept in `OpenWorship/youtube`. A yt-dlp next to OpenWorship's program or on
 the `PATH` is used too (`OPENWORSHIP_YTDLP` names one). YouTube changes often: when downloads stop working, press Update.
 
-YouTube keeps picture and sound apart. OpenWorship puts them into one MP4 itself, without changing either; an `ffmpeg`
+YouTube keeps picture and sound apart. OpenWorship puts them into one file itself, without changing either; an `ffmpeg`
 that is installed is tried when it can't. Other devices may download only after logging in with the network password, and never get programs.
 
-Under it are the quality the choice starts from (a video that is in the library already stays as it is) and, under
-Advanced settings, a field for yt-dlp's own options, as on a command line. The options stay on this computer: only the console here shows them. Taken
-are the ones for how yt-dlp connects and what it tells YouTube, by their whole names; what runs programs, chooses files or
+Under it are the format, the quality the choice starts from (a video that is in the library already stays as it is), a
+speed limit, and the browser whose sign-in is used for videos that ask for one; and, under Advanced settings, IPv4 only, a
+proxy, and a field for yt-dlp's own options, as on a command line. All this stays on this computer: only the console here
+shows it. Taken are the options for how yt-dlp connects and what it tells YouTube, by their whole names; what runs programs, chooses files or
 changes them is refused, and so are passwords:
 
 - speed: `--limit-rate` (`-r`), `--throttled-rate`, `--concurrent-fragments` (`-N`), `--http-chunk-size`, `--buffer-size`,
@@ -160,8 +163,8 @@ changes them is refused, and so are passwords:
   `--cookies-from-browser`, `--mark-watched`
 - `--verbose` (`-v`)
 
-No accounts or cookies are used, so private and age-restricted videos don't work, unless you add `--cookies` or
-`--cookies-from-browser` there. YouTube may restrict an account that is used like this: better not the church's main one.
+No accounts or cookies are used, so private and age-restricted videos don't work, unless you choose a browser there or
+add `--cookies`. YouTube may restrict an account that is used like this: better not the church's main one.
 
 ## OBS
 
@@ -250,7 +253,8 @@ can't change the projector. Letter keys are matched by position when the layout 
 
 The console, the phone remote, the stage view and the login page speak English, Bulgarian, German, Spanish, French,
 Polish, Brazilian Portuguese, Romanian and Russian. A new install starts in the system's language when it is one of
-these, else in English; **Settings → General → Language** changes it.
+these, else in English; **Settings → General → Language** changes it. **Program text size** and **Program font**, below it, are for small screens: each computer has its
+own, and the slides stay as they are.
 
 English and Bulgarian are complete. **The other seven have not been read by native speakers yet.** They use OpenLP's words
 where OpenLP has them; what a language lacks is shown in English. To correct a text or add a missing one, change the
@@ -281,7 +285,7 @@ or open an issue that says what is wrong and what it should be:
   Bible file, like OpenLP. Settings → Bibles can instead re-download each chapter once per start-up (for revised
   text) or turn downloading off.
 - **Service files**: Save/Open OpenLP 3 `.osz` (songs, Bibles, custom slides, images, presentations, videos and audio; songs re-link to the local library like OpenLP does, and a song that isn't in the library is added to it from the OpenLyrics copy inside the service, as OpenLP does by default; turn this off in Settings ▸ Songs ▸ "Import missing songs from service files". Opening the same service again never adds a song twice). Song audio travels inside the file the way OpenLP packs it; audio from someone else's service is kept in the user's app-data folder (`OpenWorship/service-audio`), never in OpenLP's Data folder. Videos and audio items travel inside the file too, as OpenLP's media items (a service file can be up to 4 GB); opened on another computer they are kept in `OpenWorship/service-files`, and on the computer where the same file still is, that one is used and nothing is copied. An item whose file is gone is left out and named. OpenLP's device and network streams aren't supported.
-- **Undo in the service**: the last 50 changes to the service list (adding, removing, moving, themes, notes, auto play, New
+- **Undo in the service** (`Ctrl/Cmd + U`): the last 50 changes to the service list (adding, removing, moving, themes, notes, auto play, New
   Service, opening a file, Planning Center), from any console or phone. It never touches what is live; Live has its own undo.
 - **Undo of Live** (`Ctrl/Cmd + Z`): what was live before, whole: the slide, its place in the service, Black, slides that
   change by themselves, and a video or audio from where it was.
@@ -327,7 +331,7 @@ or open an issue that says what is wrong and what it should be:
   a folder's name too). Videos have a small picture in the list. mpv makes it the first time the video is on
   screen in the list, one at a time and never while a video plays, and it is kept in the user's cache folder
   (`OpenWorship/video-pictures`).
-- **Print Service**: File → Print Service… (or the printer button in the Service panel, `Ctrl+P`) opens OpenLP's
+- **Print Service**: File → Print Service… (`Ctrl+P`) opens OpenLP's
   print dialog with a live A4 preview: title, service note text, slide text (song sections tagged V1, C1…, a section
   sung again shows only its tag), chords, page break before each text item, authors/copyright/CCLI, item notes and
   the play length of media items (asked from mpv, or ffprobe, only while the dialog is open). Print uses the browser's
@@ -407,8 +411,11 @@ or open an issue that says what is wrong and what it should be:
   another one goes live or gets another theme; the Live panel says so and has a Reset button. Tools →
   Stage Monitor, Timers & Macros → Dim darkens it. Outputs with a theme or a background of their own, `/obs` and `/stage` don't get it. Pictures only,
   no videos (a theme can have a video background).
-- **Auto play slides**: Live has OpenLP's Play Slides in Loop / Play Slides to End and the delay between slides
-  (1–180 s). Like OpenLP, a service item can carry its own auto play (right-click → Auto play slides: Loop / Once /
+- **Words for one service**: right-click a slide in Preview, Live or the Show grid → Edit Slide, or an item in the
+  service → Edit Words: all its slides, which can also change places, be repeated
+  or left out. What is on the screen changes at once; the library keeps its own words. A pencil marks such an item, a saved
+  service keeps them, and Restore Original takes them back. To change a song for good, edit it in the library.
+- **Auto play slides**: Live has OpenLP's Play Slides in Loop, with the delay between slides (1–180 s) while it runs. Like OpenLP, a service item can carry its own auto play (right-click → Auto play slides: Loop / Once /
   Delay); it starts when the item goes live, any other item going live stops it, and it is saved in `.osz` files.
 - **Display**: View → Show display on screen… opens `/display` fullscreen on the chosen monitor (Edge/Chrome in kiosk mode).
 

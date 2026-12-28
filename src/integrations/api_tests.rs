@@ -70,6 +70,7 @@ pub fn item(kind: ServiceItemKind, id: &str, tags: &[&str]) -> ServiceItem {
         auto_play: Default::default(),
         play: Default::default(),
         web: None,
+        own_words: false,
     }
 }
 

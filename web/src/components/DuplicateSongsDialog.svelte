@@ -177,6 +177,7 @@
     open flush
     class="dp-window"
     title={phase === 'review' ? t('dup_review').replace('{current}', gi + 1).replace('{total}', groups.length) : t('dup_title')}
+    info={phase === 'review' ? t('dup_review_hint') : ''} infoLabel={t('info')}
     width={phase === 'review' ? '1100px' : '640px'} height={phase === 'review' ? '92vh' : ''}
     closeLabel={t('close')} onClose={close} {onEscape}
   >
@@ -204,7 +205,6 @@
           </ol>
         {/if}
       {:else if phase === 'review'}
-        <p class="dp-note">{t('dup_review_hint')}</p>
         <div class="dp-cols">
           {#each group as s (s.id)}
             {@const d = details[s.id]}

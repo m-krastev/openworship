@@ -29,6 +29,17 @@ pub(super) struct LiveStep {
 }
 
 impl InnerState {
+    /// Item `id` in the service, Preview or Live.
+    pub(super) fn item(&self, id: &str) -> Option<&ServiceItem> {
+        self.service.iter().chain(&self.preview.item).chain(&self.layers.slide.item).find(|i| i.id == id)
+    }
+
+    /// Is row `to` of the service before what is live now?
+    pub(super) fn is_back(&self, to: Option<usize>) -> bool {
+        let live = self.layers.slide.item.as_ref().is_some_and(|i| self.in_service(i));
+        live && to.zip(self.active_service_index).is_some_and(|(to, was)| to < was)
+    }
+
     fn in_service(&self, item: &ServiceItem) -> bool {
         self.service.iter().any(|i| i.id == item.id)
     }
@@ -47,9 +58,14 @@ impl InnerState {
 
     /// The items Undo and the way back would bring back: an edited song is edited there too.
     pub(super) fn each_remembered(undo_stack: &mut [LiveStep], interrupted: &mut Option<Arc<LiveStep>>, mut change: impl FnMut(&mut ServiceItem)) {
+        Self::each_remembered_slide(undo_stack, interrupted, |item, _| change(item));
+    }
+
+    /// As `each_remembered`, with the slide that was on: its place when the slides change theirs.
+    pub(super) fn each_remembered_slide(undo_stack: &mut [LiveStep], interrupted: &mut Option<Arc<LiveStep>>, mut change: impl FnMut(&mut ServiceItem, &mut usize)) {
         let mut on = |step: &mut LiveStep| {
             if let Some(item) = step.layer.item.as_mut() {
-                change(item);
+                change(item, &mut step.layer.slide_index);
                 step.layer.slide_index = step.layer.slide_index.min(item.slides.len().saturating_sub(1));
             }
         };
@@ -176,7 +192,7 @@ impl AppState {
                 st.auto_loop = step.auto_loop;
             }
         }
-        st.layers.slide = step.layer;
+        st.layers.slide = SlideLayer { back: true, ..step.layer };
         let row = step.row.and_then(|(i, id)| {
             let there = st.service.get(i).is_some_and(|item| item.id == id);
             if there { Some(i) } else { st.service.iter().position(|item| item.id == id) }
@@ -194,7 +210,8 @@ impl AppState {
     fn media_as_before(&self, st: &InnerState, step: &LiveStep) {
         let item = step.layer.item.as_ref();
         let has = |i: &&ServiceItem| i.kind == ServiceItemKind::Media || !i.background_audio.is_empty();
-        let mine = item.filter(has).map(|i| i.id.clone());
+        // (Its audio had ended: what plays now, or is started by hand later, isn't this item's.)
+        let mine = item.filter(|i| has(i) && step.media.is_some()).map(|i| i.id.clone());
         let was_playing = std::mem::replace(&mut *self.background_audio_for.lock().unwrap(), mine).is_some();
         match (item, &step.media) {
             (Some(item), Some(place)) => self.play_on(item, place.clone(), st.settings.effective_video_screen()),

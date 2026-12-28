@@ -55,7 +55,8 @@ test('Show layout: a click on a card goes live, the mask buttons drive the proje
   const display = await openDisplay(context);
   await page.locator('.show-block[data-row="1"] .sg-card[data-idx="4"]').click();
   await expect(display.locator('.main-text')).toContainText('Свят, свят, свят');
-  for (const [cls, black, text] of [['mask-black', 1, 0], ['mask-theme', 0, 0], ['mask-show', 0, 1]]) {
+  // (Black covers the words; they stay under it.)
+  for (const [cls, black, text] of [['mask-black', 1, 1], ['mask-theme', 0, 0], ['mask-normal', 0, 1]]) {
     await page.locator(`.show-side .${cls}`).click();
     await expect(display.locator('.black-mask.active')).toHaveCount(black);
     await expect(display.locator('.main-text')).toHaveCount(text);
@@ -66,7 +67,7 @@ test('Show layout: a click on a card goes live, the mask buttons drive the proje
   await page.locator('.show-side .mask-black').click();
   await expect(badge).toHaveText(t('mask_black'));
   await expect(badge).toHaveClass(/amber/);
-  await page.locator('.show-side .mask-show').click();
+  await page.locator('.show-side .mask-normal').click();
   await expect(badge).toHaveText(t('show_item_live'));
 });
 

@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { isRunning, worthAgain } from '../youtube.js';
+import { isRunning, qualities, worthAgain } from '../youtube.js';
 
 const POLL_MS = 1000;
 
@@ -11,6 +11,8 @@ export class YouTube {
   /** For the next download only: a number of lines, or 'sound'; null: as in Settings. Like the link,
       it stays until the video is here. */
   want = $state(null);
+  /** The same as it can be had: another format was chosen in Settings since. */
+  wanted = $derived(typeof this.want === 'number' ? Math.min(this.want, qualities(this.status?.format)[0]) : this.want);
   /** { ready, allowed, lines, job } from the server. */
   status = $state.raw(null);
   /** Why something was not started: { code, programs }. Only this console knows. */
@@ -56,7 +58,7 @@ export class YouTube {
     const mine = job.id === this.#mine?.id ? this.#mine : null;
     if (mine && this.link.trim() === mine.link) {
       this.link = '';
-      if (this.want === mine.want) this.want = null;
+      if (this.wanted === mine.want) this.want = null;
     }
     const typing = !!document.activeElement?.matches('.media-path, .lib-search input');
     if (media.changes === mine?.changes && !drag.payload && !typing) this.select();
@@ -89,7 +91,7 @@ export class YouTube {
     }
   }
 
-  download = () => this.#download(this.link.trim(), this.want);
+  download = () => this.#download(this.link.trim(), this.wanted);
 
   /** The one that failed, whatever is in the form by now. */
   retry = () => this.#download(this.#mine.link, this.#mine.want);

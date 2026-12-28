@@ -1,6 +1,6 @@
 [package]
 name = "openworship"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Fast, lightweight Rust + Svelte church presentation engine with zero-migration OpenLP SQLite compatibility"
@@ -83,7 +83,7 @@ windows = { version = "0.61", features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSProcessInfo", "NSObject", "NSGeometry", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSProcessInfo", "NSObject", "NSGeometry", "objc2-core-foundation"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std", "block2", "objc2-core-foundation", "NSAlert", "NSApplication", "NSBezierPath", "NSButton", "NSCell", "NSColor", "NSControl", "NSGraphics",
     "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton",

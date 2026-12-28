@@ -141,7 +141,8 @@ fn library_song(db: &Database, id: i64, settings: &AppSettings) -> Option<Servic
 fn add_song_link(db: &Database, settings: &AppSettings, item: &ServiceItem, header: &mut Value) {
     let Some(song) = item.source_id.and_then(|id| library_song(db, id, settings)) else { return };
     let mut link = json!({ "id": song.source_id });
-    if let Some(order) = own_order(db, item, &song) {
+    // (Words of its own are for one service: neither they nor the order they were put in.)
+    if let Some(order) = own_order(db, item, &song).filter(|_| !item.own_words) {
         link["order"] = json!(order);
     }
     if item.theme_name != song.theme_name {

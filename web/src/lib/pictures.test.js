@@ -44,3 +44,22 @@ test('the same picture is asked for once; one scrolled away is not', async () =>
   await p.get('b');
   assert.deepEqual(asked, ['a', 'b'], 'kept');
 });
+
+test('what is wanted now: asked again when the same picture was dropped elsewhere, given up when not', async () => {
+  const { p, asked, done } = setup();
+  p.get('a');
+  p.get('b');
+  const came = [];
+  p.want('c', (ok) => came.push(['c', ok]));
+  const giveUp = p.want('d', (ok) => came.push(['d', ok]));
+  p.drop('c');
+  giveUp();
+  done.a();
+  done.b();
+  await tick();
+  assert.deepEqual(asked, ['a', 'b', 'c']);
+  done.c(false);
+  await tick();
+  assert.deepEqual(came, [['c', false]]);
+  assert.equal(p.has('c'), false, 'one that can’t be loaded isn’t here');
+});

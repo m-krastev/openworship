@@ -173,11 +173,9 @@
   <!-- Clicking outside doesn't close: changes would be lost. Use Cancel / ×. -->
   <Dialog
     open flush
-    class="dlg-window" title={t('sc_title')} width="720px" height="640px"
+    class="dlg-window" title={t('sc_title')} info={t('sc_hint')} infoLabel={t('info')} width="720px" height="640px"
     closeLabel={t('cancel')} {onClose}
   >
-    <p class="sc-hint">{t('sc_hint')}</p>
-
     <div class="sc-table" role="table">
       <div class="sc-row sc-head" role="row">
         <span role="columnheader">{t('sc_action')}</span>
@@ -249,13 +247,6 @@
 {/if}
 
 <style>
-  .sc-hint {
-    margin: 0;
-    padding: 8px var(--sp-4);
-    font-size: var(--text-sm);
-    color: var(--text-2);
-    border-bottom: 1px solid var(--line);
-  }
 
   .sc-table {
     flex: 1;

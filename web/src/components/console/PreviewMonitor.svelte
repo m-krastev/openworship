@@ -26,7 +26,7 @@
       slideNumber={server.settings?.include_slide_number_in_footer && server.preview?.item?.slides?.length ? `${(server.preview.slide_index ?? 0) + 1}/${server.preview.item.slides.length}` : null}
     />
     {#if page && page.state !== 'failed'}
-      {#key page.item_id}<WebPagePicture of="preview" item={page.item_id} />{/key}
+      {#key page.item_id}<WebPagePicture of="preview" item={page.item_id} rests={server.webPage?.item_id === page.item_id} />{/key}
     {/if}
   </div>
 </div>

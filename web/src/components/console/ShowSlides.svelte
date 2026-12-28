@@ -2,13 +2,12 @@
   // Show layout, middle: the whole service as one scrolling grid of slides.
   import { api } from '../../lib/api.js';
   import * as icons from '../../lib/icons.js';
-  import { GRID_SIZES } from '../../lib/slideGrid.js';
   import { notesAt } from '../../lib/slideNotes.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Button from '../../lib/ui/Button.svelte';
   import Chip from '../../lib/ui/Chip.svelte';
   import EmptyState from '../../lib/ui/EmptyState.svelte';
-  import Segmented from '../../lib/ui/Segmented.svelte';
+  import CardSize from '../CardSize.svelte';
   import Icon from '../Icon.svelte';
   import MediaMarks from '../MediaMarks.svelte';
   import SlideGrid from '../SlideGrid.svelte';
@@ -23,13 +22,7 @@
       <strong>{t('show_service_slides')}</strong>
     </div>
     <div class="row-gap">
-      <Segmented
-        class="show-sizes"
-        ariaLabel={t('slides_card_size')}
-        value={show.cardSize}
-        items={GRID_SIZES.map((sz) => ({ value: sz, label: t(`slides_size_${sz}_word`), title: t(`slides_size_${sz}`) }))}
-        onValueChange={show.setCardSize}
-      />
+      <CardSize size={show.cardSize} onchange={show.setCardSize} />
       {#if server.preview?.item}
         <Button variant="secondary" size="sm" icon={icons.mdiMagnify} active={show.previewOpen} aria-pressed={undefined}
          
@@ -58,11 +51,7 @@
           item={server.live.item}
           index={server.live.slide_index ?? 0}
           theme={server.liveTheme}
-          imageBackground={server.settings?.image_background_color}
-          customFormatTags={server.customFormatTags}
-          allCaps={server.allCaps}
           size={show.cardSize}
-          lang={server.lang}
           live
           flow
           strip
@@ -107,11 +96,7 @@
           {item}
           index={row === show.liveRow ? (server.live?.slide_index ?? 0) : -1}
           theme={show.themeFor(row)}
-          imageBackground={server.settings?.image_background_color}
-          customFormatTags={server.customFormatTags}
-          allCaps={server.allCaps}
           size={show.cardSize}
-          lang={server.lang}
           live
           flow
           strip

@@ -270,6 +270,17 @@ fn every_way_a_file_can_be_written_gives_the_same() {
 }
 
 #[test]
+fn av1_is_joined_too() {
+    let av1 = include_bytes!("../../scripts/ytdlp_mock/399.mp4");
+    let out = joined(av1, SOUND).unwrap();
+    let (_, tracks) = heard(&out);
+    assert_eq!(tracks[0].samples.len(), 150);
+    assert!(out.windows(4).any(|w| w == b"av1C"));
+    // Not with a description that isn't AV1's.
+    assert_eq!(joined(&swap(av1, b"av1C", b"avcC"), SOUND).unwrap_err().kind(), ErrorKind::InvalidData);
+}
+
+#[test]
 fn files_from_ffmpeg_keep_every_picture_and_sound() {
     let out = joined(PICTURE, SOUND).unwrap();
     let (_, tracks) = heard(&out);

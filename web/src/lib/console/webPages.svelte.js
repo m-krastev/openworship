@@ -79,6 +79,12 @@ export class WebPages {
     if (item?.web) await api.changeWebPage({ id: item.id, url: item.web.url, title: item.title, window: true, zoom: item.web.zoom });
   };
 
+  /** The picture in Preview isn't asked for any more (WebPagePicture); its browser may have ended. */
+  resting = $state(false);
+  /** Counts what is done with a page: its picture wakes up. */
+  stirred = $state(0);
+  stir = () => (this.stirred += 1);
+
   /** To the page on the projector ('live') or the one in Preview ('preview'). (Nothing to say when it is gone by now.) */
   act = (of, what) => {
     const page = this.app.server.webPages[of];

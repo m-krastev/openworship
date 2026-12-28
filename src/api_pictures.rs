@@ -574,13 +574,13 @@ async fn serve_sized(path: PathBuf, w: u32) -> axum::response::Response {
 
 async fn service_auto_play(
     State(state): State<Arc<AppState>>,
-    Path(index): Path<usize>,
+    Path(row): Path<String>,
     Json(auto_play): Json<AutoPlay>,
-) -> Json<AppSnapshot> {
-    Json(state.service_set_auto_play(index, auto_play))
+) -> Result<Json<AppSnapshot>, StatusCode> {
+    Ok(Json(state.service_set_auto_play(crate::api::row_in(&row)?, auto_play)))
 }
 
 /// "Audio only" and "Loop" of a video or audio in the service.
-async fn service_play(State(state): State<Arc<AppState>>, Path(index): Path<usize>, Json(play): Json<PlayChoices>) -> Json<AppSnapshot> {
-    Json(state.service_set_play(index, play))
+async fn service_play(State(state): State<Arc<AppState>>, Path(row): Path<String>, Json(play): Json<PlayChoices>) -> Result<Json<AppSnapshot>, StatusCode> {
+    Ok(Json(state.service_set_play(crate::api::row_in(&row)?, play)))
 }

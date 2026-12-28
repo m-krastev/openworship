@@ -230,3 +230,26 @@ export async function openMenu(page, n) {
   await page.locator('.menu-left .menu-item').nth(n).locator('.menu-trigger').click();
   return page.locator('.menu-left .menu-item').nth(n).locator('.dropdown').first();
 }
+
+/** What `clippedIn` leaves out: hints in empty fields, and buttons whose text takes a line too many. */
+export const alsoCut = (page, root) =>
+  page.evaluate((rootSel) => {
+    const bad = new Set();
+    const ctx = document.createElement('canvas').getContext('2d');
+    for (const r of document.querySelectorAll(rootSel)) {
+      for (const el of r.querySelectorAll('input[placeholder]')) {
+        const cs = getComputedStyle(el);
+        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const over = ctx.measureText(el.placeholder).width - (el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+        if (el.clientWidth && over > 1) bad.add(`hint "${el.placeholder}": ${Math.round(over)}px too long`);
+      }
+      for (const el of r.querySelectorAll('button')) {
+        if (el.clientHeight && el.scrollHeight > el.clientHeight + 2) bad.add(`button "${el.textContent.trim()}": too tall`);
+      }
+      // Shortened with "…" and a tooltip: fine for a song's title, not for the tabs themselves.
+      for (const el of r.querySelectorAll('.media-kinds *')) {
+        if (!el.children.length && el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis') bad.add(`"${el.textContent.trim()}": shortened`);
+      }
+    }
+    return [...bad];
+  }, root);

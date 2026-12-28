@@ -33,7 +33,7 @@ pub enum StepKind {
     AutoPlay,
     /// "Audio only" or "Loop" of a video or audio.
     Play,
-    /// A web page's address or title.
+    /// A web page's address or title, or words changed for this service only.
     Edit,
     /// New Service.
     New,
@@ -270,6 +270,7 @@ impl ServiceHistory {
     pub fn items_mut(&mut self) -> impl Iterator<Item = &mut ServiceItem> {
         self.undo.iter_mut().chain(self.redo.iter_mut()).flat_map(|s| match &mut s.change {
             Change::Splice { items, .. } => items.as_mut_slice(),
+            Change::Item { item, .. } => std::slice::from_mut(&mut **item),
             _ => &mut [],
         })
     }
@@ -277,15 +278,14 @@ impl ServiceHistory {
     /// A theme was renamed: undoing a theme change must not bring the old name back.
     pub fn theme_renamed(&mut self, old: &str, new: &str) {
         for step in self.undo.iter_mut().chain(self.redo.iter_mut()) {
-            match &mut step.change {
-                Change::Theme { theme, .. } if theme.as_deref() == Some(old) => *theme = Some(new.to_string()),
-                Change::Splice { items, .. } => {
-                    for item in items.iter_mut().filter(|i| i.theme_name.as_deref() == Some(old)) {
-                        item.theme_name = Some(new.to_string());
-                    }
-                }
-                _ => {}
+            if let Change::Theme { theme, .. } = &mut step.change
+                && theme.as_deref() == Some(old)
+            {
+                *theme = Some(new.to_string());
             }
+        }
+        for item in self.items_mut().filter(|i| i.theme_name.as_deref() == Some(old)) {
+            item.theme_name = Some(new.to_string());
         }
     }
 
@@ -307,6 +307,7 @@ fn short(title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Row;
 
     fn item(id: &str) -> ServiceItem {
         serde_json::from_value(serde_json::json!({ "id": id, "kind": "custom", "title": id, "slides": [] })).unwrap()
@@ -484,7 +485,7 @@ mod tests {
         e.state.live_select_slide(2);
         let live = e.state.snapshot().layers;
         e.state.service_set_notes(1, "x".into());
-        e.state.apply_theme_to_target("service", Some(1), Some("Син".into()));
+        e.state.apply_theme_to_target("service", Some(1.into()), Some("Син".into()));
         e.state.service_set_auto_play(1, AutoPlay { mode: crate::model::AutoPlayMode::Loop, interval_secs: 5 });
         e.state.service_move(0, 1);
         e.state.service_remove(0);
@@ -507,7 +508,7 @@ mod tests {
         e.state.service_set_notes(0, String::new());
         e.state.service_move(0, 0);
         e.state.service_remove(7);
-        e.state.apply_theme_to_target("service", Some(0), None);
+        e.state.apply_theme_to_target("service", Some(0.into()), None);
         assert_eq!(e.state.snapshot().service_undo, before);
     }
 
@@ -515,10 +516,14 @@ mod tests {
     async fn a_song_corrected_meanwhile_comes_back_corrected() {
         let e = env();
         e.state.service_add(e.state.db.songs.get_service_item(336).unwrap().unwrap());
-        e.state.apply_theme_to_target("service", Some(0), Some("Стара".into()));
+        e.state.apply_theme_to_target("service", Some(0.into()), Some("Стара".into()));
         e.state.service_set_notes(0, "x".into());
         e.state.service_remove(0);
-        e.state.quick_edit_song_verse(336, "c1", "Поправен припев", None).unwrap();
+        let mut song = e.state.db.songs.get_editable(336).unwrap().unwrap();
+        song.verses.iter_mut().find(|v| v.verse_type == "c").unwrap().raw_text = "Поправен припев".into();
+        song.theme_name = Some("Стара".into());
+        e.state.db.songs.save_song(&song).unwrap();
+        e.state.refresh_song_everywhere(336);
         e.state.theme_renamed("Стара", "Нова");
         let s = e.state.service_undo(false);
         assert_eq!(s.service[0].slides[1].text, "Поправен припев");
@@ -542,5 +547,54 @@ mod tests {
         assert_eq!(s["service"].as_array().unwrap().len(), 1);
         assert_eq!(s["service_undo"], serde_json::json!({ "what": "add", "title": "amazing-grace" }));
         assert_eq!(s["service_redo"], serde_json::json!({ "what": "remove", "title": "amazing-grace" }));
+    }
+
+    /// Another device moved the items since the page that asks drew them.
+    #[test]
+    fn an_item_is_meant_and_not_its_place() {
+        let e = env();
+        let ids = || e.state.snapshot().service.iter().map(|i| i.id.clone()).collect::<String>();
+        for id in ["a", "b", "c"] {
+            e.state.service_add(item(id));
+        }
+        e.state.service_move(1, 2);
+        assert_eq!(ids(), "acb");
+        let b = || Row::Id("b".into());
+        let snap = e.state.service_select(b(), true);
+        assert_eq!((snap.layers.slide.item.unwrap().id, snap.active_service_index), ("b".into(), Some(2)));
+        e.state.service_set_notes(b(), "бележка".into());
+        e.state.apply_theme_to_target("service", Some(b()), Some("Син".into()));
+        let now = e.state.snapshot().service[2].clone();
+        assert_eq!((&now.notes[..], now.theme_name.as_deref()), ("бележка", Some("Син")));
+        e.state.service_move(b(), 0);
+        assert_eq!(ids(), "bac");
+        // What a page thought of the place counts for nothing when the item is here.
+        assert_eq!(e.state.go_live(item("c"), 0, Some(0)).active_service_index, Some(2));
+        e.state.service_remove(b());
+        e.state.service_remove(b());
+        assert_eq!(ids(), "ac", "it is gone: nothing else goes for it");
+        assert_eq!(e.state.service_select(b(), true).layers.slide.item.unwrap().id, "c");
+        // The same item once more, and a file opened twice.
+        e.state.service_add(item("a"));
+        e.state.service_replace_or_append(vec![item("a"), item("d")], false, StepKind::Open);
+        let snap = e.state.snapshot();
+        let own: std::collections::HashSet<_> = snap.service.iter().map(|i| &i.id).collect();
+        assert_eq!((own.len(), snap.service.len()), (5, 5));
+        for (path, row) in [("3", Some(Row::At(3))), ("id:3", Some(Row::Id("3".into()))), ("id:", Some(Row::Id(String::new()))), ("x", None), ("-1", None)] {
+            assert_eq!(Row::in_path(path), row);
+        }
+    }
+
+    #[test]
+    fn another_version_of_an_item_that_was_put_away_follows_the_library() {
+        let mut l = List::new("ab");
+        let mut old = item("a");
+        old.theme_name = Some("Стара".into());
+        l.h.change(&mut l.service, &mut l.active, StepKind::Edit, "a", Change::Item { at: 0, item: Box::new(old) });
+        l.h.change(&mut l.service, &mut l.active, StepKind::Edit, "a", Change::Item { at: 0, item: Box::new(item("a")) });
+        l.h.theme_renamed("Стара", "Нова");
+        l.h.items_mut().for_each(|i| i.title = "Поправено".into());
+        l.h.undo(&mut l.service, &mut l.active, None);
+        assert_eq!((l.service[0].theme_name.as_deref(), &l.service[0].title[..]), (Some("Нова"), "Поправено"));
     }
 }

@@ -109,7 +109,7 @@ for (const layout of ['classic', 'show']) {
       await choose('media_audio_only', false);
       await api.waitState((x) => x.mpv.playing && x.mpv.audio_only, 'only heard now');
       await expect(marks(live)).toHaveCount(1);
-      await page.locator('.service-panel').getByRole('button', { name: t('service_undo'), exact: true }).click();
+      await page.keyboard.press('Control+U');
       await api.waitState((x) => x.mpv.playing && !x.mpv.audio_only, 'undone');
       await expect(marks(live)).toHaveCount(0);
       await api.post('/api/mpv/stop');

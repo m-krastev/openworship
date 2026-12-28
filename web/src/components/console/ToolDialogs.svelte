@@ -1,6 +1,7 @@
 <script>
   // The dialogs with a file of their own: Settings, the editors, imports, exports and tools.
   import { api } from '../../lib/api.js';
+  import { slideRefFor, slideRefKey } from '../../lib/layoutItems.js';
   import { isLocalConsole } from '../../lib/screens.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Ask from '../../lib/ui/Ask.svelte';
@@ -23,6 +24,9 @@
   import ThemesPane from './ThemesPane.svelte';
 
   const { server, songs, bibles, custom, themes, dialogs, display, pco } = useConsole();
+
+  /** What the hall sees now. */
+  const shown = $derived(server.mask === 'normal' ? server.live?.item : null);
 
   async function onBackupRestored(res) {
     await songs.refresh();
@@ -64,6 +68,7 @@
   themes={themes.list}
   lang={server.lang}
   onClose={() => (dialogs.songEditorOpen = false)}
+  onScreen={shown?.kind === 'song' && !shown.own_words && server.settings?.update_service_on_song_edit ? shown.source_id : null}
   onSaved={songs.onSaved}
   onPrintChordSheet={(id) => (dialogs.chordSheetSongId = id)}
 />
@@ -93,6 +98,7 @@
 {#if dialogs.layoutEditor}
   <LayoutEditor
     mode={dialogs.layoutEditor.mode}
+    onScreen={dialogs.layoutEditor.mode === 'slide' ? !!shown && slideRefKey(slideRefFor(dialogs.layoutEditor.item, dialogs.layoutEditor.index)) === slideRefKey(slideRefFor(shown, server.live.slide_index)) : !!server.snap?.overlays?.active?.some((o) => o.id === dialogs.layoutEditor.overlay?.id)}
     item={dialogs.layoutEditor.item ?? null}
     index={dialogs.layoutEditor.index ?? 0}
     overlay={dialogs.layoutEditor.overlay ?? null}

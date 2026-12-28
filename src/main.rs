@@ -36,6 +36,7 @@ mod webpage_tests;
 mod live_background_tests;
 mod extra_options;
 mod file_picker;
+mod fonts;
 #[cfg(test)]
 mod fuzz_tests;
 #[cfg(test)]
@@ -70,6 +71,7 @@ mod songexport;
 mod lyrics;
 mod speaker_notes;
 mod songimport;
+mod own_words;
 mod service_history;
 mod service_templates;
 mod state;
@@ -448,7 +450,11 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let obs_state = Arc::clone(&app_state);
     let web_state = Arc::clone(&app_state);
     // A web page left over the slides when OpenWorship ended without closing it.
-    std::thread::spawn(web_window::close_leftover);
+    let leftover = Arc::clone(&app_state);
+    std::thread::spawn(move || {
+        leftover.web.close_leftover();
+        leftover.web_preview.close_leftover();
+    });
     // Daily backups: before the first song/custom-slide write of each day, and on a schedule.
     backup::install_hook(Arc::clone(&app_state.backup));
     backup::start(Arc::clone(&app_state.backup));

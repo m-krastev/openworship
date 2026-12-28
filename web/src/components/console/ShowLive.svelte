@@ -2,6 +2,7 @@
   // Show layout, right: the live output, its controls, what comes next, and the overlays.
   import { api } from '../../lib/api.js';
   import * as icons from '../../lib/icons.js';
+  import { MASKS } from '../../lib/console/masks.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Button from '../../lib/ui/Button.svelte';
   import Keycap from '../../lib/ui/Keycap.svelte';
@@ -14,7 +15,7 @@
   import WebPageControls from './WebPageControls.svelte';
   import WebPageNotice from './WebPageNotice.svelte';
   import LiveMonitor from './LiveMonitor.svelte';
-  import LoopMenu from './LoopMenu.svelte';
+  import LoopButton from './LoopButton.svelte';
   import ReturnButton from './ReturnButton.svelte';
   import SectionBar from './SectionBar.svelte';
 
@@ -50,18 +51,12 @@
 
   <!-- Blank / Black / Theme / Clear: always on screen in this layout. -->
   <div class="mask-row" role="group" aria-label={t('live')}>
-    <button type="button" class="mask-btn mask-show" class:on={server.mask === 'normal'} aria-pressed={server.mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
-      <span class="mask-top"><Icon path={icons.mdiMonitor} size={20} /></span><span>{t('mask_show')}</span>
-    </button>
-    <button type="button" class="mask-btn mask-black" class:on={server.mask === 'black'} aria-pressed={server.mask === 'black'} title={keys.tip(t('blank_screen'), 'blank')} onclick={() => api.setMask(server.mask === 'black' ? 'normal' : 'black')}>
-      <span class="mask-top"><Icon path={icons.mdiMonitorOff} size={20} />{#if keys.of('blank')}<Keycap key={keys.of('blank')} />{/if}</span><span>{t('mask_black')}</span>
-    </button>
-    <button type="button" class="mask-btn mask-theme" class:on={server.mask === 'theme'} aria-pressed={server.mask === 'theme'} title={keys.tip(t('blank_theme'), 'theme')} onclick={() => api.setMask(server.mask === 'theme' ? 'normal' : 'theme')}>
-      <span class="mask-top"><Icon path={icons.mdiPaletteOutline} size={20} />{#if keys.of('theme')}<Keycap key={keys.of('theme')} />{/if}</span><span>{t('mask_theme')}</span>
-    </button>
-    <button type="button" class="mask-btn mask-desktop" class:on={server.mask === 'desktop'} aria-pressed={server.mask === 'desktop'} title={keys.tip(t('show_desktop'), 'desktop')} onclick={() => api.setMask(server.mask === 'desktop' ? 'normal' : 'desktop')}>
-      <span class="mask-top"><Icon path={icons.mdiLaptop} size={20} />{#if keys.of('desktop')}<Keycap key={keys.of('desktop')} />{/if}</span><span>{t('mask_desktop')}</span>
-    </button>
+    {#each MASKS as m (m.mode)}
+      {@const on = server.mask === m.mode}
+      <button type="button" class="mask-btn mask-{m.mode}" class:on aria-pressed={on} title={m.key ? keys.tip(t(m.says), m.key) : t(m.says)} onclick={() => api.setMask(on ? 'normal' : m.mode)}>
+        <span class="mask-top"><Icon path={m.icon} size={20} />{#if keys.of(m.key)}<Keycap key={keys.of(m.key)} />{/if}</span><span>{t(m.word)}</span>
+      </button>
+    {/each}
   </div>
   <WebPageControls of="live" />
 
@@ -75,7 +70,7 @@
       </button>
       <Button size="sm" class="show-undo" icon={icons.mdiUndo} title={t('live_undo')} disabled={!server.canUndo} keycap={keys.of('undo_live')} onclick={() => api.liveUndo()}>{t('show_undo')}</Button>
     </div>
-    <LoopMenu />
+    <LoopButton size={18} />
   </div>
 
   <ReturnButton />
@@ -102,11 +97,7 @@
             item={show.upNextItem}
             index={-1}
             theme={cardIsItem ? show.themeFor(show.upNext.row) : server.liveTheme}
-            imageBackground={server.settings?.image_background_color}
-            customFormatTags={server.customFormatTags}
-            allCaps={server.allCaps}
             size="s"
-            lang={server.lang}
             flow
             strip
             hint={t('show_slide_hint')}
@@ -125,6 +116,9 @@
           {/if}
         </div>
       </div>
+    {:else if show.next.item}
+      <!-- (It has no slides.) -->
+      <div class="show-next-meta"><strong title={show.next.item.item.title}>{show.next.item.item.title}</strong></div>
     {/if}
     {#if !show.next.item && !show.next.card && show.next.key !== 'verse' && server.service.length}
       <div class="show-next-end">{t('show_next_end')}</div>

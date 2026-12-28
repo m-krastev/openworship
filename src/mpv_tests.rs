@@ -599,6 +599,95 @@ async fn a_songs_own_audio_goes_on_with_the_track_that_was_heard() {
 }
 
 #[tokio::test]
+async fn going_on_does_not_wait_for_a_track_that_cannot_be_played() {
+    let e = env();
+    let tracks = ["/m/broken.mp3".to_string(), "/m/2.mp3".into()];
+    let place = |path: &str| crate::mpv::Place { path: path.into(), position: 50.0, paused: false };
+    let begun = std::time::Instant::now();
+    e.mpv.play_tracks_from(e.mpv.ask_to_play(true), &tracks, &place("/m/broken.mp3"), 1).await.unwrap();
+    assert!(begun.elapsed() < Duration::from_secs(5));
+    let last = |told: &[Value]| told.iter().rfind(|c| c[1] == "pause").cloned();
+    let told = e.told();
+    assert_eq!(last(&told), Some(json!(["set_property", "pause", false])), "the next one is heard");
+    assert!(told.iter().all(|c| c[0] != "seek"), "from its beginning");
+    // None of them can be played.
+    let begun = std::time::Instant::now();
+    let broken = ["/m/broken.mp3".to_string(), "/m/broken2.mp3".into()];
+    e.mpv.play_tracks_from(e.mpv.ask_to_play(true), &broken, &place("/m/broken.mp3"), 1).await.unwrap();
+    assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
+    e.told();
+    // The track was taken out of the song meanwhile: the first one, also from its beginning.
+    e.mpv.play_tracks_from(e.mpv.ask_to_play(true), &tracks[1..], &place("/m/gone.mp3"), 1).await.unwrap();
+    let told = e.told();
+    assert_eq!(last(&told), Some(json!(["set_property", "pause", false])));
+    assert!(told.iter().all(|c| c[0] != "seek"));
+}
+
+#[tokio::test]
+async fn undo_does_not_take_music_started_by_hand_for_the_songs_own() {
+    let e = env();
+    let state = service(&e, "song", json!({ "background_audio": ["/m/1.mp3"] }));
+    state.service_select(1, true);
+    until("the song", || state.mpv.status().playing).await;
+    stopped(&e).await;
+    e.playlist().await;
+    state.media_started_by_hand();
+    state.service_select(2, true);
+    state.live_undo();
+    assert_eq!(live(&state), at("b", 1));
+    // The next item without audio of its own: the playlist plays on.
+    state.service_select(2, true);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(state.mpv.status().playing && state.mpv.status().playlist.is_some());
+}
+
+#[tokio::test]
+async fn the_transition_knows_which_way_it_goes() {
+    let e = env();
+    let state = app(&e);
+    let slide = |n: u8| serde_json::to_value(&item("x", "custom", json!({})).slides[0]).map(|mut s| (s["id"] = json!(n.to_string()), s).1).unwrap();
+    let three = |id: &str| item(id, "custom", json!({ "slides": [slide(1), slide(2), slide(3)] }));
+    ["a", "b", "c"].map(|id| state.service_add(three(id)));
+    let back = || state.snapshot().layers.slide.back;
+    let mut settings = state.get_settings();
+    settings.slide_wrap_mode = SlideWrapMode::Wrap;
+    state.update_settings(settings);
+    let last = 2;
+    state.service_select(1, true);
+    assert!(!back());
+    state.service_select(0, true);
+    assert!(back(), "an earlier item");
+    state.live_next();
+    assert!(!back());
+    state.live_prev();
+    assert!(back());
+    state.live_prev();
+    assert_eq!((state.snapshot().layers.slide.slide_index, back()), (last, true), "from the first one back to the last");
+    state.live_next();
+    assert_eq!((state.snapshot().layers.slide.slide_index, back()), (0, false), "and on to the first");
+    state.live_select_slide(last);
+    assert!(!back());
+    state.live_undo();
+    assert!(back());
+    // Something from the library, whatever slide was on.
+    state.live_select_slide(last);
+    state.go_live(three("x"), 0, None);
+    assert!(!back());
+
+    // An item of the service without a word of its row (a slide double-clicked in Preview).
+    let snap = state.go_live(state.snapshot().service[2].clone(), 0, None);
+    assert_eq!(snap.active_service_index, Some(2));
+    // One slide has nowhere to go: no step for Undo.
+    let one = item("one", "custom", json!({}));
+    let steps = |s: &AppState| std::iter::from_fn(|| s.snapshot().can_undo.then(|| s.live_undo())).count();
+    steps(&state);
+    state.go_live(one, 0, None);
+    state.live_next();
+    state.live_prev();
+    assert_eq!(steps(&state), 1);
+}
+
+#[tokio::test]
 async fn undo_brings_back_black_and_clear_all_but_not_over_the_operators_own_choice() {
     let e = env();
     let state = service(&e, "custom", json!({}));

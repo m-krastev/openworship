@@ -267,7 +267,7 @@
 {#if open}
   <Dialog
     open flush
-    class="sm-window" title={t('sm_title')} width="880px" height="620px"
+    class="sm-window" title={t('sm_title')} info={t('sm_delete_hint')} infoLabel={t('info')} width="880px" height="620px"
     closeLabel={t('close')} {onClose} {onEscape}
   >
     <div class="sm-body">
@@ -377,8 +377,6 @@
                 </ul>
               {/if}
             </div>
-          {:else}
-            <p class="sm-hint">{t('sm_delete_hint')}</p>
           {/if}
         </div>
       </section>
@@ -497,12 +495,6 @@
     font-style: italic;
   }
   .sm-empty,
-  .sm-hint {
-    color: var(--text-2);
-    font-size: var(--text-sm);
-    padding: 10px;
-    margin: 0;
-  }
   .sm-actions,
   .sm-btns {
     display: flex;

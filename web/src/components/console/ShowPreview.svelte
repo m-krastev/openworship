@@ -49,11 +49,7 @@
     item={server.preview?.item}
     index={server.preview?.slide_index ?? 0}
     theme={server.previewTheme}
-    imageBackground={server.settings?.image_background_color}
-    customFormatTags={server.customFormatTags}
-    allCaps={server.allCaps}
     size={show.cardSize}
-    lang={server.lang}
     navigate
     strip
     hint={t('slide_row_hint_layout')}
@@ -97,6 +93,7 @@
   .show-web > :global(.web-controls) {
     width: 176px;
     padding: 8px;
+    overflow-y: auto;
   }
   .show-web :global(.web-words) {
     grid-template-columns: 1fr;

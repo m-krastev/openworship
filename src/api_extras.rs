@@ -58,6 +58,10 @@ struct SlideNoteReq {
     /// "preview", "live" or "service".
     #[serde(rename = "where")]
     place: String,
+    /// The item: a note typed while another one went live, or while the service was put in another
+    /// order, stays with the slide it was typed for.
+    #[serde(default)]
+    item: Option<String>,
     #[serde(default)]
     service_index: Option<usize>,
     slide_index: usize,
@@ -70,7 +74,10 @@ struct SlideNoteReq {
 /// is kept (song verse, custom slide, or this service item) follows from the slide itself.
 async fn set_slide_note(State(st): State<Arc<AppState>>, Json(req): Json<SlideNoteReq>) -> ApiResult<Value> {
     let snap = st.snapshot();
+    let is_it = |i: &crate::model::ServiceItem| Some(&i.id) == req.item.as_ref();
+    let named = [&snap.preview.item, &snap.layers.slide.item].into_iter().flatten().chain(&snap.service).find(|i| is_it(i)).cloned();
     let item = match req.place.as_str() {
+        "preview" | "live" | "service" if req.item.is_some() => named,
         "preview" => snap.preview.item,
         "live" => snap.layers.slide.item,
         "service" => req.service_index.and_then(|i| snap.service.get(i).cloned()),

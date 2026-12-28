@@ -130,7 +130,9 @@
     open
     flush
     class="cs-window"
-    title={song ? `${t('cs_title')} — ${song.title}` : t('cs_title')}
+    title={t('cs_title')}
+    info={t('print_pdf_hint')}
+    infoLabel={t('info')}
     width="1080px"
     height="860px"
     closeLabel={t('close')}
@@ -164,6 +166,8 @@
           </span>
         {/if}
       </div>
+
+      <p class="dialog-subject cs-subject"><span>{sheet?.title}</span></p>
 
       <label class="cs-zoom">
         {t('print_zoom')}
@@ -219,8 +223,6 @@
             </a>
           </div>
         {/if}
-
-        <p class="cs-hint">{t('print_pdf_hint')}</p>
       </div>
 
       <div class="cs-preview-wrap">
@@ -272,6 +274,10 @@
   }
   .cs-key-orig {
     color: var(--text-3);
+  }
+  .cs-subject {
+    flex: 1;
+    margin: 0;
   }
   .cs-zoom {
     margin-left: auto;

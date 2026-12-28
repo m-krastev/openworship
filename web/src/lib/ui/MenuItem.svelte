@@ -5,7 +5,8 @@
 
   /**
    * MenuItem — one action in a Menu. `checked` (true or false) keeps room for a tick: a setting
-   * that is on or off, or with `radio` one of a few choices. With `href` it is a link.
+   * that is on or off, or with `radio` one of a few choices. Beside an icon the tick is at the end
+   * of the row. With `href` it is a link.
    */
   let {
     icon = '',
@@ -24,10 +25,13 @@
   const cls = $derived(`ow-menu-item ${danger ? 'danger' : ''} ${className}`);
 </script>
 
+{#snippet tick(cls)}<span class={cls}>{#if checked}<Icon path={mdiCheck} size={15} />{/if}</span>{/snippet}
+
 {#snippet inner()}
-  {#if toggles}<span class="ow-menu-check">{#if checked}<Icon path={mdiCheck} size={15} />{/if}</span>{/if}
-  {#if icon}<Icon path={icon} size={15} />{/if}
+  {#if toggles && !icon}{@render tick('ow-menu-check')}{/if}
+  {#if icon}<span class="ow-menu-icon"><Icon path={icon} size={16} /></span>{/if}
   <span class="ow-menu-text">{@render children?.()}</span>
+  {#if toggles && icon}{@render tick('ow-menu-check end')}{/if}
   {#if keycap}<Keycap key={keycap} />{/if}
 {/snippet}
 
@@ -97,5 +101,17 @@
     margin-left: -3px;
     flex-shrink: 0;
     color: var(--accent-hover);
+  }
+  .ow-menu-check.end {
+    margin: 0 -3px 0 4px;
+  }
+  .ow-menu-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    margin-left: -2px;
+    color: var(--text-2);
+  }
+  .danger .ow-menu-icon {
+    color: inherit;
   }
 </style>

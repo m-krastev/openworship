@@ -50,7 +50,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/songs/{id}", get(get_song).put(update_song).delete(delete_song))
         .route("/api/songs/{id}/edit", get(get_editable_song))
         .route("/api/songs/{id}/export", get(export_single_song))
-        .route("/api/songs/{id}/quick-edit", post(quick_edit_song))
         // Song Maintenance + Find Duplicate Songs (src/api_maintenance.rs)
         .merge(crate::api_maintenance::routes())
         // The song editor's linked audio (src/api_song_audio.rs)
@@ -140,6 +139,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/pco/resync", post(pco_resync))
         .merge(crate::pco_api::routes())
         // OpenLP Themes & Persistent Settings
+        .route("/api/fonts", get(list_fonts))
         .route("/api/themes", get(list_themes).post(create_theme))
         .route("/api/themes/default", post(set_default_theme))
         .route("/api/themes/{name}", get(get_theme).put(save_theme_named).delete(delete_theme))
@@ -180,6 +180,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::autostart::routes())
         .merge(crate::updates::routes())
         .merge(crate::webpage::routes())
+        .merge(crate::own_words::routes())
         .merge(crate::youtube::routes())
         .merge(crate::mpv_options::routes())
         // Overlays and slide items: positioned text, countdowns, clocks, pictures, tickers
@@ -1142,26 +1143,6 @@ async fn delete_song(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
-struct QuickEditReq {
-    openlp_key: String,
-    raw_text: String,
-    /// The slide's text before the edit: which of several same-key verses was edited.
-    #[serde(default)]
-    original_raw_text: Option<String>,
-}
-
-async fn quick_edit_song(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i64>,
-    Json(req): Json<QuickEditReq>,
-) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
-    state
-        .quick_edit_song_verse(id, &req.openlp_key, &req.raw_text, req.original_raw_text.as_deref())
-        .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
-}
-
 async fn list_bibles(State(state): State<Arc<AppState>>) -> Json<Vec<BibleInfo>> {
     Json(state.db.bibles.list())
 }
@@ -1537,7 +1518,8 @@ async fn service_insert(
 #[derive(Deserialize)]
 struct ItemThemeReq {
     target: String,
-    service_index: Option<usize>,
+    /// The item's id, or its place.
+    service_index: Option<Row>,
     theme_name: Option<String>,
 }
 
@@ -1548,16 +1530,22 @@ async fn apply_item_theme(
     Json(state.apply_theme_to_target(&req.target, req.service_index, req.theme_name))
 }
 
+/// The row in an address: the item (`id:…`) or its place.
+pub(crate) fn row_in(path: &str) -> Result<Row, StatusCode> {
+    Row::in_path(path).ok_or(StatusCode::BAD_REQUEST)
+}
+
 async fn service_remove(
     State(state): State<Arc<AppState>>,
-    Path(index): Path<usize>,
-) -> Json<AppSnapshot> {
-    Json(state.service_remove(index))
+    Path(row): Path<String>,
+) -> Result<Json<AppSnapshot>, StatusCode> {
+    Ok(Json(state.service_remove(row_in(&row)?)))
 }
 
 #[derive(Deserialize)]
 struct MoveReq {
-    from: usize,
+    /// The item's id, or its place.
+    from: Row,
     to: usize,
 }
 
@@ -1588,10 +1576,10 @@ struct SelectReq {
 
 async fn service_select(
     State(state): State<Arc<AppState>>,
-    Path(index): Path<usize>,
+    Path(row): Path<String>,
     Json(req): Json<SelectReq>,
-) -> Json<AppSnapshot> {
-    Json(state.service_select(index, req.live))
+) -> Result<Json<AppSnapshot>, StatusCode> {
+    Ok(Json(state.service_select(row_in(&row)?, req.live)))
 }
 
 #[derive(Deserialize)]
@@ -1601,10 +1589,10 @@ struct NotesReq {
 
 async fn service_notes(
     State(state): State<Arc<AppState>>,
-    Path(index): Path<usize>,
+    Path(row): Path<String>,
     Json(req): Json<NotesReq>,
-) -> Json<AppSnapshot> {
-    Json(state.service_set_notes(index, req.notes))
+) -> Result<Json<AppSnapshot>, StatusCode> {
+    Ok(Json(state.service_set_notes(row_in(&row)?, req.notes)))
 }
 
 #[derive(Deserialize)]
@@ -2255,6 +2243,11 @@ async fn get_theme(
         .ok_or(StatusCode::NOT_FOUND)
 }
 
+/// GET /api/fonts: the names of this computer's fonts.
+async fn list_fonts() -> Json<Vec<String>> {
+    Json(tokio::task::spawn_blocking(crate::fonts::families).await.unwrap_or_default())
+}
+
 /// POST /api/themes: create a new theme. Refuses to overwrite an existing one.
 async fn create_theme(
     State(state): State<Arc<AppState>>,
@@ -2666,6 +2659,7 @@ mod tests {
             auto_play: Default::default(),
             play: Default::default(),
             web: None,
+            own_words: false,
         };
         let osz_path = dir.path().join("Sunday-Service.osz");
         {

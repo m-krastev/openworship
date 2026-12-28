@@ -6,7 +6,7 @@ down how it was started and what it was told, one JSON list a line.
 
 --sub-font=ends: it ends at once. --sub-font=mute: it opens the socket and ends when it is asked
 something. --sub-font=crashes: it ends when it gets a file. A file with "broken" in its name can't
-be played.
+be played: it goes on to the next one.
 """
 import json
 import os
@@ -36,6 +36,8 @@ server.bind(path)
 server.listen(20)
 connections = []
 entry = 0
+first = 0  # the entry its list begins with
+playing = None  # the entry it plays
 
 
 def tell(event):
@@ -47,7 +49,7 @@ def tell(event):
 
 
 def serve(c):
-    global entry
+    global entry, first, playing
     for line in c.makefile(encoding="utf-8"):
         asked = json.loads(line)
         command = asked["command"]
@@ -61,13 +63,21 @@ def serve(c):
         if command[0] == "loadfile":
             entry += 1
             data = {"playlist_entry_id": entry}
+        if command == ["get_property", "playlist-playing-pos"]:
+            data = -1 if playing is None else playing - first
         c.sendall((json.dumps({"request_id": asked.get("request_id"), "error": "success", "data": data}) + "\n").encode())
         if command[0] == "loadfile" and command[2] == "replace":
+            first = playing = entry
             tell({"event": "start-file", "playlist_entry_id": entry})
             if "broken" in command[1]:
+                playing = None
                 tell({"event": "end-file", "reason": "error", "playlist_entry_id": entry, "file_error": "loading failed"})
                 tell({"event": "idle"})
+        elif command[0] == "loadfile" and command[2] == "append" and playing is None:
+            playing = entry
+            tell({"event": "start-file", "playlist_entry_id": entry})
         if command[0] == "stop":
+            playing = None
             tell({"event": "idle"})
         if command[0] == "quit":
             os._exit(0)

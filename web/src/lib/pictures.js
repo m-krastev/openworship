@@ -16,16 +16,32 @@ export class Pictures {
     this.load = load;
   }
 
-  /** Is it here already (or known not to load), so that it can be drawn without waiting? */
+  /** Is it here already, so that it can be drawn without waiting? */
   has(url) {
     return this.#kept.has(url);
+  }
+
+  /** What is on the screen now: `done(loaded)` when it is here or can't be. Returns how to give up. */
+  want(url, done) {
+    let over = false;
+    const ask = () =>
+      this.get(url, { first: true, keep: true }).then((ok) => {
+        if (over) return;
+        if (ok === null) ask(); // dropped by the same picture elsewhere
+        else done(ok);
+      });
+    ask();
+    return () => {
+      over = true;
+      this.drop(url);
+    };
   }
 
   /** Resolves when the picture is loaded and decoded (true), can't be (false) or was dropped (null).
    * `first`: what is on the screen now, ahead of those for later. `keep`: for a whole screen. */
   get(url, { first = false, keep = false } = {}) {
     const kept = this.#kept.get(url);
-    if (kept?.ok) {
+    if (kept) {
       this.#keep(url, kept);
       return Promise.resolve(true);
     }
@@ -65,7 +81,7 @@ export class Pictures {
         this.#loading -= 1;
         this.#asked.delete(url);
         // (One that failed is asked for again the next time it is wanted.)
-        if (keep) this.#keep(url, { ok: !!image, image });
+        if (keep && image) this.#keep(url, image);
         resolve(!!image);
         this.#next();
       });

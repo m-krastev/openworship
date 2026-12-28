@@ -58,8 +58,7 @@ export class Keys {
     return_live: () => this.app.server.returnTo && api.liveReturn(),
     delete_item: () => {
       if (this.app.serviceList.selected == null || !document.activeElement?.closest?.('.service-panel')) return false;
-      this.app.serviceList.remove(this.app.serviceList.selected);
-      this.app.serviceList.selected = null;
+      this.app.serviceList.remove(this.app.serviceList.selectedId);
     },
     service_undo: () => this.app.serviceList.undo(),
     service_redo: () => this.app.serviceList.undo(true),
@@ -107,6 +106,8 @@ export class Keys {
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyP') e.preventDefault();
     // Nor is the browser's page source (Ctrl+U where Undo in the service doesn't run, e.g. behind a dialog).
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyU') e.preventDefault();
+    // Nor the browser's "Save page as" (Ctrl+S behind a dialog, which may save by it itself).
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') e.preventDefault();
     // F5 / Shift+F5 come from presentation clickers ("start slideshow"): never reload the console.
     if (e.key === 'F5' && !e.metaKey && !e.ctrlKey) e.preventDefault();
   };

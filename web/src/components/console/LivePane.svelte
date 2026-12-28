@@ -5,6 +5,7 @@
   import { stripOpenLpTags } from '../../lib/formatTags.js';
   import * as icons from '../../lib/icons.js';
   import { fitToolbar } from '../../lib/console/fitToolbar.js';
+  import { MASKS } from '../../lib/console/masks.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Chip from '../../lib/ui/Chip.svelte';
   import Icon from '../Icon.svelte';
@@ -13,7 +14,7 @@
   import SlideGrid from '../SlideGrid.svelte';
   import SlideViewToggle from '../SlideViewToggle.svelte';
   import SectionBar from './SectionBar.svelte';
-  import LoopControls from './LoopControls.svelte';
+  import LoopButton from './LoopButton.svelte';
   import ReturnButton from './ReturnButton.svelte';
   import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
   import WebPageControls from './WebPageControls.svelte';
@@ -63,11 +64,7 @@
     item={server.live?.item}
     index={server.live?.slide_index ?? 0}
     theme={server.liveTheme}
-    imageBackground={server.settings?.image_background_color}
-    customFormatTags={server.customFormatTags}
-    allCaps={server.allCaps}
     size={layout.liveCardSize}
-    lang={server.lang}
     live
     notes={server.liveNotes}
     onselect={(idx) => api.liveSelectSlide(idx)}
@@ -114,19 +111,19 @@
       </button>
     </div>
     <div class="row-gap">
-      <LoopControls />
-      <button class="icon-btn" class:active-ico={server.mask === 'normal'} title={t('show_slide')} onclick={() => api.setMask('normal')}>
-        <Icon path={icons.mdiMonitor} size={16} />
-      </button>
-      <button class="icon-btn" class:active-ico={server.mask === 'theme'} title={keys.tip(t('blank_theme'), 'theme')} onclick={() => api.setMask('theme')}>
-        <Icon path={icons.mdiPaletteOutline} size={16} />
-      </button>
-      <button class="icon-btn" class:active-ico={server.mask === 'desktop'} title={keys.tip(t('show_desktop'), 'desktop')} onclick={() => api.setMask(server.mask === 'desktop' ? 'normal' : 'desktop')}>
-        <Icon path={icons.mdiLaptop} size={16} />
-      </button>
-      <button class="icon-btn" class:danger-ico={server.mask === 'black'} title={keys.tip(t('blank_screen'), 'blank')} onclick={() => api.setMask('black')}>
-        <Icon path={icons.mdiMonitorOff} size={16} />
-      </button>
+      <LoopButton />
+      {#each MASKS as m (m.mode)}
+        {@const on = server.mask === m.mode}
+        <button
+          class="icon-btn"
+          class:active-ico={on && m.mode === 'normal'}
+          class:warn-ico={on && !['normal', 'black'].includes(m.mode)}
+          class:danger-ico={on && m.mode === 'black'}
+          title={m.key ? keys.tip(t(m.says), m.key) : t(m.says)}
+          aria-pressed={on}
+          onclick={() => api.setMask(on ? 'normal' : m.mode)}
+        ><Icon path={m.icon} size={16} /></button>
+      {/each}
     </div>
   </div>
 
@@ -137,6 +134,13 @@
 
 <style>
   @import './console.css';
+
+  /* The hall doesn't see the slide: the colours of the same buttons in Show. */
+  .icon-btn.warn-ico {
+    background: var(--warn-tint);
+    border-color: var(--preview);
+    color: var(--text-1);
+  }
 
   .icon-btn.danger-ico {
     background: var(--warn-tint);

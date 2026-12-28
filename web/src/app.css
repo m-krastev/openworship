@@ -39,6 +39,15 @@ textarea {
 button {
   cursor: pointer;
 }
+input,
+select,
+input::placeholder {
+  text-overflow: ellipsis;
+}
+/* The up and down buttons of a number always show, not only under the mouse. */
+input[type='number']::-webkit-inner-spin-button {
+  opacity: 1;
+}
 
 ::-webkit-scrollbar {
   width: 8px;
@@ -83,4 +92,18 @@ html.ow-low-power .prop-logo,
 html.ow-low-power .cd-label,
 html.ow-low-power .cd-time {
   text-shadow: 0 2px 3px rgba(0, 0, 0, 0.9) !important;
+}
+
+/* What a dialog is about (a song, a slide), under its title. */
+.dialog-subject {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-2);
+}
+.dialog-subject > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { mdiClose } from '@mdi/js';
   import Icon from '../../components/Icon.svelte';
+  import InfoButton from './InfoButton.svelte';
   import { dialogLayer } from './layer.js';
 
   /**
@@ -12,6 +13,9 @@
    * first; an editor asks about unsaved changes). Clicking outside does nothing unless
    * `closeOnOutsideClick`: an editor never loses its text to a stray click.
    *
+   * The title says one thing, in a few words. What the window is for goes in `info`, behind an ⓘ;
+   * which song or slide it is about, on its own line in the body.
+   *
    * Drawn where it is used, not moved to the end of the page, so the owner's styles still reach
    * its content. Focus, Tab and Escape: layer.js.
    */
@@ -20,6 +24,8 @@
     open = $bindable(false),
     title = '',
     description = '',
+    info = '',
+    infoLabel = 'Какво е това?',
     label = '',
     role = 'dialog',
     width = '520px',
@@ -82,7 +88,12 @@
       {#if title || head}
         <header class="ow-dialog-head">
           <div class="ow-dialog-titles">
-            {#if title}<h3 class="ow-dialog-title" id="{uid}-t" {title}>{title}</h3>{/if}
+            {#if title}
+              <div class="ow-dialog-title-row">
+                <h3 class="ow-dialog-title" id="{uid}-t" {title}>{title}</h3>
+                {#if info}<InfoButton text={info} label={infoLabel} />{/if}
+              </div>
+            {/if}
             {#if description}<p class="ow-dialog-desc" id="{uid}-d">{description}</p>{/if}
           </div>
           {@render head?.()}
@@ -151,6 +162,12 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    min-width: 0;
+  }
+  .ow-dialog-title-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     min-width: 0;
   }
   .ow-dialog-title {

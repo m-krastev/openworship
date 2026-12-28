@@ -7,7 +7,7 @@ test('every export/usage string has both English and Bulgarian Cyrillic text', (
   const en = Object.keys(EXPORT_USAGE_STRINGS.en).sort();
   const bg = Object.keys(EXPORT_USAGE_STRINGS.bg).sort();
   assert.deepEqual(bg, en);
-  const PROPER_NOUN_KEYS = new Set(['export_fmt_openlyrics', 'export_fmt_chordpro', 'usage_col_ccli']);
+  const PROPER_NOUN_KEYS = new Set(['export_fmt_openlyrics', 'export_fmt_chordpro', 'export_openlyrics', 'export_chordpro', 'usage_col_ccli']);
   for (const k of en) {
     assert.ok(EXPORT_USAGE_STRINGS.en[k].trim(), k);
     assert.ok(EXPORT_USAGE_STRINGS.bg[k].trim(), k);

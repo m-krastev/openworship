@@ -48,7 +48,7 @@ export class Dialogs {
     this.printOpen = true;
   };
 
-  itemTheme = $state(null); // { idx, title, theme }
+  itemTheme = $state(null); // { id, title, theme }
   // Overlays and slide layouts (LayoutEditor, OverlayPanel; src/overlays.rs).
   layoutEditor = $state(null); // { mode: 'slide', item, index, theme } | { mode: 'overlay', overlay }
 
@@ -62,8 +62,8 @@ export class Dialogs {
     this.ctxMenu = { x: e.clientX, y: e.clientY, kind, target, byKey: e.button !== 2 && !e.ctrlKey };
   };
 
-  /** Right-click on a slide in Preview, Live or the Show grid: Quick Edit (songs in the Preview and
-      the Show grid), Edit layout and the team note. `where` is 'preview', 'live' or 'service' (a
+  /** Right-click on a slide in Preview, Live or the Show grid: its words (songs and custom slides),
+      Edit layout and the team note. `where` is 'preview', 'live' or 'service' (a
       Show grid item, with its row as serviceIndex). */
   slideMenu = (e, item, idx, where, theme, serviceIndex = null) => {
     if (!item || !(idx >= 0)) return;
@@ -86,7 +86,7 @@ export class Dialogs {
   openNames = () => {
     const dialogs = {
       quick_search: this.app.search.open,
-      quick_edit: !!this.app.editors.quickEdit,
+      words: !!this.app.editors.words,
       note: !!this.app.editors.note,
       slide_note: !!this.app.editors.slideNote,
       qr: this.qrOpen,

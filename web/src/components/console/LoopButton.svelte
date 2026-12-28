@@ -1,0 +1,77 @@
+<script>
+  // OpenLP's "Play Slides in Loop": the slides change by themselves. How often is asked only while
+  // they do. What a service item brings ("Auto play slides") lights the button too, and a press stops it.
+  import { api } from '../../lib/api.js';
+  import * as icons from '../../lib/icons.js';
+  import { useConsole } from '../../lib/console/console.svelte.js';
+  import Icon from '../Icon.svelte';
+
+  let { size = 16 } = $props();
+  const { t, server } = useConsole();
+  const loop = $derived(server.autoLoop);
+  const SECONDS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+  const choices = $derived([...new Set([...SECONDS, loop.interval_secs])].sort((a, b) => a - b));
+
+  function onchange(e) {
+    api.setAutoLoop(true, Number(e.currentTarget.value), loop.once);
+    // The keys are Live's again: a clicker's would change the seconds.
+    e.currentTarget.blur();
+  }
+</script>
+
+<span class="loop" class:on={loop.enabled}>
+  {#if loop.enabled}
+    <select class="loop-sel" title={t('slide_delay')} aria-label={t('slide_delay')} value={loop.interval_secs} {onchange}>
+      {#each choices as s (s)}<option value={s}>{t('loop_secs').replace('{n}', s)}</option>{/each}
+    </select>
+  {/if}
+  <button type="button" class="loop-btn" title={t('auto_loop_hint')} aria-label={t('auto_loop_hint')} aria-pressed={loop.enabled} onclick={() => api.setAutoLoop(!loop.enabled, loop.interval_secs, false)}>
+    <Icon path={icons.mdiRepeat} {size} />
+  </button>
+</span>
+
+<style>
+  .loop {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+  }
+  .loop.on {
+    background: var(--accent-tint);
+    border-color: var(--accent);
+  }
+  .loop-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 26px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--r-sm);
+    color: var(--muted);
+  }
+  .loop:not(.on) .loop-btn:hover {
+    background: var(--bg);
+    color: var(--text-1);
+  }
+  .loop.on .loop-btn {
+    color: var(--accent-hover);
+  }
+  select {
+    height: 24px;
+    padding: 0 0 0 4px;
+    background: transparent;
+    border: 0;
+    border-right: 1px solid var(--accent);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--accent-hover);
+  }
+  option {
+    background: var(--bg);
+    color: var(--text-1);
+  }
+</style>

@@ -29,11 +29,13 @@
   import { api } from '../lib/api.js';
   import { overlaysApi } from '../lib/overlaysApi.js';
   import { tr } from '../lib/i18n.js';
+  import { sectionTone } from '../lib/chords.js';
   import { ask } from '../lib/ask.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
   import { MAX_ITEMS, MAX_NAME, newItem, normalizeItem, normalizeItems, normalizeOverlay, slideRefFor, validColor } from '../lib/layoutItems.js';
   import { HANDLES, createHistory, moveRect, nudgeRect, resizeRect, snapMove, snapResize, toPercent } from '../lib/layoutGeometry.js';
   import Button from '../lib/ui/Button.svelte';
+  import Chip from '../lib/ui/Chip.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
 
   let {
@@ -51,6 +53,8 @@
     customFormatTags = [],
     imageBackground = '#000000',
     lang = 'en',
+    /** What is edited is on the screen: saving changes it there. */
+    onScreen = false,
     /** The console runs on the computer running OpenWorship: the file dialog can open. */
     isLocal = false,
     onClose = () => {},
@@ -83,11 +87,6 @@
   let imgPicker = $state(null); // { items, loading, error } while the Images library list is open
 
   let selected = $derived(items.find((i) => i.id === selectedId) ?? null);
-  let title = $derived(
-    mode === 'slide'
-      ? t('le_title_slide').replace('{title}', item?.title ?? '').replace('{tag}', slide?.tag ?? '')
-      : t('le_title_overlay').replace('{name}', name || t('ov_unnamed'))
-  );
   // The slide drawn under the items.
   let underSlide = $derived(mode === 'slide' ? slide : (sampleSlide ?? { id: 'le-sample', tag: '', text: t('le_sample_text'), footer: null }));
   let editingOverlay = $derived(mode === 'overlay' ? [{ id: 'le-editing', items, since_ms: null, hide_when_done: false }] : null);
@@ -385,7 +384,7 @@
 
 <Dialog
   open flush
-  class="le-window" {title} width="1220px"
+  class="le-window" title={t(mode === 'slide' ? 'le_title_slide' : 'le_title_overlay')} info={t('le_hint_keys')} infoLabel={t('info')} width="1220px"
   closeLabel={t('cancel')} onClose={close} {onEscape} onBackdrop={refocus}
   bind:panel={rootEl}
   onkeydown={onKey}
@@ -403,6 +402,7 @@
     <button type="button" class="le-tool icon" title={t('le_backward')} aria-label={t('le_backward')} disabled={!selected} onclick={tool(() => reorder(-1))}><Icon path={mdiArrangeSendBackward} size={16} /></button>
     <button type="button" class="le-tool icon" title={t('le_forward')} aria-label={t('le_forward')} disabled={!selected} onclick={tool(() => reorder(1))}><Icon path={mdiArrangeBringForward} size={16} /></button>
     <button type="button" class="le-tool icon danger" title={t('le_delete_item')} aria-label={t('le_delete_item')} disabled={!selected} onclick={tool(removeSelected)}><Icon path={mdiDeleteOutline} size={16} /></button>
+    {#if mode === 'slide' && item}<p class="dialog-subject le-subject"><Chip tone={sectionTone(item.slides?.[index]?.section_type)}>{item.slides?.[index]?.tag}</Chip><span>{item.title}</span></p>{/if}
   </div>
 
   <div class="le-body">
@@ -457,7 +457,7 @@
           {/each}
         </div>
       </div>
-      <p class="le-hint">{mode === 'slide' && loaded && !ref ? t('le_slide_no_items') : t('le_hint_keys')}</p>
+      {#if mode === 'slide' && loaded && !ref}<p class="le-hint">{t('le_slide_no_items')}</p>{/if}
     </div>
 
     <aside class="le-props" bind:this={propsEl}>
@@ -675,7 +675,7 @@
     <span class="le-spacer"></span>
     <Button variant="secondary" size="sm" class="le-btn" onclick={close}>{t('cancel')}</Button>
     <Button variant="primary" size="sm" class="le-btn primary" data-save disabled={saving || !loaded || (mode === 'slide' && !ref)} onclick={save}>
-      {saving ? t('le_saving') : t('save')}
+      {saving ? t('le_saving') : t(onScreen ? 'save_show' : 'save')}
     </Button>
   {/snippet}
 </Dialog>
@@ -760,6 +760,11 @@
     gap: 4px;
     padding: 6px 10px;
     border-bottom: 1px solid var(--border);
+  }
+  .le-subject {
+    margin: 0 0 0 auto;
+    padding-left: 12px;
+    font-size: var(--text-sm);
   }
   .le-tool-label {
     font-size: var(--text-xs);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GRID_SIZES, SLIDE_VIEWS, baseName, cardBackground, cardTextColor, cssColor, gridMove, loadSlidePref, saveSlidePref } from './slideGrid.js';
+import { GRID_SIZES, SLIDE_VIEWS, baseName, cardBackground, cssColor, gridMove, loadSlidePref, saveSlidePref } from './slideGrid.js';
 
 function memoryStorage() {
   const m = new Map();
@@ -53,7 +53,7 @@ test('keys that would leave the grid, or are not navigation keys, do nothing', (
 });
 
 test('card backgrounds are a colour, a gradient or a small still, never video', () => {
-  assert.equal(cardBackground(null), '#000000');
+  assert.match(cardBackground(null), /^linear-gradient\(.*radial-gradient\(/, 'as on the projector');
   assert.equal(cardBackground({ background_type: 'solid', background_color: '#123456' }), '#123456');
   assert.equal(
     cardBackground({ background_type: 'gradient', background_start_color: '#000', background_end_color: '#fff', background_direction: 'horizontal' }),
@@ -65,15 +65,13 @@ test('card backgrounds are a colour, a gradient or a small still, never video', 
   );
   assert.equal(
     cardBackground({ background_type: 'image', background_color: '#111', bg_url: '/api/themes/A%20B/bg?v=3' }),
-    'linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.3)), #111 url("/api/themes/A%20B/bg?v=3&w=320") center / cover no-repeat'
+    '#111 url("/api/themes/A%20B/bg?v=3&w=320") center / cover no-repeat'
   );
   assert.equal(cardBackground({ background_type: 'image', background_color: '#111', bg_url: null }), '#111');
   assert.equal(cardBackground({ background_type: 'video', background_color: '#222', bg_url: '/api/themes/V/bg' }), '#222');
 });
 
-test('text colour and file names', () => {
-  assert.equal(cardTextColor(null), '#ffffff');
-  assert.equal(cardTextColor({ font_main_color: '#ffff00' }), '#ffff00');
+test('file names', () => {
   assert.equal(baseName('C:\\Users\\EPC\\Videos\\intro.mp4'), 'intro.mp4');
   assert.equal(baseName('/home/a/b.mov'), 'b.mov');
   assert.equal(baseName(null), '');
@@ -107,7 +105,7 @@ test('theme colours: only plain CSS colours reach the inline style', () => {
   assert.equal(cssColor('nope;', '#ffffff'), '#ffffff');
 });
 
-test('card background and text colour drop a theme colour that is not a colour', () => {
+test('a card background drops a theme colour that is not a colour', () => {
   const evil = 'red; position: fixed; inset: 0; z-index: 99';
   assert.equal(cardBackground({ background_type: 'solid', background_color: evil }), '#000000');
   assert.equal(
@@ -115,35 +113,4 @@ test('card background and text colour drop a theme colour that is not a colour',
     'radial-gradient(circle, #222, #fff)'
   );
   assert.ok(!cardBackground({ background_type: 'image', background_color: evil, bg_url: '/x.png' }).includes(';'));
-  assert.equal(cardTextColor({ font_main_color: evil }), '#ffffff');
-});
-
-test('cards draw text in the theme box, larger only while it still fits', async () => {
-  const { cardTextBox, cardFontSize, cardTextParts, lineLengths, CARD_TEXT_MAX } = await import('./slideGrid.js');
-  const theme = {
-    font_main_x: 100, font_main_y: 50, font_main_width: 1720, font_main_height: 980,
-    font_main_size: 40, horizontal_align: 3, vertical_align: 1, font_main_bold: true, font_main_name: 'Arial'
-  };
-  const box = cardTextBox(theme);
-  assert.equal(box.align, 'justify');
-  assert.equal(box.valign, 'safe center');
-  assert.ok(Math.abs(box.size - 2.78) < 0.01);
-  // A short song line gets the readable size, a full Bible slide stays near the theme's size.
-  assert.equal(cardFontSize(lineLengths('Amazing grace'), box), CARD_TEXT_MAX);
-  // Two long lines wrap rather than being tiny.
-  assert.ok(cardFontSize(lineLengths('Amazing grace, how sweet the sound\nThat saved a wretch like me'), box) > 7.5);
-  const verse = 'a'.repeat(320);
-  const s = cardFontSize(lineLengths(verse), box);
-  assert.ok(s < CARD_TEXT_MAX && s >= box.size, String(s));
-  // The estimate fits: lines * size * line height within the box.
-  const perLine = box.width / (0.56 * s);
-  assert.ok(Math.ceil(320 / perLine) * s * box.lineHeight <= box.heightCqw);
-  // Verse numbers stay superscript; other tags go.
-  const strip = (t) => t.replace(/\{\/?(b|su)\}/g, '');
-  assert.deepEqual(cardTextParts('{su}13{/su} {b}защото{/b}', strip), [
-    { sup: true, t: '13' },
-    { sup: false, t: ' защото' }
-  ]);
-  // No theme: OpenWorship's default box, centred.
-  assert.equal(cardTextBox(null).align, 'center');
 });

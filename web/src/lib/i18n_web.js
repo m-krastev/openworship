@@ -4,10 +4,11 @@ export const WEB_STRINGS = {
     web_new: 'Web page',
     web_new_hint: 'Show a web page on the projector',
     web_title: 'Web page',
-    web_edit: 'Edit web page',
+    web_edit: 'Edit Page',
     web_address: 'Address',
     web_address_hint: 'Type or paste the page’s address, then check it.',
     web_check: 'Check',
+    web_resume: 'Resume Preview',
     web_checking: 'Looking at the page…',
     web_found_embeds: 'The page answers and can be shown in the slides.',
     web_found_window: 'The page answers. Its site doesn’t let it be shown inside the slides, so it gets a window of its own.',
@@ -55,17 +56,17 @@ export const WEB_STRINGS = {
     web_why_closed: 'Its window was closed.',
     web_why_no_browser: 'Chrome, Edge or Chromium is needed to open it.',
     print_kind_web: 'Web page',
-    step_edit: 'change of “{title}”',
     int_obs_scene_web: 'Web page'
   },
   bg: {
     web_new: 'Уеб страница',
     web_new_hint: 'Показване на уеб страница на проектора',
     web_title: 'Уеб страница',
-    web_edit: 'Редактирай уеб страницата',
+    web_edit: 'Редактирай страницата',
     web_address: 'Адрес',
     web_address_hint: 'Въведете или поставете адреса на страницата и я проверете.',
     web_check: 'Провери',
+    web_resume: 'Продължи прегледа',
     web_checking: 'Проверка на страницата…',
     web_found_embeds: 'Страницата отговаря и може да се покаже в слайдовете.',
     web_found_window: 'Страницата отговаря. Сайтът не позволява да се показва в слайдовете, затова ще е в отделен прозорец.',
@@ -113,7 +114,6 @@ export const WEB_STRINGS = {
     web_why_closed: 'Прозорецът ѝ беше затворен.',
     web_why_no_browser: 'За отварянето ѝ е нужен Chrome, Edge или Chromium.',
     print_kind_web: 'Уеб страница',
-    step_edit: 'промяна на „{title}“',
     int_obs_scene_web: 'Уеб страница'
   }
 };

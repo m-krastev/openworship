@@ -219,7 +219,7 @@
 
 <Dialog
   open flush
-  class="pd-window" title={t('print_service').replace('…', '')} width="1180px" height="920px"
+  class="pd-window" title={t('print_service').replace('…', '')} info={t('print_pdf_hint')} infoLabel={t('info')} width="1180px" height="920px"
   closeLabel={t('close')} onClose={close}
 >
   <div class="pd-toolbar">
@@ -275,8 +275,6 @@
           {t('print_opt_media')}
         </label>
       </div>
-
-      <p class="pd-hint">{t('print_pdf_hint')}</p>
     </div>
 
     <iframe
@@ -372,12 +370,6 @@
   .pd-check.disabled {
     opacity: 0.45;
     cursor: default;
-  }
-  .pd-hint {
-    margin: 0;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    line-height: 1.35;
   }
   .pd-preview {
     width: 100%;

@@ -1383,6 +1383,7 @@ fn custom_item(title: &str, html_details: &str, notes: String) -> ServiceItem {
         auto_play: Default::default(),
         play: Default::default(),
         web: None,
+        own_words: false,
     }
 }
 
@@ -1446,6 +1447,7 @@ fn pco_song_item(song_attrs: &Value, arr_attrs: Option<&Value>, custom_sequence:
         auto_play: Default::default(),
         play: Default::default(),
         web: None,
+        own_words: false,
     }
 }
 

@@ -145,6 +145,7 @@ impl CustomStore {
             auto_play: Default::default(),
             play: Default::default(),
             web: None,
+            own_words: false,
         }))
     }
 

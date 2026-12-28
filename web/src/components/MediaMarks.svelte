@@ -1,18 +1,18 @@
 <script>
-  // Beside the title of a video or audio in the service, Preview and Live: that it is only heard,
-  // and that it repeats.
-  import { mdiMusicNote, mdiRepeat } from '../lib/icons.js';
+  // Beside an item's title in the service, Preview and Live: that a video or audio is only heard, that
+  // it repeats, and that a song's words were changed for this service only.
+  import { mdiMusicNote, mdiPencilOutline, mdiRepeat } from '../lib/icons.js';
   import { soundOnly } from '../lib/player.js';
   import Icon from './Icon.svelte';
 
   let { item, t, size = 14 } = $props();
+  const media = $derived(item?.kind === 'media');
   const marks = $derived(
-    item?.kind !== 'media'
-      ? []
-      : [
-          [soundOnly(item), mdiMusicNote, 'media_audio_only'],
-          [item.play?.loop, mdiRepeat, 'media_loop']
-        ].filter(([on]) => on)
+    [
+      [item?.own_words, mdiPencilOutline, 'words_own'],
+      [media && soundOnly(item), mdiMusicNote, 'media_audio_only'],
+      [media && item.play?.loop, mdiRepeat, 'media_loop']
+    ].filter(([on]) => on)
   );
 </script>
 

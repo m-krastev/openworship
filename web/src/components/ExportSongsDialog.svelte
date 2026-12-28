@@ -24,6 +24,8 @@
   <Dialog
     open
     title={t('export_songs_title')}
+    info={hint}
+    infoLabel={t('info')}
     width="520px"
     closeLabel={t('close')}
     {onClose}
@@ -35,8 +37,6 @@
         <span class="es-label">{t('export_songs_format')}</span>
         <Segmented bind:value={format} items={formatItems} size="md" fullWidth />
       </div>
-
-      <p class="es-hint">{hint}</p>
     </div>
 
     {#snippet footer()}
@@ -68,12 +68,6 @@
     font-size: var(--text-sm);
     font-weight: 500;
     color: var(--text-2);
-  }
-  .es-hint {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-2);
-    line-height: 1.45;
   }
   .es-dl {
     text-decoration: none;

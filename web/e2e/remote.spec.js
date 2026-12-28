@@ -21,6 +21,9 @@ test('a service item is dragged to another place', async ({ page, api, t }, ti) 
   await page.locator('.tabs button').nth(1).click();
   const titles = page.locator('.list .row-title');
   const handle = (i) => page.locator('.row').nth(i).getByRole('button', { name: t('remote_move') });
+  // Only while editing: a thumb that scrolls the list moves nothing.
+  await expect(handle(0)).toHaveCount(0);
+  await page.getByRole('button', { name: t('remote_edit'), exact: true }).click();
   const from = await handle(0).boundingBox();
   const to = await handle(2).boundingBox();
   await page.mouse.move(from.x + 20, from.y + 20);
@@ -43,6 +46,77 @@ test('a service item is dragged to another place', async ({ page, api, t }, ti) 
   await expect(titles.first()).toHaveText('Хвала с акорди');
   await handle(1).click();
   await expect(titles.nth(1)).toHaveText('Велик е Бог');
+
+  // A key while the last drop is still on its way: it is about the item that is seen there.
+  let first = true;
+  await page.route('**/api/service/move', async (r) => {
+    const slow = first;
+    first = false;
+    if (slow) await new Promise((done) => setTimeout(done, 700));
+    await r.continue();
+  });
+  const [a, b] = [await handle(0).boundingBox(), await handle(2).boundingBox()];
+  await page.mouse.move(a.x + 20, a.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 20, b.y + 24, { steps: 8 });
+  await page.mouse.up();
+  await expect(titles).toHaveText(['Велик е Бог', 'Amazing Grace', 'Хвала с акорди', 'Песен 01']);
+  const sent = page.waitForRequest((r) => r.url().endsWith('/api/service/move') && r.postDataJSON().to === 1);
+  await handle(0).focus();
+  await page.keyboard.press('ArrowDown');
+  const id = (await api.state()).service.find((i) => i.title === 'Велик е Бог').id;
+  expect((await sent).postDataJSON().from).toBe(id);
+});
+
+test('a rest on the handle moves nothing, and a drag ends with its item', async ({ page, api, t }) => {
+  const songs = Array.from({ length: 25 }, (_, i) => ({ ...long, id: `s${i}`, title: `Песен ${i}` }));
+  for (const item of songs) await api.post('/api/service/add', item);
+  await page.goto('/remote');
+  await page.locator('.tabs button').nth(1).click();
+  await page.getByRole('button', { name: t('remote_edit'), exact: true }).click();
+  const main = page.locator('main');
+  const top = () => main.evaluate((el) => el.scrollTop);
+  const titles = async () => (await api.state()).service.map((i) => i.title);
+  const edge = await main.boundingBox();
+  const bottom = edge.y + edge.height;
+  const at = await page.locator('.act.handle').evaluateAll((all, y) => {
+    const boxes = all.map((el) => el.getBoundingClientRect());
+    const i = boxes.findLastIndex((b) => b.y + b.height / 2 < y - 4);
+    return { i, x: boxes[i].x + 15, y: boxes[i].y + boxes[i].height / 2 };
+  }, bottom);
+  expect(at.y).toBeGreaterThan(bottom - 60);
+
+  // Held near the lower edge without moving.
+  const before = await titles();
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  expect(await top()).toBe(0);
+  await page.mouse.up();
+  expect(await titles()).toEqual(before);
+
+  // Dragged to the end of the list: it stops there, and the page doesn't grow under it.
+  const tall = await main.evaluate((el) => el.scrollHeight);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y - 30, { steps: 3 });
+  await page.mouse.move(at.x, bottom - 12, { steps: 5 });
+  await expect.poll(async () => (await main.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)) < 20, { timeout: 15000 }).toBe(true);
+  await page.waitForTimeout(200);
+  expect(await main.evaluate((el) => el.scrollHeight)).toBeLessThanOrEqual(tall + 2);
+
+  // The console takes that item out: nothing hangs, and the next drag works.
+  await api.post(`/api/service/remove/${at.i}`);
+  await expect(page.locator('.row.dragged')).toHaveCount(0);
+  await page.mouse.up();
+  const left = await titles();
+  expect(left).toEqual(before.filter((_, i) => i !== at.i));
+  await main.evaluate((el) => (el.scrollTop = 0));
+  const a = await page.locator('.act.handle').nth(0).boundingBox();
+  await page.mouse.move(a.x + 15, a.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 15, a.y + 15 + a.height * 1.5, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await titles())[1]).toBe(before[0]);
 });
 
 test('pulling down loads the page again, with only an icon', async ({ page, api }, ti) => {

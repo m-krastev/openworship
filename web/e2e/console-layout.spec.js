@@ -52,7 +52,7 @@ test.describe('console layout', () => {
     await bar.evaluate((el) => el.blur());
     expect(await clippedIn(page, PANELS)).toEqual([]);
     // The mask buttons and the Next card are whole at this size.
-    for (const sel of ['.show-side .mask-black', '.show-side .mask-theme', '.show-side .mask-show', '.show-next .sg-card']) {
+    for (const sel of ['.show-side .mask-black', '.show-side .mask-theme', '.show-side .mask-normal', '.show-next .sg-card']) {
       const inside = await page.locator(sel).first().evaluate((el) => {
         const r = el.getBoundingClientRect();
         const p = el.closest('.show-side')?.getBoundingClientRect() || { top: 0, bottom: innerHeight };

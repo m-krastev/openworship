@@ -24,9 +24,10 @@
   import YouTubeSettings from './YouTubeSettings.svelte';
   import OutputsSettings from './OutputsSettings.svelte';
   import { mdiMonitorMultiple } from '@mdi/js';
+  import { changeUiText, loadUiText, onlyHere, TEXT_SIZE } from '../lib/uiText.js';
   import { snapshot } from '../lib/ws.js';
   import Button from '../lib/ui/Button.svelte';
-  import { programScreens } from '../lib/screens.js';
+  import { isLocalConsole, programScreens } from '../lib/screens.js';
   import Dialog from '../lib/ui/Dialog.svelte';
   import TransitionSettings from './TransitionSettings.svelte';
 
@@ -45,6 +46,14 @@
     onLaunchDisplay = null,
     themesList = null
   } = $props();
+
+  /** Of this computer only, so not in the draft. */
+  let uiText = $state.raw(loadUiText());
+  let fonts = $state.raw([]);
+  const fontChoices = $derived(!uiText.font || fonts.includes(uiText.font) ? fonts : [uiText.font, ...fonts]);
+  $effect(() => {
+    if (open && !untrack(() => fonts.length)) api.listFonts().then((all) => (fonts = isLocalConsole ? all : onlyHere(all)), () => {});
+  });
 
   const t = (k) => tr(lang, k);
 
@@ -434,6 +443,36 @@
                 {#each LANGUAGES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
               </select>
             </div>
+            <label class="ow-row">
+              <span class="ow-row-text">
+                <span class="ow-row-title">{t('settings_ui_size')}</span>
+                <span class="ow-row-hint">{t('settings_ui_hint')}</span>
+              </span>
+              <span class="ow-ui-size">
+                <input
+                  class="ow-input"
+                  type="number"
+                  min={TEXT_SIZE.least}
+                  max={TEXT_SIZE.most}
+                  aria-label={t('settings_ui_size')}
+                  value={uiText.size}
+                  onchange={(e) => {
+                    uiText = changeUiText({ size: e.currentTarget.value });
+                    e.currentTarget.value = uiText.size;
+                  }}
+                />
+                px
+              </span>
+            </label>
+            <label class="ow-row">
+              <span class="ow-row-text">
+                <span class="ow-row-title">{t('settings_ui_font')}</span>
+              </span>
+              <select class="ow-input ow-select ow-ui-font" value={uiText.font} onchange={(e) => (uiText = changeUiText({ font: e.currentTarget.value }))}>
+                <option value="">{t('settings_ui_font_system')}</option>
+                {#each fontChoices as font (font)}<option value={font}>{font}</option>{/each}
+              </select>
+            </label>
             <label class="ow-row ow-row-click">
               <span class="ow-row-text">
                 <span class="ow-row-title">{t('settings_check_updates')}</span>
@@ -795,10 +834,10 @@
               </div>
               <select
                 class="ow-input ow-select"
-                value={draft.default_bible_id || ''}
-                onchange={(e) => (draft.default_bible_id = e.target.value || null)}
+                value={bibles.some((b) => b.id === draft.default_bible_id) ? draft.default_bible_id : bibles[0]?.id}
+                disabled={!bibles.length}
+                onchange={(e) => (draft.default_bible_id = e.target.value)}
               >
-                <option value="">{t('bible_auto_default')}</option>
                 {#each bibles as b}
                   <option value={b.id}>{b.name} ({b.verse_count} {trCount(lang, b.verse_count, 'verse_one', 'verse_many')})</option>
                 {/each}
@@ -1332,8 +1371,22 @@
   .dlg-pane :global(.ow-select) {
     width: auto;
     min-width: 210px;
-    max-width: 280px;
+    max-width: calc(280px * var(--ui-scale));
     flex-shrink: 0;
+  }
+  /* (Some fonts have long names.) */
+  .dlg-pane .ow-ui-font {
+    width: 210px;
+  }
+  .ow-ui-size {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    color: var(--text-2);
+  }
+  .ow-ui-size .ow-input {
+    width: calc(76px * var(--ui-scale));
   }
   .dlg-pane :global(.ow-select-sm) {
     width: auto;

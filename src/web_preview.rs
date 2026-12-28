@@ -34,6 +34,8 @@ struct Now {
     wanted: Option<Wanted>,
     /// The item's zoom when it came to Preview.
     came_with: u16,
+    /// The item's zoom now. It follows a zoom in the browser a moment later.
+    item_zoom: u16,
     /// The browser is there, or on its way.
     open: bool,
     /// It didn't start or didn't last: not tried again for this item.
@@ -92,11 +94,19 @@ impl PreviewPage {
             w.page.window = true;
         }
         let now = &mut *self.now.lock().unwrap();
+        let zoom = wanted.as_ref().map_or(100, |w| w.page.zoom);
+        // Zoomed in the browser, and the item doesn't know yet: still the same page.
+        if zoom == now.item_zoom
+            && let (Some(w), Some(old)) = (&mut wanted, &now.wanted)
+            && w.item_id == old.item_id
+        {
+            w.page.zoom = old.page.zoom;
+        }
         if now.wanted != wanted {
             self.close(now);
-            let came_with = wanted.as_ref().map_or(100, |w| w.page.zoom);
-            *now = Now { ask: now.ask, wanted, came_with, ..Now::default() };
+            *now = Now { ask: now.ask, wanted, came_with: zoom, ..Now::default() };
         }
+        now.item_zoom = zoom;
     }
 
     /// A console wants to see the page of the item `id`: only now is its browser started.
@@ -214,6 +224,10 @@ impl PreviewPage {
     /// The live page is where this one is.
     pub fn sent(&self) {
         self.now.lock().unwrap().moved = false;
+    }
+
+    pub fn close_leftover(&self) {
+        self.window.close_leftover();
     }
 
     /// Quitting.

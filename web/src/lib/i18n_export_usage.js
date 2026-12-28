@@ -4,8 +4,8 @@ export const EXPORT_USAGE_STRINGS = {
     // File > Export & Song context menu
     menu_export: 'Export',
     export_songs_menu: 'Songs…',
-    export_openlyrics: 'Export OpenLyrics (.xml)',
-    export_chordpro: 'Export ChordPro (.cho)',
+    export_openlyrics: 'OpenLyrics (.xml)',
+    export_chordpro: 'ChordPro (.cho)',
     print_chord_sheet: 'Print Chord Sheet…',
 
     // Export Songs Dialog (library .zip)
@@ -78,8 +78,8 @@ export const EXPORT_USAGE_STRINGS = {
   bg: {
     menu_export: 'Експортиране',
     export_songs_menu: 'Песни…',
-    export_openlyrics: 'Експортирай OpenLyrics (.xml)',
-    export_chordpro: 'Експортирай ChordPro (.cho)',
+    export_openlyrics: 'OpenLyrics (.xml)',
+    export_chordpro: 'ChordPro (.cho)',
     print_chord_sheet: 'Печат на акорди…',
 
     export_songs_title: 'Експортиране на библиотеката с песни',

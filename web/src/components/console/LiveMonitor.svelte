@@ -55,8 +55,10 @@
     bottom: 8px;
     transform: translateX(-50%);
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 6px;
+    width: max-content;
     max-width: calc(100% - 16px);
     padding: 3px 8px;
     background: rgba(0, 0, 0, 0.8);
@@ -64,7 +66,7 @@
     border-radius: var(--r-xs);
     font-size: var(--text-xs);
     color: #fde68a;
-    white-space: nowrap;
+    text-align: center;
     pointer-events: none;
   }
   :global(.off-air) .live-monitor {

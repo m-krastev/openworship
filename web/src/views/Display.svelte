@@ -28,14 +28,7 @@
   let allCaps = $derived(settings?.all_caps ?? false);
   let customFormatTags = $derived(settings?.custom_format_tags ?? []);
   let transition = $derived(slideTransition(settings));
-  // Is this an earlier slide, or an earlier item, than the last one?
-  let place = null;
-  let back = $derived.by(() => {
-    const now = [$snapshot?.active_service_index ?? -1, slideIdx];
-    const was = place ?? now;
-    place = now;
-    return now[0] < was[0] || (now[0] === was[0] && now[1] < was[1]);
-  });
+  let back = $derived(layers?.slide?.back ?? false);
   let ahead = $derived({ background: $snapshot?.next_background, picture: $snapshot?.next_picture });
   // Overlays and the live slide's items (src/overlays.rs), timed by the server's clock.
   let ov = $derived($snapshot?.overlays);

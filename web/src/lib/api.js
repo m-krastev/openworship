@@ -30,6 +30,10 @@ async function previewed(promise) {
   return res;
 }
 
+/** A service row in an address: the item's id, so that it is the same item also after another device
+    moved it (or a place, a number). */
+const rowPath = (row) => (typeof row === 'number' ? row : `id:${encodeURIComponent(row)}`);
+
 export const api = {
   info: () => req('/api/info'),
   state: () => req('/api/state'),
@@ -48,16 +52,16 @@ export const api = {
   pickSongAudio: () => req('/api/songs/audio/pick', { method: 'POST' }),
   deleteSong: (id) => fetch(`/api/songs/${id}`, { method: 'DELETE' }),
   /** Team note on a slide of the item in Preview, Live or the service ('' removes it). */
-  setSlideNote: (where, slide_index, note, service_index = null) =>
-    req('/api/slide-notes', { method: 'PUT', body: JSON.stringify({ where, service_index, slide_index, note }) }),
+  setSlideNote: (where, item, slide_index, note) =>
+    req('/api/slide-notes', { method: 'PUT', body: JSON.stringify({ where, item, slide_index, note }) }),
   /** Star or unstar a song (openworship_favourites.json). */
   setFavourite: (id, favourite) =>
     req(`/api/favourites/${id}`, { method: 'PUT', body: JSON.stringify({ favourite: !!favourite }) }),
-  quickEditSong: (id, openlp_key, raw_text, original_raw_text = null) =>
-    req(`/api/songs/${id}/quick-edit`, {
-      method: 'POST',
-      body: JSON.stringify({ openlp_key, raw_text, original_raw_text })
-    }),
+  /** Another text for item `id` in this service only (src/own_words.rs). `had`: the words of its
+      slides as they were read (another console may change them too); `slides`: [{ from, text }]. */
+  changeWords: (id, had, slides) => req('/api/words', { method: 'POST', body: JSON.stringify({ id, had, slides }) }),
+  /** The item as it is in the library again. */
+  libraryWords: (id) => req('/api/words', { method: 'POST', body: JSON.stringify({ id }) }),
 
   // New versions (src/updates.rs)
   checkUpdates: (by_hand = false) => req('/api/updates/check', { method: 'POST', body: JSON.stringify({ by_hand }) }),
@@ -165,9 +169,9 @@ export const api = {
   serviceAdd: (item) => req('/api/service/add', { method: 'POST', body: JSON.stringify(item) }),
   serviceInsert: (index, item) =>
     req('/api/service/insert', { method: 'POST', body: JSON.stringify({ index, item }) }),
-  serviceRemove: (index) => req(`/api/service/remove/${index}`, { method: 'POST' }),
-  serviceMove: (from, to) =>
-    req('/api/service/move', { method: 'POST', body: JSON.stringify({ from, to }) }),
+  serviceRemove: (id) => req(`/api/service/remove/${rowPath(id)}`, { method: 'POST' }),
+  /** Item `id` goes to place `to`. */
+  serviceMove: (id, to) => req('/api/service/move', { method: 'POST', body: JSON.stringify({ from: id, to }) }),
   serviceClear: () => req('/api/service/clear', { method: 'POST' }),
   serviceUndo: (redo = false) => req(`/api/service/${redo ? 'redo' : 'undo'}`, { method: 'POST' }),
   // Service templates (src/service_templates.rs), on this computer only.
@@ -211,16 +215,17 @@ export const api = {
   recentServices: () => req('/api/service/recent'),
   /** Clear the Recent Services list (local console only). */
   clearRecentServices: () => req('/api/service/recent', { method: 'DELETE' }),
-  serviceSelect: (index, live = false) => {
-    const r = req(`/api/service/${index}/select`, { method: 'POST', body: JSON.stringify({ live }) });
+  serviceSelect: (id, live = false) => {
+    const r = req(`/api/service/${rowPath(id)}/select`, { method: 'POST', body: JSON.stringify({ live }) });
     return live ? r : previewed(r);
   },
-  serviceNotes: (index, notes) =>
-    req(`/api/service/${index}/notes`, { method: 'PUT', body: JSON.stringify({ notes }) }),
-  applyItemTheme: (target, theme_name, service_index = null) =>
+  serviceNotes: (id, notes) =>
+    req(`/api/service/${rowPath(id)}/notes`, { method: 'PUT', body: JSON.stringify({ notes }) }),
+  /** `target`: 'live', 'preview' or 'service' (then of item `id`). */
+  applyItemTheme: (target, theme_name, id = null) =>
     req('/api/item/theme', {
       method: 'POST',
-      body: JSON.stringify({ target, theme_name, service_index })
+      body: JSON.stringify({ target, theme_name, service_index: id })
     }),
 
   // Macros
@@ -316,6 +321,8 @@ export const api = {
   pcoResync: () => req('/api/pco/resync', { method: 'POST' }),
 
   // OpenLP Themes & Persistent Settings
+  /** The fonts of the computer that runs OpenWorship (and its projector). */
+  listFonts: () => req('/api/fonts'),
   listThemes: () => req('/api/themes'),
   getTheme: (name) => req(`/api/themes/${encodeURIComponent(name)}`),
   /** Create a new theme (fails if one with that name exists). */
@@ -373,10 +380,10 @@ export const api = {
   /** PDF support and the office programs found for PowerPoint/Impress files. */
   presStatus: () => req('/api/presentations/status'),
   /** OpenLP "Auto play slides" for a service item: mode 'off' | 'loop' | 'once'. */
-  serviceAutoPlay: (index, mode, interval_secs = 0) =>
-    req(`/api/service/${index}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) }),
+  serviceAutoPlay: (id, mode, interval_secs = 0) =>
+    req(`/api/service/${rowPath(id)}/auto-play`, { method: 'PUT', body: JSON.stringify({ mode, interval_secs }) }),
   /** How a video or audio in the service is played: { audio_only, loop }. */
-  servicePlay: (index, play) => req(`/api/service/${index}/play`, { method: 'PUT', body: JSON.stringify(play) }),
+  servicePlay: (id, play) => req(`/api/service/${rowPath(id)}/play`, { method: 'PUT', body: JSON.stringify(play) }),
   /** Upload or clear the startup/blank logo image. */
   uploadLogo: async (file) => {
     const res = await fetch(`/api/settings/logo?name=${encodeURIComponent(file.name || 'logo.png')}`, {

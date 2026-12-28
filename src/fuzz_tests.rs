@@ -134,7 +134,7 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 400, failure_persistence: None, ..ProptestConfig::default() })]
 
     #[test]
-    fn lyrics_xml_never_panics(xml in mutated(LYRICS, LYRICS_TOKENS), order in mutated(&["v1 c1 v1 c1", "", "V1 X9 c"], &["v1", "c", " ", "o1", "v99999999999"]), new in mutated(&["нов текст", "a]]>b"], LYRICS_TOKENS), key in mutated(&["v1", "c1", ""], &[])) {
+    fn lyrics_xml_never_panics(xml in mutated(LYRICS, LYRICS_TOKENS), order in mutated(&["v1 c1 v1 c1", "", "V1 X9 c"], &["v1", "c", " ", "o1", "v99999999999"])) {
         let verses = crate::xml::parse_openlp_xml(&xml);
         let slides = crate::xml::build_song_slides(7, &xml, &order, Some("f".into()));
         for s in &slides {
@@ -143,11 +143,6 @@ proptest! {
             let _ = crate::xml::remove_format_tags(&s.raw_text);
         }
         let _ = crate::xml::openlp_search_lyrics(&verses);
-        // Quick Edit of a song OpenLP can read must leave a song OpenLP can read.
-        let updated = crate::xml::update_verse_in_xml(&xml, &key, &new, verses.first().map(|v| v.raw_text.as_str()));
-        if crate::xml::openlp_lyrics_readable(&xml) {
-            prop_assert!(crate::xml::openlp_lyrics_readable(&updated), "{:?} -> {:?}", xml, updated);
-        }
         // Writing parsed verses back always gives readable lyrics with the same verses.
         let fixed: Vec<_> = verses.iter().cloned().map(|mut v| {
             if v.verse_type.trim().is_empty() { v.verse_type = "v".into(); }

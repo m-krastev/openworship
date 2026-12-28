@@ -87,6 +87,14 @@ impl WebWindow {
             .unpark();
     }
 
+    /// At the start: the window from before a crash of ours. (One that is opened closes it itself.)
+    pub fn close_leftover(&self) {
+        let _busy = self.inner.busy.lock().unwrap();
+        if self.worker.get().is_none() {
+            close_browser(&self.inner.name);
+        }
+    }
+
     #[cfg(test)]
     pub fn wanted(&self) -> Option<Visit> {
         self.inner.want.lock().unwrap().as_ref().map(|(_, v)| v.clone())
@@ -107,12 +115,6 @@ impl Drop for WebWindow {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-/// At the start: a page's window from before a crash of ours.
-pub fn close_leftover() {
-    close_browser(NAME);
-    close_browser(HIDDEN);
 }
 
 struct Up {
@@ -188,6 +190,8 @@ impl Worker {
         let patience = if up.window.as_ref().is_some_and(|w| w.appeared()) { TICK } else { STARTING };
         #[cfg(not(windows))]
         let patience = TICK;
+        // (Unit tests' stand-in for Preview's browser ends at once, which isn't what they are about.)
+        let patience = if cfg!(test) && self.inner.name == HIDDEN { Duration::from_secs(60) } else { patience };
         if display_launch::is_running(&self.inner.name) || owner(&self.inner.name).is_some() {
             up.missing = None;
         } else if up.missing.get_or_insert_with(Instant::now).elapsed() > patience {

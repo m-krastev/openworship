@@ -1,6 +1,7 @@
 // Run with: (cd web && npm test)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   transposeChord,
   transposeText,
@@ -108,7 +109,7 @@ describe('what a chord is (OpenLP grammar)', () => {
     for (const c of ['=E', '(A)', '|G', '(=D)', 'F♯m', 'B♭', 'E♭/G']) assert.equal(isChord(c), true, c);
   });
   it('does not take words for chords', () => {
-    for (const w of ['Chorus', 'Hold', 'Amen', 'Bridge', 'Coda', 'Fine', 'Ending', 'Add', 'Dad', 'x2', '---', '--}{--', 'G ', ''])
+    for (const w of ['Chorus', 'Hold', 'Amen', 'Bridge', 'Coda', 'Fine', 'Ending', 'Add', 'Dad', 'x2', '---', '--}{--', 'G F', ''])
       assert.equal(isChord(w), false, w);
   });
   it('splits root, quality and bass', () => {
@@ -196,4 +197,10 @@ describe('audit cases (round 4)', () => {
       { chord: 'Mim', text: 'peace' }
     ]);
   });
+});
+
+it('the same tags are chords here and in the server (src/xml.rs)', () => {
+  const cases = JSON.parse(readFileSync(new URL('./chords.cases.json', import.meta.url), 'utf8'));
+  for (const c of cases.chords) assert.equal(isChord(c), true, c);
+  for (const w of cases.words) assert.equal(isChord(w), false, w);
 });

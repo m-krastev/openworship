@@ -143,7 +143,9 @@
   <Dialog
     open flush
     class="th-window"
-    title={`${t('theme_editor')} — ${draft.name}${dirty ? ' •' : ''}`}
+    title={t('theme_editor') + (dirty ? ' •' : '')}
+    info={t('theme_preview_hint')}
+    infoLabel={t('info')}
     width="980px" height="670px"
     closeLabel={t('close')} onClose={requestClose}
   >
@@ -307,7 +309,6 @@
             showProps={false}
           />
         </div>
-        <p class="hint">{t('theme_preview_hint')}</p>
       </div>
     </div>
     {#snippet footer()}

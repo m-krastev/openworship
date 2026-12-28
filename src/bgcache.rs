@@ -157,8 +157,11 @@ fn sized_inner(original: &Path, requested: u32, need: Need) -> Result<PathBuf> {
             Some(p) => Ok(p),
             None => store(&img, &dir, &key(w)).or_else(|e| cached(w).ok_or(e)),
         };
-        if w == target_w {
-            made = Some(copy?);
+        match copy {
+            Ok(p) if w == target_w => made = Some(p),
+            Ok(_) => {}
+            Err(e) if w == target_w => return Err(e),
+            Err(e) => tracing::warn!("Could not keep a copy of {}: {e:#}", original.display()),
         }
     }
     tracing::info!("Background {} ({iw}x{ih}) scaled down", original.display());
@@ -200,13 +203,18 @@ fn store(img: &DynamicImage, dir: &Path, key: &str) -> Result<PathBuf> {
 /// The backgrounds of the service, made ahead in the order of the service, one after another on a
 /// thread of their own: nobody waits for one when its song goes live. Not while `busy` (a video
 /// plays, which needs the old laptop's two cores).
-pub fn prepare(originals: Vec<PathBuf>, busy: impl Fn() -> bool + Send + 'static) {
+pub fn prepare(pictures: Vec<PathBuf>, busy: impl Fn() -> bool + Send + 'static) {
     #[derive(Default)]
     struct Ahead {
-        last: Vec<PathBuf>,
-        left: std::collections::VecDeque<PathBuf>,
+        last: Vec<Original>,
+        left: std::collections::VecDeque<Original>,
         working: bool,
+        tidied: bool,
     }
+    // With its time: another picture may come under the same name (a theme that is imported again).
+    type Original = (PathBuf, Option<std::time::SystemTime>);
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let originals: Vec<Original> = pictures.into_iter().map(|p| (p.clone(), time(&p))).collect();
     static AHEAD: Mutex<Option<Ahead>> = Mutex::new(None);
     let lock = || AHEAD.lock().unwrap_or_else(|e| e.into_inner());
     {
@@ -223,6 +231,9 @@ pub fn prepare(originals: Vec<PathBuf>, busy: impl Fn() -> bool + Send + 'static
         ahead.working = true;
     }
     std::thread::spawn(move || {
+        if !std::mem::replace(&mut lock().get_or_insert_default().tidied, true) {
+            tidy(&cache_dir(), MOST_KEPT);
+        }
         loop {
             while busy() {
                 std::thread::sleep(std::time::Duration::from_secs(2));
@@ -234,10 +245,33 @@ pub fn prepare(originals: Vec<PathBuf>, busy: impl Fn() -> bool + Send + 'static
                 ahead.working = next.is_some();
                 next
             };
-            let Some(p) = next else { return };
-            sized_for(&p, WIDTHS[0], Need::Later);
+            let Some((p, _)) = next else { return };
+            // One reading makes them all. (Each is asked for: an earlier version made only the cards'.)
+            for w in WIDTHS.into_iter().rev() {
+                if let Err(e) = sized_inner(&p, w, Need::Later) {
+                    tracing::warn!("Could not prepare {}: {e:#}", p.display());
+                    break;
+                }
+            }
         }
     });
+}
+
+/// How much the copies may take up on the disk.
+const MOST_KEPT: u64 = 500 << 20;
+
+/// The oldest copies go when there are too many; one that is needed again is made again.
+fn tidy(dir: &Path, most: u64) {
+    let Ok(files) = std::fs::read_dir(dir) else { return };
+    let mut copies: Vec<_> = files.flatten().filter_map(|f| f.metadata().ok().filter(|m| m.is_file()).map(|m| (m.modified().ok(), m.len(), f.path()))).collect();
+    copies.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut kept = 0;
+    for (_, size, path) in copies {
+        kept += size;
+        if kept > most {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn has_transparency(img: &DynamicImage) -> bool {
@@ -267,6 +301,22 @@ mod tests {
         drop(first);
         waiting.into_iter().for_each(|t| t.join().unwrap());
         assert_eq!(*order.lock().unwrap(), [2, 1, 0]);
+    }
+
+    #[test]
+    fn the_oldest_copies_go_when_there_are_too_many() {
+        let dir = tempfile::tempdir().unwrap();
+        for (i, name) in ["old", "middle", "new"].into_iter().enumerate() {
+            let f = std::fs::File::create(dir.path().join(name)).unwrap();
+            f.set_len(100).unwrap();
+            f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(i as u64)).unwrap();
+        }
+        tidy(dir.path(), 300);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+        tidy(dir.path(), 250);
+        let mut left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|f| f.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["middle", "new"]);
     }
 
     #[test]

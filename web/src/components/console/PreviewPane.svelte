@@ -40,11 +40,7 @@
     item={server.preview?.item}
     index={server.preview?.slide_index ?? 0}
     theme={server.previewTheme}
-    imageBackground={server.settings?.image_background_color}
-    customFormatTags={server.customFormatTags}
-    allCaps={server.allCaps}
     size={layout.previewCardSize}
-    lang={server.lang}
     navigate
     hint={t('slide_row_hint_layout')}
     emptyText={t('empty_preview')}
@@ -83,12 +79,6 @@
     <div class="row-gap">
       <button
         class="icon-btn"
-        title={t('first_slide')}
-        disabled={!server.preview?.item || (server.preview?.slide_index ?? 0) <= 0}
-        onclick={() => api.setPreviewSlide(0)}
-      ><Icon path={icons.mdiArrowCollapseUp} size={16} /></button>
-      <button
-        class="icon-btn"
         title={t('prev_slide')}
         disabled={!server.preview?.item || (server.preview?.slide_index ?? 0) <= 0}
         onclick={() => api.setPreviewSlide((server.preview?.slide_index ?? 0) - 1)}
@@ -99,12 +89,6 @@
         disabled={!server.preview?.item || (server.preview?.slide_index ?? 0) >= (server.preview?.item?.slides?.length ?? 1) - 1}
         onclick={() => api.setPreviewSlide((server.preview?.slide_index ?? 0) + 1)}
       ><Icon path={icons.mdiArrowDown} size={16} /></button>
-      <button
-        class="icon-btn"
-        title={t('last_slide')}
-        disabled={!server.preview?.item || (server.preview?.slide_index ?? 0) >= (server.preview?.item?.slides?.length ?? 1) - 1}
-        onclick={() => api.setPreviewSlide((server.preview?.item?.slides?.length ?? 1) - 1)}
-      ><Icon path={icons.mdiArrowCollapseDown} size={16} /></button>
       <PreviewActions />
     </div>
   </div>

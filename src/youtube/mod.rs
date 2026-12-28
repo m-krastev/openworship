@@ -1,4 +1,4 @@
-//! Videos from YouTube, for the media library: yt-dlp downloads one as an ordinary H.264 + AAC MP4
+//! Videos from YouTube, for the media library: yt-dlp downloads one as an ordinary MP4 (or WebM)
 //! file, or only its sound as an .m4a, into OpenWorship's own folder, and from then on it is a file
 //! of the library like any other.
 //!
@@ -8,7 +8,7 @@
 //!
 //! Of what was pasted only the video's id is used (link.rs). No cookies and no accounts, so a video
 //! that needs them isn't downloaded, unless the operator adds cookies to yt-dlp's options in
-//! Settings (options.rs).
+//! Settings, or chooses a browser there to take them from (options.rs).
 
 mod formats;
 mod link;
@@ -18,6 +18,7 @@ mod process;
 mod program;
 #[cfg(test)]
 mod tests;
+mod webm;
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
@@ -175,6 +176,7 @@ fn explain(said: &str) -> &'static str {
                 "network is unreachable", "no route to host", "connection refused", "network is down", "unable to connect",
             ],
         ),
+        ("cookies", &["cookies database", "cookie database", "decrypt with dpapi", "failed to load cookies"]),
         ("slow", &["timed out", "timeout"]),
         ("bot", &["not a bot"]),
         ("age", &["confirm your age", "age-restricted", "inappropriate for some users"]),
@@ -182,7 +184,7 @@ fn explain(said: &str) -> &'static str {
         ("private", &["private video", "video is private"]),
         ("region", &["in your country", "from your location", "geo restriction", "geo-restricted"]),
         ("live", &["premieres in", "live event will begin", "live stream recording is not available", "this live event"]),
-        ("no_h264", &["drm protected"]),
+        ("no_file", &["drm protected"]),
         (
             "outdated",
             &[
@@ -252,8 +254,9 @@ fn gone(path: &Path, remove: impl Fn(&Path) -> std::io::Result<()>) {
     tracing::warn!("{} could not be deleted", path.display());
 }
 
-fn ending(want: Want) -> &'static str {
-    if want == Want::Sound { "m4a" } else { "mp4" }
+/// The endings of what is downloaded.
+fn endings(want: Want) -> &'static [&'static str] {
+    if want == Want::Sound { &["m4a"] } else { &["mp4", "webm"] }
 }
 
 /// One line of the progress template: (the file's name, bytes so far, all of them).
@@ -331,7 +334,7 @@ impl YouTube {
     /// What was downloaded of `id` before: videos, or only their sound.
     fn files(&self, id: &str, want: Want) -> Vec<PathBuf> {
         let here = std::fs::read_dir(self.videos.join(id)).into_iter().flatten().flatten().map(|e| e.path());
-        here.filter(|p| p.extension().is_some_and(|e| e == ending(want))).collect()
+        here.filter(|p| p.extension().is_some_and(|e| endings(want).iter().any(|n| e == *n))).collect()
     }
 
     /// What every call of yt-dlp has. The operator's options (`mine`) come after what they may
@@ -359,10 +362,10 @@ impl YouTube {
         if program::too_old(&version) {
             return Err(Failed("too_old", Some(version)));
         }
-        let options = self.chosen.lock().unwrap().options.clone();
-        self.job(|j| j.options = !options.is_empty());
         // The file may be from another version, which took other options.
-        let mine = options::parse(&options, cfg!(windows)).map_err(|r| Failed("option", Some(r.option)))?;
+        let mine = self.chosen.lock().unwrap().args();
+        self.job(|j| j.options = mine.as_ref().map_or(true, |m| !m.is_empty()));
+        let mine = mine.map_err(|r| Failed("option", Some(r.option)))?;
         let work = Workshop::new(&self.videos, id)?;
         let done = self.download_in(&work.0, program, &mine, want, id).await;
         work.clear().await;
@@ -421,18 +424,20 @@ impl YouTube {
         })
         .await?;
 
+        let ending = choice.endings[0];
         let ready = match &choice.ids[..] {
             [picture, sound] => {
                 self.job(|j| j.phase = Phase::Joining);
-                let (picture, sound) = (format!("{picture}.mp4"), format!("{sound}.m4a"));
+                let (picture, sound) = (format!("{picture}.{ending}"), format!("{sound}.{}", choice.endings[1]));
                 if !dir.join(&picture).is_file() || !dir.join(&sound).is_file() {
                     return Err("outdated".into());
                 }
-                self.put_together(dir, &picture, &sound, "video.mp4").await?;
-                dir.join("video.mp4")
+                let out = format!("video.{ending}");
+                self.put_together(dir, &picture, &sound, &out).await?;
+                dir.join(out)
             }
             // YouTube's sound is in pieces ("fragmented"), which mpv plays and seeks as it is.
-            ids => dir.join(format!("{}.{}", ids[0], ending(want))),
+            ids => dir.join(format!("{}.{ending}", ids[0])),
         };
         if !ready.is_file() {
             return Err("outdated".into());
@@ -443,22 +448,24 @@ impl YouTube {
         // Into its place only now that it is whole.
         let home = self.videos.join(id);
         std::fs::create_dir_all(&home)?;
-        let place = home.join(format!("{title}.{}", ending(want)));
+        let place = home.join(format!("{title}.{ending}"));
         crate::atomic::rename_retrying(&ready, &place)?;
         crate::atomic::sync_dir(&home);
         Ok(place)
     }
 
-    /// Picture and sound into one file: our own way (mp4.rs) or, for files it refuses, an ffmpeg that
+    /// Picture and sound into one file: our own way (mp4.rs, webm.rs) or, for files it refuses, an ffmpeg that
     /// is installed on this computer. All that is needed to put another program in its place is here.
     async fn put_together(&self, dir: &Path, picture: &str, sound: &str, out: &str) -> Result<(), Failed> {
         let [p, s, o] = [picture, sound, out].map(|f| dir.join(f));
+        let webm = out.ends_with(".webm");
         let stop = self.cancel.subscribe();
         // Waited for also when it is to stop, which it does soon: it has these files open.
         let joined = tokio::task::spawn_blocking(move || {
             #[cfg(all(test, unix))]
             tests::hold(&o, "hold-join");
-            mp4::join(&p, &s, &o, &mut || !*stop.borrow())
+            let join = if webm { webm::join } else { mp4::join };
+            join(&p, &s, &o, &mut || !*stop.borrow())
         });
         let refused = match joined.await.map_err(|e| Failed("failed", Some(e.to_string())))? {
             Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => e.to_string(),
@@ -468,7 +475,8 @@ impl YouTube {
         let _ = std::fs::remove_file(dir.join(out));
         let ffmpeg = self.programs.ffmpeg().ok_or_else(|| Failed("not_joined", Some(refused)))?;
         let args = ["-nostdin", "-v", "error", "-xerror", "-i", picture, "-i", sound, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy"];
-        let args: Vec<String> = args.into_iter().chain(["-movflags", "+faststart", "-f", "mp4", out]).map(String::from).collect();
+        let end: &[&str] = if webm { &["-f", "webm"] } else { &["-movflags", "+faststart", "-f", "mp4"] };
+        let args: Vec<String> = args.iter().chain(end).chain([&out]).map(|a| a.to_string()).collect();
         let long = Duration::from_secs(1800);
         self.unless_stopped(async {
             process::run(&ffmpeg, &args, dir, long, |_| Ok(())).await.map_err(|t| match t {
@@ -584,12 +592,15 @@ fn refuse(status: StatusCode, code: &str) -> ApiError {
 
 async fn status(State(state): State<Arc<AppState>>, Extension(access): Extension<Access>) -> Json<Value> {
     let yt = &state.youtube;
-    let lines = yt.chosen.lock().unwrap().lines;
+    let (lines, format) = {
+        let chosen = yt.chosen.lock().unwrap();
+        (chosen.lines, chosen.format)
+    };
     let mut job = yt.job.lock().unwrap().clone();
     if let Some(j) = job.as_mut().filter(|j| j.options && !matches!(access, Access::Local)) {
         j.detail = None;
     }
-    Json(json!({ "ready": yt.programs.ytdlp().is_some(), "allowed": may_download(&access), "lines": lines, "job": job }))
+    Json(json!({ "ready": yt.programs.ytdlp().is_some(), "allowed": may_download(&access), "lines": lines, "format": format, "job": job }))
 }
 
 #[derive(Deserialize)]
@@ -608,7 +619,12 @@ async fn start(State(state): State<Arc<AppState>>, Extension(access): Extension<
     let id = link::video_id(&req.link).map_err(|code| refuse(StatusCode::BAD_REQUEST, code))?;
     let yt = &state.youtube;
     let program = yt.programs.ytdlp().ok_or_else(|| refuse(StatusCode::CONFLICT, "no_program"))?;
-    let want = if req.sound { Want::Sound } else { Want::Lines(req.lines.map_or(yt.chosen.lock().unwrap().lines, |l| l.0)) };
+    let want = if req.sound {
+        Want::Sound
+    } else {
+        let chosen = yt.chosen.lock().unwrap();
+        Want::Picture(req.lines.map_or(chosen.lines, |l| l.0), chosen.format)
+    };
     let job = Job::new(false);
     let started = json!({ "id": job.id });
     let turn = yt.begin(job).await.ok_or_else(|| refuse(StatusCode::CONFLICT, "busy"))?;
@@ -667,7 +683,7 @@ async fn program_status(State(state): State<Arc<AppState>>, ConnectInfo(peer): P
     Ok(Json(json!({ "found": found, "megabytes": program::megabytes(), "settings": *state.youtube.chosen.lock().unwrap() })))
 }
 
-/// The quality and yt-dlp's options, from the next download on.
+/// The format, the quality and how yt-dlp connects, from the next download on.
 async fn choose(State(state): State<Arc<AppState>>, ConnectInfo(peer): Peer, Json(change): Json<Change>) -> Result<Response, ApiError> {
     crate::api::local_only(&peer)?;
     let yt = &state.youtube;

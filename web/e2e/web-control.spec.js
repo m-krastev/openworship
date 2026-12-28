@@ -77,6 +77,31 @@ test('an old picture is dimmed and takes no clicks; a click shows, and the point
   await expect(picture).not.toHaveClass(/old/);
 });
 
+test('live and unused in Preview it rests there; one button brings it back', async ({ page, api, lang, t }, info) => {
+  await page.clock.install();
+  await openConsole(page, lang);
+  const item = await makeItem(api, { window: true });
+  await api.post('/api/service/add', item);
+  await api.post('/api/preview', { item, slide_index: 0 });
+  const preview = page.locator('.deck-panel:not(.live-panel)');
+  await expect(preview.locator('.web-picture')).toBeVisible({ timeout: 20_000 });
+  await api.goLive(0);
+  await expect(page.locator('.live-panel .web-picture')).toBeVisible({ timeout: 20_000 });
+  const resume = preview.getByRole('button', { name: t('web_resume') });
+  await expect(resume).toHaveCount(0);
+  const tall = async () => (await preview.locator('.web-controls').boundingBox()).height;
+  const before = await tall();
+  await page.clock.fastForward(31_000);
+  await api.post('/api/web/act', { of: 'preview', item: item.id, do: 'down' }); // a new picture: it looks at the time
+  await expect(resume).toBeVisible();
+  expect(await tall()).toBe(before);
+  expect(await clippedIn(page, '.web-controls')).toEqual([]);
+  await evidence(page, info, 'resting');
+  await resume.click();
+  await expect(preview.getByRole('button', { name: t('web_down'), exact: true })).toBeEnabled({ timeout: 20_000 });
+  await expect(resume).toHaveCount(0);
+});
+
 test('a page that is open but cannot be controlled: that is said, not while it still connects', async ({ page, api, lang, t }, info) => {
   // A browser that names a port where nobody answers, after a while.
   const deaf = path.join(dataDir(), '..', 'deaf.sh');

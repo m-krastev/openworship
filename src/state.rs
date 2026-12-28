@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use axum::http::StatusCode;
 use crate::sync::Mutex;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -8,6 +10,7 @@ use tokio::sync::broadcast;
 use crate::db::Database;
 use crate::model::*;
 use crate::mpv::MpvController;
+use crate::own_words::{self, Words};
 use crate::pco::PcoClient;
 use crate::service_history::{Change, ServiceHistory, StepKind};
 
@@ -199,6 +202,8 @@ pub struct AppState {
     /// The live web page (src/webpage.rs).
     pub web: crate::webpage::LivePage,
     pub web_preview: crate::web_preview::PreviewPage,
+    /// What `prepare_backgrounds` last looked at.
+    prepared_for: std::sync::atomic::AtomicU64,
     /// Named outputs at /display/<id>, and which of them each overlay shows on (src/outputs.rs).
     pub outputs: crate::outputs::Outputs,
     /// Nobody chose a language yet: the first start with this data folder.
@@ -225,6 +230,7 @@ impl AppState {
         let first_start = !state_file.exists() && !settings_file.exists();
         let inner = if let Some(p) = restored {
             let mut settings = restored_settings.unwrap_or(p.settings);
+            settings.within_limits();
             if settings.default_theme.is_none() {
                 settings.default_theme = p.default_theme;
             }
@@ -241,7 +247,7 @@ impl AppState {
             // (Chords that an earlier version took for words.)
             let mut last_service = p.service;
             let songs = last_service.iter_mut().chain(layers.slide.item.as_mut()).filter(|i| i.kind == ServiceItemKind::Song);
-            songs.flat_map(|i| &mut i.slides).for_each(|s| s.text = crate::xml::strip_chords(&s.text));
+            songs.flat_map(|i| &mut i.slides).for_each(|s| s.text = crate::xml::strip_chords(if s.raw_text.is_empty() { &s.text } else { &s.raw_text }));
             let (service, active_service_index, service_modified) = if settings.auto_open_last_service {
                 (last_service, p.active_service_index, p.service_modified)
             } else {
@@ -274,7 +280,8 @@ impl AppState {
                 interrupted: None,
             }
         } else {
-            let settings = restored_settings.unwrap_or_default();
+            let mut settings = restored_settings.unwrap_or_default();
+            settings.within_limits();
             let mut stage = StageState::default();
             stage.show_chords = settings.stage_show_chords;
             let mut layers = LayersState::default();
@@ -341,6 +348,7 @@ impl AppState {
             integrations: crate::integrations::Integrations::open(crate::integrations::default_store_path()),
             web: crate::webpage::LivePage::new(me.clone()),
             web_preview: crate::web_preview::PreviewPage::new(me.clone()),
+            prepared_for: Default::default(),
             outputs,
             speaker_notes: Default::default(),
             youtube: crate::youtube::YouTube::here(),
@@ -486,6 +494,14 @@ impl AppState {
         if cfg!(test) {
             return;
         }
+        // Every step of a slide comes by here: looked for anew only when there may be others.
+        let mut hash = std::hash::DefaultHasher::new();
+        let s = &st.settings;
+        (self.db.themes.version(), s.theme_level as u8, &s.default_theme, &s.bible_theme).hash(&mut hash);
+        st.service.iter().for_each(|i| (i.kind as u8, &i.theme_name).hash(&mut hash));
+        if self.prepared_for.swap(hash.finish(), std::sync::atomic::Ordering::SeqCst) == hash.finish() {
+            return;
+        }
         let mut pictures: Vec<PathBuf> = Vec::new();
         for item in st.service.iter().map(Some).chain([None]) {
             let theme = self.resolve_theme(item, &st.settings).filter(|t| t.background_type == "image");
@@ -629,6 +645,10 @@ impl AppState {
         service_index: Option<usize>,
     ) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
+        // Where it is now, whatever the page that asks thought. (A slide double-clicked in Preview
+        // says nothing about the service.)
+        let service_index = st.service.iter().position(|s| s.id == item.id).or(service_index);
+        let back = st.is_back(service_index);
         let step = self.step(&st);
         self.push_undo_item(&mut st, step, &item);
         let idx = slide_index.min(item.slides.len().saturating_sub(1));
@@ -638,7 +658,7 @@ impl AppState {
         self.background_audio_on_live(&item, &st.settings);
         self.auto_play_on_live(&mut st, &item);
         self.web_page_on_live(&item);
-        st.layers.slide = st.layers.slide.with_item(item, idx);
+        st.layers.slide = SlideLayer { back, ..st.layers.slide.with_item(item, idx) };
         if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {
             st.layers.mask = MaskMode::Normal;
         }
@@ -661,7 +681,7 @@ impl AppState {
             self.auto_play_on_live(&mut st, &item);
             self.web_page_on_live(&item);
             let matched_si = st.service.iter().position(|s| s.id == item.id);
-            st.layers.slide = st.layers.slide.with_item(item, idx);
+            st.layers.slide = SlideLayer { back: st.is_back(matched_si), ..st.layers.slide.with_item(item, idx) };
             if st.settings.unblank_on_live || st.layers.mask == MaskMode::ClearText {
                 st.layers.mask = MaskMode::Normal;
             }
@@ -678,6 +698,7 @@ impl AppState {
         if let Some(ref item) = st.layers.slide.item {
             if slide_index < item.slides.len() {
                 self.push_undo(&mut st);
+                st.layers.slide.back = slide_index < st.layers.slide.slide_index;
                 st.layers.slide.slide_index = slide_index;
                 if st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                     st.layers.mask = MaskMode::Normal;
@@ -695,6 +716,7 @@ impl AppState {
             let found = section_jump_target(&tags, tag_prefix, st.layers.slide.slide_index);
             if let Some(idx) = found {
                 self.push_undo(&mut st);
+                st.layers.slide.back = idx < st.layers.slide.slide_index;
                 st.layers.slide.slide_index = idx;
                 if st.settings.unblank_on_slide_change || st.layers.mask == MaskMode::ClearText {
                     st.layers.mask = MaskMode::Normal;
@@ -730,7 +752,7 @@ impl AppState {
                         stepped = true;
                     }
                 }
-            } else if wrap_mode == SlideWrapMode::Wrap && !item.slides.is_empty() {
+            } else if wrap_mode == SlideWrapMode::Wrap && item.slides.len() > 1 {
                 st.layers.slide.slide_index = 0;
                 stepped = true;
             } else if wrap_mode == SlideWrapMode::NextItem {
@@ -757,6 +779,7 @@ impl AppState {
             st.layers.mask = MaskMode::Normal;
         }
         if stepped {
+            st.layers.slide.back = false;
             self.push_step(&mut st, before);
         }
         self.commit(&mut st)
@@ -788,7 +811,7 @@ impl AppState {
                         stepped = true;
                     }
                 }
-            } else if wrap_mode == SlideWrapMode::Wrap && !item.slides.is_empty() {
+            } else if wrap_mode == SlideWrapMode::Wrap && item.slides.len() > 1 {
                 st.layers.slide.slide_index = item.slides.len() - 1;
                 stepped = true;
             } else if wrap_mode == SlideWrapMode::NextItem {
@@ -816,6 +839,7 @@ impl AppState {
             st.layers.mask = MaskMode::Normal;
         }
         if stepped {
+            st.layers.slide.back = true;
             self.push_step(&mut st, before);
         }
         self.commit(&mut st)
@@ -1000,6 +1024,7 @@ impl AppState {
         for item in &mut st.service {
             self.repaginate_bible_item(item, &settings);
         }
+        InnerState::each_remembered(&mut st.undo_stack, &mut st.interrupted, |i| self.repaginate_bible_item(i, &settings));
         st.history.layout_changed();
     }
 
@@ -1167,6 +1192,10 @@ impl AppState {
         for item in &mut st.service {
             rename(&mut item.theme_name);
         }
+        let InnerState { undo_stack, interrupted, .. } = &mut *st;
+        InnerState::each_remembered(undo_stack, interrupted, |i| {
+            rename(&mut i.theme_name);
+        });
         st.history.theme_renamed(old, new);
         self.commit(&mut st);
     }
@@ -1231,8 +1260,7 @@ impl AppState {
         // And the audio output (set_audio_device, local console only).
         settings.audio_device = st.settings.audio_device.clone();
         settings.audio_device_description = st.settings.audio_device_description.clone();
-        settings.fade_out_secs = settings.fade_out_secs.min(10);
-        settings.transition_ms = settings.transition_ms.clamp(50, 3000);
+        settings.within_limits();
         self.mpv.prefer_decoding(settings.video_decoding);
         // Logo image filename is managed via /api/settings/logo.
         settings.logo_image = st.settings.logo_image.clone();
@@ -1289,41 +1317,27 @@ impl AppState {
         let settings = self.get_settings();
         let fresh = self.db.songs.get_service_item_with_opts(song_id, settings.song_add_first_slide, &settings.ccli_number).ok().flatten();
         let mut st = self.inner.lock().unwrap();
-        if !st.settings.update_service_on_song_edit {
-            return self.build_snapshot(&st);
-        }
-        let st = &mut *st;
-        if let Some(ref f) = fresh {
-            if let Some(ref mut live_item) = st.layers.slide.item {
-                if live_item.kind == ServiceItemKind::Song && live_item.source_id == Some(song_id) {
-                    live_item.title = f.title.clone();
-                    live_item.theme_name = f.theme_name.clone();
-                    live_item.slides = f.slides.clone();
-                }
-            }
-            if let Some(ref mut prev_item) = st.preview.item {
-                if prev_item.kind == ServiceItemKind::Song && prev_item.source_id == Some(song_id) {
-                    prev_item.title = f.title.clone();
-                    prev_item.theme_name = f.theme_name.clone();
-                    prev_item.slides = f.slides.clone();
-                }
-            }
-            InnerState::each_remembered(&mut st.undo_stack, &mut st.interrupted, |item| {
-                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
-                    item.title = f.title.clone();
-                    item.theme_name = f.theme_name.clone();
-                    item.slides = f.slides.clone();
-                }
-            });
-            for item in st.service.iter_mut().chain(st.history.items_mut()) {
-                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
-                    item.title = f.title.clone();
-                    item.theme_name = f.theme_name.clone();
+        let Some(f) = fresh.filter(|_| st.settings.update_service_on_song_edit) else { return self.build_snapshot(&st) };
+        // The verse that is on stays on when the verses change places.
+        let refresh = |item: &mut ServiceItem, at: &mut usize| {
+            if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
+                item.title = f.title.clone();
+                item.theme_name = f.theme_name.clone();
+                if !item.own_words {
+                    *at = own_words::same_verse(*at, &item.slides, &f.slides);
                     item.slides = f.slides.clone();
                 }
             }
+        };
+        let InnerState { layers, preview, service, history, undo_stack, interrupted, .. } = &mut *st;
+        for shown in [preview, &mut layers.slide] {
+            if let Some(item) = shown.item.as_mut() {
+                refresh(item, &mut shown.slide_index);
+            }
         }
-        self.commit(st)
+        service.iter_mut().chain(history.items_mut()).for_each(|i| refresh(i, &mut 0));
+        InnerState::each_remembered_slide(undo_stack, interrupted, refresh);
+        self.commit(&mut st)
     }
 
     /// After a song's linked audio was edited: the service, Preview and Live (and what Undo brings
@@ -1426,6 +1440,7 @@ impl AppState {
             return false;
         }
         st.layers.slide.slide_index = (cur + 1) % len;
+        st.layers.slide.back = false;
         self.commit(&mut st);
         true
     }
@@ -1464,6 +1479,19 @@ impl AppState {
         self.commit(st)
     }
 
+    /// No two rows have the same id: what is in the service already (added once more from Preview,
+    /// or its file opened twice) comes as another item.
+    fn own_ids(service: &[ServiceItem], mut items: Vec<ServiceItem>) -> Vec<ServiceItem> {
+        let mut seen: std::collections::HashSet<String> = service.iter().map(|i| i.id.clone()).collect();
+        for item in &mut items {
+            if !seen.insert(item.id.clone()) {
+                item.id = uuid::Uuid::new_v4().to_string();
+                seen.insert(item.id.clone());
+            }
+        }
+        items
+    }
+
     pub fn service_add(&self, item: ServiceItem) -> AppSnapshot {
         self.service_insert(usize::MAX, item)
     }
@@ -1473,6 +1501,7 @@ impl AppState {
         Self::record_recent_passage(&mut st, &item);
         let at = index.min(st.service.len());
         let title = item.title.clone();
+        let item = Self::own_ids(&st.service, vec![item]).remove(0);
         Self::change_service(&mut st, StepKind::Add, &title, Change::Splice { at, len: 0, items: vec![item] });
         self.commit(&mut st)
     }
@@ -1480,7 +1509,7 @@ impl AppState {
     pub fn apply_theme_to_target(
         &self,
         target: &str,
-        service_index: Option<usize>,
+        row: Option<Row>,
         theme_name: Option<String>,
     ) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
@@ -1498,7 +1527,7 @@ impl AppState {
                 }
             }
             "service" => {
-                if let Some((at, item)) = service_index.and_then(|at| Some((at, st.service.get(at)?))) {
+                if let Some((at, item)) = row.and_then(|r| r.find(&st.service)).map(|at| (at, &st.service[at])) {
                     if item.theme_name != cleaned {
                         let title = item.title.clone();
                         Self::change_service(&mut st, StepKind::Theme, &title, Change::Theme { at, theme: cleaned });
@@ -1511,17 +1540,18 @@ impl AppState {
         self.commit(&mut st)
     }
 
-    pub fn service_remove(&self, index: usize) -> AppSnapshot {
+    pub fn service_remove(&self, row: impl Into<Row>) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if let Some(title) = st.service.get(index).map(|i| i.title.clone()) {
+        if let Some(index) = row.into().find(&st.service) {
+            let title = st.service[index].title.clone();
             Self::change_service(&mut st, StepKind::Remove, &title, Change::Splice { at: index, len: 1, items: Vec::new() });
         }
         self.commit(&mut st)
     }
 
-    pub fn service_move(&self, from: usize, to: usize) -> AppSnapshot {
+    pub fn service_move(&self, row: impl Into<Row>, to: usize) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if from < st.service.len() && to < st.service.len() && from != to {
+        if let Some(from) = row.into().find(&st.service).filter(|from| to < st.service.len() && *from != to) {
             let title = st.service[from].title.clone();
             Self::change_service(&mut st, StepKind::Move, &title, Change::Move { from, to });
         }
@@ -1539,9 +1569,10 @@ impl AppState {
     pub fn service_replace_or_append(&self, items: Vec<ServiceItem>, replace: bool, what: StepKind) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         if replace {
-            Self::replace_service(&mut st, what, items, true);
+            Self::replace_service(&mut st, what, Self::own_ids(&[], items), true);
         } else if !items.is_empty() {
             let at = st.service.len();
+            let items = Self::own_ids(&st.service, items);
             Self::change_service(&mut st, what, "", Change::Splice { at, len: 0, items });
         }
         self.commit(&mut st)
@@ -1554,9 +1585,10 @@ impl AppState {
         self.commit(&mut st)
     }
 
-    pub fn service_set_notes(&self, index: usize, notes: String) -> AppSnapshot {
+    pub fn service_set_notes(&self, row: impl Into<Row>, notes: String) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if let Some(title) = st.service.get(index).filter(|i| i.notes != notes).map(|i| i.title.clone()) {
+        if let Some(index) = row.into().find(&st.service).filter(|at| st.service[*at].notes != notes) {
+            let title = st.service[index].title.clone();
             Self::change_service(&mut st, StepKind::Note, &title, Change::Notes { at: index, notes });
         }
         self.commit(&mut st)
@@ -1567,7 +1599,7 @@ impl AppState {
     pub fn change_web_item(&self, id: &str, new: ServiceItem) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
         let is_it = |i: &ServiceItem| i.id == id && i.kind == ServiceItemKind::Web;
-        let change = |old: &ServiceItem| ServiceItem {
+        let changed = |old: &ServiceItem| ServiceItem {
             id: old.id.clone(),
             notes: old.notes.clone(),
             theme_name: old.theme_name.clone(),
@@ -1575,32 +1607,36 @@ impl AppState {
             ..new.clone()
         };
         if let Some(at) = st.service.iter().position(is_it) {
-            let item = change(&st.service[at]);
+            let item = changed(&st.service[at]);
             Self::change_service(&mut st, StepKind::Edit, &new.title, Change::Item { at, item: Box::new(item) });
         }
-        let InnerState { preview, layers, .. } = &mut *st;
-        for shown in [&mut preview.item, &mut layers.slide.item] {
-            if let Some(item) = shown.as_mut().filter(|i| is_it(i)) {
-                *item = change(item);
+        let change = |item: &mut ServiceItem| {
+            if is_it(item) {
+                *item = changed(item);
             }
-        }
+        };
+        let InnerState { preview, layers, undo_stack, interrupted, .. } = &mut *st;
+        [&mut preview.item, &mut layers.slide.item].into_iter().flatten().for_each(change);
+        InnerState::each_remembered(undo_stack, interrupted, change);
         self.commit(&mut st)
     }
 
     /// OpenLP's "Auto play slides" for a service item (Loop / Once / delay).
-    pub fn service_set_auto_play(&self, index: usize, auto_play: AutoPlay) -> AppSnapshot {
+    pub fn service_set_auto_play(&self, row: impl Into<Row>, auto_play: AutoPlay) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        if let Some(title) = st.service.get(index).filter(|i| i.auto_play != auto_play).map(|i| i.title.clone()) {
+        if let Some(index) = row.into().find(&st.service).filter(|at| st.service[*at].auto_play != auto_play) {
+            let title = st.service[index].title.clone();
             Self::change_service(&mut st, StepKind::AutoPlay, &title, Change::AutoPlay { at: index, auto_play });
         }
         self.commit(&mut st)
     }
 
     /// "Audio only" and "Loop" for a video or audio in the service.
-    pub fn service_set_play(&self, index: usize, play: PlayChoices) -> AppSnapshot {
+    pub fn service_set_play(&self, row: impl Into<Row>, play: PlayChoices) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        let is_it = |i: &&ServiceItem| i.kind == ServiceItemKind::Media && i.play != play;
-        if let Some(title) = st.service.get(index).filter(is_it).map(|i| i.title.clone()) {
+        let is_it = |i: &ServiceItem| i.kind == ServiceItemKind::Media && i.play != play;
+        if let Some(index) = row.into().find(&st.service).filter(|at| is_it(&st.service[*at])) {
+            let title = st.service[index].title.clone();
             Self::change_service(&mut st, StepKind::Play, &title, Change::Play { at: index, play });
             self.follow_play_choices(&mut st);
         }
@@ -1636,12 +1672,12 @@ impl AppState {
             || st.layers.slide.item.as_ref().is_some_and(has)
     }
 
-    pub fn service_select(&self, index: usize, live: bool) -> AppSnapshot {
-        let item_opt = {
+    pub fn service_select(&self, row: impl Into<Row>, live: bool) -> AppSnapshot {
+        let found = {
             let st = self.inner.lock().unwrap();
-            st.service.get(index).cloned()
+            row.into().find(&st.service).map(|at| (at, st.service[at].clone()))
         };
-        if let Some(item) = item_opt {
+        if let Some((index, item)) = found {
             if live {
                 self.go_live(item, 0, Some(index))
             } else {
@@ -1652,46 +1688,61 @@ impl AppState {
         }
     }
 
-    /// Quick Edit a song verse: updates `songs.sqlite` and refreshes Live, Preview, and Service immediately!
-    pub fn quick_edit_song_verse(
-        &self,
-        song_id: i64,
-        openlp_key: &str,
-        new_raw_text: &str,
-        original_raw_text: Option<&str>,
-    ) -> anyhow::Result<AppSnapshot> {
-        let updated = self
-            .db
-            .songs
-            .quick_edit_verse(song_id, openlp_key, new_raw_text, original_raw_text)?;
+    /// Item `id` gets these words, wherever it is (src/own_words.rs). `had`: its words as they were
+    /// read; another console may have changed them since.
+    pub fn change_words(&self, id: &str, had: &[String], words: &[Words]) -> Result<AppSnapshot, StatusCode> {
         let mut st = self.inner.lock().unwrap();
-        let st = &mut *st;
-        if let Some(ref fresh) = updated {
-            // Refresh Live if same song
-            if let Some(ref mut live_item) = st.layers.slide.item {
-                if live_item.kind == ServiceItemKind::Song && live_item.source_id == Some(song_id) {
-                    live_item.slides = fresh.slides.clone();
-                }
+        st.item(id).filter(|i| own_words::can_have(i)).ok_or(StatusCode::NOT_FOUND)?;
+        // After Ctrl+U in the service, Live still has the other words: the ones that were read.
+        let read = |i: &&ServiceItem| i.id == id && i.slides.iter().map(|s| &s.raw_text).eq(had);
+        let base = st.service.iter().chain(&st.preview.item).chain(&st.layers.slide.item).find(read).ok_or(StatusCode::CONFLICT)?.slides.clone();
+        let (from, slides): (Vec<usize>, Vec<Slide>) = own_words::changed(&base, words).ok_or(StatusCode::BAD_REQUEST)?.into_iter().unzip();
+        if slides == base {
+            return Ok(self.build_snapshot(&st));
+        }
+        Ok(self.put_words(&mut st, id, &slides, true, |at, old| if old == base { own_words::follow(at, &from) } else { own_words::same_verse(at, old, &slides) }))
+    }
+
+    /// Item `id` as it is in the library again.
+    pub fn library_words(&self, id: &str) -> Result<AppSnapshot, StatusCode> {
+        let (kind, source, settings) = {
+            let st = self.inner.lock().unwrap();
+            let item = st.item(id).ok_or(StatusCode::NOT_FOUND)?;
+            (item.kind, item.source_id.ok_or(StatusCode::NOT_FOUND)?, st.settings.clone())
+        };
+        let fresh = match kind {
+            ServiceItemKind::Song => self.db.songs.get_service_item_with_opts(source, settings.song_add_first_slide, &settings.ccli_number),
+            ServiceItemKind::Custom => self.db.custom.get_service_item(source),
+            _ => Ok(None),
+        };
+        let slides = fresh.ok().flatten().ok_or(StatusCode::NOT_FOUND)?.slides;
+        let mut st = self.inner.lock().unwrap();
+        st.item(id).ok_or(StatusCode::NOT_FOUND)?;
+        Ok(self.put_words(&mut st, id, &slides, false, |at, old| own_words::same_verse(at, old, &slides)))
+    }
+
+    /// `place`: where the slide that was at this place among the old ones is now.
+    fn put_words(&self, st: &mut InnerState, id: &str, slides: &[Slide], own: bool, place: impl Fn(usize, &[Slide]) -> usize) -> AppSnapshot {
+        let change = |item: &mut ServiceItem, at: &mut usize| {
+            if item.id == id {
+                *at = place(*at, &item.slides);
+                (item.slides, item.own_words) = (slides.to_vec(), own);
             }
-            // Refresh Preview if same song
-            if let Some(ref mut prev_item) = st.preview.item {
-                if prev_item.kind == ServiceItemKind::Song && prev_item.source_id == Some(song_id) {
-                    prev_item.slides = fresh.slides.clone();
-                }
-            }
-            InnerState::each_remembered(&mut st.undo_stack, &mut st.interrupted, |item| {
-                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
-                    item.slides = fresh.slides.clone();
-                }
-            });
-            // Refresh Service items
-            for item in st.service.iter_mut().chain(st.history.items_mut()) {
-                if item.kind == ServiceItemKind::Song && item.source_id == Some(song_id) {
-                    item.slides = fresh.slides.clone();
-                }
+        };
+        if let Some(at) = st.service.iter().position(|i| i.id == id) {
+            let mut item = st.service[at].clone();
+            change(&mut item, &mut 0);
+            let title = item.title.clone();
+            Self::change_service(st, StepKind::Edit, &title, Change::Item { at, item: Box::new(item) });
+        }
+        let InnerState { preview, layers, undo_stack, interrupted, .. } = &mut *st;
+        for shown in [preview, &mut layers.slide] {
+            if let Some(item) = shown.item.as_mut() {
+                change(item, &mut shown.slide_index);
             }
         }
-        Ok(self.commit(st))
+        InnerState::each_remembered_slide(undo_stack, interrupted, change);
+        self.commit(st)
     }
 
     pub fn create_macro(
@@ -1993,6 +2044,11 @@ mod tests {
         assert!(saved.service_modified);
         // No stray .tmp files left behind.
         assert!(!std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".tmp")));
+
+        // One that was changed by hand is brought within the limits.
+        let mut wild = AppSettings { transition_ms: 9_000_000, fade_out_secs: 900, ..AppSettings::default() };
+        wild.within_limits();
+        assert_eq!((wild.transition_ms, wild.fade_out_secs), (3000, 10));
 
         // Settings change writes openworship_settings.json atomically.
         let mut s = AppSettings::default();

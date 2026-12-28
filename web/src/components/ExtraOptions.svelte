@@ -4,16 +4,17 @@
   // them. After a refusal it names the option, and shows the ones that can be used.
   import { useConsole } from '../lib/console/console.svelte.js';
 
-  let { title, hint, value = $bindable(''), /** { said, these } */ problem = null } = $props();
+  let { title, hint, value = $bindable(''), /** { said, these } */ problem = null, /** More rows above it, that one of them is set, and that one is wrong. */ children, used = false, wrong = false } = $props();
   const { t } = useConsole();
-  let open = $state(!!value);
+  let open = $state(!!value || used);
   $effect(() => {
-    if (problem) open = true;
+    if (problem || wrong) open = true;
   });
 </script>
 
 <details class="advanced" bind:open>
   <summary>{t('settings_advanced')}</summary>
+  {@render children?.()}
   <label class="ow-row options">
     <span class="ow-row-text">
       <span class="ow-row-title">{title}</span>

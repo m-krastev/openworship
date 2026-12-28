@@ -458,6 +458,7 @@ pub fn item(url: &Url, title: &str, window: bool, zoom: u16) -> ServiceItem {
         ccli_number: None,
         media_path: None,
         macro_id: None,
+        own_words: false,
         background_audio: Vec::new(),
         auto_play: Default::default(),
         play: Default::default(),
@@ -556,6 +557,10 @@ pub struct LivePage {
 }
 
 impl LivePage {
+    pub fn close_leftover(&self) {
+        self.window.close_leftover();
+    }
+
     pub fn new(me: Weak<AppState>) -> Self {
         let state = me.clone();
         let gone = move |ask, why| {

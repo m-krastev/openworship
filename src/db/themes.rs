@@ -23,6 +23,8 @@ struct ThemeCache {
 pub struct ThemeStore {
     themes_dir: PathBuf,
     cache: RwLock<ThemeCache>,
+    /// Goes up when the themes are read again.
+    version: std::sync::atomic::AtomicU64,
 }
 
 impl ThemeStore {
@@ -33,6 +35,7 @@ impl ThemeStore {
                 themes: Vec::new(),
                 by_name: HashMap::new(),
             }),
+            version: Default::default(),
         };
         store.reload()?;
         Ok(store)
@@ -62,7 +65,12 @@ impl ThemeStore {
         let mut guard = self.cache.write().unwrap();
         guard.themes = themes;
         guard.by_name = by_name;
+        self.version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn count(&self) -> usize {

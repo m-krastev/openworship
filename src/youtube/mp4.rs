@@ -1,4 +1,4 @@
-//! Puts YouTube's H.264 video and its AAC sound together in one ordinary MP4 file.
+//! Puts YouTube's H.264 or AV1 video and its AAC sound together in one ordinary MP4 file.
 //!
 //! YouTube has everything above 360p as two files. yt-dlp would call ffmpeg to put them together,
 //! 70 MB or more to download for copying samples from two files into one, which is all this does.
@@ -196,15 +196,17 @@ struct Track {
     first: u64,
 }
 
-/// The one sample description, H.264 or AAC: (all of stsd, the picture's prefix length).
+/// The one sample description, H.264, AV1 or AAC: the length of what tells a picture's pieces apart
+/// (0: it has none).
 fn description(stsd: &[u8], kind: Kind) -> io::Result<usize> {
     let mut b = Bytes(stsd);
     b.full()?;
     if b.u32()? != 1 {
         return Err(bad("more than one description of its samples"));
     }
-    let (codec, fixed): (&[u8; 4], _) = if kind == Kind::Picture { (b"avc1", 78) } else { (b"mp4a", 28) };
-    let entry = boxes(b.0, &[codec]).map_err(|_| bad("neither H.264 nor AAC, or protected"))?;
+    let av1 = b.0.get(4..8) == Some(b"av01");
+    let (codec, fixed): (&[u8; 4], _) = if kind == Kind::Sound { (b"mp4a", 28) } else { (if av1 { b"av01" } else { b"avc1" }, 78) };
+    let entry = boxes(b.0, &[codec]).map_err(|_| bad("neither H.264, AV1 nor AAC, or protected"))?;
     let mut entry = Bytes(one(&entry, codec)?);
     let head = entry.take(fixed)?;
     if head.get(6..8) != Some(&[0, 1]) || (kind == Kind::Sound && head[8..10] != [0, 0]) {
@@ -213,6 +215,11 @@ fn description(stsd: &[u8], kind: Kind) -> io::Result<usize> {
     if kind == Kind::Sound {
         one(&boxes(entry.0, &[b"esds", b"btrt"])?, b"esds")?;
         return Ok(0);
+    }
+    if av1 {
+        let config = boxes(entry.0, &[b"av1C", b"btrt", b"colr", b"pasp", b"clap", b"fiel", b"mdcv", b"clli"])?;
+        // Marker and version; AV1's pieces say their own length.
+        return if one(&config, b"av1C")?.first() == Some(&0x81) { Ok(0) } else { Err(bad("the description of its samples")) };
     }
     let parts = boxes(entry.0, &[b"avcC", b"btrt", b"colr", b"pasp", b"clap", b"fiel", b"mdcv", b"clli"])?;
     let config = one(&parts, b"avcC")?;
@@ -701,7 +708,8 @@ fn index(tracks: &[Track], chunks: &[Chunk]) -> Vec<u8> {
 /// The start of the new file, up to its first sample, with every chunk's place in it; and where the
 /// file ends.
 fn plan(tracks: &[Track], chunks: &mut [Chunk]) -> (Vec<u8>, u64) {
-    let ftyp = boxed(b"ftyp", &[b"isom", &numbers(&[0x200]), b"isomiso2avc1mp41"]);
+    let av1 = tracks.iter().any(|t| t.description.get(12..16) == Some(b"av01"));
+    let ftyp = boxed(b"ftyp", &[b"isom", &numbers(&[0x200]), if av1 { b"isomiso2av01mp41" } else { b"isomiso2avc1mp41" }]);
     // The index comes first, and is as long whatever the places in it are.
     let start = (ftyp.len() + index(tracks, chunks).len() + 16) as u64;
     let mut at = start;
@@ -713,7 +721,7 @@ fn plan(tracks: &[Track], chunks: &mut [Chunk]) -> (Vec<u8>, u64) {
     ([ftyp, index(tracks, chunks), mdat].concat(), at)
 }
 
-/// Write `video` (H.264) and `audio` (AAC), each in an MP4 file of its own, into `out`, and check it.
+/// Write `video` (H.264 or AV1) and `audio` (AAC), each in an MP4 file of its own, into `out`, and check it.
 /// `go_on` is asked all along; false stops it (`ErrorKind::Interrupted`). `ErrorKind::InvalidData`:
 /// these files are not for this, and `out` is not a video.
 pub fn join(video: &Path, audio: &Path, out: &Path, go_on: &mut dyn FnMut() -> bool) -> io::Result<()> {
@@ -750,7 +758,7 @@ pub fn join(video: &Path, audio: &Path, out: &Path, go_on: &mut dyn FnMut() -> b
 // --- Checking the result ---
 
 /// Read the finished file from its own tables, as a player would: the samples must be those of the
-/// sources, fill the file without a gap, and every picture must be made of whole H.264 pieces.
+/// sources, fill the file without a gap, and every H.264 picture must be made of whole pieces.
 fn check(out: &Path, tracks: &[Track], go_on: &mut dyn FnMut() -> bool) -> io::Result<()> {
     let wrong = |what: &str| bad(&format!("the result is wrong ({what})"));
     let file = File::open(out)?;

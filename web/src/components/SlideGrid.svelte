@@ -2,33 +2,23 @@
   // The console's optional Grid view of an item's slides (ProPresenter / FreeShow style): every
   // slide as a small 16:9 card, so the operator sees the whole song and clicks the one wanted.
   //
-  // Built to stay cheap on an old laptop without a usable GPU: a card is the theme's colour or
-  // one small cached still picture with plain text on it. No SlideCanvas, theme fonts, video,
-  // blur or big shadows per card; pictures are the server's small cached copies, loaded lazily.
+  // A card is the slide as the projector shows it, made small: the same text box, font and size
+  // (lib/slideText.js) on a 1920x1080 stage that CSS scales down, so the lines break at the same
+  // words. Built to stay cheap on an old laptop without a usable GPU: no SlideCanvas, video or blur
+  // per card, only the rim of a text outline, and pictures are the server's small cached copies.
   // Clicks and keys call the same handlers the list uses.
   import { untrack } from 'svelte';
   import { mdiMusicNote, mdiPlay, mdiViewDashboardEditOutline, mdiWeb } from '@mdi/js';
   import Icon from './Icon.svelte';
   import { pictureUrl } from '../lib/api.js';
   import { sectionColor } from '../lib/chords.js';
-  import { stripOpenLpTags } from '../lib/formatTags.js';
-  import { tr } from '../lib/i18n.js';
+  import { renderBalancedLines } from '../lib/balancedLines.js';
+  import { renderOpenLpTags, stripOpenLpTags } from '../lib/formatTags.js';
+  import { useConsole } from '../lib/console/console.svelte.js';
+  import { footerBoxStyle, footerShown, mainBoxStyle } from '../lib/slideText.js';
   import { mediaLabel } from '../lib/items.js';
   import { soundOnly } from '../lib/player.js';
-  import {
-    CARD_PICTURE_WIDTH,
-    cardBackground,
-    cardFontSize,
-    cardPicture,
-    cardTextBox,
-    cardTextColor,
-    cardTextParts,
-    cardTextVars,
-    cssColor,
-    gridColumns,
-    gridMove,
-    lineLengths
-  } from '../lib/slideGrid.js';
+  import { CARD_PICTURE_WIDTH, cardBackground, cardPicture, cssColor, gridColumns, gridMove } from '../lib/slideGrid.js';
   import { capsForItem } from '../lib/caps.js';
   import { inTurn, pictures } from '../lib/pictures.js';
 
@@ -36,12 +26,8 @@
     item = null,
     index = 0,
     theme = null,
-    imageBackground = '#000000',
-    customFormatTags = [],
-    allCaps = false,
     size = 'm',
     live = false,
-    lang = 'en',
     hint = '',
     /** Arrow keys move the selection through the grid (Preview). Off for Live, where the
         arrows keep their configured meaning (next / previous slide) like a presentation clicker. */
@@ -66,9 +52,13 @@
     marked = null,
     markHint = ''
   } = $props();
-  const t = (key) => tr(lang, key);
+  const { t, server } = useConsole();
+  const customFormatTags = $derived(server.customFormatTags);
+  const balance = $derived(server.settings?.balance_lines ?? false);
 
   let gridEl = $state(null);
+
+  const words = (text) => (balance ? renderBalancedLines(text, customFormatTags) : renderOpenLpTags(text, customFormatTags));
 
   // Cards are rebuilt only for slides that changed. The console keeps unchanged parts of the
   // server's state as the same objects (keepEqual in lib/showLayout.js), so a Live step or any
@@ -85,7 +75,7 @@
     // item's picture until the new one loads), the same item keeps them across state updates.
     const itemKey = item?.id ?? '';
     const mediaName = media ? (item.media_path && mediaLabel(item.media_path, item.title)) || item.title : '';
-    const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.media === media && lastFor.mediaName === mediaName;
+    const sameItem = lastFor && lastFor.itemKey === itemKey && lastFor.tags === customFormatTags && lastFor.balance === balance && lastFor.media === media && lastFor.mediaName === mediaName;
     const prev = sameItem ? lastCards : [];
     // Another item (or none) always gives new cards, even an empty list.
     let changed = !sameItem || prev.length !== slides.length;
@@ -101,15 +91,16 @@
         picture: sl.image ? pictureUrl(sl.image, CARD_PICTURE_WIDTH) : null,
         media,
         text,
-        parts: text ? cardTextParts(sl.text, (t) => stripOpenLpTags(t, customFormatTags)) : [],
-        lens: lineLengths(text),
+        html: text ? words(sl.text) : '',
+        second: text && sl.second_text != null ? words(sl.second_text) : null,
+        footer: text ? sl.footer : null,
         // Under a card with words: how they begin, in the console's own letters.
         name: media ? mediaName : sl.image ? sl.text : (text.split('\n').find((l) => l.trim()) ?? '').trim(),
         color: sectionColor(sl.section_type),
         num
       };
     });
-    lastFor = { itemKey, tags: customFormatTags, media, mediaName };
+    lastFor = { itemKey, tags: customFormatTags, balance, media, mediaName };
     if (!changed) return lastCards;
     lastCards = out;
     return out;
@@ -120,17 +111,19 @@
   let loadedBackdrop = $state('');
   $effect(() => {
     const url = backdrop;
-    if (url) pictures.get(url).then(() => url === backdrop && (loadedBackdrop = url));
+    if (!url) return;
+    pictures.get(url).then((ok) => ok && url === backdrop && (loadedBackdrop = url));
+    return () => pictures.drop(url);
   });
 
   // One background for all text cards of the item, set once on the grid (not per card).
   let gridStyle = $derived.by(() => {
     const pictures = cards.some((c) => c.picture);
-    const bg = pictures && !theme ? cssColor(imageBackground) : cardBackground(theme, loadedBackdrop === backdrop);
-    return `--sg-bg: ${bg}; --sg-fg: ${cardTextColor(theme)}; ${cardTextVars(textBox)};`;
+    const bg = pictures && !theme ? cssColor(server.settings?.image_background_color) : cardBackground(theme, loadedBackdrop === backdrop);
+    return `--sg-bg: ${bg};`;
   });
-  // The theme's text box, so a card draws its text where and how the projector does.
-  let textBox = $derived(cardTextBox(theme));
+  let mainBox = $derived(mainBoxStyle(theme, { caps: capsForItem(server.allCaps, item), light: true }));
+  let footerBox = $derived(footerBoxStyle(theme, { light: true }));
 
   // Keep the selected (Live: the live) card in sight, and keep keyboard focus on it when the
   // operator is working in the grid, wherever the change came from (keys, clicker, phone).
@@ -224,7 +217,6 @@
     class:live
     class:strip
     class:flow
-    class:caps={capsForItem(allCaps, item)}
     role="group"
     aria-label={t(live ? 'slides_live_grid' : 'slides_preview_grid')}
     style={gridStyle}
@@ -250,7 +242,16 @@
           {:else if c.media}
             <Icon path={c.media} size={22} />
           {:else}
-            <span class="sg-text" style="font-size: {cardFontSize(c.lens, textBox)}cqw"><span class="sg-lines">{#each c.parts as p}{#if p.sup}<sup>{p.t}</sup>{:else}{p.t}{/if}{/each}</span></span>
+            <span class="sg-stage">
+              <span class="sg-text" class:balanced={balance} style={mainBox}>
+                {#if c.second != null}
+                  <span class="sg-dual"><span>{@html c.html}</span><span>{@html c.second}</span></span>
+                {:else}
+                  <span class="sg-lines">{@html c.html}</span>
+                {/if}
+              </span>
+              {#if footerShown(theme, c.footer)}<span class="sg-text" style={footerBox}>{c.footer}</span>{/if}
+            </span>
           {/if}
         </span>
         {#if strip}<span class="sg-strip" style="background: {c.color};"></span>{/if}
@@ -354,14 +355,7 @@
     aspect-ratio: 16 / 9;
     width: 100%;
     overflow: hidden;
-    padding: 4% 5%;
     background: var(--sg-bg);
-    color: var(--sg-fg);
-    text-align: center;
-  }
-  .sg-face.pic,
-  .sg-face.media {
-    padding: 0;
   }
   .sg-face.media {
     background: #000;
@@ -373,34 +367,40 @@
     object-fit: contain;
     display: block;
   }
-  /* The theme's main text box (lib/slideGrid.js cardTextBox), placed like on the projector. */
+  /* The projector's 1920x1080, as wide as the card (tan(atan2()) is one length over another). */
+  .sg-stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    transform: scale(tan(atan2(100cqw, 1920px)));
+    transform-origin: 0 0;
+  }
   .sg-text {
     position: absolute;
-    left: var(--tx-l);
-    top: var(--tx-t);
-    width: var(--tx-w);
-    height: var(--tx-h);
     display: flex;
     flex-direction: column;
-    justify-content: var(--tx-v);
     overflow: hidden;
-    text-align: var(--tx-a);
-    font-family: var(--tx-f) system-ui, sans-serif;
-    font-weight: var(--tx-wt);
-    font-style: var(--tx-i);
-    line-height: var(--tx-lh);
+    overflow-wrap: break-word;
   }
   .sg-lines {
     display: block;
-    white-space: pre-line;
-    overflow-wrap: anywhere;
   }
-  .sg-lines sup {
-    font-size: 0.6em;
+  .sg-dual {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 40px;
+  }
+  .sg-text.balanced :global(.ow-line) {
+    text-wrap: balance;
+  }
+  .sg-text :global(sup) {
+    position: relative;
+    top: -0.45em;
+    font-size: 0.75em;
     line-height: 0;
-  }
-  .caps .sg-text {
-    text-transform: uppercase;
+    vertical-align: baseline;
   }
 
   .sg-cap {

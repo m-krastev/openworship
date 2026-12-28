@@ -28,12 +28,16 @@
   <!-- (Also before it can be controlled and while it is closed, so that nothing here moves.) -->
   <div class="web-controls" role="group" aria-labelledby={id}>
     <!-- (Not the arrows of the slides, which are near.) -->
-    <div class="web-caption" {id}><span class={live ? 'live-dot' : 'preview-dot'}></span>{t(live || controls ? `web_scroll_${of}` : 'web_checking')}</div>
+    <div class="web-caption" {id}><span class={live ? 'live-dot' : 'preview-dot'}></span>{t(live || controls || webPages.resting ? `web_scroll_${of}` : 'web_checking')}</div>
+    {#if !live && webPages.resting}
+      <Button size="sm" class="web-resume" icon={icons.mdiPlay} onclick={webPages.stir}>{t('web_resume')}</Button>
+    {:else}
     <div class="web-words">
       {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
         <Button size="sm" class="web-{act}" {icon} disabled={!controls} title={t(`web_${act}_hint`)} onclick={() => webPages.act(of, { do: act })}>{t(`web_${act}`)}</Button>
       {/each}
     </div>
+    {/if}
     <div class="web-tools">
       {@render tool('top', icons.mdiArrowCollapseUp, 'web_top')}
       {@render tool('reload', icons.mdiRefresh, 'web_reload')}

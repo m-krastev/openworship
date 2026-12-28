@@ -664,11 +664,13 @@ impl MpvController {
 
     /// A song's audio from `place` on: the track that was heard, then the ones after it.
     pub async fn play_tracks_from(&self, request: u64, tracks: &[String], place: &Place, screen: u32) -> Result<()> {
+        // Taken out of the song since: from the beginning.
+        let place = if tracks.contains(&place.path) { place.clone() } else { Place { position: 0.0, ..place.clone() } };
         let at = tracks.iter().position(|t| *t == place.path).unwrap_or(0);
         let Some((first, rest)) = tracks[at..].split_first() else { return Ok(()) };
         let _gate = self.gate.lock().await;
         if self.start(request, first, false, true, screen, true).await? && self.append(request, rest).await {
-            self.go_to(request, place).await;
+            self.go_to(request, &place).await;
         }
         Ok(())
     }
@@ -676,24 +678,39 @@ impl MpvController {
     /// The file just given to mpv, held at its start, goes on from `place` (with the gate held).
     /// mpv can go nowhere in it before it has opened it.
     async fn go_to(&self, request: u64, place: &Place) {
+        let mut opened = false;
         for _ in 0..200 {
-            // Its "start-file" first: before that, mpv's news may still be of the file that stopped.
-            let begun = self.files.lock().unwrap().given.first().is_none_or(|(e, _)| *e == self.entry.load(Ordering::SeqCst));
-            if !self.newest(request) || begun && !self.status.lock().unwrap().playing {
+            if !self.newest(request) {
                 return;
             }
-            if begun && self.query_ipc(json!(["get_property", "seekable"])).await.is_ok() {
+            // Which file of its new list it plays (-1: none yet, it still ends the one before).
+            let at = self.query_ipc(json!(["get_property", "playlist-playing-pos"])).await.ok().and_then(|v| v.as_i64());
+            opened = at == Some(0) && self.query_ipc(json!(["get_property", "seekable"])).await.is_ok();
+            // Another one: it couldn't play the file and went on to the next, which has no place yet.
+            if opened || at.is_some_and(|at| at > 0) {
                 break;
+            }
+            // It couldn't play it, nor any after it. (The "start-file" of one of them was heard:
+            // before that, mpv's news may still be of the file that stopped.)
+            let entry = self.entry.load(Ordering::SeqCst);
+            let begun = Some(&self.files.lock().unwrap().given).is_some_and(|g| g.is_empty() || g.iter().any(|(e, _)| *e == entry));
+            if begun && !self.status.lock().unwrap().playing {
+                return;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        if place.position > 0.5 {
+        if opened && place.position > 0.5 && self.newest(request) {
             self.send_ipc(json!({ "command": ["seek", place.position, "absolute"] })).await.ok();
+        }
+        if !self.newest(request) {
+            return;
         }
         self.send_ipc(json!({ "command": ["set_property", "pause", place.paused] })).await.ok();
         let mut st = self.status.lock().unwrap();
         if st.playing {
-            st.set_position(place.position, now_ms());
+            if opened {
+                st.set_position(place.position, now_ms());
+            }
             st.set_paused(place.paused, now_ms());
         }
     }

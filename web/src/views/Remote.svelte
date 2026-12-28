@@ -3,7 +3,7 @@
   // remote (Live, Service, Search, Alerts); the display and slide controls stay at the bottom on
   // every tab, so slides can be changed while searching. Things go live directly: a phone has no
   // room for a separate preview.
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { snapshot, connected } from '../lib/ws.js';
   import { api } from '../lib/api.js';
   import { tr } from '../lib/i18n.js';
@@ -19,7 +19,7 @@
   import Ask from '../lib/ui/Ask.svelte';
   import * as icons from '../lib/icons.js';
   import { mdiDragHorizontalVariant, mdiRefresh, mdiStar, mdiStarOutline } from '@mdi/js';
-  import { aside, landing } from '../lib/reorder.js';
+  import { aside, landing, moved, within } from '../lib/reorder.js';
   import { favouriteSet, filterFavourites, toggledValue } from '../lib/favourites.js';
 
   let settings = $derived($snapshot?.settings);
@@ -92,7 +92,7 @@
     const from = activeService ?? (delta > 0 ? -1 : service.length);
     const to = Math.min(service.length - 1, Math.max(0, from + delta));
     if (to === activeService) return;
-    run(() => api.serviceSelect(to, true));
+    run(() => api.serviceSelect(service[to].id, true));
   }
   let canPrevItem = $derived(service.length > 0 && (activeService ?? 1) > 0);
   let canNextItem = $derived(service.length > 0 && (activeService ?? -1) < service.length - 1);
@@ -117,47 +117,78 @@
       presentation: icons.mdiPresentation,
       web: icons.mdiWeb
     })[k] || icons.mdiTextBoxOutline;
-  // Dragged by its handle, so that a swipe over the list still scrolls it.
+  // While editing, dragged by its handle: a thumb that scrolls the list moves nothing.
+  const DRAG_FROM = 10; // pixels: a tap or a rest on the handle is no drag
   let mainEl = $state(null);
   let listEl = $state(null);
-  let drag = $state(null); // { id, from, to, dy, height, heights, y, top, pointer }
+  let held = $state(null); // { id, from, pointer, y }: the handle under the finger
+  let drag = $state(null); // { id, from, to, dy, height, heights, y, top, at }
+  let dropped = $state(null); // { was, from, to }, until the server has moved it
+  const ids = (list) => list.map((i) => i.id).join();
+  let rows = $derived(dropped && dropped.was === ids(service) ? moved(service, dropped.from, dropped.to) : service);
   function dragStart(e, idx) {
-    if (e.button || drag) return;
-    const gap = 6;
-    const heights = [...listEl.children].map((el) => el.offsetHeight + gap);
-    drag = { id: service[idx].id, from: idx, to: idx, dy: 0, height: heights[idx], heights, y: e.clientY, top: mainEl.scrollTop, pointer: e.clientY };
-    e.currentTarget.setPointerCapture(e.pointerId);
-    requestAnimationFrame(dragScroll);
+    if (e.button || held || dropped) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      return; // the finger is up again already
+    }
+    held = { id: service[idx].id, from: idx, was: ids(service), pointer: e.pointerId, y: e.clientY };
+  }
+  function dragMove(e) {
+    if (e.pointerId !== held?.pointer) return;
+    if (!drag) {
+      if (Math.abs(e.clientY - held.y) < DRAG_FROM) return;
+      const gap = 6;
+      const heights = [...listEl.children].map((el) => el.offsetHeight + gap);
+      drag = { id: held.id, from: held.from, to: held.from, dy: 0, height: heights[held.from], heights, y: held.y, top: mainEl.scrollTop, at: e.clientY };
+      scrolling = requestAnimationFrame(dragScroll);
+    }
+    dragTo(e.clientY);
   }
   function dragTo(y) {
-    if (!drag) return;
-    drag.pointer = y;
-    drag.dy = y - drag.y + mainEl.scrollTop - drag.top;
+    drag.at = y;
+    drag.dy = within(drag.heights, drag.from, y - drag.y + mainEl.scrollTop - drag.top);
     drag.to = landing(drag.heights, drag.from, drag.dy);
   }
-  /** Near an edge the list scrolls under the finger. */
+  /** Near an edge the list scrolls under the finger, as far as there are rows. */
   function dragScroll() {
     if (!drag) return;
     const box = mainEl.getBoundingClientRect();
-    const near = drag.pointer < box.top + 48 ? -7 : drag.pointer > box.bottom - 48 ? 7 : 0;
+    const near = drag.at < box.top + 48 ? -7 : drag.at > box.bottom - 48 ? 7 : 0;
     if (near) {
       mainEl.scrollTop += near;
-      dragTo(drag.pointer);
+      dragTo(drag.at);
     }
-    requestAnimationFrame(dragScroll);
+    scrolling = requestAnimationFrame(dragScroll);
   }
-  async function dragEnd(drop) {
-    if (!drag) return;
-    const { id, from, to } = drag;
-    // Somebody changed the service at the console meanwhile: then it stays as it is there.
-    if (drop && to !== from && service[from]?.id === id) await run(() => api.serviceMove(from, to));
+  let scrolling = 0;
+  function letGo() {
+    cancelAnimationFrame(scrolling);
+    held = null;
     drag = null;
   }
+  async function dragEnd(e) {
+    if (e.pointerId !== held?.pointer) return;
+    const { id, from, to } = drag ?? {};
+    letGo();
+    if (to === from) return;
+    // It lies where it was dropped until the server says so too.
+    dropped = { was: ids(service), from, to };
+    await run(() => api.serviceMove(id, to));
+    dropped = null;
+  }
+  const dragCancel = (e) => e.pointerId === held?.pointer && letGo();
+  // Somebody changed the service at the console meanwhile, or the list is gone: it stays as it is.
+  $effect(() => {
+    if (held && (tab !== 'service' || !editing || ids(service) !== held.was)) letGo();
+  });
+  onDestroy(letGo);
   function dragKey(e, idx) {
     const to = idx + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] ?? 0);
-    if (to === idx || !service[to]) return;
+    if (to === idx || !rows[to]) return;
     e.preventDefault();
-    run(() => api.serviceMove(idx, to));
+    run(() => api.serviceMove(rows[idx].id, to)); // (as it is shown: the last drop may still be on its way)
   }
 
   // Pulling the page down loads it again. The browser's own way covers the title with a box; it is
@@ -166,10 +197,10 @@
   let pull = $state(0);
   let pullFrom = null;
   function pullStart(e) {
-    pullFrom = e.touches.length === 1 && mainEl.scrollTop <= 0 && !drag ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    pullFrom = e.touches.length === 1 && mainEl.scrollTop <= 0 && !held ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
   }
   function pullMove(e) {
-    if (!pullFrom || drag) return;
+    if (!pullFrom || held) return;
     const dy = e.touches[0].clientY - pullFrom.y;
     // Up, or sideways: a scroll or a swipe, not a pull.
     if (!pull && (dy < 0 || Math.abs(e.touches[0].clientX - pullFrom.x) > Math.abs(dy))) pullFrom = null;
@@ -183,8 +214,7 @@
   async function remove(idx) {
     const id = service[idx]?.id;
     if (!(await ask(t('remote_remove_confirm').replace('{title}', service[idx]?.title ?? ''), t('remote_remove')))) return;
-    const now = service.findIndex((i) => i.id === id); // the console may have moved it meanwhile
-    if (now >= 0) run(() => api.serviceRemove(now));
+    run(() => api.serviceRemove(id));
   }
 
   // ---------- Search: songs ----------
@@ -409,15 +439,15 @@
         <p class="empty">{t('remote_service_empty')}</p>
       {/if}
       <div class="list" bind:this={listEl}>
-        {#each service as item, idx (item.id)}
+        {#each rows as item, idx (item.id)}
           <div
             class="row"
-            class:current={idx === activeService}
+            class:current={item.id === service[activeService]?.id}
             class:dragged={drag?.id === item.id}
             class:moving={drag && drag.id !== item.id}
             style={drag ? `transform: translateY(${drag.id === item.id ? drag.dy : aside(idx, drag.from, drag.to, drag.height)}px);` : ''}
           >
-            <button class="row-hit" disabled={editing} onclick={() => run(() => api.serviceSelect(idx, true).then(() => (tab = 'live')))}>
+            <button class="row-hit" disabled={editing} onclick={() => run(() => api.serviceSelect(item.id, true).then(() => (tab = 'live')))}>
               <Icon path={kindIcon(item.kind)} size={20} />
               <span class="row-main">
                 <span class="row-title">{item.title}</span>
@@ -428,15 +458,16 @@
             {#if editing}
               <button class="act danger" aria-label={t('remote_remove')} onclick={() => remove(idx)}><Icon path={icons.mdiDeleteOutline} size={20} /></button>
             {/if}
-            {#if service.length > 1}
+            {#if editing && service.length > 1}
               <button
                 class="act handle"
                 aria-label={t('remote_move')}
                 title={t('remote_move')}
                 onpointerdown={(e) => dragStart(e, idx)}
-                onpointermove={(e) => dragTo(e.clientY)}
-                onpointerup={() => dragEnd(true)}
-                onpointercancel={() => dragEnd(false)}
+                onpointermove={dragMove}
+                onpointerup={dragEnd}
+                onpointercancel={dragCancel}
+                onlostpointercapture={dragCancel}
                 onkeydown={(e) => dragKey(e, idx)}
               ><Icon path={mdiDragHorizontalVariant} size={24} /></button>
             {/if}
@@ -690,7 +721,7 @@
   }
   .pull {
     position: absolute;
-    top: 0;
+    top: env(safe-area-inset-top, 0px);
     left: calc(50% - 15px);
     z-index: 5;
     height: 30px;

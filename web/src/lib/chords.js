@@ -3,12 +3,14 @@
 // render.py (_construct_chord_regex): optional "=", "(" or "|" prefixes, a
 // note, then only known suffix words, and an optional "/" bass. So [Chorus],
 // [Hold] or [Amen] stay text, as in OpenLP, and C(Add9) keeps its "Add".
-// OpenLP's suffixes, plus ♯/♭, capitalised words (Add, Sus) and ° ø Δ.
+// OpenLP's suffixes, plus ♯/♭, capitalised words (Add, Sus), ° ø Δ, "mi", 6/9 and m/maj7.
+// The server takes the same ones out of the projector's words (is_chord_token in src/xml.rs);
+// chords.cases.json tests both.
 
-const SUFFIX = '(?:maj|Maj|MAJ|min|Min|sus|Sus|SUS|dim|Dim|add|Add|ADD|aug|Aug|dom|Dom|omit|no|[0-9]|[b#♯♭x+\\-Mm()°øΔ])*';
+const SUFFIX = '(?:maj|Maj|MAJ|min|Min|sus|Sus|SUS|dim|Dim|add|Add|ADD|aug|Aug|dom|Dom|omit|no|mi|/[0-9]|/maj|/Maj|[0-9]|[b#♯♭x+\\-Mm()°øΔ])*';
 const NOTE = '(?:Do|Re|Mi|Fa|Sol|La|Si|[A-H])(?:#|b|♯|♭)?';
-const CHORD_SRC = `([(=|]*)(?:(${NOTE})(${SUFFIX})(?:/(${NOTE})(${SUFFIX}))?|(N\\.C\\.))`;
-const CHORD_RE = new RegExp(`^${CHORD_SRC}$`);
+const CHORD_SRC = `([(=|]*)(?:(${NOTE})(${SUFFIX})(?:/(${NOTE})(${SUFFIX}))?|(N\\.C\\.)\\)*)`;
+const CHORD_RE = new RegExp(`^\\s*${CHORD_SRC}\\s*$`);
 
 /**
  * The parts of a chord tag's text, or null if it is not a chord:

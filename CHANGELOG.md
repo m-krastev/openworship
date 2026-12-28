@@ -3,6 +3,50 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
+## 0.5.4 (2026-12-29)
+
+- Added editing words for one service only: right-click a slide in Preview or Live, or a song in the service; the library stays as it is
+- Fixed the slide cards breaking lines at other words and looking darker than the screen: they are now the real slide, only smaller
+- Added a text size and a font for the program itself, any font of the computer, for small screens (Settings > General); each computer has its own, and the slides stay as they are
+- Added a choice of video format for YouTube: H.264, VP9, AV1 or the largest picture, up to 2160p
+- Added more YouTube settings: speed limit, sign-in from a browser, IPv4 only and proxy
+- Added moving, repeating and leaving out slides of a song for one service, and a way back to the library's words
+- Added a warning when somebody else has changed the same song's words meanwhile: load the new words, or save anyway and keep both changes
+- Changed the buttons under Preview and Live: Edit Song and Edit Slide are gone; songs are edited in the library
+- Changed the service's two bars to one without a title, with a star when it isn't saved: file actions are in the File menu, notes and themes of items in the right-click menu, undo and redo are Ctrl+U and Ctrl+Shift+U
+- Added icons to the right-click menus, with shorter names and the automatic slides in a submenu
+- Changed the titles of windows to a few words, with explanations behind an info button
+- Changed Preview's buttons to only the previous and the next slide, as in OpenLP
+- Changed the slides that change by themselves to one button; the seconds show only while it is on
+- Changed Classic's Show, Black, Theme and Desktop buttons to the same order as in the Show layout
+- Changed the card size to one button that goes through small, medium and large
+- Changed the default Bible translation to always name one: "Automatic" is gone
+- Fixed the last song's words or picture showing for a moment after Black, another song and Show, also when Black came in the middle of a transition
+- Fixed Undo, the way back after an interruption, and the screen itself moving to another verse when a song's verses change places
+- Fixed slide transitions going the wrong way or ending late when stepping back and forth quickly
+- Fixed the direction of a transition for Bible verses before the first, slides that start over, and songs from the library
+- Fixed "Fade out then in" hiding the old words almost at once
+- Fixed a theme picture that can't be loaded turning the background black instead of the theme's colour
+- Fixed bracketed words such as `[Chorus]` and `[Amen]` missing from the screen, and more kinds of chords showing on it
+- Changed moving service items on the phone: only after Edit, and only once the finger has moved a little
+- Fixed the phone's list getting stuck or scrolling without end while an item was dragged
+- Fixed Undo waiting up to 10 seconds with a song whose first audio track can't be played
+- Fixed music started by hand stopping at the next song after an Undo
+- Fixed the web page in Preview starting again at the top when it was zoomed while something else changed
+- Improved memory use: a web page that is on the screen is no longer kept open in Preview too when nobody uses it there; Resume Preview brings it back
+- Improved the pictures prepared ahead: also those from earlier versions and re-imported themes, at most 500 MB of them
+- Fixed another item getting selected in the service after pressing Undo twice quickly
+- Fixed Undo bringing back an old web address, theme name or Bible layout
+- Fixed the wrong service item going live, moving or being removed when a phone or another console had just changed the order
+- Fixed the selected service item changing when somebody else moves or removes items
+- Fixed notes and themes going to another item when the service was reordered while their window was open
+- Added "Save & Show" on the save button when saving changes what is on the screen
+- Fixed old words or a second footer showing on transparent and coloured outputs after Black or Clear in the middle of a transition
+- Changed Classic's Theme and Desktop buttons to amber while they are on, as in the Show layout
+- Fixed the phone's drag hanging on when its list changed or the page was left
+- Fixed a picture that can't be loaded being asked for again and again
+- Fixed YouTube downloads naming the wrong reason when a video has no sound or no file to download
+
 ## 0.5.3 (2026-12-27)
 
 - Added eight slide transitions besides the fade: fade out then in, slide, float, wipe, zoom in, zoom out, convex and concave (Settings > General)

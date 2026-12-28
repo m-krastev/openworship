@@ -5,14 +5,36 @@
   import { useConsole } from '../../lib/console/console.svelte.js';
   import { pointOnPicture } from '../../lib/webPage.js';
 
-  let { of, item } = $props();
+  /** `rests`: the same page is on the projector. This one is asked for only while it is used, so that
+      its browser can end: a small computer has three others open then. */
+  let { of, item, rests = false } = $props();
   const { t, server, webPages } = useConsole();
+  const REST_AFTER = 30_000;
   let src = $state('');
   /** No new picture comes, so what is here may be long gone: nothing to click on. */
   let failing = $state(false);
-  const old = $derived(failing || !server.webPages[of]?.controls);
+  let resting = $state(false);
+  $effect(() => {
+    if (of !== 'preview') return;
+    webPages.resting = resting;
+    return () => (webPages.resting = false);
+  });
+  let used = Date.now();
+  let wake = null;
+  function use() {
+    used = Date.now();
+    resting = false;
+    wake?.();
+  }
+  const old = $derived(!resting && (failing || !server.webPages[of]?.controls));
   /** Where the last click was, until the picture shows what it did. */
   let mark = $state(null);
+
+  // It went live just now, or its "Resume" was pressed: as if it was used.
+  $effect(() => {
+    void [rests, webPages.stirred];
+    use();
+  });
 
   onMount(() => {
     const over = new AbortController();
@@ -23,6 +45,11 @@
         // The server takes pictures only while somebody asks for them.
         if (document.hidden) {
           await new Promise((r) => document.addEventListener('visibilitychange', r, { once: true }));
+          continue;
+        }
+        if (rests && src && Date.now() - used > REST_AFTER) {
+          resting = true;
+          await new Promise((r) => (wake = r));
           continue;
         }
         try {
@@ -50,6 +77,7 @@
     })();
     return () => {
       over.abort();
+      wake?.();
       clearInterval(looking);
       clearTimeout(marked);
       URL.revokeObjectURL(src);
@@ -58,7 +86,10 @@
 
   // Under the pointer it is never older than a moment.
   let looking;
-  const look = () => !document.hidden && webPages.act(of, { do: 'look' });
+  const look = () => {
+    use();
+    if (!document.hidden) webPages.act(of, { do: 'look' });
+  };
   function onpointerenter() {
     clearInterval(looking);
     looking = setInterval(look, 2000);

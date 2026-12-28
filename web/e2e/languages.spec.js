@@ -2,32 +2,9 @@
 // the phone remote, the login page and the stage view have room for their texts. Every other test runs in English and Bulgarian.
 import fs from 'node:fs';
 import http from 'node:http';
-import { test, expect, chooseLayout, clippedIn, evidence, openMenu } from './helpers.js';
+import { test, expect, alsoCut, chooseLayout, clippedIn, evidence, openMenu } from './helpers.js';
 
 const texts = (id) => JSON.parse(fs.readFileSync(new URL(`../src/lib/locales/${id}.json`, import.meta.url), 'utf8'));
-
-/** What `clippedIn` leaves out: hints in empty fields, and buttons whose text takes a line too many. */
-const alsoCut = (page, root) =>
-  page.evaluate((rootSel) => {
-    const bad = new Set();
-    const ctx = document.createElement('canvas').getContext('2d');
-    for (const r of document.querySelectorAll(rootSel)) {
-      for (const el of r.querySelectorAll('input[placeholder]')) {
-        const cs = getComputedStyle(el);
-        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const over = ctx.measureText(el.placeholder).width - (el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-        if (el.clientWidth && over > 1) bad.add(`hint "${el.placeholder}": ${Math.round(over)}px too long`);
-      }
-      for (const el of r.querySelectorAll('button')) {
-        if (el.clientHeight && el.scrollHeight > el.clientHeight + 2) bad.add(`button "${el.textContent.trim()}": too tall`);
-      }
-      // Shortened with "…" and a tooltip: fine for a song's title, not for the tabs themselves.
-      for (const el of r.querySelectorAll('.media-kinds *')) {
-        if (!el.children.length && el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis') bad.add(`"${el.textContent.trim()}": shortened`);
-      }
-    }
-    return [...bad];
-  }, root);
 
 test.beforeEach(({}, ti) => test.skip(ti.project.name !== 'en-1280', 'once: the test sets the language itself'));
 
@@ -202,11 +179,11 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await expect(card).toContainText(t.yt_options_hint);
       await card.getByText(t.settings_advanced, { exact: true }).click();
       await check('youtube-options', '.dlg-window');
-      await card.locator('input').fill('--cookies cookies.txt');
-      await card.locator('input').press('Enter');
+      await card.locator('.options input').fill('--cookies cookies.txt');
+      await card.locator('.options input').press('Enter');
       await expect(card).toContainText(t.opt_no_file.replace('{option}', '--cookies'));
       await check('youtube-options-refused', '.dlg-window');
-      await card.locator('input').fill('');
+      await card.locator('.options input').fill('');
       await page.locator('.dlg-nav button[data-tab="network"]').click();
       await page.getByTestId('lyrics-switch').click();
       await expect(page.getByText(t.lyr_qr_hint)).toBeVisible();

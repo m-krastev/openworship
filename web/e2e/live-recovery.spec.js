@@ -93,21 +93,24 @@ test.describe('Show', () => {
     await evidence(page, ti, 'black');
   });
 
-  test('slides that change by themselves are in a menu, and lit while they run', async ({ page, api, lang, t }, ti) => {
+  test('slides that change by themselves: one button, and the seconds while they do', async ({ page, api, lang, t }, ti) => {
     await api.addSongs('Amazing Grace');
     await api.goLive(0);
     await openConsole(page, lang);
-    const button = page.locator('.loop-btn');
+    const button = page.locator('.show-side .loop-btn');
+    const seconds = page.locator('.show-side .loop-sel');
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await expect(seconds).toHaveCount(0);
     await button.click();
-    await evidence(page, ti, 'loop-menu');
-    await page.locator('.ow-menu .loop-sel').selectOption('10');
-    await page.getByRole('menuitemcheckbox', { name: t('auto_loop_hint') }).click();
-    await api.waitState((s) => s.auto_loop.enabled && s.auto_loop.interval_secs === 10, 'the loop');
-    await expect(button).toHaveClass(/on/);
-    await expect(button).toContainText('10s');
+    await api.waitState((s) => s.auto_loop.enabled, 'the loop');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await seconds.selectOption('10');
+    await api.waitState((s) => s.auto_loop.enabled && s.auto_loop.interval_secs === 10, 'every 10 seconds');
+    expect(await clippedIn(page, '.show-side')).toEqual([]);
+    await evidence(page, ti, 'loop');
     await button.click();
-    await page.getByRole('menuitemcheckbox', { name: t('auto_loop_hint') }).click();
     await api.waitState((s) => !s.auto_loop.enabled, 'no loop');
+    await expect(seconds).toHaveCount(0);
   });
 });
 

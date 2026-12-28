@@ -1,0 +1,11 @@
+{
+  "chords": [
+    "G", "Em", "F#m", "Bb", "B♭", "F♯m", "H", "H7", "Csus4", "CSus4", "C(add9)", "C(Add9)", "Cmaj7", "Cmaj7(add9)/G", "Dm7b5",
+    "Am7-5", "A7(no3)", "C°", "Cø7", "CΔ7", "G+", "Gaug", "Edim7", "C6/9", "Cm/maj7", "Cmi7", "Ami", "C/E", "G/F#", "Dm7/C#",
+    "(C/D)", "(G)", "=C", "|G", "N.C.", "(N.C.)", "Do", "Re", "Mi", "Fa#m", "Sol", "Solm7", "La", "Sib", "Si/Re#", " G ", "G7sus4/D"
+  ],
+  "words": [
+    "", " ", "()", "Chorus", "Bridge", "Amen", "Hold", "All", "Choir", "End", "Coda", "Ending", "Fade", "Break", "Girls", "Boys", "Everyone",
+    "(Chorus)", "(Amen)", "(Hold)", "(All)", "x2", "(x2)", "2x", "припев", "(припев)", "Алилуя", "G F", "Verse 1", "Gm!", "C/", "/G", "Emma"
+  ]
+}

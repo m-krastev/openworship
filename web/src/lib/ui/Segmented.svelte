@@ -85,7 +85,10 @@
     padding: 0 6px;
     font-size: var(--text-xs);
   }
-  /* Long words in a narrow panel. */
+  /* Long words in a narrow panel: two rows with a larger text (Settings > General). */
+  .ow-seg.tight {
+    flex-wrap: wrap;
+  }
   .ow-seg.tight .ow-seg-btn {
     padding: 0 3px;
     font-size: var(--text-xs);

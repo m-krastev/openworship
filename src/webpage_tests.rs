@@ -371,6 +371,9 @@ async fn an_edited_page_changes_everywhere_and_can_be_undone() {
     assert_eq!(snap.service[0], old);
     assert_eq!(snap.active_service_index, Some(0));
     assert_eq!(e.state.service_undo(true).service[0].title, "Нова");
+    // Undo doesn't bring the old address back.
+    e.state.clear_layer("all");
+    assert_eq!(e.state.live_undo().layers.slide.item.unwrap().title, "Нова");
 }
 
 #[tokio::test]

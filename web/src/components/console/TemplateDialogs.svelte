@@ -21,7 +21,7 @@
 </script>
 
 {#if templates.saving != null}
-  <Dialog open class="template-save" title={t('tpl_save_title')} width="460px" closeLabel={t('close')} onClose={templates.closeSave}>
+  <Dialog open class="template-save" title={t('tpl_save_title')} info={t('tpl_save_hint')} infoLabel={t('info')} width="460px" closeLabel={t('close')} onClose={templates.closeSave}>
     <input
       class="input"
       type="text"
@@ -32,7 +32,6 @@
       bind:value={templates.saving}
       onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); templates.save(); } }}
     />
-    <p class="hint">{t('tpl_save_hint')}</p>
     {#snippet footer()}
       <Button variant="ghost" size="sm" onclick={templates.closeSave}>{t('cancel')}</Button>
       <Button variant="primary" size="sm" disabled={!templates.saving.trim() || templates.busy} onclick={templates.save}>{t('save')}</Button>

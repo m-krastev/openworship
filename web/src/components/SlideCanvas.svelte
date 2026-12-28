@@ -5,11 +5,11 @@
   import { cssUrl } from '../lib/cssUrl.js';
   import ItemLayer from './ItemLayer.svelte';
   import WebPageLayer from './WebPageLayer.svelte';
-  import { footerAlignCss } from '../lib/themeAlign.js';
+  import { footerBoxStyle, footerShown, mainBoxStyle } from '../lib/slideText.js';
   import { renderBalancedLines } from '../lib/balancedLines.js';
   import { capsForSlide } from '../lib/caps.js';
   import { pictures } from '../lib/pictures.js';
-  import { enter, fade, leave, stay } from '../lib/slideTransition.js';
+  import { enter, fade, leave, settle, stay, steps } from '../lib/slideTransition.js';
 
   let {
     slide = null,
@@ -95,32 +95,12 @@
     return () => clearInterval(id);
   });
 
-  // Exact OpenLP _buildTextOutline + _buildTextShadow from openlp/core/display/html/display.js
-  function buildOpenLpTextShadow(outline, outlineSize, outlineColor, shadow, shadowSize, shadowColor) {
-    const shadows = [];
-    const oSize = outline ? Math.min(Math.max(0, outlineSize || 0), 8) : 0;
-    if (outline && oSize > 0) {
-      for (let i = -oSize; i <= oSize; i++) {
-        for (let j = -oSize; j <= oSize; j++) {
-          if (i === 0 && j === 0) continue;
-          shadows.push(`${outlineColor || '#000000'} ${i}pt ${j}pt 0pt`);
-        }
-      }
-    }
-    if (shadow && (shadowSize || 0) > 0) {
-      const offset = shadowSize;
-      const from = -oSize + offset;
-      const to = oSize + offset;
-      for (let i = from; i <= to; i++) {
-        for (let j = from; j <= to; j++) {
-          shadows.push(`${shadowColor || '#000000'} ${i}pt ${j}pt 0pt`);
-        }
-      }
-    }
-    return shadows.join(', ');
-  }
-
-  let showText = $derived(mask === 'normal' && slide != null);
+  const MASK_MS = 200; // Black fades in and out
+  // Black (and Desktop on the projector) covers the slide, which stays under it: it goes and comes
+  // back whole. Not on a transparent output, where it can be seen through.
+  let covered = $derived(mask === 'black' || (mask === 'desktop' && isOutput));
+  let cover = $derived(mask === 'normal' ? '' : covered && background !== 'transparent' ? 'black' : 'blank');
+  let showSlide = $derived(cover !== 'blank' && slide != null && !page);
   const renderText = (text) => (balanceLines ? renderBalancedLines(text, customFormatTags) : renderOpenLpTags(text, customFormatTags));
   let renderedHtml = $derived(renderText(slide?.text || ''));
   // Dual Bible: second version rendered in a second column (OpenLP's side-by-side layout).
@@ -183,21 +163,32 @@
 
   // The background that is on stays until the next one is loaded and decoded: never black between
   // two songs. Before the first one: the theme's colour.
-  let arrived = $state(0);
+  // The same for one that can't be loaded, or that changed under Black: the last one is long gone then.
+  let bgCame = $state({ src: '', ok: false });
   let last = null;
+  let bgCover = '';
   let shownBg = $derived.by(() => {
-    void arrived;
-    if (bgKind === 'image' && !pictures.has(bgValue)) return last ?? { kind: 'solid', value: theme.background_color || '#000000' };
-    return (last = { kind: bgKind, value: bgValue });
+    const came = bgCame.src === bgValue;
+    if (bgKind !== 'image' || pictures.has(bgValue) || (came && bgCame.ok)) last = { kind: bgKind, value: bgValue };
+    else if (!last || (last.value !== bgValue && (came || cover === 'black' || bgCover === 'black'))) last = { kind: 'solid', value: theme?.background_color || '#000000' };
+    bgCover = cover;
+    return last;
   });
   $effect(() => {
-    if (bgKind !== 'image' || !bgValue) return;
-    pictures.get(bgValue, { first: true, keep: true }).then(() => (arrived += 1));
+    const src = bgValue;
+    if (bgKind !== 'image' || !src || background) return;
+    return pictures.want(src, (ok) => (bgCame = { src, ok }));
   });
   // Then the next one, so that it is there when it is asked for.
+  // (Only the addresses count: `ahead` is a new object with everything the server says, and one that
+  // can't be loaded would be asked for each time.)
+  let nextBackground = $derived(ahead?.background && bgWidth !== 0 && !background ? sizedBackground(ahead.background) : '');
+  let nextPicture = $derived(ahead?.picture && picWidth ? pictureUrl(ahead.picture, picWidth) : '');
   $effect(() => {
-    if (ahead?.background && bgWidth !== 0) pictures.get(sizedBackground(ahead.background), { keep: true });
-    if (ahead?.picture && picWidth) pictures.get(pictureUrl(ahead.picture, picWidth), { keep: true });
+    if (nextBackground) pictures.get(nextBackground, { keep: true });
+  });
+  $effect(() => {
+    if (nextPicture) pictures.get(nextPicture, { keep: true });
   });
 
   // The picture comes from the server scaled to one of a few fixed widths and cached there, so
@@ -210,17 +201,21 @@
   });
   let wantedPicture = $derived(isPicture && picWidth ? pictureUrl(slide.image, picWidth) : '');
   // Keep showing the current picture until the next one is loaded and decoded: no black flash
-  // between pictures on the projector.
-  let shownPicture = $state('');
+  // between pictures on the projector. (Not one that was hidden meanwhile.)
+  let pictureCame = $state({ src: '', ok: false });
+  let lastPicture = '';
+  let pictureCover = '';
+  let shownPicture = $derived.by(() => {
+    const came = pictureCame.src === wantedPicture;
+    if (!wantedPicture || (came && !pictureCame.ok)) lastPicture = '';
+    else if (came || pictures.has(wantedPicture)) lastPicture = wantedPicture;
+    else if (lastPicture !== wantedPicture && (cover || pictureCover)) lastPicture = '';
+    pictureCover = cover;
+    return lastPicture;
+  });
   $effect(() => {
     const src = wantedPicture;
-    if (!src) {
-      shownPicture = '';
-      return;
-    }
-    pictures.get(src, { first: true, keep: true }).then(() => {
-      if (wantedPicture === src) shownPicture = src;
-    });
+    if (src) return pictures.want(src, (ok) => (pictureCame = { src, ok }));
   });
 
   // A replaced live background, sized like a theme's picture. The background that is on stays
@@ -236,9 +231,7 @@
       loadedBackground = '';
       return;
     }
-    pictures.get(src, { first: true, keep: true }).then((ok) => {
-      if (wantedBackground === src) loadedBackground = ok ? src : '';
-    });
+    return pictures.want(src, (ok) => (loadedBackground = ok ? src : ''));
   });
   // Read together with what is wanted now, so another item never shows for a moment on the
   // picture of the one before.
@@ -246,70 +239,7 @@
 
   let backdrop = $derived(shownBackground ? { kind: 'image', value: shownBackground } : shownBg);
 
-  // Exact OpenLP main text box geometry (1920x1080 reference canvas)
-  let mainBoxStyle = $derived.by(() => {
-    const x = theme ? theme.font_main_x : 80;
-    const y = theme ? theme.font_main_y : 60;
-    const w = theme && theme.font_main_width > 0 ? theme.font_main_width : 1760;
-    const h = theme && theme.font_main_height > 0 ? theme.font_main_height : 920;
-
-    const hAlign = !theme
-      ? 'center'
-      : theme.horizontal_align === 0
-        ? 'left'
-        : theme.horizontal_align === 1
-          ? 'right'
-          : theme.horizontal_align === 3
-            ? 'justify'
-            : 'center';
-
-    const vJustify = !theme
-      ? 'center'
-      : theme.vertical_align === 0
-        ? 'flex-start'
-        : theme.vertical_align === 2
-          ? 'flex-end'
-          : 'center';
-
-    const fontFamily = theme ? `"${theme.font_main_name}", Arial, sans-serif` : 'Arial, sans-serif';
-    const fontSizePt = theme ? theme.font_main_size : 54;
-    const fontColor = theme ? theme.font_main_color : '#FFFFFF';
-    const fontWeight = !theme || theme.font_main_bold ? 700 : 400;
-    const fontStyle = theme?.font_main_italics ? 'italic' : 'normal';
-    const lineHeightPct = theme ? 100 + (theme.font_main_line_adjustment || 0) : 120;
-    const letterSpacing = theme ? `${theme.font_main_letter_adjustment || 0}px` : '0px';
-
-    const textShadow = theme
-      ? buildOpenLpTextShadow(
-          theme.font_main_outline,
-          theme.font_main_outline_size,
-          theme.font_main_outline_color,
-          theme.font_main_shadow,
-          theme.font_main_shadow_size,
-          theme.font_main_shadow_color
-        )
-      : '0 4px 18px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.95)';
-
-    return [
-      `left: ${x}px`,
-      `top: ${y}px`,
-      `width: ${w}px`,
-      `height: ${h}px`,
-      `justify-content: ${vJustify}`,
-      `text-align: ${hAlign}`,
-      `font-family: ${fontFamily}`,
-      `font-size: ${fontSizePt}pt`,
-      `color: ${fontColor}`,
-      `font-weight: ${fontWeight}`,
-      `font-style: ${fontStyle}`,
-      `line-height: ${lineHeightPct}%`,
-      `letter-spacing: ${letterSpacing}`,
-      textShadow ? `text-shadow: ${textShadow}` : '',
-      capsForSlide(allCaps, slide) ? 'text-transform: uppercase' : ''
-    ]
-      .filter(Boolean)
-      .join('; ');
-  });
+  let mainBox = $derived(mainBoxStyle(theme, { caps: capsForSlide(allCaps, slide) }));
 
   let footerText = $derived.by(() => {
     const base = slide?.footer || '';
@@ -317,48 +247,26 @@
     return base ? `${base} (${slideNumber})` : slideNumber;
   });
 
-  // Exact OpenLP footer visibility & box geometry:
-  // If theme hides footer via font_footer_size === 0, height === 0, width === 0, or y >= 1080 -> DO NOT SHOW!
-  let showFooter = $derived.by(() => {
-    if (!footerText) return false;
-    if (!theme) return true;
-    if (theme.font_footer_size <= 0) return false;
-    if (theme.font_footer_override && (theme.font_footer_height <= 0 || theme.font_footer_width <= 0)) {
-      return false;
-    }
-    if (theme.font_footer_y >= 1080 || theme.font_footer_y + Math.max(theme.font_footer_height, 1) <= 0) {
-      return false;
-    }
-    return true;
-  });
+  let footerBox = $derived(footerBoxStyle(theme));
 
-  let footerBoxStyle = $derived.by(() => {
-    if (!theme) {
-      return 'left: 40px; top: 1000px; width: 1840px; height: 60px; font-size: 16pt; color: rgba(255,255,255,0.75); text-align: center;';
-    }
-    const textShadow = buildOpenLpTextShadow(
-      theme.font_footer_outline,
-      theme.font_footer_outline_size,
-      theme.font_footer_outline_color,
-      theme.font_footer_shadow,
-      theme.font_footer_shadow_size,
-      theme.font_footer_shadow_color
-    );
-    return [
-      `left: ${theme.font_footer_x}px`,
-      `top: ${theme.font_footer_y}px`,
-      `width: ${theme.font_footer_width > 0 ? theme.font_footer_width : 1900}px`,
-      `height: ${theme.font_footer_height > 0 ? theme.font_footer_height : 80}px`,
-      `font-family: "${theme.font_footer_name}", Arial, sans-serif`,
-      `font-size: ${theme.font_footer_size}pt`,
-      `color: ${theme.font_footer_color}`,
-      `font-weight: ${theme.font_footer_bold ? 700 : 400}`,
-      `font-style: ${theme.font_footer_italics ? 'italic' : 'normal'}`,
-      ...footerAlignCss(theme),
-      textShadow ? `text-shadow: ${textShadow}` : ''
-    ]
-      .filter(Boolean)
-      .join('; ');
+  // What is on the screen, numbered (lib/slideTransition.js).
+  const [backdrops, slides, footers, itemLayers] = [steps(), steps(), steps(), steps()];
+  let backdropNow = $derived(backdrops(`${backdrop.kind} ${backdrop.value}`, transition, false, cover === 'black' ? cover : ''));
+  let slideNow = $derived.by(() => {
+    const picture = shownPicture; // (read also while it is hidden: it must know that it was)
+    const key = !showSlide ? '' : isPicture ? picture : `text ${slide.id}-${slide.text}-${allCaps}`;
+    return slides(key, transition, back, cover);
+  });
+  let showWords = $derived(showSlide && !isPicture);
+  let footerNow = $derived(footers(showWords && footerShown(theme, footerText) ? footerText : '', transition, false, cover));
+  let itemsNow = $derived(itemLayers(showWords && slideItems?.items?.length ? 'items' : '', transition, false, cover));
+
+  // A change that was still going on when Black came is over by the time Black goes.
+  let stageEl = $state(null);
+  $effect(() => {
+    if (cover !== 'black') return;
+    const id = setTimeout(() => settle(stageEl), MASK_MS);
+    return () => clearTimeout(id);
   });
 
   let countdownText = $derived.by(() => {
@@ -373,12 +281,12 @@
 </script>
 
 <div class="canvas-wrapper" bind:this={wrapperEl} style={background ? `background: ${background};` : ''}>
-  <div class="stage-1080p" style="transform: translate(-50%, -50%) scale({scale});{background ? ` background: ${background};` : ''}">
+  <div class="stage-1080p" bind:this={stageEl} style="--mask-ms: {MASK_MS}ms; transform: translate(-50%, -50%) scale({scale});{background ? ` background: ${background};` : ''}">
     <!-- Layer 1: Background / Theme -->
     {#if !background}
       <!-- (A named output's own background: no theme picture or video to load at all.) -->
-      {#key `${backdrop.kind} ${backdrop.value}`}
-        <div class="backdrop" in:fade={{ how: transition }} out:stay={{ how: transition }}>
+      {#key backdropNow.n}
+        <div class="backdrop" in:fade={{ how: backdropNow.how }} out:stay={{ how: backdropNow.how }}>
           {#if backdrop.kind === 'image'}
             <div class="bg-layer bg-image" class:bg-replaced={!!shownBackground} style="background-image: {cssUrl(backdrop.value)};"></div>
           {:else if backdrop.kind === 'video' && isOutput}
@@ -400,19 +308,16 @@
       <div class="scrim-layer" style="background: rgba(0, 0, 0, {media.dim});"></div>
     {/if}
 
-    {#if showText && page}
-      {#if page.shown}<WebPageLayer {page} {isOutput} {scale} />{/if}
-    <!-- Layer 2a: Picture slide (Images / Presentations) -->
-    {:else if showText && isPicture}
-      {#if shownPicture}
-        {#key shownPicture}
-          <img class="slide-picture" src={shownPicture} alt="" in:enter|global={{ how: transition, back }} out:leave|global={{ how: transition, back, picture: true }} />
-        {/key}
-      {/if}
-    <!-- Layer 2: Slide Text (exact 1920x1080 OpenLP coordinates) -->
-    {:else if showText}
-      {#key `${slide?.id}-${slide?.text}-${allCaps}`}
-        <div class="main-box" style={mainBoxStyle} in:enter|global={{ how: transition, back }} out:leave|global={{ how: transition, back }}>
+    {#if mask === 'normal' && slide && page?.shown}<WebPageLayer {page} {isOutput} {scale} />{/if}
+
+    <!-- Layer 2: the slide -->
+    {#key slideNow.n}
+      {#if slideNow.key && isPicture}
+        <!-- Images / Presentations -->
+        <img class="slide-picture" src={shownPicture} alt="" in:enter|global={slideNow} out:leave|global={{ ...slideNow, picture: true }} />
+      {:else if slideNow.key}
+        <!-- Text (exact 1920x1080 OpenLP coordinates) -->
+        <div class="main-box" style={mainBox} in:enter|global={slideNow} out:leave|global={slideNow}>
           {#if renderedSecondHtml != null}
             <div class="main-text dual" class:balanced={balanceLines}>
               <div>{@html renderedHtml}</div>
@@ -422,18 +327,21 @@
             <div class="main-text" class:balanced={balanceLines}>{@html renderedHtml}</div>
           {/if}
         </div>
-      {/key}
-
-      {#if showFooter}
-        {#key footerText}
-          <div class="footer-box" style={footerBoxStyle} in:fade|global={{ how: transition }} out:fade|global={{ how: transition }}>{footerText}</div>
-        {/key}
       {/if}
-      <!-- Items placed on this slide (they belong to its text: hidden with it) -->
-      {#if slideItems?.items?.length}
-        <ItemLayer items={slideItems.items} since={slideItems.since} offset={clockOffset} {scale} z={2} />
+    {/key}
+    {#key footerNow.n}
+      {#if footerNow.key}
+        <div class="footer-box" style={footerBox} in:fade|global={footerNow} out:fade|global={footerNow}>{footerText}</div>
       {/if}
-    {/if}
+    {/key}
+    <!-- Items placed on this slide (they belong to its text: hidden with it) -->
+    {#key itemsNow.n}
+      {#if itemsNow.key}
+        <div class="slide-items" in:fade|global={itemsNow} out:fade|global={itemsNow}>
+          <ItemLayer items={slideItems.items} since={slideItems.since} offset={clockOffset} {scale} z={2} />
+        </div>
+      {/if}
+    {/key}
 
     <!-- Layer 3: Props -->
     {#if showProps && mask !== 'black'}
@@ -467,7 +375,7 @@
     <!-- Layer 4: Black / Desktop Mask -->
     <!-- A browser page can't reveal the OS desktop, so on the projector "desktop" hides
          everything (like black) while staying fullscreen; previews show a label for the operator. -->
-    <div class="black-mask" class:active={mask === 'black' || (mask === 'desktop' && isOutput)} style={background ? `background: ${background};` : ''}></div>
+    <div class="black-mask" class:active={covered} style={background ? `background: ${background};` : ''}></div>
     {#if mask === 'desktop' && !isOutput}
       <div class="desktop-mask">DESKTOP</div>
     {/if}
@@ -515,6 +423,11 @@
     background-position: center;
   }
 
+  .slide-items {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+  }
   .slide-picture {
     position: absolute;
     inset: 0;
@@ -644,7 +557,7 @@
     opacity: 0;
     pointer-events: none;
     z-index: 10;
-    transition: opacity 200ms ease;
+    transition: opacity var(--mask-ms) ease;
   }
   .black-mask.active {
     opacity: 1;

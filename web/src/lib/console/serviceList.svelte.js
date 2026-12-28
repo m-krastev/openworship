@@ -7,33 +7,45 @@ export function delayLabel(item) {
 
 /** The service manager: selection, expanded items, adding, removing and stepping through items. */
 export class ServiceList {
-  selected = $state(null);
+  /** The selected item, by its id: it stays selected when a phone moves it, and none is when it is gone. */
+  selectedId = $state(null);
+  get selected() {
+    const at = this.selectedId == null ? -1 : this.app.server.service.findIndex((i) => i.id === this.selectedId);
+    return at < 0 ? null : at;
+  }
+  set selected(row) {
+    this.selectedId = this.app.server.service[row]?.id ?? null;
+  }
   expanded = $state({}); // item id -> true when its slides are shown (OpenLP expand/collapse)
   #seenIds = new Set();
   #idsKnown = false;
-  loopInterval = $state(8);
 
-  remove = async (idx) => {
-    if (idx == null || idx < 0 || idx >= this.app.server.service.length) return;
+  remove = async (id) => {
+    const item = this.app.server.service.find((i) => i.id === id);
+    if (!item) return;
     if (this.app.server.settings?.confirm_service_delete) {
-      const { id, title } = this.app.server.service[idx];
-      if (!(await ask(this.app.t('confirm_remove_service_item').replace('{title}', title || ''), this.app.t('remove_from_service')))) return;
-      idx = this.app.server.service.findIndex((i) => i.id === id); // a phone may have moved it meanwhile
-      if (idx < 0) return;
+      if (!(await ask(this.app.t('confirm_remove_service_item').replace('{title}', item.title || ''), this.app.t('remove_from_service')))) return;
     }
-    api.serviceRemove(idx);
-    if (this.selected === idx) this.selected = null;
+    api.serviceRemove(id);
+    if (this.selectedId === id) this.selectedId = null;
   };
 
-  /** Undo (or redo) the last change to the list, whoever made it. Live stays as it is. */
-  undo = async (redo = false) => {
-    if (!(redo ? this.app.server.serviceRedo : this.app.server.serviceUndo)) return;
-    const id = this.app.server.service[this.selected]?.id;
-    const snap = await api.serviceUndo(redo);
-    // The rows moved: the same item stays selected, or none (Delete must not hit another one).
-    const at = id ? snap.service.findIndex((i) => i.id === id) : -1;
-    this.selected = at >= 0 ? at : null;
+  /** One place up (-1) or down (1). */
+  move = (id, by) => {
+    const at = this.app.server.service.findIndex((i) => i.id === id);
+    if (at < 0 || !this.app.server.service[at + by]) return;
+    this.selectedId = id;
+    api.serviceMove(id, at + by);
   };
+
+  /** Undo (or redo) the last change to the list, whoever made it. Live stays as it is. Quick
+      presses go one after another. */
+  undo = (redo = false) => {
+    const done = this.#undoing.then(() => api.serviceUndo(redo));
+    this.#undoing = done.catch(() => {});
+    return done;
+  };
+  #undoing = Promise.resolve();
 
   // What the library adds to the service. Classic appends, as OpenLP does. Show puts it right
   // after the live service item (or the selected one when nothing from the service is live), so
@@ -60,19 +72,19 @@ export class ServiceList {
   };
 
   /** OpenLP "Auto play slides Loop/Once": toggles; the delay defaults to the Live delay. */
-  setAutoPlay = (idx, item, mode) => {
+  setAutoPlay = (item, mode) => {
     const cur = item.auto_play?.mode || 'off';
     const next = cur === mode ? 'off' : mode;
-    api.serviceAutoPlay(idx, next, item.auto_play?.interval_secs || this.loopInterval);
+    api.serviceAutoPlay(item.id, next, item.auto_play?.interval_secs || this.app.server.autoLoop.interval_secs);
   };
 
-  setAutoPlayDelay = (idx, item) => {
-    const v = prompt(this.app.t('auto_play_delay_prompt'), String(item.auto_play?.interval_secs || this.loopInterval));
+  setAutoPlayDelay = (item) => {
+    const v = prompt(this.app.t('auto_play_delay_prompt'), String(item.auto_play?.interval_secs || this.app.server.autoLoop.interval_secs));
     if (v == null) return;
     const secs = Math.max(0, Math.min(180, Math.round(Number(v) || 0)));
     // As OpenLP: a delay turns Loop on, a delay of 0 turns auto play off.
     const mode = secs === 0 ? 'off' : item.auto_play?.mode && item.auto_play.mode !== 'off' ? item.auto_play.mode : 'loop';
-    api.serviceAutoPlay(idx, mode, secs);
+    api.serviceAutoPlay(item.id, mode, secs);
   };
 
   /** Next/previous service item goes live (OpenLP's next/previous service item). */
@@ -82,7 +94,7 @@ export class ServiceList {
     const next = Math.max(0, Math.min(this.app.server.service.length - 1, cur + delta));
     if (next === this.app.server.activeServiceIdx) return;
     this.selected = next;
-    api.serviceSelect(next, true);
+    api.serviceSelect(this.selectedId, true);
   };
 
   toggleExpand = (item, e) => {
@@ -91,18 +103,15 @@ export class ServiceList {
   };
 
   /** Click on a slide under an expanded service item: preview (or go live) at that slide. */
-  openSlide = async (idx, slideIdx, live) => {
-    this.selected = idx;
-    await api.serviceSelect(idx, live);
+  openSlide = async (id, slideIdx, live) => {
+    this.selectedId = id;
+    await api.serviceSelect(id, live);
     if (live) await api.liveSelectSlide(slideIdx);
     else await api.setPreviewSlide(slideIdx);
   };
 
   constructor(app) {
     this.app = app;
-    $effect(() => {
-      if (this.selected != null && this.selected >= this.app.server.service.length) this.selected = null;
-    });
     $effect(() => {
       const items = this.app.server.service || [];
       if (!this.#idsKnown) {

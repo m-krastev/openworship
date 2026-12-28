@@ -87,12 +87,19 @@
       if (e.target.contains(opener)) close('scroll');
     };
     const resize = () => close('resize');
+    // A question opened over it with a key (Ctrl+S): Escape is that one's.
+    const focus = (e) => {
+      const dialog = e.target.closest?.('[aria-modal="true"]');
+      if (dialog && !dialog.contains(node)) close('outside');
+    };
     window.addEventListener('pointerdown', down, true);
+    window.addEventListener('focusin', focus);
     window.addEventListener('keydown', key, true);
     if (!at) window.addEventListener('scroll', scroll, true);
     window.addEventListener('resize', resize);
     return () => {
       window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('focusin', focus);
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('scroll', scroll, true);
       window.removeEventListener('resize', resize);
@@ -162,7 +169,7 @@
     outline: none;
   }
   /* A menu with ticks: every entry lines up after the tick column. */
-  .ow-menu:has(> :global(.ow-menu-item > .ow-menu-check)) > :global(.ow-menu-item:not(:has(> .ow-menu-check))) {
+  .ow-menu:has(> :global(.ow-menu-item > .ow-menu-check:not(.end))) > :global(.ow-menu-item:not(:has(> .ow-menu-check))) {
     padding-left: 30px;
   }
   .ow-menu :global(.ow-menu-sep) {

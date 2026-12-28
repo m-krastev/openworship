@@ -87,6 +87,109 @@ test('quick presses: one slide is left, in its place; none and low power: at onc
   }
 });
 
+test('nothing of the last song comes back from under Black, nor when going back and forth', async ({ context, api }) => {
+  await api.addSongs('Amazing Grace', 'Велик е Бог');
+  await api.patchSettings({ slide_transitions: true, transition: 'slide', transition_ms: 3000, unblank_on_live: false });
+  await api.goLive(0);
+  const projector = await context.newPage();
+  await projector.goto('/display');
+  const box = projector.locator('.main-box');
+  await expect(box).toContainText('Amazing grace');
+  await api.mask('black');
+  await expect(projector.locator('.black-mask.active')).toHaveCount(1);
+  await api.goLive(1);
+  await expect(box).toHaveCount(1, { timeout: 1000 });
+  await expect(box).toContainText('Велик е Бог');
+  await api.mask('normal');
+  await expect(box).toHaveCount(1, { timeout: 1000 });
+
+  // Back while it still leaves: it comes in anew, over the other one, and leaves the right way.
+  await api.post('/api/live/next');
+  await expect(box).toHaveCount(2);
+  await api.post('/api/live/prev');
+  await expect.poll(() => box.evaluateAll((all) => all.at(-1).textContent.includes('Велик е Бог'))).toBe(true);
+  await goOn(projector);
+  await expect(box).toHaveCount(1);
+  await api.patchSettings({ slide_transitions: false });
+  await expect.poll(() => projector.evaluate(() => document.getAnimations().length)).toBe(0);
+  await api.post('/api/live/next');
+  await expect(box).toHaveCount(1, { timeout: 1000 });
+});
+
+// A transparent output has nothing to put over the words: they fade away, and others that come
+// meanwhile come alone, with their own footer.
+for (const cover of ['black', 'clear_text']) {
+  test(`hidden in the middle of a transition on a transparent output (${cover})`, async ({ context, api }) => {
+    for (const title of ['Amazing Grace', 'Велик е Бог', 'Песен 01']) {
+      const song = await api.songByTitle(title);
+      await api.post('/api/service/add', { ...song, slides: song.slides.map((sl) => ({ ...sl, footer: `© ${title}` })) });
+    }
+    await api.patchSettings({ slide_transitions: true, transition: 'slide', transition_ms: 3000, unblank_on_live: false });
+    await api.goLive(0);
+    await api.put('/api/outputs/clear', { id: 'clear', name: 'Clear', background: 'transparent' });
+    const projector = await context.newPage();
+    await projector.goto('/display/clear');
+    const box = projector.locator('.main-box');
+    const seen = (what, n) => projector.locator(what).evaluateAll((all, n) => all.filter((el) => getComputedStyle(el).visibility === 'visible').map((el) => el.textContent.trim().slice(0, n)), n);
+    await expect(box).toContainText('Amazing grace');
+    await api.goLive(1);
+    await expect(box).toHaveCount(2);
+    await api.mask(cover);
+    await projector.waitForTimeout(150);
+    await api.goLive(2);
+    await api.mask('normal');
+    await expect(box.last()).toContainText('Песен 1');
+    expect(await seen('.main-box', 7)).toEqual(['Песен 1']);
+    expect(await seen('.footer-box', 20)).toEqual(['© Песен 01']);
+    // From song to song there are never more than two footers either.
+    await api.goLive(0);
+    await api.goLive(1);
+    await api.goLive(2);
+    await expect.poll(async () => (await seen('.footer-box', 20)).length).toBeLessThanOrEqual(2);
+    await goOn(projector);
+    await expect(box).toHaveCount(1);
+    await api.del('/api/outputs/clear');
+  });
+}
+
+// On an output with a colour of its own the words go under Black, and the colour stays.
+for (const output of ['/display', '/display/green']) {
+  test(`Black in the middle of a transition ends it (${output})`, async ({ context, api }) => {
+    await api.addSongs('Amazing Grace', 'Велик е Бог', 'Песен 01');
+    await api.patchSettings({ slide_transitions: true, transition: 'fade', transition_ms: 3000, unblank_on_live: false });
+    await api.goLive(0);
+    await api.put('/api/outputs/green', { id: 'green', name: 'Green', background: 'color', background_color: '#008000' });
+    const projector = await context.newPage();
+    await projector.goto(output);
+    const box = projector.locator('.main-box');
+    const seen = () => box.evaluateAll((all) => all.filter((el) => getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0).map((el) => el.textContent.trim().slice(0, 7)));
+    await expect(box).toContainText('Amazing grace');
+    for (const wait of [0, 400]) {
+      await expect(box).toHaveCount(1);
+      const first = (await seen())[0];
+      await api.goLive(1);
+      await expect(box).toHaveCount(2);
+      await api.mask('black');
+      await expect(projector.locator('.black-mask.active')).toHaveCount(1);
+      await projector.waitForTimeout(wait);
+      await api.goLive(2);
+      if (output === '/display') await expect(box.last()).toContainText('Песен 1');
+      else await projector.waitForTimeout(100);
+      await api.mask('normal');
+      await expect(projector.locator('.black-mask.active')).toHaveCount(0);
+      expect(await seen(), `after ${wait} ms`).not.toContain(first);
+      await expect(box.last()).toContainText('Песен 1');
+      await goOn(projector);
+      await expect(box).toHaveCount(1);
+      await api.goLive(0);
+      await expect(box.last()).toContainText('Amazing grace');
+      await goOn(projector);
+      await expect(box).toHaveCount(1);
+    }
+    await api.del('/api/outputs/green');
+  });
+}
+
 test('chosen in Settings: the kind, a speed, or a time of its own', async ({ page, api, lang, t }, info) => {
   await openConsole(page, lang);
   await page.keyboard.press('Control+Comma');

@@ -4,9 +4,7 @@ import { test, expect, answer, openConsole, openMenu, clippedIn, evidence } from
 test.beforeEach(({}, ti) => test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language'));
 
 const rows = (page) => page.locator('.service-panel .service-item-row .svc-title');
-const undoBtn = (page, t) => page.locator('.service-panel').getByRole('button', { name: t('service_undo') });
-const redoBtn = (page, t) => page.locator('.service-panel').getByRole('button', { name: t('service_redo') });
-const star = (page) => page.locator('.service-head strong');
+const star = (page) => page.locator('.service-head .svc-star');
 
 test('undo and redo change the list, never the live slide, and the live mark stays right', async ({ page, api, lang, t }, ti) => {
   await api.addSongs('Amazing Grace', 'Велик е Бог', 'Песен 01');
@@ -15,18 +13,15 @@ test('undo and redo change the list, never the live slide, and the live mark sta
   await openConsole(page, lang);
   const marked = page.locator('.service-panel .service-item-row.active-service .svc-title');
   await expect(marked).toHaveText('Велик е Бог');
-  await expect(redoBtn(page, t)).toBeDisabled();
 
   // A phone takes the live item out; the console brings it back.
   await api.post('/api/service/remove/1');
   await expect(rows(page)).toHaveText(['Amazing Grace', 'Песен 01']);
   await expect(marked).toHaveCount(0);
-  await expect(undoBtn(page, t)).toHaveAttribute('title', new RegExp(lang === 'bg' ? '^Отмени: премахване на „Велик е Бог“ \\(' : '^Undo: remove “Велик е Бог” \\('));
-  await undoBtn(page, t).click();
+  await page.keyboard.press('Control+U');
   await expect(rows(page)).toHaveText(['Amazing Grace', 'Велик е Бог', 'Песен 01']);
   await expect(marked).toHaveText('Велик е Бог');
-  await expect(redoBtn(page, t)).toHaveAttribute('title', /Велик е Бог/);
-  await redoBtn(page, t).click();
+  await page.keyboard.press('Control+Shift+U');
   await expect(rows(page)).toHaveCount(2);
   await page.keyboard.press('Control+U');
   await expect(rows(page)).toHaveCount(3);
@@ -34,13 +29,17 @@ test('undo and redo change the list, never the live slide, and the live mark sta
   // Another item moves over the live one: the mark stays on its item, there and back. The
   // selected row stays the same item too.
   await rows(page).nth(0).click();
-  await page.locator('.service-panel').getByTitle(t('move_bottom')).click();
+  await page.locator('.service-panel').getByTitle(t('move_down')).click();
+  await page.locator('.service-panel').getByTitle(t('move_down')).click();
   await expect(rows(page)).toHaveText(['Велик е Бог', 'Песен 01', 'Amazing Grace']);
+  await expect(page.locator('.service-item-row.selected .svc-title')).toHaveText('Amazing Grace');
   await expect(marked).toHaveText('Велик е Бог');
+  await page.keyboard.press('Control+U');
   await page.keyboard.press('Control+U');
   await expect(rows(page)).toHaveText(['Amazing Grace', 'Велик е Бог', 'Песен 01']);
   await expect(marked).toHaveText('Велик е Бог');
   await expect(page.locator('.service-item-row.selected .svc-title')).toHaveText('Amazing Grace');
+  await page.keyboard.press('Control+Shift+U');
   await page.keyboard.press('Control+Shift+U');
   await expect(rows(page)).toHaveText(['Велик е Бог', 'Песен 01', 'Amazing Grace']);
 
@@ -88,13 +87,13 @@ test('the star goes out when undo leads back to the saved service', async ({ pag
   await api.addSongs('Amazing Grace');
   await api.post('/api/service/mark-saved');
   await openConsole(page, lang);
-  await expect(star(page)).not.toContainText('*');
+  await expect(star(page)).toHaveCount(0);
   await api.put('/api/service/0/notes', { notes: 'x' });
-  await expect(star(page)).toContainText('*');
+  await expect(star(page)).toBeVisible();
   await page.keyboard.press('Control+U');
-  await expect(star(page)).not.toContainText('*');
+  await expect(star(page)).toHaveCount(0);
   await page.keyboard.press('Control+Shift+U');
-  await expect(star(page)).toContainText('*');
+  await expect(star(page)).toBeVisible();
 });
 
 test('the service header fits, also with twelve items and a linked plan', async ({ page, api, lang, t }, ti) => {
@@ -109,7 +108,6 @@ test('the service header fits, also with twelve items and a linked plan', async 
     await page.evaluate((l) => localStorage.setItem('ow_console_layout', l), layout);
     await page.reload();
     await expect(rows(page)).toHaveCount(12);
-    await expect(undoBtn(page, t)).toBeVisible();
     expect(await clippedIn(page, '.service-panel')).toEqual([]);
     const over = await page.locator('.service-head').evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(over).toBeLessThanOrEqual(1);
@@ -134,7 +132,7 @@ test('templates: save, start from one (asked first, unsaved, undoable), rename, 
     return box;
   };
   await expect(await save()).toHaveCount(0);
-  await expect(star(page)).toContainText('*');
+  await expect(star(page)).toBeVisible();
   // The same name again: asked, and "no" keeps the dialog.
   const box = await save();
   await answer(page, false);
@@ -158,9 +156,9 @@ test('templates: save, start from one (asked first, unsaved, undoable), rename, 
   await start();
   await answer(page, true);
   await expect(rows(page)).toHaveText(['Amazing Grace', 'Велик е Бог']);
-  await expect(star(page)).toContainText('*');
+  await expect(star(page)).toBeVisible();
   expect((await api.state()).service[1].notes).toBe('Тихо');
-  await undoBtn(page, t).click();
+  await page.keyboard.press('Control+U');
   await expect(rows(page)).toHaveText(['Песен 01']);
 
   const menu = await openMenu(page, 0);

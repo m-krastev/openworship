@@ -1,5 +1,5 @@
-//! What the operator chose for the downloads in Settings: the highest quality, and options of
-//! yt-dlp's own for how it connects and what it tells YouTube.
+//! What the operator chose for the downloads in Settings: the picture's format and highest quality,
+//! how yt-dlp connects, and options of its own for that and for what it tells YouTube.
 //!
 //! The options go on yt-dlp's command line, so only the ones below are taken, by their whole names:
 //! none that runs a program, loads code or settings, chooses files or places, changes the files
@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::formats::Format;
 use crate::extra_options::{self, Refused, split};
 
 /// With a value. The names are yt-dlp's (yt_dlp/options.py, 2026.12.12).
@@ -123,25 +124,44 @@ pub fn rejected(args: &[String], said: &str) -> Option<String> {
     }
 }
 
+/// The browsers yt-dlp can take cookies from that a church may have.
+const BROWSERS: &[&str] = &["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "safari"];
+/// Megabytes a second.
+const MAX_RATE: u32 = 100;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Chosen {
+    pub format: Format,
     /// The picture's lines at most.
     pub lines: u64,
+    /// Megabytes a second at most; 0: as fast as it goes.
+    pub rate: u32,
+    /// The browser whose cookies are used, or none.
+    pub cookies: String,
+    /// Some networks have an IPv6 that leads nowhere.
+    pub ipv4: bool,
+    pub proxy: String,
     /// As they were typed.
     pub options: String,
 }
 
 impl Default for Chosen {
     fn default() -> Self {
-        Self { lines: 1080, options: String::new() }
+        Self { format: Format::H264, lines: 1080, rate: 0, cookies: String::new(), ipv4: false, proxy: String::new(), options: String::new() }
     }
 }
 
 /// What is to change.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 pub struct Change {
+    format: Option<Format>,
     lines: Option<Lines>,
+    rate: Option<u32>,
+    cookies: Option<String>,
+    ipv4: Option<bool>,
+    proxy: Option<String>,
     options: Option<String>,
 }
 
@@ -153,15 +173,44 @@ pub struct Lines(pub u64);
 impl TryFrom<u64> for Lines {
     type Error = &'static str;
     fn try_from(n: u64) -> Result<Self, Self::Error> {
-        if [1080, 720, 480].contains(&n) { Ok(Self(n)) } else { Err("1080, 720 or 480") }
+        if [2160, 1440, 1080, 720, 480, 360].contains(&n) { Ok(Self(n)) } else { Err("not one of the qualities") }
     }
 }
 
+/// An address of a proxy, as yt-dlp takes it: "http://10.0.0.1:8080", "socks5://…" or without the kind.
+fn is_proxy(text: &str) -> bool {
+    let (kind, rest) = text.split_once("://").unwrap_or(("http", text));
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    // [name:password@]computer[:port]; an IPv6 address stands in brackets.
+    let place = rest.rsplit_once('@').map_or(rest, |(_, place)| place);
+    let (computer, port) = match place.rsplit_once(':') {
+        Some((computer, port)) if !place.ends_with(']') => (computer, Some(port)),
+        _ => (place, None),
+    };
+    let named = !computer.is_empty() && !computer.starts_with('-') && computer.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
+    let v6 = computer.strip_prefix('[').and_then(|c| c.strip_suffix(']')).is_some_and(|c| c.parse::<std::net::Ipv6Addr>().is_ok());
+    ["http", "https", "socks4", "socks4a", "socks5", "socks5h"].contains(&&*kind.to_ascii_lowercase())
+        && (named || v6)
+        && port.is_none_or(|p| p.parse::<u16>().is_ok_and(|p| p > 0))
+        && !rest.starts_with('-')
+        && text.len() <= 300
+        && !text.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
 impl Chosen {
+    /// A file from another version, or changed by hand: what isn't known is as it was at first.
     pub fn load(file: &Path) -> Self {
-        let mut chosen: Self = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        if Lines::try_from(chosen.lines).is_err() {
-            chosen.lines = Self::default().lines;
+        let kept: serde_json::Value = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut chosen = Self::default();
+        for (key, value) in kept.as_object().into_iter().flatten() {
+            // The options are taken as they are: a download then says what is wrong with them.
+            if let ("options", Some(text)) = (key.as_str(), value.as_str()) {
+                chosen.options = text.to_string();
+            } else if let Ok(change) = serde_json::from_value(serde_json::json!({ key: value }))
+                && let Ok(with) = chosen.with(change)
+            {
+                chosen = with;
+            }
         }
         chosen
     }
@@ -171,14 +220,47 @@ impl Chosen {
     }
 
     pub fn with(&self, change: Change) -> Result<Self, Refused> {
-        let options = match change.options {
-            Some(text) => {
-                cookies_are_there(&parse(&text, cfg!(windows))?)?;
-                text.trim().to_string()
+        let mut new = self.clone();
+        if let Some(text) = change.options {
+            cookies_are_there(&parse(&text, cfg!(windows))?)?;
+            new.options = text.trim().to_string();
+        }
+        if let Some(text) = change.proxy.map(|t| t.trim().to_string()) {
+            if !text.is_empty() && !is_proxy(&text) {
+                return refused("proxy", "--proxy");
             }
-            None => self.options.clone(),
-        };
-        Ok(Self { lines: change.lines.map_or(self.lines, |l| l.0), options })
+            new.proxy = text;
+        }
+        if let Some(browser) = change.cookies {
+            if !browser.is_empty() && !BROWSERS.contains(&browser.as_str()) {
+                return refused("not_here", "--cookies-from-browser");
+            }
+            new.cookies = browser;
+        }
+        new.format = change.format.unwrap_or(new.format);
+        new.lines = change.lines.map_or(new.lines, |l| l.0);
+        new.rate = change.rate.map_or(new.rate, |r| r.min(MAX_RATE));
+        new.ipv4 = change.ipv4.unwrap_or(new.ipv4);
+        Ok(new)
+    }
+
+    /// For yt-dlp's command line. The typed options come last: of two that are the same, yt-dlp takes that.
+    pub fn args(&self) -> Result<Vec<String>, Refused> {
+        let mut args = Vec::new();
+        if self.rate > 0 {
+            args.push(format!("--limit-rate={}M", self.rate));
+        }
+        if !self.cookies.is_empty() {
+            args.push(format!("--cookies-from-browser={}", self.cookies));
+        }
+        if self.ipv4 {
+            args.push("--force-ipv4".into());
+        }
+        if !self.proxy.is_empty() {
+            args.push(format!("--proxy={}", self.proxy));
+        }
+        args.extend(parse(&self.options, cfg!(windows))?);
+        Ok(args)
     }
 }
 
@@ -268,7 +350,7 @@ mod tests {
     fn a_cookies_file_has_to_be_there() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("my cookies.txt");
-        let change = |path: &Path| Chosen::default().with(Change { lines: None, options: Some(format!(" --cookies \"{}\" ", path.display())) });
+        let change = |path: &Path| Chosen::default().with(Change { options: Some(format!(" --cookies \"{}\" ", path.display())), ..Change::default() });
         assert_eq!(change(&file).unwrap_err().code, "no_file");
         std::fs::write(&file, "").unwrap();
         assert_eq!(change(&file).unwrap().options, format!("--cookies \"{}\"", file.display()));
@@ -293,13 +375,49 @@ mod tests {
         assert_eq!(Chosen::load(&file), Chosen::default());
         let change = |json: &str| serde_json::from_str::<Change>(json).unwrap();
         let chosen = Chosen::default().with(change(r#"{"lines":720}"#)).unwrap().with(change(r#"{"options":"-4"}"#)).unwrap();
-        assert_eq!(chosen, Chosen { lines: 720, options: "-4".into() });
+        assert_eq!(chosen, Chosen { lines: 720, options: "-4".into(), ..Chosen::default() });
         chosen.save(&file).unwrap();
         assert_eq!(Chosen::load(&file), chosen);
-        assert!(serde_json::from_str::<Change>(r#"{"lines":2160}"#).is_err());
+        assert!(serde_json::from_str::<Change>(r#"{"lines":4320}"#).is_err());
         for (bad, lines) in [("{", 1080), (r#"{"lines":7}"#, 1080), (r#"{"lines":480}"#, 480)] {
             std::fs::write(&file, bad).unwrap();
-            assert_eq!(Chosen::load(&file), Chosen { lines, options: String::new() });
+            assert_eq!(Chosen::load(&file), Chosen { lines, ..Chosen::default() });
+        }
+    }
+
+    #[test]
+    fn what_is_chosen_goes_on_the_command_line() {
+        assert_eq!(Chosen::default().args(), Ok(vec![]));
+        let change = |json: &str| serde_json::from_str::<Change>(json).unwrap();
+        let all = change(r#"{"format":"av1","lines":2160,"rate":2,"cookies":"firefox","ipv4":true,"proxy":" socks5://me:word@10.0.0.7:1080 ","options":"-r 5M"}"#);
+        let chosen = Chosen::default().with(all).unwrap();
+        assert_eq!((chosen.format, chosen.lines), (Format::Av1, 2160));
+        let args = ["--limit-rate=2M", "--cookies-from-browser=firefox", "--force-ipv4", "--proxy=socks5://me:word@10.0.0.7:1080", "--limit-rate=5M"];
+        assert_eq!(chosen.args().unwrap(), args);
+        for (bad, code) in [
+            (r#"{"proxy":"ftp://x"}"#, "proxy"),
+            (r#"{"proxy":"a b"}"#, "proxy"),
+            (r#"{"proxy":"--exec"}"#, "proxy"),
+            (r#"{"cookies":"firefox:/etc"}"#, "not_here"),
+            (r#"{"cookies":"--exec"}"#, "not_here"),
+        ] {
+            assert_eq!(chosen.with(change(bad)).unwrap_err().code, code, "{bad}");
+        }
+        assert_eq!(chosen.with(change(r#"{"proxy":"","cookies":"","ipv4":false,"rate":0,"options":""}"#)).unwrap().args(), Ok(vec![]));
+        // One thing in the file that isn't known doesn't take the others along.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(&file, r#"{"format":"h266","lines":720,"cookies":"lynx","proxy":"10.0.0.7:8080","new":1}"#).unwrap();
+        assert_eq!(Chosen::load(&file), Chosen { lines: 720, proxy: "10.0.0.7:8080".into(), ..Chosen::default() });
+    }
+
+    #[test]
+    fn what_can_be_a_proxy() {
+        for yes in ["http://10.0.0.1:8080", "10.0.0.7:8080", "proxy", "HTTP://proxy.example.org:3128/", "socks5h://me:p%40ss@host:1080", "http://[::1]:8080", "https://[::1]"] {
+            assert!(is_proxy(yes), "{yes}");
+        }
+        for no in ["file:/etc/passwd", "ftp://host", "http://", "http://host:port", "host:0", "host:99999", "http://a/b", "http://a b", "-x", "http://-x:1", "http://[::1:80", "http://@"] {
+            assert!(!is_proxy(no), "{no}");
         }
     }
 }

@@ -402,7 +402,8 @@ export function slideRefFor(item, index) {
     const key = typeof sl.openlp_key === 'string' ? sl.openlp_key.toLowerCase() : '';
     return /^[a-z0-9]{1,16}$/.test(key) ? { song_id: item.source_id, key } : null;
   }
-  if (item.kind === 'custom') return { custom_id: item.source_id, index };
+  // (Changed for one service, the slides may have changed places: the id says which one it is, "custom-5-2~3".)
+  if (item.kind === 'custom') return { custom_id: item.source_id, index: item.own_words ? Number(/-(\d+)(~\d+)?$/.exec(sl.id)?.[1] ?? index) : index };
   return null;
 }
 

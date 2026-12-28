@@ -1,5 +1,18 @@
 // Rows moved by dragging their handle, with a finger or the mouse.
 
+/** `dy` kept between the first place in the list and the last. */
+export function within(heights, from, dy) {
+  const sum = (part) => part.reduce((a, h) => a + h, 0);
+  return Math.max(0 - sum(heights.slice(0, from)), Math.min(sum(heights.slice(from + 1)), dy));
+}
+
+/** The list with row `from` moved to `to`. */
+export function moved(list, from, to) {
+  const out = [...list];
+  out.splice(to, 0, ...out.splice(from, 1));
+  return out;
+}
+
 /** Where a row dragged `dy` pixels lands: the rows' heights, the row's index -> its new index. */
 export function landing(heights, from, dy) {
   let to = from;

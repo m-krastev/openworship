@@ -2,9 +2,10 @@
   // List / Grid switch (and the card size while the grid shows) in the header of the
   // console's Preview and Live panels. Each panel remembers its own choice in localStorage.
   import { mdiFormatListBulleted, mdiViewGridOutline } from '@mdi/js';
+  import CardSize from './CardSize.svelte';
   import Segmented from '../lib/ui/Segmented.svelte';
   import { tr } from '../lib/i18n.js';
-  import { GRID_SIZES, saveSlidePref } from '../lib/slideGrid.js';
+  import { saveSlidePref } from '../lib/slideGrid.js';
 
   let { panel, view = $bindable('list'), size = $bindable('m'), lang = 'en' } = $props();
   const t = (key) => tr(lang, key);
@@ -21,14 +22,7 @@
 
 <div class="svt" role="group" aria-label={t('slides_view')}>
   {#if view === 'grid'}
-    <!-- Letters, not words: the panel is only ~300 px wide at 1280. -->
-    <Segmented
-      size="xs"
-      ariaLabel={t('slides_card_size')}
-      value={size}
-      items={GRID_SIZES.map((s) => ({ value: s, label: t(`slides_size_${s}_short`), title: t(`slides_size_${s}`) }))}
-      onValueChange={setSize}
-    />
+    <CardSize {size} onchange={setSize} />
   {/if}
   <Segmented
     size="xs"

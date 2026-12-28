@@ -11,7 +11,7 @@ const link = (id) => `https://www.youtube.com/watch?v=${id}&list=PLx`;
 /** As on a computer that has never had any of it: the other tests expect that. */
 async function clean(api) {
   await api.post('/api/youtube/cancel');
-  await api.post('/api/youtube/settings', { lines: 1080, options: '' });
+  await api.post('/api/youtube/settings', { format: 'h264', lines: 1080, rate: 0, cookies: '', ipv4: false, proxy: '', options: '' });
   for (const d of ['youtube', 'videos']) fs.rmSync(path.join(app(), d), { recursive: true, force: true });
 }
 
@@ -253,7 +253,7 @@ test('the link stays until the video is here, and Try again is one press', async
   await expect(want).toHaveValue('1080');
 
   // Of no use where the video itself is the reason; with the way to Settings where both may help.
-  for (const [id, code, buttons] of [['private_vid', 'private', 0], ['av1only_vid', 'no_h264', 0], ['huge_video_', 'too_big', 0], ['strange_vid', 'failed', 2]]) {
+  for (const [id, code, buttons] of [['private_vid', 'private', 0], ['av1only_vid', 'no_h264', 1], ['huge_video_', 'too_big', 0], ['strange_vid', 'failed', 2]]) {
     await ask(page, t, id);
     await expect(job(page)).toContainText(t(`yt_err_${code}`));
     await expect(job(page).locator('.yt-buttons button')).toHaveCount(buttons);
@@ -270,7 +270,7 @@ test('trouble is said in plain words', async ({ page, api, lang, t }, ti) => {
     await ask(page, t, id);
     await expect(job(page)).toContainText(t(`yt_err_${code}`));
     await expect(job(page)).not.toContainText('ERROR');
-    await expect(job(page).getByRole('button', { name: t('yt_set_up') })).toHaveCount(code === 'failed' ? 1 : 0);
+    await expect(job(page).getByRole('button', { name: t('yt_set_up') })).toHaveCount(['failed', 'no_h264'].includes(code) ? 1 : 0);
     await evidence(page, ti, `youtube-${code}`);
   }
   await ask(page, t, 'small_video');
@@ -283,7 +283,10 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   const card = page.locator('[data-youtube]');
   const quality = card.getByLabel(t('yt_quality'));
   const options = card.getByLabel(t('yt_options'));
-  const settings = async () => (await api.get('/api/youtube/program')).settings;
+  const settings = async () => {
+    const { lines, options } = (await api.get('/api/youtube/program')).settings;
+    return { lines, options };
+  };
   const open = async () => {
     await page.keyboard.press('Control+Comma');
     await page.locator('.dlg-nav button[data-tab="integrations"]').click();
@@ -334,6 +337,47 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   await ask(page, t, 'good_video1');
   await expect(job(page)).toContainText(t('yt_err_option').replace('{why}', ' (--impersonate)'));
   expect(await clippedIn(page, '.media-kinds ~ .panel-pad')).toEqual([]);
+});
+
+test('the format, and how it connects', async ({ page, api, lang, t }, ti) => {
+  await getProgram(api);
+  await openConsole(page, lang);
+  await page.keyboard.press('Control+Comma');
+  await page.locator('.dlg-nav button[data-tab="integrations"]').click();
+  const card = page.locator('[data-youtube]');
+  const settings = async () => (await api.get('/api/youtube/program')).settings;
+  const quality = card.getByLabel(t('yt_quality'));
+  const best = () => quality.locator('option').first().textContent();
+  expect(await best()).toBe('1080p');
+  await card.getByLabel(t('yt_format')).selectOption('vp9');
+  await expect(card).toContainText(t('yt_format_hint'));
+  expect(await best()).toBe('2160p');
+  await quality.selectOption('1440');
+  await card.getByLabel(t('yt_rate')).selectOption('2');
+  await card.getByLabel(t('yt_cookies')).selectOption('firefox');
+  await card.getByText(t('settings_advanced'), { exact: true }).click();
+  await card.getByLabel(t('yt_ipv4')).check();
+  const proxy = card.getByLabel(t('yt_proxy'));
+  await proxy.fill('not one');
+  await proxy.press('Enter');
+  await expect(card.getByRole('alert')).toHaveText(t('opt_proxy'));
+  expect(await clippedIn(page, '[data-youtube]')).toEqual([]);
+  await evidence(page, ti, 'youtube-format');
+  await proxy.fill('http://10.0.0.1:8080');
+  await proxy.press('Enter');
+  await expect.poll(settings).toEqual({ format: 'vp9', lines: 1440, rate: 2, cookies: 'firefox', ipv4: true, proxy: 'http://10.0.0.1:8080', options: '' });
+  // H.264 has no more than 1080.
+  await card.getByLabel(t('yt_format')).selectOption('h264');
+  await proxy.fill('');
+  await proxy.press('Enter');
+  await expect.poll(settings).toMatchObject({ format: 'h264', lines: 1080, proxy: '' });
+  await card.getByLabel(t('yt_format')).selectOption('vp9');
+  await expect.poll(settings).toMatchObject({ format: 'vp9' });
+  await page.keyboard.press('Escape');
+
+  await openLink(page, lang, t);
+  await ask(page, t, 'good_video1');
+  await expect(page.getByPlaceholder(t('media_path'), { exact: true })).toHaveValue(/good_video1.*\.webm$/);
 });
 
 test('for one download: another quality, or only the sound', async ({ page, api, lang, t }, ti) => {

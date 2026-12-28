@@ -48,9 +48,10 @@ def video(fid, codec, w, h, size, **more):
 def info(vid):
     size = lambda name: os.path.getsize(os.path.join(FIXTURES, name))
     h264 = [video('136', 'avc1.4d401f', 1280, 720, 9000), video('137', 'avc1.640028', 1920, 1080, size('137.mp4'))]
-    others = [video('248', 'vp9', 1920, 1080, 9000, ext='webm'), video('399', 'av01.0.08M.08', 1920, 1080, 9000)]
+    others = [video('248', 'vp9', 1920, 1080, size('248.webm'), ext='webm', container='webm_dash'), video('399', 'av01.0.08M.08', 1920, 1080, size('399.mp4'))]
     old = [video('18', 'avc1.42001E', 640, 360, None, acodec='mp4a.40.2', container=None)]
-    sound = [{'format_id': '140', 'ext': 'm4a', 'protocol': 'https', 'vcodec': 'none', 'acodec': 'mp4a.40.2', 'tbr': 129.5, 'filesize': size('140.m4a'), 'container': 'm4a_dash', 'language_preference': 10}]
+    sound = [{'format_id': '140', 'ext': 'm4a', 'protocol': 'https', 'vcodec': 'none', 'acodec': 'mp4a.40.2', 'tbr': 129.5, 'filesize': size('140.m4a'), 'container': 'm4a_dash', 'language_preference': 10},
+             {'format_id': '251', 'ext': 'webm', 'protocol': 'https', 'vcodec': 'none', 'acodec': 'opus', 'tbr': 24.5, 'filesize': size('251.webm'), 'container': 'webm_dash', 'language_preference': 10}]
     stream = [video('270', 'avc1.640028', 1920, 1080, None, protocol='m3u8_native')]
     formats = {'av1only_vid': others + sound, 'hlsonly_vid': others + sound + stream, 'small_video': old + others + sound}.get(vid, old + h264 + others + sound + stream)
     if vid == 'huge_video_':
