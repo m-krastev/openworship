@@ -1,6 +1,6 @@
 [package]
 name = "openworship"
-version = "0.5.4"
+version = "0.6.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Fast, lightweight Rust + Svelte church presentation engine with zero-migration OpenLP SQLite compatibility"
@@ -46,8 +46,9 @@ tokio-tungstenite = { version = "0.29", default-features = false, features = ["c
 midir = { version = "0.10", optional = true }
 
 [features]
-default = ["osc"]
-# MIDI notes / controls / program changes as triggers (src/integrations/midi.rs).
+default = ["osc", "midi"]
+# MIDI notes / controls / program changes as triggers (src/integrations/midi.rs). Off until switched on
+# in Settings: until then no MIDI library is asked for anything. (Linux: needs libasound2-dev to build.)
 midi = ["dep:midir"]
 # OSC messages over UDP as triggers (src/integrations/osc.rs); no extra libraries.
 osc = []

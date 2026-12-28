@@ -11,7 +11,7 @@
   import SubMenu from '../../lib/ui/SubMenu.svelte';
   import UpdateNotice from './UpdateNotice.svelte';
 
-  const { t, layout, songs, serviceFile, server, templates, dialogs, search, alerts, display, pco, keys } = useConsole();
+  const { t, layout, show, songs, serviceFile, server, templates, dialogs, search, alerts, display, pco, keys } = useConsole();
 
   // File > Recent Services: asked for when the menu opens. Phones and screens never get the list,
   // it names folders on this computer.
@@ -74,7 +74,7 @@
           </SubMenu>
           <MenuItem onclick={() => { dialogs.openMenu = null; dialogs.songExportOpen = true; }}>{t('export_songs')}</MenuItem>
           <div class="ow-menu-sep"></div>
-          <MenuItem keycap={keys.of('print_service')} onclick={dialogs.openPrint}>{t('print_service')}</MenuItem>
+          <MenuItem keycap={keys.of('print_service')} onclick={() => dialogs.openPrint()}>{t('print_service')}</MenuItem>
           {#if isLocalConsole}
             <div class="ow-menu-sep"></div>
             <MenuItem onclick={dialogs.quitApp}>{t('quit_app')}</MenuItem>
@@ -91,6 +91,10 @@
           <MenuItem radio checked={layout.mode === 'classic'} class="layout-classic" onclick={() => layout.set('classic')}>{t('layout_classic')}</MenuItem>
           <MenuItem radio checked={layout.mode === 'show'} class="layout-show" onclick={() => layout.set('show')}>{t('layout_show')}</MenuItem>
           <div class="ow-menu-sep"></div>
+          {#if layout.mode === 'show'}
+          <MenuItem checked={show.textCards} onclick={show.toggleTextCards}>{t('view_text_cards')}</MenuItem>
+          <div class="ow-menu-sep"></div>
+          {/if}
           {#if layout.mode === 'classic'}
           <MenuItem checked={layout.showLibrary} onclick={() => layout.toggle('show_library')}>{t('view_library')}</MenuItem>
           <MenuItem checked={layout.showPreview} onclick={() => layout.toggle('show_preview')}>{t('view_preview')}</MenuItem>

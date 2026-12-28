@@ -39,6 +39,7 @@
       <MenuItem icon={icons.mdiPlusCircleOutline} onclick={() => { dialogs.ctxMenu = null; dialogs.openSongEditor(null); }}>{t('new_song')}…</MenuItem>
       <div class="ow-menu-sep"></div>
       <MenuItem icon={icons.mdiPrinterOutline} onclick={() => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; dialogs.chordSheetSongId = s.id; }}>{t('print_chord_sheet')}</MenuItem>
+      <MenuItem icon={icons.mdiPresentation} onclick={async () => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; dialogs.openPrint(await api.getSong(s.id)); }}>{t('print_slides')}</MenuItem>
       <SubMenu icon={icons.mdiExport} label={t('menu_export')}>
         <MenuItem href={api.songExportUrl(dialogs.ctxMenu.target.id, 'openlyrics')} download onclick={() => (dialogs.ctxMenu = null)}>{t('export_openlyrics')}</MenuItem>
         <MenuItem href={api.songExportUrl(dialogs.ctxMenu.target.id, 'chordpro')} download onclick={() => (dialogs.ctxMenu = null)}>{t('export_chordpro')}</MenuItem>
@@ -58,6 +59,9 @@
         {/if}
       {:else if row.kind === 'web'}
         <MenuItem icon={icons.mdiPencilOutline} onclick={() => withRow(webPages.edit)}>{t('web_edit')}…</MenuItem>
+      {/if}
+      {#if row.kind !== 'media' && row.kind !== 'web'}
+        <MenuItem icon={icons.mdiPresentation} onclick={() => withRow((i) => dialogs.openPrint(i))}>{t('print_slides')}</MenuItem>
       {/if}
       <MenuItem icon={serviceList.expanded[row.id] ? icons.mdiUnfoldLessHorizontal : icons.mdiUnfoldMoreHorizontal} onclick={() => withRow((i) => serviceList.toggleExpand(i))}>{serviceList.expanded[row.id] ? t('collapse') : t('expand')}</MenuItem>
       <div class="ow-menu-sep"></div>
@@ -90,6 +94,7 @@
       <MenuItem icon={icons.mdiPlaylistPlay} onclick={() => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.addToService(c.id); }}>{t('add_to_service')}</MenuItem>
       <div class="ow-menu-sep"></div>
       <MenuItem icon={icons.mdiPencilOutline} onclick={() => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.edit(c.id); }}>{t('edit_custom')}…</MenuItem>
+      <MenuItem icon={icons.mdiPresentation} onclick={async () => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; dialogs.openPrint(await api.getCustom(c.id)); }}>{t('print_slides')}</MenuItem>
       <MenuItem icon={icons.mdiDeleteOutline} danger class="danger-item" onclick={() => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.remove(c); }}>{t('delete_custom')}</MenuItem>
     {:else if dialogs.ctxMenu.kind === 'slide'}
       {@const tg = dialogs.ctxMenu.target}

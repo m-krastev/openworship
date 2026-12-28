@@ -36,6 +36,14 @@ pub struct PrintSettings {
     pub chords: bool,
     /// Preview zoom: "page", "width", "100", "75", "50".
     pub zoom: String,
+    /// "text" (the sheet) or "slides" (the slides as the projector shows them).
+    pub layout: String,
+    /// Slides on a page: 1, 2 or 4.
+    pub per_page: u8,
+    /// The team's and the speaker's notes beside the slides.
+    pub deck_notes: bool,
+    /// Title and number under each slide.
+    pub deck_captions: bool,
 }
 
 impl Default for PrintSettings {
@@ -49,6 +57,10 @@ impl Default for PrintSettings {
             copyright: true,
             chords: false,
             zoom: "width".to_string(),
+            layout: "text".to_string(),
+            per_page: 2,
+            deck_notes: false,
+            deck_captions: true,
         }
     }
 }
@@ -182,16 +194,45 @@ fn parse_seconds(s: &str) -> Option<f64> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Speaker notes
+
+/// `GET /api/print/speaker-notes` → `{item id: [the notes of each page]}`, for the presentations in
+/// the service that have any.
+pub async fn speaker_notes(State(state): State<Arc<AppState>>) -> Json<HashMap<String, Vec<String>>> {
+    let service = state.snapshot().service.clone();
+    let notes = tokio::task::spawn_blocking(move || {
+        service
+            .iter()
+            .map(|i| (i.id.clone(), crate::speaker_notes::of_item(i)))
+            .filter(|(_, notes)| notes.iter().any(|n| !n.is_empty()))
+            .collect()
+    });
+    Json(notes.await.unwrap_or_default())
+}
+
+// ---------------------------------------------------------------------------------------------
 // Song usage
 
-/// `POST /api/print/usage`: the operator printed or copied the sheet with the song words on it.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct UsageReq {
+    /// The only service item that was printed; without it, all were.
+    item: Option<String>,
+}
+
+/// `POST /api/print/usage {item?}`: the operator printed or copied the sheet with the song words on it.
 /// OpenLP's song usage plugin logs each song of the service as "printed" when that happens.
-pub async fn record_usage(State(state): State<Arc<AppState>>) -> Result<Json<usize>, (StatusCode, String)> {
+pub async fn record_usage(State(state): State<Arc<AppState>>, body: axum::body::Bytes) -> Result<Json<usize>, (StatusCode, String)> {
+    let only = serde_json::from_slice::<UsageReq>(&body).unwrap_or_default().item;
     let snap = state.snapshot();
     if !snap.settings.song_usage_tracking {
         return Ok(Json(0));
     }
-    let songs: Vec<_> = snap.service.iter().filter(|i| i.kind == ServiceItemKind::Song).collect();
+    let songs: Vec<_> = snap
+        .service
+        .iter()
+        .filter(|i| i.kind == ServiceItemKind::Song && only.as_ref().is_none_or(|id| *id == i.id))
+        .collect();
     state
         .db
         .usage

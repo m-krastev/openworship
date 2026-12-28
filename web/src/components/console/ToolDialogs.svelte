@@ -37,7 +37,7 @@
 
 <!-- File → Print Service (OpenLP's Print Service dialog); built only while open -->
 {#if dialogs.printOpen}
-  <PrintServiceDialog service={server.service} settings={server.settings} lang={server.lang} onClose={() => (dialogs.printOpen = false)} />
+  <PrintServiceDialog only={dialogs.printItem} onClose={() => (dialogs.printOpen = false)} />
 {/if}
 
 {#snippet themesList()}<ThemesPane />{/snippet}
@@ -66,6 +66,7 @@
   open={dialogs.songEditorOpen}
   songId={dialogs.songEditorId}
   themes={themes.list}
+  customTags={server.customFormatTags}
   lang={server.lang}
   onClose={() => (dialogs.songEditorOpen = false)}
   onScreen={shown?.kind === 'song' && !shown.own_words && server.settings?.update_service_on_song_edit ? shown.source_id : null}

@@ -129,6 +129,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/usage/export.csv", get(export_usage_csv))
         // File → Print Service
         .route("/api/print/media-lengths", post(crate::print::media_lengths))
+        .route("/api/print/speaker-notes", get(crate::print::speaker_notes))
         .route("/api/print/usage", post(crate::print::record_usage))
         // Planning Center Services sync
         .route("/api/pco/status", get(pco_status))

@@ -96,11 +96,15 @@
   onMount(async () => {
     try {
       take(await integrationsApi.get());
-      if (data.features.midi) loadMidiPorts();
     } catch (e) {
       msg = e.message;
       msgBad = true;
     }
+  });
+
+  // (Only while MIDI is on: until then the system's MIDI isn't asked for anything.)
+  $effect(() => {
+    if (cfg?.midi.enabled && data?.features.midi) loadMidiPorts();
   });
 
   async function loadMidiPorts() {

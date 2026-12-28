@@ -1,4 +1,4 @@
-//! MIDI triggers (cargo feature `midi`): a Note On, a Control Change or a Program Change from a
+//! MIDI triggers (cargo feature `midi`, on by default): a Note On, a Control Change or a Program Change from a
 //! MIDI pad, keyboard or foot controller does one of the [`Action`]s, as mapped in Settings.
 //!
 //! The input is opened when MIDI is switched on, through the system's MIDI API (WinMM on

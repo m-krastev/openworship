@@ -508,6 +508,30 @@ async fn osz_from_another_device_cannot_point_at_local_files() {
     assert_eq!(v["imported"], 1, "{v}");
 }
 
+/// The notes of a presentation in the service, by its page pictures' folder; the usage of the printed item only.
+#[tokio::test]
+async fn printing_slides() {
+    const HERE: [u8; 4] = [127, 0, 0, 1];
+    let e = env();
+    let dir = e.data.join("pages").join("a".repeat(64));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notes.json"), r#"["Първо","",""]"#).unwrap();
+    let slide = |n: usize| json!({ "id": format!("p{n}"), "tag": n.to_string(), "section_type": "other", "text": "", "raw_text": "", "image": dir.join(format!("page-{n:03}.jpg")) });
+    let item = |id: &str, kind: &str, slides: Value| json!({ "id": id, "kind": kind, "title": id, "subtitle": "", "notes": "", "slides": slides });
+    let words = json!([{ "id": "v1", "tag": "V1", "section_type": "verse", "text": "а", "raw_text": "а" }]);
+    for i in [item("deck", "presentation", json!([slide(1), slide(2), slide(3)])), item("one", "song", words.clone()), item("two", "song", words)] {
+        let (status, body) = call(&e, HERE, "POST", "/api/service/add", Some(i)).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    }
+    let (_, body) = call(&e, HERE, "GET", "/api/print/speaker-notes", None).await;
+    let ids: Vec<String> = e.state.snapshot().service.iter().map(|i| i.id.clone()).collect();
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({ &ids[0]: ["Първо", "", ""] }));
+    for (what, songs) in [(Some(json!({ "item": ids[1] })), "1"), (Some(json!({ "item": null })), "2"), (None, "2")] {
+        let (_, body) = call(&e, HERE, "POST", "/api/print/usage", what).await;
+        assert_eq!(String::from_utf8_lossy(&body), songs);
+    }
+}
+
 #[tokio::test]
 async fn media_lengths_only_for_media_in_the_service() {
     let e = env();

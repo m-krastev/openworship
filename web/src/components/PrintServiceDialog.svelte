@@ -5,20 +5,34 @@
 </script>
 
 <script>
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import * as icons from '../lib/icons.js';
   import { api } from '../lib/api.js';
-  import { tr } from '../lib/i18n.js';
-  import { buildServiceSheet } from '../lib/printService.js';
+  import { PRINT_CSS, buildServiceSheet } from '../lib/printService.js';
+  import { PER_PAGE, buildSlideDeck } from '../lib/slideDeck.js';
+  import { itemThemeName } from '../lib/showLayout.js';
+  import { noteOf, notesAt } from '../lib/slideNotes.js';
+  import { indexKeys, slideRefFor, slideRefKey } from '../lib/layoutItems.js';
+  import { overlaysApi } from '../lib/overlaysApi.js';
+  import { useConsole } from '../lib/console/console.svelte.js';
+  import Segmented from '../lib/ui/Segmented.svelte';
   import { comboFromEvent } from '../lib/shortcuts.js';
   import Button from '../lib/ui/Button.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
 
   /** OpenLP's Print Service dialog: options, live preview, Print (also "Save as PDF"), copy. */
-  let { service = [], settings = null, lang = 'en', onClose = () => {} } = $props();
+  let {
+    /** The slides of this item only, not the whole service. */
+    only = null,
+    onClose = () => {}
+  } = $props();
 
-  const t = (k) => tr(lang, k);
+  const { t, server, themes } = useConsole();
+  const lang = $derived(server.lang);
+  const settings = $derived(server.settings);
+  // (An item of the service as it is now; one of the library as it was opened.)
+  const service = $derived(only ? [server.service.find((i) => i.id === only.id) ?? only] : server.service);
 
   const DEFAULTS = {
     title: '',
@@ -28,7 +42,11 @@
     media_length: true,
     copyright: true,
     chords: false,
-    zoom: 'width'
+    zoom: 'width',
+    layout: 'text',
+    per_page: 2,
+    deck_notes: false,
+    deck_captions: true
   };
   const ZOOMS = [
     ['page', 'print_zoom_page'],
@@ -37,9 +55,7 @@
     ['75', '75%'],
     ['50', '50%']
   ];
-  // 210 × 297 mm at 96 px per inch.
-  const PAGE_W = 793.7;
-  const PAGE_H = 1122.5;
+  const PX_PER_MM = 96 / 25.4;
 
   let opts = $state({ ...DEFAULTS, ...(untrack(() => settings?.print) || {}) });
   let footer = $state(lastFooter);
@@ -51,16 +67,84 @@
   let saveTimer = null;
   let msgTimer = null;
 
+  const slides = $derived(!!only || opts.layout === 'slides');
+
+  // What the slides need, asked for only for them: each item's theme, the items placed on slides,
+  // the notes of presentations.
+  let themeOf = $state.raw({}); // by name
+  let placed = $state.raw({}); // by slide (slideRefKey)
+  let speaker = $state.raw({}); // by service item id
+  let asked = 0; // answers still to come
+  const themeName = (item) => itemThemeName(item, settings, (n) => themes.list.some((th) => th.name === n));
+  const get = (promise, take) => {
+    asked++;
+    promise.then(take, () => {}).finally(() => asked--);
+  };
+  const namesWanted = $derived(slides ? [...new Set(service.map(themeName).filter(Boolean))].sort().join('\n') : '');
+  $effect(() => {
+    for (const name of namesWanted.split('\n')) if (name && !untrack(() => themeOf[name])) get(api.getTheme(name), (th) => (themeOf = { ...themeOf, [name]: th }));
+  });
+  const itemRef = (item) => {
+    const { song_id, custom_id } = slideRefFor(item, 0) ?? {};
+    return song_id != null ? { song_id } : custom_id != null ? { custom_id } : null;
+  };
+  const refsWanted = $derived(slides ? JSON.stringify([...new Set(service.map((i) => JSON.stringify(itemRef(i))))]) : '[]');
+  $effect(() => {
+    const refs = JSON.parse(refsWanted).map((r) => JSON.parse(r)).filter(Boolean);
+    if (!refs.length) return;
+    get(
+      overlaysApi.index().then(async (index) => {
+        const keys = [...indexKeys(index)];
+        const own = ({ song_id, custom_id }) => (song_id != null ? `song:${song_id}:` : `custom:${custom_id}:`);
+        const all = {};
+        await Promise.all(
+          refs
+            .filter((r) => keys.some((k) => k.startsWith(own(r))))
+            .map(async (r) => {
+              for (const [key, items] of Object.entries((await overlaysApi.slideItemsOf(r)).items ?? {})) all[own(r) + key] = items;
+            })
+        );
+        return all;
+      }),
+      (all) => (placed = all)
+    );
+  });
+  const speakerWanted = $derived(slides && opts.deck_notes ? service.filter((i) => i.kind === 'presentation').map((i) => i.id).join() : '');
+  $effect(() => {
+    if (speakerWanted) get(api.printSpeakerNotes(), (notes) => (speaker = notes));
+  });
+
+  /** What is said to whom on this slide: the item's note on its first, the team's, the speaker's. */
+  function notesFor(item, idx) {
+    const row = server.service.findIndex((i) => i.id === item.id);
+    const team = row < 0 ? {} : notesAt(server.teamNotes, 'service', row);
+    return [idx === 0 ? (item.notes || '').trim() : '', noteOf(team, idx), speaker[item.id]?.[idx]].filter(Boolean);
+  }
+
   const sheet = $derived(
-    buildServiceSheet(
-      service,
-      { ...opts, footer },
-      { t, lang, lengths, customTags: settings?.custom_format_tags || [] }
-    )
+    slides
+      ? buildSlideDeck(service, only ? { ...opts, title: only.title } : opts, {
+          t,
+          lang,
+          themeFor: (item) => themeOf[themeName(item)] ?? null,
+          notesFor,
+          placedFor: (item, idx) => placed[slideRefKey(slideRefFor(item, idx))],
+          customTags: server.customFormatTags,
+          allCaps: server.allCaps,
+          balance: settings?.balance_lines ?? false,
+          imageBackground: settings?.image_background_color,
+          slideNumbers: settings?.include_slide_number_in_footer
+        })
+      : {
+          ...buildServiceSheet(service, { ...opts, footer }, { t, lang, lengths, customTags: settings?.custom_format_tags || [] }),
+          css: PRINT_CSS,
+          page: { w: 210, h: 297 }
+        }
   );
   // The document is written once; later changes replace the page's contents so the preview
   // keeps its scroll position while the operator types.
   const initialHtml = untrack(() => sheet.html);
+  let drawn = '';
 
   $effect(() => {
     lastFooter = footer;
@@ -69,7 +153,7 @@
   // Play lengths of media items, asked for only while this dialog is open (mpv probes each
   // file once; the server keeps the answer).
   $effect(() => {
-    if (!opts.media_length) return;
+    if (slides || !opts.media_length) return;
     const known = untrack(() => lengths);
     const paths = [...new Set(service.filter((i) => i.kind === 'media' && i.media_path).map((i) => i.media_path))].filter(
       (p) => !(p in known)
@@ -82,12 +166,16 @@
   });
 
   $effect(() => {
-    const { body, title } = sheet;
+    const { body, css, title } = sheet;
     if (!frameReady || !frame?.contentDocument) return;
     const doc = frame.contentDocument;
     const main = doc.querySelector('main.sheet');
-    if (main) main.innerHTML = body;
+    const style = doc.querySelector('style');
+    if (style.textContent !== css) style.textContent = css;
+    // (Not when only something else changed: the pictures would blink.)
+    if (body !== drawn) main.innerHTML = drawn = body;
     doc.title = title;
+    applyZoom();
   });
 
   $effect(() => {
@@ -111,6 +199,7 @@
     if (!main) return;
     const w = frame.clientWidth - 28;
     const h = frame.clientHeight - 28;
+    const [PAGE_W, PAGE_H] = [sheet.page.w * PX_PER_MM, sheet.page.h * PX_PER_MM];
     let z;
     if (opts.zoom === 'page') z = Math.min(w / PAGE_W, h / PAGE_H);
     else if (opts.zoom === 'width') z = w / PAGE_W;
@@ -146,14 +235,26 @@
 
   // OpenLP logs each song as "printed" in song usage when the words are printed or copied.
   function logUsage() {
-    if (usageLogged || !opts.slide_text || !service.some((i) => i.kind === 'song')) return;
+    if (usageLogged || !(slides || opts.slide_text) || !service.some((i) => i.kind === 'song')) return;
     usageLogged = true;
-    api.printUsage().catch(() => {});
+    api.printUsage(only?.id).catch(() => {});
   }
 
-  function printSheet() {
+  // Slides are printed when their themes and pictures are here: one that isn't would be an empty page.
+  let waiting = $state(false);
+  async function printSheet() {
     const win = frame?.contentWindow;
-    if (!win) return;
+    if (!win || waiting) return;
+    if (slides) {
+      waiting = true;
+      const until = Date.now() + 20_000;
+      const soon = () => new Promise((r) => setTimeout(r, 50));
+      while (asked && Date.now() < until) await soon();
+      await tick();
+      while (frame && [...win.document.images].some((img) => !img.complete) && Date.now() < until) await soon();
+      waiting = false;
+      if (!frame) return;
+    }
     logUsage();
     win.focus();
     win.print();
@@ -223,10 +324,12 @@
   closeLabel={t('close')} onClose={close}
 >
   <div class="pd-toolbar">
-    <Button icon={icons.mdiPrinterOutline} variant="primary" size="sm" class="pd-btn primary" onclick={printSheet} title="Ctrl+P">{t('print_print')}</Button>
+    <Button icon={icons.mdiPrinterOutline} variant="primary" size="sm" class="pd-btn primary" onclick={printSheet} disabled={waiting} title="Ctrl+P">{t('print_print')}</Button>
+    {#if !slides}
     <Button icon={icons.mdiContentCopy} variant="secondary" size="sm" class="pd-btn" onclick={() => copy(false)}>{t('print_copy_text')}</Button>
     <Button icon={icons.mdiLanguageHtml5} variant="secondary" size="sm" class="pd-btn" onclick={() => copy(true)}>{t('print_copy_html')}</Button>
-    <span class="pd-msg" role="status">{msg}</span>
+    {/if}
+    <span class="pd-msg" role="status">{waiting ? t('print_loading') : msg}</span>
     <label class="pd-zoom">
       {t('print_zoom')}
       <select bind:value={opts.zoom} onchange={persist}>
@@ -239,6 +342,34 @@
 
   <div class="pd-body">
     <div class="pd-options">
+      {#if !only}
+        <Segmented
+          bind:value={opts.layout}
+          fullWidth
+          ariaLabel={t('print_layout')}
+          class="pd-layout"
+          items={[{ value: 'text', label: t('print_layout_text') }, { value: 'slides', label: t('print_layout_slides') }]}
+          onValueChange={persist}
+        />
+      {/if}
+      {#if slides}
+        <div class="pd-group">
+          <label class="pd-row">
+            {t('print_per_page')}
+            <select class="pd-input" bind:value={opts.per_page} onchange={persist}>
+              {#each PER_PAGE as n (n)}<option value={n}>{n}</option>{/each}
+            </select>
+          </label>
+          <label class="pd-check">
+            <input type="checkbox" bind:checked={opts.deck_notes} onchange={persist} />
+            {t('print_opt_deck_notes')}
+          </label>
+          <label class="pd-check">
+            <input type="checkbox" bind:checked={opts.deck_captions} onchange={persist} />
+            {t('print_opt_deck_captions')}
+          </label>
+        </div>
+      {:else}
       <label class="pd-field">
         <span>{t('print_title_label')}</span>
         <input class="pd-input" type="text" bind:value={opts.title} placeholder={t('print_default_title')} oninput={persist} />
@@ -275,6 +406,7 @@
           {t('print_opt_media')}
         </label>
       </div>
+      {/if}
     </div>
 
     <iframe
@@ -353,6 +485,12 @@
   .pd-group-title {
     color: var(--muted);
     font-size: var(--text-xs);
+  }
+  .pd-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
   }
   .pd-check {
     display: flex;

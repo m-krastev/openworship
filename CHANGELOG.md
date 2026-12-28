@@ -3,6 +3,16 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
+## 0.6.0 (not released)
+
+- Added a Text view in the song editor: the whole song as one text, with headings like `[Verse 1]`; a pasted song is divided into verses, chorus and verse order by itself
+- Added formatting buttons above the words of songs and custom slides, with Ctrl+B, Ctrl+I and Ctrl+U: bold, italic, underline, superscript, subscript, colours, your own tags, and Clear Formatting
+- Added printing the slides as they look on the screen, or saving them as a PDF: 1, 2 or 4 on a page, with the notes beside them if you like (File > Print Service)
+- Added "Print Slides…" to the right-click menus of songs, custom slides and service items, for one item only
+- Added "Large Text on Cards" for the Show layout (View menu): the words in large letters instead of the slide's picture
+- Added MIDI to every download: pads, keyboards and foot switches can change slides (Settings > Integrations); it is off until you switch it on
+- Added a button in the song editor that splits a slide in two at the cursor
+
 ## 0.5.4 (2026-12-29)
 
 - Added editing words for one service only: right-click a slide in Preview or Live, or a song in the service; the library stays as it is

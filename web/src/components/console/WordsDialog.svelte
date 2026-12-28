@@ -7,6 +7,7 @@
   import Button from '../../lib/ui/Button.svelte';
   import Chip from '../../lib/ui/Chip.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
+  import FormatBar from '../../lib/ui/FormatBar.svelte';
   import { sectionTone } from '../../lib/chords.js';
 
   const { t, server, editors } = useConsole();
@@ -38,6 +39,7 @@
     onClose={editors.closeWords}
   >
     <p class="dialog-subject">{#if w.only != null}<Chip tone={sectionTone(w.rows[w.only].section)} class="tag-pill">{w.rows[w.only].tag}</Chip>{/if}<span>{w.title}</span></p>
+    <FormatBar {t} customTags={server.customFormatTags}>
     {#if w.only != null}
       <textarea class="input" data-autofocus aria-label={t('words_edit_slide')} rows={Math.max(5, lines(w.texts[w.rows[w.only].same]))} bind:value={w.texts[w.rows[w.only].same]}></textarea>
     {:else}
@@ -56,6 +58,7 @@
         {/each}
       </div>
     {/if}
+    </FormatBar>
     {#if w.problem}
       <p class="problem" role="alert">{w.problem}</p>
       {#if w.changed}<Button variant="secondary" size="sm" class="words-reload" onclick={editors.reloadWords}>{t('words_reload')}</Button>{/if}

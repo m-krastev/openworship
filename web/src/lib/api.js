@@ -359,7 +359,10 @@ export const api = {
   // File → Print Service
   printMediaLengths: (paths) =>
     req('/api/print/media-lengths', { method: 'POST', body: JSON.stringify({ paths }) }),
-  printUsage: () => req('/api/print/usage', { method: 'POST' }),
+  /** `item`: the only service item printed; null = the whole service. */
+  printUsage: (item = null) => req('/api/print/usage', { method: 'POST', body: JSON.stringify({ item }) }),
+  /** -> { [service item id]: [the notes of each page] } */
+  printSpeakerNotes: () => req('/api/print/speaker-notes'),
   // Images / Presentations libraries (kind = 'images' | 'presentations')
   libTree: (kind) => req(`/api/${kind}`),
   libPick: (kind, folder_id = null) =>

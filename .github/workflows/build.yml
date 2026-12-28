@@ -34,11 +34,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # poppler-utils: pdftoppm draws PDF pages on Linux (src/pdf.rs and its tests).
-      - name: mingw-w64, NSIS and poppler
+      # poppler-utils: pdftoppm draws PDF pages on Linux (src/pdf.rs and its tests). libasound2-dev: MIDI,
+      # for the tests, which run on this computer.
+      - name: mingw-w64, NSIS, poppler and ALSA
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mingw-w64 nsis zip unzip poppler-utils
+          sudo apt-get install -y --no-install-recommends mingw-w64 nsis zip unzip poppler-utils pkg-config libasound2-dev
 
       - name: Web tests and build
         working-directory: web
@@ -108,6 +109,12 @@ jobs:
         with:
           path: vendor-cache
           key: vendor-linux-${{ hashFiles('scripts/deps.env') }}
+
+      # MIDI goes through ALSA.
+      - name: ALSA
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
 
       - name: Linux AppImage
         run: scripts/build-linux-appimage.sh

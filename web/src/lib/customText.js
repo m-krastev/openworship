@@ -18,3 +18,6 @@ export function customTextToSlides(text) {
     : text.split(/\n\s*\n/);
   return parts.map((x) => x.trim()).filter(Boolean);
 }
+
+/** (line) => does a slide end there? For the formatting buttons, whose tags stay inside a slide. */
+export const customTextEnds = (text) => (SEPARATOR_LINE.test(text) ? (line) => SEPARATOR_LINE.test(line) : (line) => !line.trim());

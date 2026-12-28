@@ -50,7 +50,10 @@
     flow = false,
     /** (index) => true for slides that have a layout (items placed on them): a small mark. */
     marked = null,
-    markHint = ''
+    markHint = '',
+    /** The words in the console's own letters, as large as can be read from a step away, on a plain
+        card that grows with them; not the slide's picture. */
+    large = false
   } = $props();
   const { t, server } = useConsole();
   const customFormatTags = $derived(server.customFormatTags);
@@ -217,6 +220,7 @@
     class:live
     class:strip
     class:flow
+    class:large
     role="group"
     aria-label={t(live ? 'slides_live_grid' : 'slides_preview_grid')}
     style={gridStyle}
@@ -241,6 +245,8 @@
             <img {@attach inTurn(c.picture)} alt="" decoding="async" draggable="false" />
           {:else if c.media}
             <Icon path={c.media} size={22} />
+          {:else if large}
+            <span class="sg-words">{c.text}{#if c.sl.second_text}<span class="sg-second">{stripOpenLpTags(c.sl.second_text, customFormatTags)}</span>{/if}</span>
           {:else}
             <span class="sg-stage">
               <span class="sg-text" class:balanced={balance} style={mainBox}>
@@ -257,7 +263,7 @@
         {#if strip}<span class="sg-strip" style="background: {c.color};"></span>{/if}
         <span class="sg-cap">
           <span class="sg-chip" style="--chip: {c.color};">{c.sl.tag}</span>
-          {#if c.name}<span class="sg-name">{c.name}</span>{/if}
+          {#if c.name && !(large && c.text)}<span class="sg-name">{c.name}</span>{/if}
           {#if c.num}<span class="sg-num">{c.num}</span>{/if}
           {#if marked?.(idx)}<span class="sg-mark" title={markHint}><Icon path={mdiViewDashboardEditOutline} size={11} /></span>{/if}
         </span>
@@ -360,6 +366,40 @@
   .sg-face.media {
     background: #000;
     color: var(--muted);
+  }
+  /* Large text: the card is as high as its words, a row as high as its longest; wider than a slide's
+     picture, so that few lines wrap. */
+  .sg.large {
+    --sg-min: calc(180px * var(--ui-scale));
+  }
+  .sg.large.size-s {
+    --sg-min: calc(136px * var(--ui-scale));
+  }
+  .sg.large.size-l {
+    --sg-min: calc(260px * var(--ui-scale));
+  }
+  .large .sg-face:not(.pic, .media) {
+    flex: 1;
+    aspect-ratio: auto;
+    min-height: 72px;
+    align-items: flex-start;
+    justify-content: flex-start;
+    container-type: normal;
+    background: var(--bg);
+  }
+  .sg-words {
+    padding: 6px 8px;
+    font-size: var(--text-lg);
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    color: var(--text-1);
+  }
+  .sg-second {
+    display: block;
+    margin-top: 6px;
+    color: var(--text-2);
   }
   .sg-face img {
     width: 100%;

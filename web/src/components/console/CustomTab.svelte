@@ -2,6 +2,8 @@
   import * as icons from '../../lib/icons.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Button from '../../lib/ui/Button.svelte';
+  import FormatBar from '../../lib/ui/FormatBar.svelte';
+  import { customTextEnds } from '../../lib/customText.js';
   import Icon from '../Icon.svelte';
 
   const { t, count, server, custom, webPages, themes, drag, dialogs } = useConsole();
@@ -18,12 +20,14 @@
   <div class="panel-pad col-gap">
     <div class="sub-label">{custom.draft.id == null ? t('new_custom') : t('edit_custom')}</div>
     <input class="input" placeholder={t('title')} bind:value={custom.draft.title} />
-    <textarea
-      class="input"
-      rows="7"
-      placeholder={t('custom_text_placeholder')}
-      bind:value={custom.draft.text}
-    ></textarea>
+    <FormatBar {t} customTags={server.customFormatTags} ends={customTextEnds}>
+      <textarea
+        class="input"
+        rows="7"
+        placeholder={t('custom_text_placeholder')}
+        bind:value={custom.draft.text}
+      ></textarea>
+    </FormatBar>
     <div class="hint">{t('custom_split_hint')}</div>
     <input class="input" placeholder={t('credits')} bind:value={custom.draft.credits} />
     <select class="input" bind:value={custom.draft.theme_name}>

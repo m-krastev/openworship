@@ -22,6 +22,14 @@ export class Show {
     saveSlidePref('show', 'size', sz);
   };
 
+  // The words large, in the console's own letters, instead of the slide's picture.
+  textCards = $state(loadSlidePref('show', 'text', ['1'], '') === '1');
+
+  toggleTextCards = () => {
+    this.textCards = !this.textCards;
+    saveSlidePref('show', 'text', this.textCards ? '1' : '');
+  };
+
   scrollEl = $state(null);
   // Show: the library's share of the left column, the preview's share of the middle one.
   split = $state({ library: loadSplit('library'), preview: loadSplit('preview') });

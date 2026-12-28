@@ -43,8 +43,11 @@ export class Dialogs {
   stageOpen = $state(false);
   printOpen = $state(false); // File → Print Service
 
-  openPrint = () => {
+  printItem = $state.raw(null); // only this item's slides, not the service
+
+  openPrint = (item = null) => {
     this.openMenu = null;
+    this.printItem = item;
     this.printOpen = true;
   };
 

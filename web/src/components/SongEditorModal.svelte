@@ -5,7 +5,12 @@
   import { ask } from '../lib/ask.js';
   import { comboFromEvent } from '../lib/shortcuts.js';
   import Button from '../lib/ui/Button.svelte';
+  import Chip from '../lib/ui/Chip.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
+  import FormatBar from '../lib/ui/FormatBar.svelte';
+  import Segmented from '../lib/ui/Segmented.svelte';
+  import { SongText, placeHeading } from '../lib/songText.js';
+  import { goToLine, setText } from '../lib/textField.js';
   import { SongAudio } from '../lib/songAudio.svelte.js';
   import SongAudioTab from './SongAudioTab.svelte';
 
@@ -13,6 +18,8 @@
     open = false,
     songId = null, // null = create new song
     themes = [],
+    /** The operator's own formatting tags. */
+    customTags = [],
     lang = 'en',
     /** The song on the screen, if saving it here changes it there. */
     onScreen = null,
@@ -32,6 +39,57 @@
   let saving = $state(false);
   let error = $state('');
   let library = $state({ authors: [], topics: [], songbooks: [] });
+
+  // The words verse by verse, or as one text with headings (lib/songText.js). Both change draft.verses.
+  let view = $state(loadView());
+  let song = null; // the song as it was when the Text view opened
+  let text = $state('');
+  let parts = $state.raw([]); // what the text's headings and stanzas were read as
+  let textEl = $state(null);
+  // The verse order before the text's own ("v1 c1 v2 c1", from parts that come again in it), and that one.
+  let orderWas = '';
+  let orderRead = null;
+
+  function loadView() {
+    try {
+      return localStorage.getItem('ow_song_editor_view') === 'text' ? 'text' : 'verses';
+    } catch {
+      return 'verses';
+    }
+  }
+
+  function setView(v) {
+    view = v;
+    try {
+      localStorage.setItem('ow_song_editor_view', v);
+    } catch {
+      /* not remembered then */
+    }
+    if (v !== 'text' || !draft) return;
+    song = new SongText($state.snapshot(draft.verses), (type) => t(`verse_type_${type}`));
+    text = song.text;
+    parts = song.read(text).at;
+    orderWas = draft.verse_order;
+    orderRead = null;
+  }
+
+  function onText() {
+    const { verses, order, at } = song.read(text);
+    draft.verses = verses;
+    parts = at;
+    // An order that was typed meanwhile stays.
+    if (order != null && [orderWas, orderRead].includes(draft.verse_order)) draft.verse_order = orderRead = order;
+    else if (order == null && orderRead != null && draft.verse_order === orderRead) {
+      draft.verse_order = orderWas;
+      orderRead = null;
+    }
+  }
+
+  const TONES = { v: 'verse', c: 'chorus', b: 'bridge', p: 'pre' };
+  const lineIsHeading = (value) => {
+    const heads = song.headings(value);
+    return (line, n) => heads.has(n);
+  };
 
   let newArrName = $state('');
   let newArrOrder = $state('');
@@ -90,6 +148,7 @@
       };
     }
     original = JSON.stringify(draft);
+    setView(view);
   }
 
   let dirty = $derived(draft != null && (JSON.stringify(draft) !== original || audio.dirty));
@@ -124,6 +183,13 @@
 
   function addVerse(type = 'v') {
     if (!draft) return;
+    if (view === 'text') {
+      const numbers = draft.verses.filter((v) => v.verse_type === type && v.raw_text.trim()).map((v) => parseInt(v.label, 10) || 0);
+      const isHeading = lineIsHeading(text);
+      const { at, insert, caret } = placeHeading(text, textEl.selectionStart, song.heading(type, Math.max(0, ...numbers) + 1), (n) => isHeading('', n));
+      setText(textEl, text.slice(0, at) + insert + text.slice(at), caret);
+      return;
+    }
     const count = draft.verses.filter((v) => v.verse_type === type).length + 1;
     draft.verses = [...draft.verses, { verse_type: type, label: String(count), raw_text: '' }];
   }
@@ -229,7 +295,7 @@
     open flush
     class="ed-window"
     title={t(draft.id != null ? 'edit_song' : 'new_song') + (dirty ? ' •' : '')}
-    info={tab === 'arrangements' ? t('arrangements_hint') : ''}
+    info={tab === 'arrangements' ? t('arrangements_hint') : tab === 'lyrics' && view === 'text' ? t('ed_text_hint') : ''}
     infoLabel={t('info')}
     width="820px" height="660px"
     closeLabel={t('close')} onClose={requestClose}
@@ -258,6 +324,28 @@
           </label>
         </div>
 
+        {#snippet lead()}
+          <Segmented
+            value={view}
+            ariaLabel={t('ed_view')}
+            class="ed-view"
+            items={[{ value: 'verses', label: t('ed_view_verses') }, { value: 'text', label: t('ed_view_text') }]}
+            onValueChange={setView}
+          />
+        {/snippet}
+        {#if view === 'text'}
+        <FormatBar {t} {customTags} {lead} split ends={lineIsHeading}>
+          <div class="text-view">
+            <textarea class="ed-textarea" aria-label={t('ed_view_text')} spellcheck="false" bind:this={textEl} bind:value={text} oninput={onText} placeholder={t('ed_text_ph')}></textarea>
+            <div class="parts">
+              {#each parts as p, i (i)}
+                <button type="button" class="part" onclick={() => goToLine(textEl, p.line)}><Chip tone={TONES[p.type] ?? 'other'}>{p.tag.toUpperCase()}</Chip></button>
+              {/each}
+            </div>
+          </div>
+        </FormatBar>
+        {:else}
+        <FormatBar {t} {customTags} {lead} split>
         <div class="verses-list">
           {#each draft.verses as v, idx}
             <div class="verse-box">
@@ -278,6 +366,8 @@
             </div>
           {/each}
         </div>
+        </FormatBar>
+        {/if}
 
         <div class="add-row">
           <Button variant="secondary" size="sm" class="btn-sm" onclick={() => addVerse('v')}>+ {t('verse_type_v')}</Button>
@@ -468,6 +558,47 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  /* The buttons stay in sight over a long song. */
+  .ed-body :global(.ow-format > .bar) {
+    position: sticky;
+    top: calc(-1 * var(--sp-4));
+    z-index: 1;
+    margin: 0 calc(-1 * var(--sp-4));
+    padding: 4px var(--sp-4);
+    background: var(--surface-1);
+  }
+  .text-view {
+    flex: 1;
+    min-height: 180px;
+    display: flex;
+    gap: 8px;
+  }
+  .text-view textarea {
+    flex: 1;
+    min-width: 0;
+    resize: none;
+    font-family: inherit;
+    font-size: var(--text-lyric);
+    line-height: 1.5;
+  }
+  /* What the text was read as; a press goes there. */
+  .parts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 52px;
+    overflow-y: auto;
+  }
+  .part {
+    display: flex;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .part :global(.ow-chip) {
+    flex: 1;
+    justify-content: center;
   }
   .verse-box {
     background: var(--bg);

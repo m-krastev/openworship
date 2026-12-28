@@ -63,5 +63,12 @@ export {
   mdiStar,
   mdiUnfoldLessHorizontal,
   mdiUnfoldMoreHorizontal,
-  mdiWallpaper
+  mdiWallpaper,
+  mdiFormatBold,
+  mdiFormatItalic,
+  mdiFormatUnderline,
+  mdiFormatSuperscript,
+  mdiFormatSubscript,
+  mdiFormatClear,
+  mdiFormatPageBreak
 } from '@mdi/js';

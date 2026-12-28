@@ -52,6 +52,7 @@
           index={server.live.slide_index ?? 0}
           theme={server.liveTheme}
           size={show.cardSize}
+          large={show.textCards}
           live
           flow
           strip
@@ -97,6 +98,7 @@
           index={row === show.liveRow ? (server.live?.slide_index ?? 0) : -1}
           theme={show.themeFor(row)}
           size={show.cardSize}
+          large={show.textCards}
           live
           flow
           strip

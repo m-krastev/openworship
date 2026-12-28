@@ -92,12 +92,16 @@ Used as a `16%` tint fill behind section chips (`V1`, `C1`, `B1`, `P1`) with ful
 
 Keep the default path 1-click and uncluttered without locking operators into a closed black box when real-world conditions vary:
 
+- **The rule for everything new:** *"Every advanced feature must earn its place without making the basic Sunday workflow harder."*
 - **Three layers for every feature:**
   1. **Sane zero-config default** — works immediately with no setup.
   2. **Per-action choices right where you act** — put the 1–2 choices that vary per item directly on the action instead of burying them in Settings (e.g., Video vs. Audio-only and quality override when downloading from YouTube; Zoom % and Live Reload for a web page).
   3. **Local-only Advanced / Extra options in Settings** — whenever OpenWorship wraps an external tool (`yt-dlp`, `mpv`, browsers) or hardware behaviour, expose its real knobs cleanly rather than hiding them in environment variables or hardcoded constants (e.g., `mpv` hardware decoding and extra flags, `yt-dlp` default quality and allowlisted flags, separate volume and fade defaults for background music vs. video).
 - **Safe escape hatches:** free-form CLI option fields use an explicit allowlist of safe flags, validate on save with plain feedback naming any refused option, stay local-only (`local_only`) and out of LAN snapshots and logs, and are flagged in failure messages whenever non-empty. They never stop a service: a program that will not start with them is started without them, and the console says so.
 - **Saving that the hall sees says so:** where saving changes what is on the screen now, the button is "Save & Show" (`save_show`); under Black it is "Save" again.
+- **Words are written in one way:** a slide's words can have OpenLP's `{tags}` and nothing else; fonts, sizes and places belong to the theme. `FormatBar.svelte` is the only place with buttons for them, and it stands over the fields it works on.
+- **Two views of the same thing never change it by looking:** the song editor's Verses and Text views edit the same verses. Text that nobody touched is saved as it was, down to its line breaks (`lib/songText.js`).
+- **A slide looks the same everywhere:** the projector, the cards and the printed page take the text box from `lib/slideText.js`. "Large Text on Cards" is the one exception, and it is chosen.
 - **An item, never its place:** the service can change on a phone while a menu or a dialog is open. Menus, dialogs and requests keep the item's id and look its row up when they act.
 
 ## Where the console's code lives
@@ -119,6 +123,7 @@ Built with Svelte 5 runes and native elements: no component library and no Tailw
 | `Field.svelte` | Native `<input>` / `<select>` | Standardised text/search/select input with label, hint, error state, leading icon, and trailing slot |
 | `Switch.svelte` | Native `<button role="switch">` | Toggle switch with label and optional description |
 | `Segmented.svelte` | Native `<button>`s | 2–4 word-labelled choices (never single letters); used for library filters. Doesn't take the arrow keys, so they keep moving the slides |
+| `FormatBar.svelte` | `Button`s + `Menu.svelte` | Formatting buttons over the text fields put inside it (bold, italic, underline, super- and subscript, colours and the operator's own tags, clear; `split` adds a slide split). Works on the field that had the cursor last, keeps its selection and the browser's own Ctrl+Z. Ctrl+B/I/U work only in those fields and never reach the console's keys |
 | `Dialog.svelte` | Native `<div>` + `layer.js` | Modal with title and ×, body and footer. The title says one thing in a few words ("Edit Slide"); which song or slide it is about is the body's first line (`.dialog-subject`). Tab stays inside, Escape closes only the newest dialog, a click outside closes it only with `closeOnOutsideClick` |
 | `Ask.svelte` | `Dialog.svelte` + `lib/ask.js` | Every yes/no question: `await ask(text, t('delete_song'))`, never the browser's `confirm()`. The button says what it does ("Delete song", not "OK"); a deletion is `danger` and the focus starts on "Cancel" |
 | `Menu.svelte` | Native `<div role="menu">` | Action menu beside a button (`⋯`) or at the mouse (right-click), always drawn whole on screen. Filled with `MenuItem` (icon, keycap, tick, destructive) and `SubMenu`. In right-click menus every entry has the icon that its toolbar button has, and two or three words at most: a verb and what it acts on. Choices that belong together go in a `SubMenu`. Takes the arrow keys only while the focus is in it |

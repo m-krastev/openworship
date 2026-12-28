@@ -337,7 +337,13 @@ or open an issue that says what is wrong and what it should be:
   the play length of media items (asked from mpv, or ffprobe, only while the dialog is open). Print uses the browser's
   print dialog, which also offers "Save as PDF"; Copy as Text and Copy as HTML put the sheet on the clipboard. The
   options are remembered in the settings; printing or copying the words logs the songs as "printed" in song usage,
-  like OpenLP.
+  like OpenLP. **Slides** instead of Text prints the slides as the projector shows them (theme, pictures, the same line
+  breaks), 1, 2 or 4 on an A4 page, with the item's, the team's and the speaker's notes beside them if wanted. One
+  song's or custom slide's own slides: its right-click menu → Print Slides….
+- **Song editor**: verse by verse, or the whole song as one **Text** with headings (`[Verse 1]`, `[Припев 1]`). Headings
+  are understood in all nine languages, as `Chorus:`, `[C1]` or OpenLP's `---[Verse:1]---`; a pasted text without any is
+  divided at its empty lines, and a stanza that comes again becomes the chorus, with the verse order set. Buttons above
+  the words (and `Ctrl+B`, `Ctrl+I`, `Ctrl+U`) write OpenLP's formatting tags, there and in custom slides.
 - **Planning Center**: File → Import from Planning Center… imports a whole plan like OpenLP's plugin. Once connected
   (Tools → Planning Center Services…, Application ID + Secret of a Personal Access Token), a Planning Center tab
   appears in the library: pick a service type and plan (upcoming first, then the last 10 past ones), see its songs

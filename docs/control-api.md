@@ -10,7 +10,7 @@ There are four ways in:
 | --- | --- | --- |
 | [Companion's OpenLP module](#companions-openlp-module) | A Stream Deck through Bitfocus Companion, with button feedback (which item is live, blank or not) | "OpenLP remote API" switched on |
 | [The control API](#the-control-api) (`/api/control/...`) | Companion's Generic HTTP module, Stream Deck HTTP plugins, scripts; the section keys and alerts | Nothing (it is always there) |
-| [MIDI](#midi) | A pad controller, keyboard or foot switch | A build with the `midi` feature |
+| [MIDI](#midi) | A pad controller, keyboard or foot switch | Nothing: off until switched on in Settings |
 | [OSC](#osc) | TouchOSC, a sound or lighting desk, Companion's OSC module | A build with the `osc` feature |
 
 And one thing that goes the other way: [OBS scene switching](#obs-scene-switching) tells OBS
@@ -154,7 +154,7 @@ nothing here.
 
 ## MIDI
 
-Needs OpenWorship built with the `midi` feature (`cargo build --release --features midi`).
+Built in, and off until it is switched on. (On Linux, building needs `libasound2-dev`.)
 
 Settings → Integrations → **MIDI triggers**: switch on, choose the input (empty = the first one
 found), and write one mapping per line:

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use zip::ZipArchive;
 
-use crate::model::{ServiceItemKind, SlideLayer};
+use crate::model::{ServiceItem, ServiceItemKind, SlideLayer};
 use crate::songimport::xmltree::{self, Element, Node};
 use crate::state::AppState;
 use crate::sync::Mutex;
@@ -278,6 +278,15 @@ fn page_of(picture: &str) -> Option<(PathBuf, usize)> {
     let dir = p.parent()?;
     let name = dir.file_name()?.to_str()?;
     (name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())).then_some((dir.to_path_buf(), page.checked_sub(1)?))
+}
+
+/// The notes of each page of a presentation, for printing.
+pub fn of_item(item: &ServiceItem) -> Vec<String> {
+    let first = item.slides.first().and_then(|s| s.image.as_deref()).filter(|_| item.kind == ServiceItemKind::Presentation);
+    match first.and_then(page_of) {
+        Some((dir, _)) => load(item.media_path.as_deref().map(Path::new), &dir),
+        None => Vec::new(),
+    }
 }
 
 /// The notes of the presentations shown so far.

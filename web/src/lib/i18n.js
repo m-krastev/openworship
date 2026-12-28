@@ -23,6 +23,7 @@ import { localeText, pluralKey } from './locales.js';
 import { WEB_STRINGS } from './i18n_web.js';
 import { PLAYER_STRINGS } from './i18n_player.js';
 import { YOUTUBE_STRINGS } from './i18n_youtube.js';
+import { WRITING_STRINGS } from './i18n_writing.js';
 
 const STRINGS = {
   en: {
@@ -1819,6 +1820,8 @@ Object.assign(STRINGS.bg, PLAYER_STRINGS.bg);
 export const BUILT_IN = STRINGS;
 Object.assign(STRINGS.en, YOUTUBE_STRINGS.en);
 Object.assign(STRINGS.bg, YOUTUBE_STRINGS.bg);
+Object.assign(STRINGS.en, WRITING_STRINGS.en);
+Object.assign(STRINGS.bg, WRITING_STRINGS.bg);
 
 export function tr(lang, key) {
   return STRINGS[lang]?.[key] ?? localeText(lang, key) ?? STRINGS.en[key] ?? key;

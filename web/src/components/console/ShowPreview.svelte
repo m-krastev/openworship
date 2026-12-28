@@ -50,6 +50,7 @@
     index={server.preview?.slide_index ?? 0}
     theme={server.previewTheme}
     size={show.cardSize}
+    large={show.textCards}
     navigate
     strip
     hint={t('slide_row_hint_layout')}
