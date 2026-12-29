@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { api } from '../api.js';
-import { itemThemeName, keepEqual, liveServiceIndex, loadSplit, showClick, whatNext } from '../showLayout.js';
+import { itemThemeName, keepEqual, liveServiceIndex, liveSlideIn, loadSplit, showClick, whatNext } from '../showLayout.js';
 import { GRID_SIZES, loadSlidePref, saveSlidePref } from '../slideGrid.js';
 
 /** The Show layout: the service as one scrolling grid, what comes next, and the preview area. */
@@ -36,6 +36,8 @@ export class Show {
 
   // Show layout: which service row is live, what comes next, and what a click on a slide does.
   liveRow = $derived(liveServiceIndex(this.app.server.service, this.app.server.activeServiceIdx, this.app.server.live?.item));
+  /** The live row's slide that is on the projector, or -1. */
+  liveCard = $derived(this.liveRow < 0 ? -1 : liveSlideIn(this.app.server.service[this.liveRow], this.app.server.live?.item, this.app.server.live?.slide_index ?? 0));
   next = $derived.by(() => {
     const { service, activeServiceIdx, live, settings } = this.app.server;
     return whatNext(service, activeServiceIdx, this.liveRow, live?.item, live?.slide_index ?? 0, settings);
@@ -47,7 +49,7 @@ export class Show {
   );
 
   select = (row, idx) => {
-    const a = showClick(this.app.server.service, row, idx, this.liveRow);
+    const a = showClick(this.app.server.service, row, idx, this.liveRow, this.app.server.live?.item);
     if (!a) return;
     if (a.type === 'slide') api.liveSelectSlide(a.index);
     else api.setLive(a.item, a.index, a.serviceIndex);

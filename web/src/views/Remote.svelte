@@ -211,9 +211,9 @@
     else pull = 0;
     pullFrom = null;
   }
-  async function remove(idx) {
-    const id = service[idx]?.id;
-    if (!(await ask(t('remote_remove_confirm').replace('{title}', service[idx]?.title ?? ''), t('remote_remove')))) return;
+  /** By the item: the list may show a drop that the server hasn't heard of yet. */
+  async function remove({ id, title }) {
+    if (!(await ask(t('remote_remove_confirm').replace('{title}', title ?? ''), t('remote_remove')))) return;
     run(() => api.serviceRemove(id));
   }
 
@@ -456,7 +456,7 @@
               <MediaMarks {item} {t} size={18} />
             </button>
             {#if editing}
-              <button class="act danger" aria-label={t('remote_remove')} onclick={() => remove(idx)}><Icon path={icons.mdiDeleteOutline} size={20} /></button>
+              <button class="act danger" aria-label={t('remote_remove')} onclick={() => remove(item)}><Icon path={icons.mdiDeleteOutline} size={20} /></button>
             {/if}
             {#if editing && service.length > 1}
               <button

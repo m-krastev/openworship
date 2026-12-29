@@ -17,11 +17,20 @@
     // The keys are Live's again: a clicker's would change the seconds.
     e.currentTarget.blur();
   }
+
+  // Opened with the mouse and closed again without a choice, the browser leaves the keys with it. The
+  // next one is Live's (while the list is open it takes the keys itself, and they don't come here).
+  let byMouse = false;
+  function onkeydown(e) {
+    if (!byMouse) return;
+    e.currentTarget.blur();
+    if (e.key === 'Escape') e.stopPropagation();
+  }
 </script>
 
 <span class="loop" class:on={loop.enabled}>
   {#if loop.enabled}
-    <select class="loop-sel" title={t('slide_delay')} aria-label={t('slide_delay')} value={loop.interval_secs} {onchange}>
+    <select class="loop-sel" title={t('slide_delay')} aria-label={t('slide_delay')} value={loop.interval_secs} {onchange} {onkeydown} onpointerdown={() => (byMouse = true)} onblur={() => (byMouse = false)}>
       {#each choices as s (s)}<option value={s}>{t('loop_secs').replace('{n}', s)}</option>{/each}
     </select>
   {/if}

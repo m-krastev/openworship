@@ -1670,6 +1670,7 @@
   "save_show": "Guardar y mostrar",
   "words_reload": "Cargar el texto nuevo",
   "words_gone": "Este elemento ya no está en el servicio.",
+  "words_slide_gone": "Alguien ha quitado entretanto una diapositiva que usted cambió. Copie su texto y luego cargue el nuevo.",
   "words_no_library": "Ya no está en la biblioteca.",
   "words_not_saved": "No se pudo guardar el texto.",
   "words_own": "Texto cambiado solo para este servicio",

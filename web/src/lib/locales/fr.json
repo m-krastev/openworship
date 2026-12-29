@@ -1670,6 +1670,7 @@
   "save_show": "Enregistrer et afficher",
   "words_reload": "Charger le nouveau texte",
   "words_gone": "Cet élément n’est plus dans le service.",
+  "words_slide_gone": "Une diapositive que vous avez modifiée a été retirée entre-temps. Copiez votre texte, puis chargez le nouveau.",
   "words_no_library": "La bibliothèque ne l’a plus.",
   "words_not_saved": "Le texte n’a pas pu être enregistré.",
   "words_own": "Texte modifié pour ce service seulement",

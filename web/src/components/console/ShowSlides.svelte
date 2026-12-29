@@ -95,7 +95,7 @@
         </div>
         <SlideGrid
           {item}
-          index={row === show.liveRow ? (server.live?.slide_index ?? 0) : -1}
+          index={row === show.liveRow ? show.liveCard : -1}
           theme={show.themeFor(row)}
           size={show.cardSize}
           large={show.textCards}

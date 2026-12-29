@@ -118,8 +118,8 @@ pub fn key_for(item: &ServiceItem, slide: usize) -> Option<NoteKey> {
     let verse = s.openlp_key.as_deref().map(str::trim).filter(|k| !k.is_empty());
     Some(match (item.kind, item.source_id, verse) {
         (ServiceItemKind::Song, Some(song_id), Some(v)) => NoteKey::Song { song_id, verse: v.to_lowercase() },
-        (ServiceItemKind::Custom, Some(custom_id), _) => NoteKey::Custom { custom_id, slide: crate::own_words::custom_slide(item, slide) },
-        _ => NoteKey::Item { item_id: item.id.clone(), slide },
+        (ServiceItemKind::Custom, Some(custom_id), _) => NoteKey::Custom { custom_id, slide: crate::own_words::first_place(item, slide) },
+        _ => NoteKey::Item { item_id: item.id.clone(), slide: crate::own_words::first_place(item, slide) },
     })
 }
 

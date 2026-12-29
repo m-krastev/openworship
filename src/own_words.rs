@@ -17,6 +17,9 @@ use crate::xml::{MAX_ORDER_SLIDES, slide_pages, strip_chords};
 
 /// Ours, in the header of a song or custom slide in a service file; OpenLP ignores it.
 const KEY: &str = "openworship_own_words";
+/// The library's slide that each slide of a custom item is: they may have changed places, and their
+/// notes are the library slide's.
+const FROM: &str = "openworship_words_from";
 /// Bytes on one slide: a whole song is far less.
 const MAX_TEXT: usize = 20_000;
 
@@ -48,9 +51,9 @@ fn own_ids(slides: &mut [Slide]) {
     }
 }
 
-/// The library's custom slide that slide `index` of this item is: here they may have changed places.
-/// (Its id says so: "custom-5-2", or "custom-5-2~3".)
-pub fn custom_slide(item: &ServiceItem, index: usize) -> usize {
+/// The slide of the library (or of the service file) that slide `index` of this item is: here they may
+/// have changed places. (Its id says so: "custom-5-2", or "custom-5-2~3".)
+pub fn first_place(item: &ServiceItem, index: usize) -> usize {
     if !item.own_words {
         return index;
     }
@@ -94,10 +97,17 @@ pub fn follow(index: usize, from: &[usize]) -> usize {
     from.iter().position(|f| *f == index).unwrap_or(index.min(from.len().saturating_sub(1)))
 }
 
-/// Where the verse at `index` is among other slides of the same song: the same tag, and of several
-/// (a chorus, a long verse) the same one of them.
+/// Where the slide at `index` is among other slides of the same item: the very same one, or else the
+/// same tag, and of several (a chorus, a long verse) the same one of them.
 pub fn same_verse(index: usize, old: &[Slide], new: &[Slide]) -> usize {
     let last = new.len().saturating_sub(1);
+    if let Some(was) = old.get(index) {
+        // (Custom slides are numbered by their place: the number doesn't say which one it is.)
+        let mut same = new.iter().enumerate().filter(|(_, s)| s.id == was.id && s.raw_text == was.raw_text);
+        if let (Some((at, _)), None) = (same.next(), same.next()) {
+            return at;
+        }
+    }
     let Some(tag) = old.get(index).map(|s| &s.tag) else { return index.min(last) };
     let which = old[..index].iter().filter(|s| s.tag == *tag).count();
     let mut there = new.iter().enumerate().filter(|(_, s)| s.tag == *tag).map(|(i, _)| i);
@@ -108,6 +118,10 @@ pub fn same_verse(index: usize, old: &[Slide], new: &[Slide]) -> usize {
 pub fn mark(item: &ServiceItem, header: &mut serde_json::Map<String, Value>) {
     if item.own_words {
         header.insert(KEY.into(), true.into());
+        if item.kind == ServiceItemKind::Custom {
+            let from: Vec<usize> = (0..item.slides.len()).map(|i| first_place(item, i)).collect();
+            header.insert(FROM.into(), from.into());
+        }
     }
 }
 
@@ -116,15 +130,17 @@ pub fn from_file(mut local: ServiceItem, header: &Value, data: &[Value]) -> Resu
     if header[KEY] != true || data.is_empty() || local.slides.is_empty() {
         return Err(local);
     }
+    let from = |i: usize| local.slides.get(usize::try_from(header[FROM].get(i)?.as_u64()?).ok()?).filter(|_| local.kind == ServiceItemKind::Custom);
     let mut slides: Vec<Slide> = data
         .iter()
         .take(MAX_ORDER_SLIDES)
-        .map(|d| {
+        .enumerate()
+        .map(|(i, d)| {
             let (tag, raw) = (d["verseTag"].as_str().unwrap_or(""), d["raw_slide"].as_str().unwrap_or(""));
             let same = |s: &&Slide| s.tag.eq_ignore_ascii_case(tag);
             let moved = |s: &&Slide| local.kind == ServiceItemKind::Custom && s.raw_text == raw;
             let all = || local.slides.iter();
-            let like = all().find(|s| same(s) && s.raw_text == raw).or_else(|| all().find(moved)).or_else(|| all().find(same));
+            let like = from(i).or_else(|| all().find(|s| same(s) && s.raw_text == raw)).or_else(|| all().find(moved)).or_else(|| all().find(same));
             let mut slide = with_words(like.unwrap_or(&local.slides[0]), raw.to_string());
             if !tag.is_empty() {
                 slide.tag = tag.to_ascii_uppercase();
@@ -303,6 +319,27 @@ mod tests {
         assert_eq!([0, 1, 2, 3].map(|i| same_verse(i, &old, &new)), [1, 2, 3, 4]);
         assert_eq!([0, 1, 2, 3].map(|i| same_verse(i, &old, &tags("C1 V1"))), [1, 0, 1, 0]);
         assert_eq!((same_verse(9, &old, &new), same_verse(2, &old, &[])), (4, 0));
+    }
+
+    #[test]
+    fn a_custom_slide_changed_and_moved_keeps_its_note_in_a_service_file() {
+        let e = env();
+        let db = &e.state.db;
+        let library = db.custom.get_service_item(5).unwrap().unwrap();
+        assert!(library.slides.len() > 1);
+        for i in 0..2 {
+            db.slide_notes.set(&crate::db::slide_notes::key_for(&library, i).unwrap(), &format!("бележка {i}")).unwrap();
+        }
+        let mut item = library.clone();
+        item.slides = changed(&item.slides, &[w(1, "Второто, друго"), w(0, "Първото, друго")]).unwrap().into_iter().map(|(_, s)| s).collect();
+        item.own_words = true;
+        let notes = |i: &ServiceItem| db.slide_notes.item_notes(i).into_values().collect::<Vec<_>>();
+        assert_eq!(notes(&item), ["бележка 1", "бележка 0"]);
+        let (file, _) = crate::osz::export_to(db, &[item.clone()], None, std::io::Cursor::new(Vec::new())).unwrap();
+        let back = crate::osz::import_with(db, std::io::Cursor::new(file.into_inner()), e.state.get_settings().bible_layout_style, &e.state.bible_box_metrics(), false, false, None).unwrap().items;
+        assert_eq!((texts(&back[0]), notes(&back[0])), (texts(&item), notes(&item)));
+        // On the screen the same slide stays on when they change places, whatever its number is.
+        assert_eq!([0, 1].map(|i| same_verse(i, &item.slides, &[item.slides[1].clone(), item.slides[0].clone()])), [1, 0]);
     }
 
     #[test]

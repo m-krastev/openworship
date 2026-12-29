@@ -1678,6 +1678,7 @@
   "save_show": "Salvează și arată",
   "words_reload": "Încarcă textul nou",
   "words_gone": "Elementul nu mai este în serviciu.",
+  "words_slide_gone": "Un diapozitiv pe care l-ați schimbat a fost scos între timp. Copiați textul, apoi încărcați-l pe cel nou.",
   "words_no_library": "Nu mai este în bibliotecă.",
   "words_not_saved": "Textul nu a putut fi salvat.",
   "words_own": "Text schimbat doar pentru acest serviciu",

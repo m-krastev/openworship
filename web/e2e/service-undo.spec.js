@@ -58,6 +58,65 @@ test('undo and redo change the list, never the live slide, and the live mark sta
   await expect(rows(page)).toHaveCount(3);
 });
 
+test.describe('Show', () => {
+  test.use({ layout: 'show' });
+
+  test('after undo, the slide that is clicked is the one the hall sees, and the mark is on it', async ({ page, api, lang }) => {
+    const st = await api.addSongs('Велик е Бог');
+    const { id, slides } = st.service[0];
+    await api.goLive(0);
+    const had = slides.map((s) => s.raw_text);
+    const turned = [1, 0, ...had.keys()].filter((v, i, all) => all.indexOf(v) === i).map((from) => ({ from, text: had[from] }));
+    await api.post('/api/words', { id, had, slides: turned });
+    await openConsole(page, lang);
+    await page.keyboard.press('Control+u');
+    await api.waitState((s) => s.service[0].slides[0].raw_text === had[0], 'undone');
+    const cards = page.locator('.show-block.live-block .sg-card');
+    const hall = async () => {
+      const { item, slide_index } = (await api.state()).layers.slide;
+      return item.slides[slide_index].raw_text;
+    };
+    for (const i of [0, 1, 0]) {
+      await cards.nth(i).click();
+      await expect.poll(hall).toBe(had[i]);
+      await expect(cards.nth(i)).toHaveClass(/selected/);
+    }
+  });
+});
+
+test('a double click on a slide under a service item goes live once, with that slide', async ({ page, api, lang }) => {
+  await api.addSongs('Велик е Бог');
+  await openConsole(page, lang);
+  await page.locator('.svc-caret').first().click();
+  const sent = [];
+  page.on('request', (r) => r.method() === 'POST' && /\/api\/(live|service)/.test(r.url()) && sent.push(new URL(r.url()).pathname));
+  await page.locator('.svc-child').nth(1).dblclick();
+  await api.waitState((s) => s.layers.slide.item && s.layers.slide.slide_index === 1, 'live at the second slide');
+  await expect(page.locator('.svc-child').nth(1)).toHaveClass(/active-service/);
+  expect(sent).toEqual(['/api/live']);
+});
+
+test('the seconds of the loop, opened and closed again, leave the clicker its keys', async ({ page, api, lang, t }) => {
+  await api.addSongs('Велик е Бог');
+  await api.goLive(0);
+  await api.post('/api/live/loop', { enabled: true, interval_secs: 180 });
+  await openConsole(page, lang);
+  const seconds = page.getByRole('combobox', { name: t('slide_delay') });
+  for (const [n, key] of [[1, 'PageDown'], [2, 'ArrowRight']]) {
+    // (The list itself is the system's window: what is left is a select with the focus, clicked.)
+    await seconds.dispatchEvent('pointerdown');
+    await seconds.focus();
+    await page.keyboard.press(key);
+    await api.waitState((s) => s.layers.slide.slide_index === n, key);
+  }
+  await expect(seconds).toHaveValue('180');
+  // Reached with Tab, the arrows are its own; a clicker still works.
+  await seconds.focus();
+  await page.keyboard.press('PageUp');
+  await api.waitState((s) => s.layers.slide.slide_index === 1, 'PageUp');
+  await expect(seconds).toHaveValue('180');
+});
+
 test('Ctrl+Z in a text field and in the song editor stays there; Ctrl+U never fires behind a dialog', async ({ page, api, lang }) => {
   await api.addSongs('Amazing Grace', 'Песен 01');
   // Even when the operator gives Undo in the service Ctrl+Z itself.

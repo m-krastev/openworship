@@ -7,10 +7,14 @@ const SLIDE_ROWS = '.deck-panel .slide-card, .deck-panel .sg-card, .show-panel .
 // Presentations, Planning Center) they belong to that list and never change Live; clicker keys
 // (PgUp/PgDn, ".", F5) and the verse/blank letters still work from there.
 const LIST_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Space']);
-function isTypingTarget(el) {
+// What a presentation clicker sends: nobody chooses from a list with these.
+const CLICKER_KEYS = new Set(['PageUp', 'PageDown', 'F5']);
+function isTypingTarget(el, key) {
   if (!el) return false;
   const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  // (A list that has just given its keys back: LoopButton.)
+  if (tag === 'SELECT') return !CLICKER_KEYS.has(key) && document.activeElement === el;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
 }
 
 /** The console's keyboard: the operator's shortcuts (lib/shortcuts.js) and what each one does. */
@@ -118,7 +122,7 @@ export class Keys {
     if (!hit) return false;
     const { action, combo } = hit;
     // Typing in a field never triggers a shortcut, except Ctrl/Alt/F-key ones meant to (Ctrl+S…).
-    if (isTypingTarget(e.target) && !(action.fields && worksWhileTyping(combo))) return false;
+    if (isTypingTarget(e.target, parseCombo(combo).key) && !(action.fields && worksWhileTyping(combo))) return false;
     if (LIST_KEYS.has(parseCombo(combo).key) && e.target?.closest?.('.library-panel')) return false;
     // Nothing runs behind a dialog. A dialog opener (Ctrl+K, F7, Ctrl+,) may still run while its
     // own dialog is the only one open, to close or refresh it.

@@ -137,6 +137,43 @@ test('two consoles with the same song: the second one is told, and loses nothing
   await expect(dialog(page).getByRole('textbox').first()).toHaveValue('Късно');
 });
 
+test('a slide that somebody removed meanwhile does not overwrite another verse', async ({ page, api, lang, t }) => {
+  await api.addSongs('Велик е Бог');
+  const song = (await api.state()).service[0];
+  const had = song.slides.map((s) => s.raw_text);
+  await openConsole(page, lang);
+  await page.locator('.service-panel .service-item-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: `${t('words_edit')}…` }).click();
+  const fields = dialog(page).getByRole('textbox');
+  await fields.first().fill('Моята поправка');
+  await api.post('/api/words', { id: song.id, had, slides: had.map((text, from) => ({ from, text })).filter((s) => s.text !== had[0]) });
+  const now = words((await api.state()).service[0]);
+  await page.keyboard.press('Control+S');
+  await expect(dialog(page).getByRole('alert')).toHaveText(t('words_changed'));
+  await page.keyboard.press('Control+S');
+  await expect(dialog(page).getByRole('alert')).toHaveText(t('words_slide_gone'));
+  await expect(fields.first()).toHaveValue('Моята поправка');
+  expect(words((await api.state()).service[0])).toEqual(now);
+});
+
+test('nothing can be typed that would be lost while the words are being saved', async ({ page, api, lang, t }) => {
+  await api.addSongs('Велик е Бог');
+  await openConsole(page, lang);
+  await page.locator('.service-panel .service-item-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: `${t('words_edit')}…` }).click();
+  let go;
+  const wait = new Promise((r) => (go = r));
+  await page.route('**/api/words', (route) => wait.then(() => route.continue()));
+  const field = dialog(page).getByRole('textbox').first();
+  await field.fill('Готово');
+  await field.press('Control+S');
+  await page.keyboard.type(' и още');
+  await expect(field).toHaveValue('Готово');
+  go();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(words((await api.state()).service[0])[0]).toBe('Готово');
+});
+
 test('the automatic slides are a submenu of the service item, whole on screen', async ({ page, api, lang, t }, ti) => {
   await api.addSongs('Велик е Бог');
   await openConsole(page, lang);

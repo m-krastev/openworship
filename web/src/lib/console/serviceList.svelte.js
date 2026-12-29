@@ -103,11 +103,10 @@ export class ServiceList {
   };
 
   /** Click on a slide under an expanded service item: preview (or go live) at that slide. */
-  openSlide = async (id, slideIdx, live) => {
-    this.selectedId = id;
-    await api.serviceSelect(id, live);
-    if (live) await api.liveSelectSlide(slideIdx);
-    else await api.setPreviewSlide(slideIdx);
+  openSlide = (item, slideIdx, live) => {
+    this.selectedId = item.id;
+    // In one step: the hall doesn't see the first slide on the way.
+    return live ? api.setLive(item, slideIdx) : api.setPreview(item, slideIdx);
   };
 
   constructor(app) {
