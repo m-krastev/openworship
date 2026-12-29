@@ -526,6 +526,10 @@ async fn printing_slides() {
     let (_, body) = call(&e, HERE, "GET", "/api/print/speaker-notes", None).await;
     let ids: Vec<String> = e.state.snapshot().service.iter().map(|i| i.id.clone()).collect();
     assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({ &ids[0]: ["Първо", "", ""] }));
+    // Without a network password, not to everybody in the building; nor what is plugged in here.
+    for path in ["/api/print/speaker-notes", "/api/integrations/midi/ports"] {
+        assert_eq!(call(&e, LAN, "GET", path, None).await.0, StatusCode::FORBIDDEN, "{path}");
+    }
     for (what, songs) in [(Some(json!({ "item": ids[1] })), "1"), (Some(json!({ "item": null })), "2"), (None, "2")] {
         let (_, body) = call(&e, HERE, "POST", "/api/print/usage", what).await;
         assert_eq!(String::from_utf8_lossy(&body), songs);

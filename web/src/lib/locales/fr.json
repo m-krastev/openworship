@@ -1906,5 +1906,11 @@
   "print_opt_deck_captions": "Imprimer les titres sous les diapos",
   "print_slides": "Imprimer les diapos…",
   "print_loading": "Chargement des images…",
+  "ed_order_shown": "À l’écran :",
+  "ed_order_left": "Pas affiché",
+  "ed_order_add": "Ajouter à l’ordre",
+  "ed_order_ask": "{tags} n’est pas dans l’ordre des strophes et ne sera pas affiché.",
+  "print_missing": "N’a pas pu être chargé et manquera sur le papier : {names}",
+  "print_anyway": "Imprimer quand même",
   "view_text_cards": "Grand texte sur les cartes"
 }

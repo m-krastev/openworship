@@ -1906,5 +1906,11 @@
   "print_opt_deck_captions": "Imprimir los títulos bajo las diapositivas",
   "print_slides": "Imprimir diapositivas…",
   "print_loading": "Cargando las imágenes…",
+  "ed_order_shown": "En la pantalla:",
+  "ed_order_left": "No se muestra",
+  "ed_order_add": "Añadir al orden",
+  "ed_order_ask": "{tags} no está en el orden de las estrofas y no se mostrará.",
+  "print_missing": "No se pudo cargar y faltará en el papel: {names}",
+  "print_anyway": "Imprimir de todos modos",
   "view_text_cards": "Texto grande en las tarjetas"
 }

@@ -103,6 +103,9 @@ test('parts that come again under their heading give the order', () => {
 
 test('only the chorus has a heading, as on many lyrics pages', () => {
   assert.deepEqual(paste('a\nb\n\nПрипев:\nc\nd\n\ne\nf\n\nПрипев:\n\ng'), ['v1:a/b | c1:c/d | v2:e/f | v3:g', 'v1 c1 v2 c1 v3']);
+  // An empty line under the heading: its words follow, the same ones or those of another chorus.
+  assert.deepEqual(paste('a\nb\n\nChorus:\nc\nd\n\ne\nf\n\nChorus:\n\nc\nd'), ['v1:a/b | c1:c/d | v2:e/f', 'v1 c1 v2 c1']);
+  assert.deepEqual(paste('a\nb\n\nChorus 1:\nc\nd\n\ne\nf\n\nChorus 2:\n\ng\nh'), ['v1:a/b | c1:c/d | v2:e/f | c2:g/h', null]);
   // Under headings for the verses too, an empty line is part of the verse.
   assert.deepEqual(paste('[Verse 1]\na\n\nb\n\n[Chorus]\nc'), ['v1:a//b | c1:c', null]);
   // Words before the first heading get the number that is free.
@@ -144,4 +147,32 @@ test('a slide split is a line of its own', () => {
   assert.equal(put('a\n^b'), 'a\n[--}{--]\n^b');
   assert.equal(put('a^b'), 'a\n[--}{--]\n^b');
   assert.equal(put('a^'), 'a\n[--}{--]\n^');
+});
+
+test('words of the song that look like a heading stay words, also when the line before them is edited', () => {
+  const s = song([verse('v1', 'one\n[Chorus]\ntwo\nChorus:\nthree'), verse('c1', '[E7]\nfour')]);
+  const read = (text) => paste(text, s)[0];
+  let text = s.text.replace('one', 'One!');
+  assert.equal(read(text), 'v1:One!/[Chorus]/two/Chorus:/three | c1:[E7]/four');
+  // Typed on, letter by letter: a new line above, one less, and tags around many lines at once.
+  text = text.replace('two', 'two\nand a half');
+  assert.equal(read(text), 'v1:One!/[Chorus]/two/and a half/Chorus:/three | c1:[E7]/four');
+  text = text.replace('One!\n', '');
+  assert.equal(read(text), 'v1:[Chorus]/two/and a half/Chorus:/three | c1:[E7]/four');
+  text = text.replace('two\nand a half', '{st}two\nand a half{/st}').replace('four', '{st}four{/st}');
+  assert.equal(read(text), 'v1:[Chorus]/{st}two/and a half{/st}/Chorus:/three | c1:[E7]/{st}four{/st}');
+  // A heading typed or pasted now is one.
+  assert.equal(read(`${text}\n\n[Verse 2]\nfive`), 'v1:[Chorus]/{st}two/and a half{/st}/Chorus:/three | c1:[E7]/{st}four{/st} | v2:five');
+});
+
+test('a chord on a line of its own is a chord, also among short headings', () => {
+  assert.deepEqual(paste('[V1]\none\n\n[E7]\ntwo\n\n[C1]\nthree\n\n[B7]\nfour'), ['v1:one//[E7]/two | c1:three//[B7]/four', null]);
+  assert.equal(paste('[C1]\na\n\n[C2]\nb\n\n[C3]\nc\n\n[C7]\nd')[0], 'c1:a | c2:b | c3:c | v1:[C7]/d');
+  // In the middle of the words of a text that has empty lines between its parts.
+  assert.equal(paste('[V1]\na\n\n[C1]\nb\n[C2]\nc')[0], 'v1:a | c1:b/[C2]/c');
+});
+
+test('what no formatting reaches over: headings, and the empty lines between parts', () => {
+  assert.deepEqual([...song().ends('a\nb\n\n\nc\nd')], [3, 2]);
+  assert.deepEqual([...song().ends('[Verse 1]\na\n\nb\n\n[Chorus]\nc')], [0, 5, 4]);
 });

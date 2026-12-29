@@ -1906,5 +1906,11 @@
   "print_opt_deck_captions": "Imprimir os títulos sob os slides",
   "print_slides": "Imprimir slides…",
   "print_loading": "Carregando as imagens…",
+  "ed_order_shown": "Na tela:",
+  "ed_order_left": "Não aparece",
+  "ed_order_add": "Adicionar à ordem",
+  "ed_order_ask": "{tags} não está na ordem das estrofes e não vai aparecer na tela.",
+  "print_missing": "Não foi possível carregar e vai faltar no papel: {names}",
+  "print_anyway": "Imprimir mesmo assim",
   "view_text_cards": "Texto grande nos cartões"
 }

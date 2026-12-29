@@ -7,7 +7,7 @@
    */
   import * as icons from '../icons.js';
   import { comboFromEvent } from '../shortcuts.js';
-  import { BOLD, COLOURS, ITALIC, SUBSCRIPT, SUPERSCRIPT, UNDERLINE, UPPERCASE, allTags, formatText } from '../formatText.js';
+  import { BOLD, COLOURS, ITALIC, SUBSCRIPT, SUPERSCRIPT, UNDERLINE, UPPERCASE, allTags, breakText, formatText } from '../formatText.js';
   import { placeSplit } from '../songText.js';
   import { setText } from '../textField.js';
   import Button from './Button.svelte';
@@ -62,8 +62,10 @@
   function splitHere() {
     const el = field();
     if (!el) return;
-    const { at, insert, caret } = placeSplit(el.value, el.selectionStart);
-    setText(el, el.value.slice(0, at) + insert + el.value.slice(at), caret);
+    const { left, right } = breakText(el.value, el.selectionStart, { tags, isEnd: ends?.(el.value) });
+    const text = left + right;
+    const { at, insert, caret } = placeSplit(text, left.length);
+    setText(el, text.slice(0, at) + insert + text.slice(at), caret);
   }
 
   function onkeydown(e) {

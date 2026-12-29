@@ -1,5 +1,7 @@
 // The song editor's Text view, the formatting buttons, printing slides, cards with large text.
 import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { newItem } from '../src/lib/layoutItems.js';
 import { test, expect, openConsole, clippedIn, evidence } from './helpers.js';
 
 /** Poppler's; without it the words in a PDF aren't looked at. */
@@ -68,6 +70,55 @@ test('a pasted song: verses, the chorus and the order; saved as OpenLP has it', 
   await api.del(`/api/songs/${song.source_id}`);
 });
 
+test('a new part is not lost: the order on the screen is written out, with what it leaves out', async ({ page, api, lang, t }, ti) => {
+  only1280(ti);
+  const title = `Ред ${ti.project.name}`;
+  const { id } = await api.post('/api/songs', { title, verse_order: 'v1 c1 v2 c1', authors: ['x'], verses: ['v1', 'c1', 'v2'].map((k) => ({ verse_type: k[0], label: k[1], raw_text: `думи ${k}\nи още` })) });
+  await openConsole(page, lang);
+  await page.locator('.library-panel .compact-row', { hasText: title }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: t('edit_song') }).click();
+  const ed = page.locator('.ed-window');
+  await ed.getByRole('button', { name: t('ed_view_text'), exact: true }).click();
+  const order = ed.locator('.ed-order');
+  await expect(order.locator('.ow-chip')).toHaveText(['V1', 'C1', 'V2', 'C1']);
+  // Twice the same button: two verses, not one number twice.
+  await textarea(page).evaluate((n) => (n.focus(), n.setSelectionRange(n.value.length, n.value.length)));
+  await ed.locator('.add-row .btn-sm').first().click();
+  await ed.locator('.add-row .btn-sm').first().click();
+  await expect(ed.locator('.part')).toHaveText(['V1', 'C1', 'V2', 'V3', 'V4']);
+  await page.keyboard.type('нови думи');
+  await expect(order).toContainText(`${t('ed_order_left')}: V4`);
+  expect(await clippedIn(page, '.ed-window')).toEqual([]);
+  await evidence(page, ti, 'song-editor-order');
+  // Not saved like that without a question.
+  await page.keyboard.press('Control+s');
+  await expect(page.getByRole('alertdialog')).toContainText('V4');
+  await page.getByRole('button', { name: t('ask_keep_editing') }).click();
+  await ed.locator('.ed-order-add').click();
+  await expect(order.locator('.ow-chip')).toHaveText(['V1', 'C1', 'V2', 'C1', 'V4']);
+  await page.keyboard.press('Control+s');
+  await expect(ed).toBeHidden();
+  expect((await api.song(id)).slides.map((s) => s.tag)).toEqual(['V1', 'C1', 'V2', 'C1', 'V4']);
+  await api.del(`/api/songs/${id}`);
+});
+
+test('bold over two stanzas and over a split: each has its own', async ({ page, lang, t }, ti) => {
+  only1280(ti);
+  await openConsole(page, lang);
+  const ed = await newSong(page, t, 'x');
+  await ed.getByRole('button', { name: t('ed_view_text'), exact: true }).click();
+  const el = textarea(page);
+  await el.fill('а б\nв г\n\nд е\nж з');
+  await select(el, 0, 100);
+  await page.keyboard.press('Control+b');
+  await expect(el).toHaveValue('{st}а б\nв г{/st}\n\n{st}д е\nж з{/st}');
+  const at = (await el.inputValue()).indexOf('в г');
+  await select(el, at, at);
+  await ed.getByRole('button', { name: t('fmt_split') }).click();
+  await expect(el).toHaveValue('{st}а б{/st}\n[--}{--]\n{st}в г{/st}\n\n{st}д е\nж з{/st}');
+  await expect(ed.locator('.part')).toHaveText(['V1', 'V2']);
+});
+
 test('formatting: buttons and Ctrl+B/I/U on the selected words, taken back with Ctrl+Z', async ({ page, api, lang, t }, ti) => {
   only1280(ti);
   await api.addSongs('Amazing Grace');
@@ -111,6 +162,33 @@ test('formatting in a custom slide and in the words for one service', async ({ p
   await expect(words).toHaveValue(/^\{st\}/);
   expect(await clippedIn(page, '[role="dialog"]')).toEqual([]);
   await evidence(page, ti, 'format-words');
+});
+
+test.describe('Show, a low library', () => {
+  test.use({ layout: 'show' });
+  test('the custom slide editor: Save and Cancel are always in sight, the rest scrolls', async ({ page, lang, t }, ti) => {
+    only1280(ti);
+    await openConsole(page, lang);
+    await page.locator('.library-panel').getByTitle(t('custom_slides')).first().click();
+    await page.getByRole('button', { name: t('new_custom'), exact: true }).click();
+    const panel = await page.locator('.library-panel').boundingBox();
+    for (const name of ['save', 'cancel']) {
+      const box = await page.locator('.draft-foot').getByRole('button', { name: t(name), exact: true }).boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(panel.y + panel.height);
+    }
+    expect((await page.locator('.draft textarea').boundingBox()).height).toBeGreaterThan(100);
+    const theme = page.locator('.draft select');
+    await theme.scrollIntoViewIfNeeded();
+    const box = await theme.boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('.draft-foot').boundingBox()).y + 1);
+    await evidence(page, ti, 'custom-editor-show');
+    // On the first, empty line already.
+    const el = page.locator('.draft textarea');
+    await el.focus();
+    await page.keyboard.press('Control+b');
+    await page.keyboard.type('дебело');
+    await expect(el).toHaveValue('{st}дебело{/st}');
+  });
 });
 
 /** The print dialog's paper. */
@@ -172,6 +250,67 @@ test('slides on paper: 1, 2 or 4 on a page, with notes', async ({ page, context,
   await expect(paper(page).locator('.slide').first()).toContainText('Amazing');
   // The choice is kept.
   await expect.poll(async () => (await api.settings()).print).toMatchObject({ layout: 'slides', per_page: 4, deck_notes: true });
+});
+
+/** The words of each page of what the print dialog would print. */
+async function printed(page, context, ti, name) {
+  const html = await paper(page).locator('html').evaluate((el) => el.outerHTML);
+  const sheet = await context.newPage();
+  await sheet.goto('/api/info');
+  await sheet.setContent(html, { waitUntil: 'networkidle' });
+  const file = ti.outputPath(`${name}.pdf`);
+  await sheet.pdf({ path: file, preferCSSPageSize: true, printBackground: true });
+  await sheet.close();
+  if (process.env.OW_E2E_EVIDENCE) fs.copyFileSync(file, `${process.env.OW_E2E_EVIDENCE}/${ti.project.name}-${name}.pdf`);
+  const pages = execFileSync('pdftotext', ['-enc', 'UTF-8', '-bbox', file, '-'], { encoding: 'utf8' }).split('<page ').slice(1);
+  return pages.map((p) => [...p.matchAll(/yMin="([\d.]+)"[^>]*yMax="([\d.]+)">([^<]*)</g)].map(([, top, bottom, word]) => ({ word, top: Number(top), bottom: Number(bottom) })));
+}
+
+test('long notes are printed whole, on as many pages as they need', async ({ page, context, api, lang, t }, ti) => {
+  only1280(ti);
+  test.skip(!PDFTOTEXT, 'pdftotext is not here');
+  const note = (n) => Array.from({ length: n }, (_, i) => `бел${n}x${i}`).join('\n');
+  const slide = (n) => ({ id: `s${n}`, tag: String(n), section_type: 'custom', text: `слайд${n}`, raw_text: `слайд${n}` });
+  for (const n of [24, 130]) await api.post('/api/service/add', { id: `n${n}`, kind: 'custom', title: `Обяви ${n}`, subtitle: '', notes: note(n), slides: [1, 2, 3].map(slide) });
+  await openConsole(page, lang);
+  await deck(page, t);
+  await page.getByLabel(t('print_opt_deck_notes')).check();
+  for (const per of [1, 2, 4]) {
+    await page.locator('.pd-row select').selectOption(String(per));
+    await expect(paper(page).locator('.notes').first()).toContainText('бел24x23');
+    const pages = await printed(page, context, ti, `notes-${per}`);
+    const words = pages.flat().map((w) => w.word);
+    for (const n of [24, 130]) expect(note(n).split('\n').filter((w) => words.filter((x) => x === w).length !== 1), `${per} on a page`).toEqual([]);
+    expect(new Set(words.filter((w) => w.startsWith('слайд'))).size).toBe(3);
+    const height = (per === 1 ? 210 : 297) * (72 / 25.4);
+    for (const [i, p] of pages.entries()) {
+      expect(p.length, `page ${i + 1} of ${per} on a page isn't empty`).toBeGreaterThan(0);
+      expect(Math.min(...p.map((w) => w.top)), `page ${i + 1}: a margin above`).toBeGreaterThan(20);
+      expect(Math.max(...p.map((w) => w.bottom)), `page ${i + 1}: and below`).toBeLessThan(height - 20);
+    }
+  }
+});
+
+test('what is placed on a slide is printed, also with a title slide in front; a lost picture is asked about', async ({ page, api, lang, t }, ti) => {
+  only1280(ti);
+  const song = await api.songByTitle('Amazing Grace');
+  const ref = { song_id: song.source_id, key: 'v1' };
+  await api.patchSettings({ song_add_first_slide: 'title' });
+  await api.put('/api/slide-items', { ...ref, items: [{ ...newItem('text', 'Добре дошли'), id: 'x' }] });
+  await api.addSongs('Amazing Grace');
+  expect((await api.state()).service[0].slides[0].tag).toBe('T');
+  await openConsole(page, lang);
+  await deck(page, t);
+  await expect(paper(page).locator('.placed').first()).toHaveText('Добре дошли');
+  // A picture that isn't there.
+  await paper(page).locator('.stage').first().evaluate((el) => el.insertAdjacentHTML('afterbegin', '<img src="/api/pictures/file?path=nowhere" alt="">'));
+  await page.evaluate(() => (document.querySelector('.pd-preview').contentWindow.print = () => (window.printed = (window.printed ?? 0) + 1)));
+  await page.locator('.pd-btn.primary').click();
+  await expect(page.getByRole('alertdialog')).toContainText('Amazing Grace');
+  expect(await page.evaluate(() => window.printed)).toBeUndefined();
+  await page.getByRole('button', { name: t('print_anyway') }).click();
+  await expect.poll(() => page.evaluate(() => window.printed)).toBe(1);
+  await api.put('/api/slide-items', { ...ref, items: [] });
 });
 
 test('the lines of a printed slide are those of the projector', async ({ page, api, lang, t }, ti) => {

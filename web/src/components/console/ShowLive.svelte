@@ -98,6 +98,7 @@
             index={-1}
             theme={cardIsItem ? show.themeFor(show.upNext.row) : server.liveTheme}
             size="s"
+            large={show.textCards}
             flow
             strip
             hint={t('show_slide_hint')}

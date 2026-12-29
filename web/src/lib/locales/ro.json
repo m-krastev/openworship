@@ -1914,5 +1914,11 @@
   "print_opt_deck_captions": "Tipărește titlurile sub diapozitive",
   "print_slides": "Tipărește diapozitivele…",
   "print_loading": "Se încarcă imaginile…",
+  "ed_order_shown": "Pe ecran:",
+  "ed_order_left": "Nu se afișează",
+  "ed_order_add": "Adaugă în ordine",
+  "ed_order_ask": "{tags} nu este în ordinea strofelor și nu va apărea pe ecran.",
+  "print_missing": "Nu s-a putut încărca și va lipsi de pe hârtie: {names}",
+  "print_anyway": "Tipărește oricum",
   "view_text_cards": "Text mare pe carduri"
 }

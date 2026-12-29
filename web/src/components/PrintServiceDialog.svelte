@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte';
   import * as icons from '../lib/icons.js';
   import { api } from '../lib/api.js';
+  import { ask } from '../lib/ask.js';
   import { PRINT_CSS, buildServiceSheet } from '../lib/printService.js';
   import { PER_PAGE, buildSlideDeck } from '../lib/slideDeck.js';
   import { itemThemeName } from '../lib/showLayout.js';
@@ -75,18 +76,19 @@
   let placed = $state.raw({}); // by slide (slideRefKey)
   let speaker = $state.raw({}); // by service item id
   let asked = 0; // answers still to come
+  const lost = new Set(); // what didn't come: themes, and songs whose placed items are missing
   const themeName = (item) => itemThemeName(item, settings, (n) => themes.list.some((th) => th.name === n));
-  const get = (promise, take) => {
+  const get = (promise, take, names = []) => {
     asked++;
-    promise.then(take, () => {}).finally(() => asked--);
+    promise.then(take, () => names.forEach((n) => lost.add(n))).finally(() => asked--);
   };
   const namesWanted = $derived(slides ? [...new Set(service.map(themeName).filter(Boolean))].sort().join('\n') : '');
   $effect(() => {
-    for (const name of namesWanted.split('\n')) if (name && !untrack(() => themeOf[name])) get(api.getTheme(name), (th) => (themeOf = { ...themeOf, [name]: th }));
+    for (const name of namesWanted.split('\n')) if (name && !untrack(() => themeOf[name])) get(api.getTheme(name), (th) => (themeOf = { ...themeOf, [name]: th }), [name]);
   });
   const itemRef = (item) => {
-    const { song_id, custom_id } = slideRefFor(item, 0) ?? {};
-    return song_id != null ? { song_id } : custom_id != null ? { custom_id } : null;
+    if (item.source_id == null) return null;
+    return item.kind === 'song' ? { song_id: item.source_id } : item.kind === 'custom' ? { custom_id: item.source_id } : null;
   };
   const refsWanted = $derived(slides ? JSON.stringify([...new Set(service.map((i) => JSON.stringify(itemRef(i))))]) : '[]');
   $effect(() => {
@@ -106,12 +108,13 @@
         );
         return all;
       }),
-      (all) => (placed = all)
+      (all) => (placed = all),
+      untrack(() => service.filter(itemRef).map((i) => i.title))
     );
   });
   const speakerWanted = $derived(slides && opts.deck_notes ? service.filter((i) => i.kind === 'presentation').map((i) => i.id).join() : '');
   $effect(() => {
-    if (speakerWanted) get(api.printSpeakerNotes(), (notes) => (speaker = notes));
+    if (speakerWanted) get(api.printSpeakerNotes(), (notes) => (speaker = notes), untrack(() => service.filter((i) => i.kind === 'presentation').map((i) => `${i.title} (${t('stage_speaker_notes')})`)));
   });
 
   /** What is said to whom on this slide: the item's note on its first, the team's, the speaker's. */
@@ -144,7 +147,7 @@
   // The document is written once; later changes replace the page's contents so the preview
   // keeps its scroll position while the operator types.
   const initialHtml = untrack(() => sheet.html);
-  let drawn = '';
+  let drawn = untrack(() => sheet.body);
 
   $effect(() => {
     lastFooter = footer;
@@ -249,11 +252,21 @@
       waiting = true;
       const until = Date.now() + 20_000;
       const soon = () => new Promise((r) => setTimeout(r, 50));
-      while (asked && Date.now() < until) await soon();
+      // (Drawn: the preview is the slides as they are now.)
+      while (frame && (asked || !frameReady || drawn !== sheet.body) && Date.now() < until) await soon();
       await tick();
-      while (frame && [...win.document.images].some((img) => !img.complete) && Date.now() < until) await soon();
+      const images = () => [...win.document.images];
+      const failed = (img) => img.complete && !img.naturalWidth;
+      // (One that failed before may be here now.)
+      for (const img of images().filter(failed)) img.src = img.getAttribute('src');
+      while (frame && images().some((img) => !img.complete) && Date.now() < until) await soon();
       waiting = false;
       if (!frame) return;
+      const missing = [...new Set([...lost, ...images().filter((img) => !img.complete || failed(img)).map((img) => img.closest('.cell')?.dataset.name)])];
+      if (missing.length) {
+        const names = missing.slice(0, 5).join(', ') + (missing.length > 5 ? '…' : '');
+        if (!(await ask(t('print_missing').replace('{names}', names), t('print_anyway'), { danger: false })) || !frame) return;
+      }
     }
     logUsage();
     win.focus();
@@ -341,7 +354,8 @@
   </div>
 
   <div class="pd-body">
-    <div class="pd-options">
+    <!-- (Nothing changes while the pictures are waited for.) -->
+    <fieldset class="pd-options" disabled={waiting}>
       {#if !only}
         <Segmented
           bind:value={opts.layout}
@@ -407,7 +421,7 @@
         </label>
       </div>
       {/if}
-    </div>
+    </fieldset>
 
     <iframe
       class="pd-preview"
@@ -458,7 +472,10 @@
     grid-template-columns: 290px 1fr;
   }
   .pd-options {
+    min-width: 0;
+    margin: 0;
     padding: 12px;
+    border: 0;
     border-right: 1px solid var(--line);
     background: var(--bg);
     overflow-y: auto;

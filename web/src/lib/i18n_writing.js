@@ -33,6 +33,12 @@ export const WRITING_STRINGS = {
     print_opt_deck_captions: 'Print the titles under the slides',
     print_slides: 'Print Slides…',
     print_loading: 'Loading the pictures…',
+    ed_order_shown: 'Shown on the screen:',
+    ed_order_left: 'Not shown',
+    ed_order_add: 'Add to the Order',
+    ed_order_ask: '{tags} is not in the verse order, so the screen will not show it.',
+    print_missing: 'Could not be loaded, and will be missing on paper: {names}',
+    print_anyway: 'Print Anyway',
     view_text_cards: 'Large Text on Cards'
   },
   bg: {
@@ -67,6 +73,12 @@ export const WRITING_STRINGS = {
     print_opt_deck_captions: 'Печатай заглавията под слайдовете',
     print_slides: 'Печат на слайдовете…',
     print_loading: 'Зареждане на картините…',
+    ed_order_shown: 'На екрана:',
+    ed_order_left: 'Не се показва',
+    ed_order_add: 'Добави в реда',
+    ed_order_ask: '{tags} не е в реда на куплетите и няма да се покаже на екрана.',
+    print_missing: 'Не можа да се зареди и ще липсва на хартията: {names}',
+    print_anyway: 'Отпечатай въпреки това',
     view_text_cards: 'Едър текст на картите'
   }
 };

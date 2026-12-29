@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOLD, COLOURS, ITALIC, allTags, changeBetween, formatText } from './formatText.js';
+import { BOLD, COLOURS, ITALIC, allTags, breakText, changeBetween, formatText } from './formatText.js';
 
 /** "^" at both ends of the selection, or once for the cursor. */
 const press = (text, tag, options) => {
@@ -74,4 +74,37 @@ test('the operator’s own tags, and none twice', () => {
 test('the smallest change', () => {
   assert.deepEqual(changeBetween('one two', 'one {st}two{/st}'), { from: 4, to: 7, insert: '{st}two{/st}' });
   assert.deepEqual(changeBetween('aa', 'aaa'), { from: 2, to: 2, insert: 'a' });
+});
+
+test('on an empty line, also where it separates two slides', () => {
+  const isEnd = (line) => !line.trim();
+  assert.equal(press('^', BOLD, { isEnd }), '{st}^{/st}');
+  assert.equal(press('a\n\n^', BOLD, { isEnd }), 'a\n\n{st}^{/st}');
+  assert.equal(press('a\n^\nb', BOLD, { isEnd }), 'a\n{st}^{/st}\nb');
+  // On a split or a heading there is nothing to format.
+  assert.equal(press('a\n[---^]\nb', BOLD), 'a\n[---^]\nb');
+});
+
+test('a split at the end of a line ends a slide too', () => {
+  assert.equal(press('^a[--}{--]\nb^', BOLD), '^{st}a{/st}[--}{--]\n{st}b{/st}^');
+});
+
+test('a break: what is on ends before it and begins again after it', () => {
+  const at = (text) => {
+    const { left, right } = breakText(text.replace('^', ''), text.indexOf('^'));
+    return `${left}^${right}`;
+  };
+  assert.equal(at('{st}a\n^b{/st}'), '{st}a{/st}\n^{st}b{/st}');
+  assert.equal(at('{st}a^\nb{/st}'), '{st}a{/st}^\n{st}b{/st}');
+  assert.equal(at('{st}a {it}b ^c{/it}{/st} d'), '{st}a {it}b{/it}{/st} ^{st}{it}c{/it}{/st} d');
+  // No empty pairs, and nothing where nothing is on.
+  assert.equal(at('{st}^a{/st}'), '^{st}a{/st}');
+  assert.equal(at('{st}a^{/st} b'), '{st}a{/st}^ b');
+  assert.equal(at('{st}a{/st} ^b'), '{st}a{/st} ^b');
+  // Never inside a chord or a tag; a chord belongs to the word after it.
+  assert.equal(at('a [Am^7]b'), 'a ^[Am7]b');
+  assert.equal(at('{s^t}a{/st}'), '^{st}a{/st}');
+  assert.equal(at('{st}a{/s^t}b'), '{st}a{/st}^b');
+  // Another verse's tag that was never closed doesn't come along.
+  assert.equal(at('{st}a\n[---]\nb^c'), '{st}a\n[---]\nb^c');
 });

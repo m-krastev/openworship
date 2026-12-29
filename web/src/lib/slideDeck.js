@@ -30,7 +30,15 @@ const WITH_NOTES = {
 const MARGIN = 10;
 const PX_PER_MM = 96 / 25.4;
 
-const deckCss = (p, rows) => `
+/* With notes a slide's row grows with them, and what doesn't fit goes on to the next page: nothing of
+   them is ever cut. The rows are plain blocks then: a browser divides those between pages. */
+const notesCss = (p, rows) => `
+.page { display: block; height: auto; min-height: ${p.h}mm; overflow: visible; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.cell { min-height: ${((p.h - 2 * MARGIN) / rows - 0.2).toFixed(2)}mm; }
+.notes { flex: 1; min-width: 0; align-self: flex-start; min-height: ${(p.slide * 9) / 16}mm; margin-bottom: 4mm; padding-left: 4mm; border-left: 0.75pt solid #999; font-size: 11pt; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes p { margin: 0 0 2mm; }`;
+
+const deckCss = (p, rows, notes) => `
 @page { size: ${p.w}mm ${p.h}mm; margin: 0; }
 * { box-sizing: border-box; }
 html { color: #000; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -62,8 +70,7 @@ body { margin: 0; font-family: "Segoe UI", Arial, "Helvetica Neue", "Liberation 
 .caption .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .caption .tag { font-weight: 700; }
 .caption .count { margin-left: auto; }
-.notes { flex: 1; min-width: 0; height: ${(p.slide * 9) / 16}mm; overflow: hidden; padding-left: 4mm; border-left: 0.75pt solid #999; font-size: 11pt; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
-.notes p { margin: 0 0 2mm; }
+${notes ? notesCss(p, rows) : ''}
 .empty { font-style: italic; color: #444; }
 @media screen {
   html { background: #5d6068; }
@@ -124,7 +131,7 @@ function slideHtml(item, sl, idx, theme, o, ctx) {
 export function buildSlideDeck(service, o, ctx) {
   const per = PER_PAGE.includes(o.per_page) ? o.per_page : 2;
   const page = (o.deck_notes ? WITH_NOTES : PAGES)[per];
-  const css = deckCss(page, per / page.cols);
+  const css = deckCss(page, per / page.cols, !!o.deck_notes);
   const title = (o.title || '').trim() || ctx.t('print_default_title');
   const cells = service.flatMap((item, row) => {
     const theme = ctx.themeFor?.(item) ?? null;
@@ -134,7 +141,7 @@ export function buildSlideDeck(service, o, ctx) {
           `<span class="count">${idx + 1}/${item.slides.length}</span></div>`
         : '';
       const notes = o.deck_notes ? `<div class="notes">${(ctx.notesFor?.(item, idx) ?? []).map((n) => `<p>${escapeHtml(n)}</p>`).join('')}</div>` : '';
-      return `<div class="cell"><div class="left"><div class="slide">${slideHtml(item, sl, idx, theme, { ...o, per_page: per }, ctx)}</div>${caption}</div>${notes}</div>`;
+      return `<div class="cell" data-name="${escapeHtml([item.title, sl.tag].filter(Boolean).join(' · '))}"><div class="left"><div class="slide">${slideHtml(item, sl, idx, theme, { ...o, per_page: per }, ctx)}</div>${caption}</div>${notes}</div>`;
     });
   });
   const pages = [];

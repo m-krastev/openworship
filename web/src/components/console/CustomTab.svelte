@@ -17,7 +17,8 @@
   <Button variant="secondary" size="sm" class="btn web-page-new" style="flex: 1 auto;" title={t('web_new_hint')} onclick={webPages.startNew}>{t('web_new')}…</Button>
 </div>
 {#if custom.draft}
-  <div class="panel-pad col-gap">
+  <!-- In the Show layout's low library the fields scroll; Save and Cancel are always in sight. -->
+  <div class="panel-pad col-gap draft">
     <div class="sub-label">{custom.draft.id == null ? t('new_custom') : t('edit_custom')}</div>
     <input class="input" placeholder={t('title')} bind:value={custom.draft.title} />
     <FormatBar {t} customTags={server.customFormatTags} ends={customTextEnds}>
@@ -36,10 +37,10 @@
         <option value={th.name}>{th.name}</option>
       {/each}
     </select>
-    <div class="row-gap end">
+  </div>
+  <div class="panel-pad row-gap end draft-foot">
       <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (custom.draft = null)}>{t('cancel')}</Button>
       <Button variant="primary" size="sm" class="btn primary" onclick={custom.saveDraft} disabled={!custom.draft.title.trim() || !custom.draft.text.trim()}>{t('save')}</Button>
-    </div>
   </div>
 {/if}
 <div class="list">
@@ -70,6 +71,21 @@
 
   .row-gap.end {
     justify-content: flex-end;
+  }
+  .draft {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .draft > :global(*),
+  .draft textarea {
+    flex-shrink: 0;
+  }
+  .draft-foot {
+    flex: none;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    border-top: 1px solid var(--border);
   }
   .row-sub {
     font-size: var(--text-xs);

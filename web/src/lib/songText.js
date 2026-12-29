@@ -28,9 +28,9 @@ const plain = (text) => (text.trim() ? text : '').replace(/\r\n?/g, '\n').replac
 
 /**
  * What a line says when it is a heading: { type, label, times } (`label` '' when it has no number),
- * else null. `codes`: the text has a "[C1]", so its "[C2]" is a chorus and not a chord.
+ * else null. `isCode(type, label)`: whether "[C2]", which can also be a chord, is a part here.
  */
-function readHeading(line, codes = false) {
+function readHeading(line, isCode = () => false) {
   let s = line.trim();
   if (!s || s.length > 40) return null;
   const openlp = /^---\[(.+?)(?::(\w*))?\]---$/.exec(s);
@@ -54,7 +54,7 @@ function readHeading(line, codes = false) {
     const code = /^([vcbpieo])\s?(\d{0,2})$/i.exec(s.trim());
     if (code) {
       // [C], [B] and [E] are chords, and so are [C2] and [E7]; nobody writes a chord "C1".
-      if (brackets[1] == null || (isChord(s.trim()) && code[2] !== '1' && !(codes && code[2]))) return null;
+      if (brackets[1] == null || (isChord(s.trim()) && code[2] !== '1' && !isCode(code[1].toLowerCase(), Number(code[2])))) return null;
       return { type: code[1].toLowerCase(), label: code[2], times };
     }
     once();
@@ -107,7 +107,9 @@ const tagOf = (v) => `${v.verse_type}${v.label}`.toLowerCase();
 export class SongText {
   #verses; // as the song has them, in the order of the text
   #own = new Map(); // a heading of ours -> its verse
-  #words = new Set(); // lines of the song that only look like a heading, with the line before them
+  #words = new Set(); // the lines of the song's words, with the line before them
+  #last = ['']; // the text as it was read last, in lines,
+  #sung = new Set(); // and which of them are words that the song had: never a heading, whatever they look like
   #crlf;
   #twice; // what the song itself has twice: a verse, or its number
   /** The song as a text. */
@@ -136,23 +138,68 @@ export class SongText {
         return `${heading}\n${words}`;
       })
       .join('\n\n');
+    this.#begin();
   }
+
+  #begin = () => {
+    this.#last = this.text.split('\n');
+    this.#sung.clear();
+    let line = 0;
+    if (!this.text) return;
+    for (const v of this.#verses) {
+      const count = plain(v.raw_text).split('\n').length;
+      for (let i = 1; i <= count; i++) this.#sung.add(line + i);
+      line += count + 2;
+    }
+  };
+
+  /** The text has changed: the song's own lines are those outside the change, wherever they are now. */
+  #follow = (text, lines) => {
+    if (text === this.text) return this.#begin();
+    const was = this.#last;
+    let head = 0;
+    while (head < was.length && head < lines.length && was[head] === lines[head]) head += 1;
+    let tail = 0;
+    while (tail < was.length - head && tail < lines.length - head && was.at(-1 - tail) === lines.at(-1 - tail)) tail += 1;
+    const by = lines.length - was.length;
+    const now = new Set();
+    for (const n of this.#sung) {
+      if (n < head) now.add(n);
+      else if (n >= was.length - tail) now.add(n + by);
+      // (Formatting changes words in many lines at once, and moves none.)
+      else if (!by && was[n] === lines[n]) now.add(n);
+    }
+    [this.#last, this.#sung] = [lines, now];
+  };
 
   heading = (type, label) => `[${TYPES.includes(type) ? this.name(type) : type} ${label}]`;
 
   /** The headings of a text: a Map of line number -> { type, label, times }. */
   headings = (text) => {
     const lines = text.split(/\r\n|\r|\n/);
-    const codes = lines.some((l) => /^\s*\[C1\]\s*$/.test(l));
+    this.#follow(text, lines);
+    // "[C2]" is the second chorus where there is a "[C1]" before it, "[E7]" a chord: nothing counts to it.
+    const codes = new Set(lines.flatMap((l, i) => (this.#sung.has(i) ? [] : (/^\s*\[([CEB]\d{1,2})\]\s*$/.exec(l)?.[1].toLowerCase() ?? []))));
+    const spaced = lines.some((l, i) => i > 0 && !l.trim() && lines.slice(i).some((x) => x.trim()));
+    const isCode = (i) => (type, n) => n > 0 && Array.from({ length: n - 1 }, (_, k) => `${type}${k + 1}`).every((c) => codes.has(c)) && (!spaced || !lines[i - 1]?.trim());
     const out = new Map();
     lines.forEach((line, i) => {
+      if (this.#sung.has(i)) return;
       const own = this.#own.get(line.trim());
       // (Over a heading of ours there is an empty line.)
       if (this.#words.has(`${lines[i - 1] ?? ''}\n${line}`) && !(own && !lines[i - 1])) return;
       if (own) return out.set(i, { type: own.verse_type, label: own.label, times: 1, own: true });
-      const h = readHeading(line, codes);
+      const h = readHeading(line, isCode(i));
       if (h) out.set(i, h);
     });
+    return out;
+  };
+
+  /** The lines that no formatting reaches over: the headings, and the empty ones between two parts. */
+  ends = (text) => {
+    const lines = text.split(/\r\n|\r|\n/);
+    const out = new Set(this.headings(text).keys());
+    for (const { line } of this.read(text).at) for (let i = line - 1; i >= 0 && !lines[i].trim(); i--) out.add(i);
     return out;
   };
 
@@ -175,12 +222,15 @@ export class SongText {
     // lines are part of the verse.
     if (!all.some((h) => h.own || h.type === 'v')) {
       let from = 0;
-      const said = new Set();
+      const said = []; // the headings so far, with their words
       parts = parts.flatMap((p) => {
         const stanzas = stanzasOf(p.lines);
-        // "Chorus:" alone, when its words were there before: what follows is the next verse.
-        if (p.head && said.has(p.head.type) && !p.lines[0]?.trim()) stanzas.unshift([]);
-        said.add(p.head?.type);
+        const before = p.head ? said.filter((s) => s.type === p.head.type && (!p.head.label || s.label === p.head.label)) : [];
+        const words = stanzas[0]?.join('\n') ?? '';
+        // "Chorus:" alone, when its words were there before: what follows is the next verse. (Or its
+        // words once more, under an empty line.)
+        if (before.length && !p.lines[0]?.trim() && !before.some((s) => sameWords(s.words, words))) stanzas.unshift([]);
+        else if (p.head) said.push({ ...p.head, words });
         const start = p.head ? p.line : 0;
         from = p.head ? p.line + 1 : 0;
         return (stanzas.length ? stanzas : [[]]).map((s, i) => {

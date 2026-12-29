@@ -238,9 +238,12 @@ async fn new_key(
     Ok(Json(json!({ "key": token, "label": crate::auth::clean_label(label) })))
 }
 
-async fn midi_ports() -> Json<Value> {
-    match super::midi::input_ports() {
-        Ok(p) => Json(json!({ "available": cfg!(feature = "midi"), "ports": p })),
-        Err(e) => Json(json!({ "available": cfg!(feature = "midi"), "ports": [], "error": e })),
-    }
+async fn midi_ports(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Result<Json<Value>, ApiError> {
+    crate::api::local_only(&addr)?;
+    // (The system can take its time to answer.)
+    let ports = tokio::task::spawn_blocking(super::midi::input_ports).await.unwrap_or_else(|e| Err(e.to_string()));
+    Ok(Json(match ports {
+        Ok(p) => json!({ "available": cfg!(feature = "midi"), "ports": p }),
+        Err(e) => json!({ "available": cfg!(feature = "midi"), "ports": [], "error": e }),
+    }))
 }

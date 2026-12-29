@@ -1906,5 +1906,11 @@
   "print_opt_deck_captions": "Titel unter den Folien drucken",
   "print_slides": "Folien drucken…",
   "print_loading": "Bilder werden geladen…",
+  "ed_order_shown": "Auf dem Bildschirm:",
+  "ed_order_left": "Nicht gezeigt",
+  "ed_order_add": "Zur Reihenfolge hinzufügen",
+  "ed_order_ask": "{tags} steht nicht in der Versfolge und wird nicht gezeigt.",
+  "print_missing": "Konnte nicht geladen werden und fehlt auf dem Papier: {names}",
+  "print_anyway": "Trotzdem drucken",
   "view_text_cards": "Großer Text auf den Karten"
 }

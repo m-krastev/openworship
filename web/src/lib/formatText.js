@@ -3,7 +3,8 @@
 // another tag in two.
 import { BUILTIN_OPENLP_TAGS } from './formatTags.js';
 import { isChord } from './chords.js';
-import { isSplitLine } from './songText.js';
+
+const SPLIT = /\[---\]|\[--\}\{--\]/g;
 
 const builtIn = (tag) => BUILTIN_OPENLP_TAGS.find((x) => x.start_tag === `{${tag}}`);
 export const BOLD = builtIn('st');
@@ -35,18 +36,57 @@ function piecesOf(text, tags) {
 
 /** The stretches of text that tags stay inside of: [from, to] without the lines that end one. */
 function stretches(text, isEnd) {
-  const out = [];
-  let from = 0;
+  const ends = [];
   let at = 0;
   text.split('\n').forEach((line, n) => {
-    if (isSplitLine(line) || isEnd?.(line, n)) {
-      if (at > from) out.push([from, at - 1]);
-      from = at + line.length + 1;
-    }
+    if (isEnd?.(line, n)) ends.push([at, at + line.length]);
+    // (A split can stand at the end of a line too.)
+    else for (const m of line.matchAll(SPLIT)) ends.push([at + m.index, at + m.index + m[0].length]);
     at += line.length + 1;
   });
+  const out = [];
+  let from = 0;
+  for (const [a, b] of ends) {
+    if (a > from) out.push([from, text[a - 1] === '\n' ? a - 1 : a]);
+    from = b + (text[b] === '\n' ? 1 : 0);
+    if (b === text.length) from = b + 1;
+  }
   if (from <= text.length) out.push([from, text.length]);
   return out;
+}
+
+/** The tags that are on at `at`, the outermost first, in the stretch that begins at `from`. */
+function openAt(pieces, from, at) {
+  const on = [];
+  for (const p of pieces) {
+    if (p.from < from || !p.tag) continue;
+    if (p.to > at) break;
+    if (p.open) on.push(p.tag);
+    else if (on.includes(p.tag)) on.splice(on.lastIndexOf(p.tag), 1);
+  }
+  return on;
+}
+
+/**
+ * The text in two at `at`, for a new slide or verse to begin there: { left, right }. What is on there
+ * ends with the words before and begins again with those after; a chord or a tag is not cut in two.
+ */
+export function breakText(text, at, { tags = allTags(), isEnd = null } = {}) {
+  const pieces = piecesOf(text, tags);
+  const cut = pieces.find((p) => p.to - p.from > 1 && p.from < at && at < p.to);
+  if (cut) at = cut.tag && !cut.open ? cut.to : cut.from;
+  const run = stretches(text, isEnd).find(([from, to]) => from <= at && at <= to);
+  let left = text.slice(0, at);
+  let right = text.slice(at);
+  for (const tag of run ? openAt(pieces, run[0], at).toReversed() : []) {
+    const before = left.trimEnd();
+    left = (before.endsWith(tag.start_tag) ? before.slice(0, -tag.start_tag.length) : before + tag.end_tag) + left.slice(before.length);
+    const after = right.trimStart();
+    const space = right.slice(0, right.length - after.length);
+    if (after.startsWith(tag.end_tag)) right = space + after.slice(tag.end_tag.length);
+    else if (after) right = space + tag.start_tag + after;
+  }
+  return { left, right };
 }
 
 /**
@@ -75,22 +115,13 @@ export function formatText(text, start, end, tag, { tags = allTags(), without = 
       return a < b ? { from, to, a, b } : null;
     })
     .filter(Boolean);
+  // The cursor on an empty line, before anything is typed there.
+  if (!runs.length && caret && /(^|\n)[ \t]*$/.test(text.slice(0, start)) && /^[ \t]*(\n|$)/.test(text.slice(start))) runs.push({ from: start, to: start, a: start, b: start });
   if (!runs.length) return { text, start, end };
 
-  /** The tags that are on at `at`, the outermost first. */
-  const openAt = (run, at) => {
-    const on = [];
-    for (const p of pieces) {
-      if (p.from < run.from || !p.tag) continue;
-      if (p.to > at) break;
-      if (p.open) on.push(p.tag);
-      else if (on.includes(p.tag)) on.splice(on.lastIndexOf(p.tag), 1);
-    }
-    return on;
-  };
   const inside = (run) => pieces.filter((p) => p.from >= run.a && p.to <= run.b);
   const has = (run) => {
-    let on = openAt(run, run.a).filter((x) => x === tag).length;
+    let on = openAt(pieces, run.from, run.a).filter((x) => x === tag).length;
     if (caret) return on > 0;
     for (const p of inside(run)) {
       if (p.tag === tag) on = Math.max(0, on + (p.open ? 1 : -1));
@@ -106,8 +137,8 @@ export function formatText(text, start, end, tag, { tags = allTags(), without = 
   let to = 0;
   for (const run of runs) {
     const gone = tag ? [tag, ...without] : tags;
-    const before = openAt(run, run.a);
-    const after = openAt(run, run.b);
+    const before = openAt(pieces, run.from, run.a);
+    const after = openAt(pieces, run.from, run.b);
     out += text.slice(done, run.a);
     // Everything that goes is closed before the words and opened again after them; so are the tags
     // that lie inside one that goes, or the ends would cross.

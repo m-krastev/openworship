@@ -10,6 +10,8 @@
   import FormatBar from '../lib/ui/FormatBar.svelte';
   import Segmented from '../lib/ui/Segmented.svelte';
   import { SongText, placeHeading } from '../lib/songText.js';
+  import { allTags, breakText } from '../lib/formatText.js';
+  import { orderOf, withPart } from '../lib/verseOrder.js';
   import { goToLine, setText } from '../lib/textField.js';
   import { SongAudio } from '../lib/songAudio.svelte.js';
   import SongAudioTab from './SongAudioTab.svelte';
@@ -86,10 +88,19 @@
   }
 
   const TONES = { v: 'verse', c: 'chorus', b: 'bridge', p: 'pre' };
-  const lineIsHeading = (value) => {
-    const heads = song.headings(value);
-    return (line, n) => heads.has(n);
+  /** The lines that no tag reaches over. */
+  const partEnds = (value) => {
+    const ends = song.ends(value);
+    return (line, n) => ends.has(n);
   };
+
+  // What the screen will show of it, and the parts that it won't.
+  const shown = $derived(draft ? orderOf(draft.verse_order, draft.verses) : { shown: [], left: [] });
+  let leftWas = []; // parts that were left out when the song was opened: nobody is asked about those
+
+  function addToOrder() {
+    for (const tag of shown.left) draft.verse_order = withPart(draft.verse_order, draft.verses, tag);
+  }
 
   let newArrName = $state('');
   let newArrOrder = $state('');
@@ -148,6 +159,7 @@
       };
     }
     original = JSON.stringify(draft);
+    leftWas = shown.left;
     setView(view);
   }
 
@@ -184,14 +196,17 @@
   function addVerse(type = 'v') {
     if (!draft) return;
     if (view === 'text') {
-      const numbers = draft.verses.filter((v) => v.verse_type === type && v.raw_text.trim()).map((v) => parseInt(v.label, 10) || 0);
-      const isHeading = lineIsHeading(text);
-      const { at, insert, caret } = placeHeading(text, textEl.selectionStart, song.heading(type, Math.max(0, ...numbers) + 1), (n) => isHeading('', n));
-      setText(textEl, text.slice(0, at) + insert + text.slice(at), caret);
+      // (Also those with nothing under them yet.)
+      const heads = song.headings(text);
+      const tags = [...parts, ...[...heads.values()].map((h) => ({ type: h.type, tag: h.type + h.label }))];
+      const numbers = tags.filter((p) => p.type === type).map((p) => parseInt(p.tag.slice(type.length), 10) || 0);
+      const { at, insert, caret } = placeHeading(text, textEl.selectionStart, song.heading(type, Math.max(0, ...numbers) + 1), (n) => heads.has(n));
+      const { left, right } = breakText(text, at, { tags: allTags(customTags), isEnd: partEnds(text) });
+      setText(textEl, left + insert + right, caret + left.length - at);
       return;
     }
-    const count = draft.verses.filter((v) => v.verse_type === type).length + 1;
-    draft.verses = [...draft.verses, { verse_type: type, label: String(count), raw_text: '' }];
+    const next = Math.max(0, ...draft.verses.filter((v) => v.verse_type === type).map((v) => parseInt(v.label, 10) || 0)) + 1;
+    draft.verses = [...draft.verses, { verse_type: type, label: String(next), raw_text: '' }];
   }
 
   function removeVerse(idx) {
@@ -239,6 +254,11 @@
       return;
     }
     if (unknownOrderTags.length && !(await ask(t('verse_order_unknown').replace('{tags}', unknownOrderTags.join(' ')), t('ask_save_anyway'), { danger: false }))) {
+      tab = 'lyrics';
+      return;
+    }
+    const left = shown.left.filter((tag) => !leftWas.includes(tag));
+    if (left.length && !(await ask(t('ed_order_ask').replace('{tags}', left.join(' ').toUpperCase()), t('ask_save_anyway'), { no: t('ask_keep_editing'), danger: false }))) {
       tab = 'lyrics';
       return;
     }
@@ -323,6 +343,16 @@
             {/if}
           </label>
         </div>
+        {#if shown.shown.length}
+          <div class="ed-order">
+            <span class="ed-order-label">{t('ed_order_shown')}</span>
+            {#each shown.shown as p, i (i)}<Chip tone={TONES[p.type] ?? 'other'}>{p.tag.toUpperCase()}</Chip>{/each}
+            {#if shown.left.length}
+              <span class="ed-warn" role="status">{t('ed_order_left')}: {shown.left.join(' ').toUpperCase()}</span>
+              <Button variant="secondary" size="xs" class="ed-order-add" onclick={addToOrder}>{t('ed_order_add')}</Button>
+            {/if}
+          </div>
+        {/if}
 
         {#snippet lead()}
           <Segmented
@@ -334,7 +364,7 @@
           />
         {/snippet}
         {#if view === 'text'}
-        <FormatBar {t} {customTags} {lead} split ends={lineIsHeading}>
+        <FormatBar {t} {customTags} {lead} split ends={partEnds}>
           <div class="text-view">
             <textarea class="ed-textarea" aria-label={t('ed_view_text')} spellcheck="false" bind:this={textEl} bind:value={text} oninput={onText} placeholder={t('ed_text_ph')}></textarea>
             <div class="parts">
@@ -567,6 +597,20 @@
     margin: 0 calc(-1 * var(--sp-4));
     padding: 4px var(--sp-4);
     background: var(--surface-1);
+  }
+  .ed-order {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .ed-order-label {
+    margin-right: 4px;
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .ed-order .ed-warn {
+    margin-left: 8px;
   }
   .text-view {
     flex: 1;

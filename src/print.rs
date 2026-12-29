@@ -197,8 +197,16 @@ fn parse_seconds(s: &str) -> Option<f64> {
 // Speaker notes
 
 /// `GET /api/print/speaker-notes` → `{item id: [the notes of each page]}`, for the presentations in
-/// the service that have any.
-pub async fn speaker_notes(State(state): State<Arc<AppState>>) -> Json<HashMap<String, Vec<String>>> {
+/// the service that have any. For this computer and the devices that logged in: without a network
+/// password anyone in the building could read them, as in `NotesFor`.
+pub async fn speaker_notes(
+    State(state): State<Arc<AppState>>,
+    access: Option<axum::Extension<crate::auth::Access>>,
+) -> Result<Json<HashMap<String, Vec<String>>>, StatusCode> {
+    use crate::auth::Access;
+    if !matches!(access.map_or(Access::Local, |a| a.0), Access::Local | Access::Device(_)) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let service = state.snapshot().service.clone();
     let notes = tokio::task::spawn_blocking(move || {
         service
@@ -207,7 +215,7 @@ pub async fn speaker_notes(State(state): State<Arc<AppState>>) -> Json<HashMap<S
             .filter(|(_, notes)| notes.iter().any(|n| !n.is_empty()))
             .collect()
     });
-    Json(notes.await.unwrap_or_default())
+    Ok(Json(notes.await.unwrap_or_default()))
 }
 
 // ---------------------------------------------------------------------------------------------
