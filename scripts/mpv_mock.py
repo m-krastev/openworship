@@ -66,16 +66,16 @@ def serve(c):
         if command == ["get_property", "playlist-playing-pos"]:
             data = -1 if playing is None else playing - first
         c.sendall((json.dumps({"request_id": asked.get("request_id"), "error": "success", "data": data}) + "\n").encode())
-        if command[0] == "loadfile" and command[2] == "replace":
-            first = playing = entry
+        # ("append" alone only adds to the list, as in mpv.)
+        if command[0] == "loadfile" and (command[2] == "replace" or command[2] == "append-play" and playing is None):
+            if command[2] == "replace":
+                first = entry
+            playing = entry
             tell({"event": "start-file", "playlist_entry_id": entry})
             if "broken" in command[1]:
                 playing = None
                 tell({"event": "end-file", "reason": "error", "playlist_entry_id": entry, "file_error": "loading failed"})
                 tell({"event": "idle"})
-        elif command[0] == "loadfile" and command[2] == "append" and playing is None:
-            playing = entry
-            tell({"event": "start-file", "playlist_entry_id": entry})
         if command[0] == "stop":
             playing = None
             tell({"event": "idle"})

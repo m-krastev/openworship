@@ -29,6 +29,22 @@ test('two at a time, what is live first', async () => {
   assert.ok(p.has('live') && !p.has('c'));
 });
 
+test('one that another place has given up is asked for again', async () => {
+  const { p, done } = setup();
+  for (const u of 'ab') p.get(u);
+  const came = [];
+  const one = p.want('c', (ok) => came.push(['one', ok]), {});
+  p.want('c', (ok) => came.push(['two', ok]), {});
+  one();
+  await tick();
+  done.a();
+  await tick();
+  done.c();
+  await tick();
+  assert.deepEqual(came, [['two', true]]);
+  assert.ok(!p.has('c'), 'kept only for a whole screen');
+});
+
 test('the same picture is asked for once; one scrolled away is not', async () => {
   const { p, asked, done } = setup();
   const both = [p.get('a'), p.get('a')];

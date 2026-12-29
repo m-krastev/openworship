@@ -182,7 +182,7 @@ fn is_proxy(text: &str) -> bool {
     let (kind, rest) = text.split_once("://").unwrap_or(("http", text));
     let rest = rest.strip_suffix('/').unwrap_or(rest);
     // [name:password@]computer[:port]; an IPv6 address stands in brackets.
-    let place = rest.rsplit_once('@').map_or(rest, |(_, place)| place);
+    let (who, place) = rest.rsplit_once('@').map_or((None, rest), |(who, place)| (Some(who), place));
     let (computer, port) = match place.rsplit_once(':') {
         Some((computer, port)) if !place.ends_with(']') => (computer, Some(port)),
         _ => (place, None),
@@ -193,6 +193,8 @@ fn is_proxy(text: &str) -> bool {
         && (named || v6)
         && port.is_none_or(|p| p.parse::<u16>().is_ok_and(|p| p > 0))
         && !rest.starts_with('-')
+        // (A path or a question ends the address: the computer would be what stands before it.)
+        && who.is_none_or(|w| !w.is_empty() && !w.contains(['/', '\\', '?', '#']))
         && text.len() <= 300
         && !text.contains(|c: char| c.is_whitespace() || c.is_control())
 }
@@ -416,7 +418,7 @@ mod tests {
         for yes in ["http://10.0.0.1:8080", "10.0.0.7:8080", "proxy", "HTTP://proxy.example.org:3128/", "socks5h://me:p%40ss@host:1080", "http://[::1]:8080", "https://[::1]"] {
             assert!(is_proxy(yes), "{yes}");
         }
-        for no in ["file:/etc/passwd", "ftp://host", "http://", "http://host:port", "host:0", "host:99999", "http://a/b", "http://a b", "-x", "http://-x:1", "http://[::1:80", "http://@"] {
+        for no in ["file:/etc/passwd", "ftp://host", "http://", "http://host:port", "host:0", "host:99999", "http://a/b", "http://a b", "-x", "http://-x:1", "http://[::1:80", "http://@", "http://@host", "http://a/b@host:80", "http://a?b@host", "http://a#b@host"] {
             assert!(!is_proxy(no), "{no}");
         }
     }

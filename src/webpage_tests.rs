@@ -180,7 +180,7 @@ async fn openworship_does_not_show_itself() {
 async fn the_live_page_is_there_only_while_it_is_live() {
     let e = env().await;
     e.state.service_add(page(&e, "/", false));
-    e.state.go_live(e.state.snapshot().service[0].clone(), 0, Some(0));
+    e.state.go_live(e.state.snapshot().service[0].clone(), 0);
     assert!(is(&e.state.snapshot(), PageState::Checking, None), "the background until the page has answered");
     until(&e, "the page", |s| is(s, PageState::Shown, None)).await;
     // Black, Theme, Desktop and Clear Text all take it away; back at once.
@@ -195,14 +195,14 @@ async fn the_live_page_is_there_only_while_it_is_live() {
     until(&e, "undo", |s| is(s, PageState::Shown, None)).await;
     let mut song = page(&e, "/", false);
     (song.kind, song.web) = (ServiceItemKind::Custom, None);
-    assert_eq!(e.state.go_live(song, 0, None).web, None);
+    assert_eq!(e.state.go_live(song, 0).web, None);
 }
 
 #[tokio::test]
 async fn a_page_that_cannot_be_shown_is_said_and_can_be_shown_anyway() {
     let e = env().await;
     for (path, why) in [("/deny", Why::Refuses), ("/nothing", Why::NotFound), ("/loop", Why::Redirects)] {
-        e.state.go_live(page(&e, path, false), 0, None);
+        e.state.go_live(page(&e, path, false), 0);
         until(&e, path, |s| is(s, PageState::Failed, Some(why))).await;
     }
     assert_eq!(call(&e, LOCAL, "/api/web/live", json!({})).await.0, StatusCode::OK);
@@ -225,14 +225,14 @@ async fn show_anyway_passes_only_over_a_look_that_failed() {
     // As they may stand in a service file: OpenWorship itself, no address, a site that refuses.
     let own = item(&address("http://127.0.0.1:4998/control").unwrap(), "", false, 100);
     for (it, why) in [(own, Why::Own), (nothing, Why::Address), (page(&e, "/deny", false), Why::Refuses)] {
-        e.state.go_live(it, 0, None);
+        e.state.go_live(it, 0);
         until(&e, "the first look", |s| is(s, PageState::Failed, Some(why))).await;
         let (_, v) = call(&e, LOCAL, "/api/web/live", json!({ "anyway": true })).await;
         assert_ne!(v["web"]["state"], "shown", "{why:?}");
         until(&e, "the second", |s| is(s, PageState::Failed, Some(why))).await;
     }
     // Nor before there is an answer.
-    e.state.go_live(page(&e, "/slow", false), 0, None);
+    e.state.go_live(page(&e, "/slow", false), 0);
     let (_, v) = call(&e, LOCAL, "/api/web/live", json!({ "anyway": true })).await;
     assert_eq!(v["web"]["state"], "checking");
 }
@@ -294,7 +294,7 @@ async fn no_door_lets_in_an_address_that_was_not_checked() {
     let service = e.state.snapshot().service;
     let opened: Vec<_> = service.iter().map(|i| i.web.as_ref().unwrap().url.as_str()).collect();
     assert_eq!(opened, ["", "https://example.org/control"]);
-    e.state.go_live(service[0].clone(), 0, Some(0));
+    e.state.go_live(service[0].clone(), 0);
     until(&e, "no address", |s| is(s, PageState::Failed, Some(Why::Address))).await;
 
     // The last session, changed by hand.
@@ -333,9 +333,9 @@ async fn no_page_of_ours_can_be_put_into_another() {
 #[tokio::test]
 async fn a_late_answer_is_not_about_the_next_item() {
     let e = env().await;
-    e.state.go_live(page(&e, "/slow", false), 0, None);
+    e.state.go_live(page(&e, "/slow", false), 0);
     let next = page(&e, "/deny", false);
-    e.state.go_live(next, 0, None);
+    e.state.go_live(next, 0);
     until(&e, "the second page", |s| is(s, PageState::Failed, Some(Why::Refuses))).await;
     tokio::time::sleep(Duration::from_millis(900)).await;
     assert!(is(&e.state.snapshot(), PageState::Failed, Some(Why::Refuses)));
@@ -345,7 +345,7 @@ async fn a_late_answer_is_not_about_the_next_item() {
 async fn a_window_that_ends_is_said() {
     let e = env().await;
     // (In unit tests the browser is a program that ends at once.)
-    e.state.go_live(page(&e, "/deny", true), 0, None);
+    e.state.go_live(page(&e, "/deny", true), 0);
     until(&e, "its end", |s| is(s, PageState::Failed, Some(Why::Closed)) || is(s, PageState::Failed, Some(Why::NoBrowser))).await;
 }
 
@@ -356,7 +356,7 @@ async fn an_edited_page_changes_everywhere_and_can_be_undone() {
     let mut old = e.state.service_set_notes(0, "след химна".into()).service[0].clone();
     old.notes = "след химна".into();
     e.state.set_preview(old.clone(), 0);
-    e.state.go_live(old.clone(), 0, Some(0));
+    e.state.go_live(old.clone(), 0);
     until(&e, "the refusal", |s| is(s, PageState::Failed, Some(Why::Refuses))).await;
     let (status, _) = call(&e, LOCAL, "/api/web/change", json!({ "id": old.id, "url": e.site, "title": "Нова" })).await;
     assert_eq!(status, StatusCode::OK);
@@ -380,7 +380,7 @@ async fn an_edited_page_changes_everywhere_and_can_be_undone() {
 async fn a_restart_does_not_bring_the_page_back_by_itself() {
     let e = env().await;
     e.state.service_add(page(&e, "/", true));
-    e.state.go_live(e.state.snapshot().service[0].clone(), 0, Some(0));
+    e.state.go_live(e.state.snapshot().service[0].clone(), 0);
     e.state.flush_persisted();
     let db = Arc::new(crate::db::Database::open(e._dir.path().join("Data")).unwrap());
     let snap = AppState::new(db, crate::mpv::MpvController::new(), 0).snapshot();

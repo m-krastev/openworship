@@ -113,8 +113,8 @@ test('the live service row', () => {
 test('a click in the Show grid steps the live item or puts another item live', () => {
   const svc = [song('a', ['V1', 'C1']), song('b', ['V1', 'C1', 'V2'])];
   assert.deepEqual(showClick(svc, 0, 1, 0, svc[0]), { type: 'slide', index: 1 });
-  assert.deepEqual(showClick(svc, 1, 2, 0, svc[0]), { type: 'live', item: svc[1], index: 2, serviceIndex: 1 });
-  assert.deepEqual(showClick(svc, 1, 0, -1), { type: 'live', item: svc[1], index: 0, serviceIndex: 1 });
+  assert.deepEqual(showClick(svc, 1, 2, 0, svc[0]), { type: 'live', item: svc[1], index: 2 });
+  assert.deepEqual(showClick(svc, 1, 0, -1), { type: 'live', item: svc[1], index: 0 });
   assert.equal(showClick(svc, 5, 0, 0), null);
   assert.equal(showClick(svc, 0, 7, 0), null);
 });
@@ -124,7 +124,7 @@ test('after Undo in the service, Live can have the same item in another order', 
   const row = { id: 'a', slides: [slide('x', 'V1'), slide('y', 'C1'), slide('z', 'V2')] };
   const live = { id: 'a', slides: [slide('y', 'C1'), slide('x', 'V1'), slide('z', 'V2')] };
   // What is clicked goes on the screen, from the service as it is.
-  assert.deepEqual(showClick([row], 0, 0, 0, live), { type: 'live', item: row, index: 0, serviceIndex: 0 });
+  assert.deepEqual(showClick([row], 0, 0, 0, live), { type: 'live', item: row, index: 0 });
   assert.deepEqual(showClick([row], 0, 2, 0, live), { type: 'slide', index: 2 });
   // And the mark is on the slide that is on the screen, or on none.
   assert.deepEqual([0, 1, 2].map((i) => liveSlideIn(row, live, i)), [1, 0, 2]);

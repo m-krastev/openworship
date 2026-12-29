@@ -9,7 +9,7 @@
   import { renderBalancedLines } from '../lib/balancedLines.js';
   import { capsForSlide } from '../lib/caps.js';
   import { pictures } from '../lib/pictures.js';
-  import { enter, fade, leave, settle, stay, steps } from '../lib/slideTransition.js';
+  import { clear, enter, fade, leave, settle, stay, steps } from '../lib/slideTransition.js';
 
   let {
     slide = null,
@@ -99,6 +99,7 @@
   // Black (and Desktop on the projector) covers the slide, which stays under it: it goes and comes
   // back whole. Not on a transparent output, where it can be seen through.
   let covered = $derived(mask === 'black' || (mask === 'desktop' && isOutput));
+  let hidden = $derived(covered && background === 'transparent');
   let cover = $derived(mask === 'normal' ? '' : covered && background !== 'transparent' ? 'black' : 'blank');
   let showSlide = $derived(cover !== 'blank' && slide != null && !page);
   const renderText = (text) => (balanceLines ? renderBalancedLines(text, customFormatTags) : renderOpenLpTags(text, customFormatTags));
@@ -259,7 +260,19 @@
   });
   let showWords = $derived(showSlide && !isPicture);
   let footerNow = $derived(footers(showWords && footerShown(theme, footerText) ? footerText : '', transition, false, cover));
-  let itemsNow = $derived(itemLayers(showWords && slideItems?.items?.length ? 'items' : '', transition, false, cover));
+  // (By what they are: each verse has its own copies of the same ones.)
+  let itemsKey = $derived(slideItems?.items?.length ? JSON.stringify(slideItems.items.map(({ id: _, ...item }) => item)) : '');
+  let itemsNow = $derived(itemLayers(showWords ? itemsKey : '', transition, false, cover));
+
+  // Words come back, or others in their place, that have no footer or items: the hidden ones' are gone.
+  let coverWas = '';
+  $effect(() => {
+    if (coverWas === 'blank' && !cover) {
+      if (!footerNow.key) clear(stageEl, 'footer-box');
+      if (!itemsNow.key) clear(stageEl, 'slide-items');
+    }
+    coverWas = cover;
+  });
 
   // A change that was still going on when Black came is over by the time Black goes.
   let stageEl = $state(null);
@@ -344,7 +357,7 @@
     {/key}
 
     <!-- Layer 3: Props -->
-    {#if showProps && mask !== 'black'}
+    {#if showProps && mask !== 'black' && !hidden}
       {#if propsLayer?.logo_visible}
         {#if logoImage}
           <div class="prop-logo-screen" style="background: {logoBackground || '#000000'};">
@@ -366,7 +379,7 @@
     {/if}
 
     <!-- Overlays: above the slide and its props, below alerts; under the black mask. -->
-    {#if overlays?.length}
+    {#if overlays?.length && !hidden}
       {#each overlays as ov (ov.id)}
         <ItemLayer items={ov.items} since={ov.since_ms} offset={clockOffset} {scale} hideWhenDone={ov.hide_when_done} z={3} />
       {/each}

@@ -32,6 +32,13 @@
 
   /** The dialog calls this after every change and before it closes; false when something was refused. */
   export async function saveIfChanged() {
+    // One after the other: of two changes the last one stays.
+    while (saving) await saving;
+    saving = save().finally(() => (saving = null));
+    return saving;
+  }
+  let saving = null;
+  async function save() {
     problem = null;
     proxyProblem = '';
     // One by one: what is wrong with the options doesn't keep the quality from being saved.

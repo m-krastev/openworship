@@ -117,7 +117,7 @@ async fn phones_get_the_words_on_the_screen_and_nothing_else() {
     }
     assert!(quiet(&mut phone).await, "none of it is on the screen as words: nothing is sent");
 
-    e.state.go_live(song, 0, None);
+    e.state.go_live(song, 0);
     let first = next(&mut phone).await.unwrap();
     assert_eq!(first, json!({ "slides": ["Първи куплет", "Припев"], "at": 0, "footer": "© Автор\nCCLI 123" }));
     let r = send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(json!({ "where": "live", "slide_index": 0, "note": "SECRET-team" }))).await;
@@ -127,16 +127,16 @@ async fn phones_get_the_words_on_the_screen_and_nothing_else() {
 
     // The other slides of a Bible passage or a custom item aren't told in advance.
     for kind in ["bible", "custom"] {
-        e.state.go_live(item(kind, &["Стих", "SECRET-next"]), 0, None);
+        e.state.go_live(item(kind, &["Стих", "SECRET-next"]), 0);
         assert_eq!(next(&mut phone).await.unwrap(), json!({ "slides": ["Стих"], "at": 0, "footer": "© Автор\nCCLI 123" }));
-        e.state.go_live(item("song", &["а"]), 0, None);
+        e.state.go_live(item("song", &["а"]), 0);
         next(&mut phone).await.unwrap();
     }
     // Pictures, pages and videos have no words, whatever is written in them.
     for kind in ["media", "image", "presentation"] {
-        e.state.go_live(item(kind, &["SECRET-file.mp4"]), 0, None);
+        e.state.go_live(item(kind, &["SECRET-file.mp4"]), 0);
         assert_eq!(next(&mut phone).await.unwrap()["slides"], json!([]), "{kind}");
-        e.state.go_live(item("song", &["а"]), 0, None);
+        e.state.go_live(item("song", &["а"]), 0);
         assert_eq!(next(&mut phone).await.unwrap()["slides"], json!(["а"]));
     }
 }
@@ -147,7 +147,7 @@ async fn nothing_while_the_words_are_not_on_the_screen() {
     turn(&e, true).await;
     let mut phone = open(serve_as(&e, LAN).await).await.unwrap();
     next(&mut phone).await.unwrap();
-    e.state.go_live(item("song", &["Първи", "Втори"]), 1, None);
+    e.state.go_live(item("song", &["Първи", "Втори"]), 1);
     assert_eq!(next(&mut phone).await.unwrap()["at"], 1);
     for mask in [MaskMode::Black, MaskMode::Theme, MaskMode::Desktop, MaskMode::ClearText] {
         e.state.set_mask(mask);

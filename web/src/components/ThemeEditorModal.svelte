@@ -11,6 +11,8 @@
   let {
     open = false,
     themeName = null, // null = create new theme
+    /** The name of the theme that the hall sees now. */
+    onScreen = null,
     lang = 'en',
     onClose = () => {},
     onSaved = () => {}
@@ -60,7 +62,9 @@
       try {
         draft = await api.getTheme(themeName);
       } catch (e) {
-        error = e.message;
+        // Nothing to edit: back to where it was opened from.
+        onClose();
+        alert(`${t('edit_theme')}: ${e.message}`);
         return;
       }
     } else {
@@ -316,7 +320,7 @@
       <div class="th-btns">
         <Button variant="secondary" size="sm" class="btn-sm" onclick={requestClose}>{t('cancel')}</Button>
         <Button variant="primary" size="sm" class="btn-sm primary" disabled={saving} onclick={save}>
-          {saving ? t('saving') : t('save_theme')}
+          {saving ? t('saving') : t(themeName && themeName === onScreen ? 'save_show' : 'save_theme')}
         </Button>
       </div>
     {/snippet}

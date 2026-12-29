@@ -88,7 +88,9 @@ export class WebPages {
   /** To the page on the projector ('live') or the one in Preview ('preview'). (Nothing to say when it is gone by now.) */
   act = (of, what) => {
     const page = this.app.server.webPages[of];
-    if (page?.controls) api.actOnWebPage(of, page.item_id, what).catch(() => {});
+    if (!page?.controls) return;
+    if (of === 'preview' && this.resting) this.stir(); // (what it does is to be seen)
+    api.actOnWebPage(of, page.item_id, what).catch(() => {});
   };
 
   constructor(app) {

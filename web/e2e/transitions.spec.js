@@ -1,4 +1,5 @@
 // The transition between slides on the projector: its kind and time, from Settings.
+import { newItem } from '../src/lib/layoutItems.js';
 import { test, expect, openConsole, clippedIn, evidence } from './helpers.js';
 import { DIRECTIONS, TRANSITIONS } from '../src/lib/slideTransition.js';
 
@@ -151,6 +152,43 @@ for (const cover of ['black', 'clear_text']) {
     await api.del('/api/outputs/clear');
   });
 }
+
+test('hidden words take their footer and their items with them', async ({ context, api }) => {
+  const ref = { song_id: (await api.songByTitle('Amazing Grace')).source_id, key: 'v1' };
+  const other = { song_id: (await api.songByTitle('Песен 01')).source_id, key: 'v1' };
+  const put = (ref, text) => api.put('/api/slide-items', { ...ref, items: text ? [{ ...newItem('text', text), id: 'x' }] : [] });
+  await put(ref, 'Добре дошли');
+  await put(other, 'Довиждане');
+  for (const [title, footer] of [['Amazing Grace', '© A'], ['Велик е Бог', ''], ['Песен 01', '']]) {
+    const song = await api.songByTitle(title);
+    await api.post('/api/service/add', { ...song, slides: song.slides.map((sl) => ({ ...sl, footer })) });
+  }
+  await api.patchSettings({ slide_transitions: true, transition: 'fade', transition_ms: 3000, unblank_on_live: false });
+  await api.goLive(0);
+  const projector = await context.newPage();
+  await projector.goto('/display');
+  const seen = (what) => projector.locator(what).evaluateAll((all) => all.filter((el) => getComputedStyle(el).visibility === 'visible').map((el) => el.textContent.trim()));
+  await expect(projector.locator('.slide-items')).toHaveText('Добре дошли');
+  await api.mask('clear_text');
+  await projector.waitForTimeout(150);
+  await api.goLive(1);
+  await api.mask('normal');
+  await expect(projector.locator('.main-box').last()).toContainText('Велик е Бог');
+  expect([await seen('.footer-box'), await seen('.slide-items')]).toEqual([[], []]);
+  // From one song to another they give way like the footer.
+  await goOn(projector);
+  await api.goLive(0);
+  await expect(projector.locator('.slide-items').last()).toHaveText('Добре дошли');
+  await goOn(projector);
+  await expect(projector.locator('.slide-items')).toHaveCount(1);
+  await api.goLive(2);
+  await expect(projector.locator('.slide-items')).toHaveText(['Добре дошли', 'Довиждане']);
+  await goOn(projector);
+  await expect(projector.locator('.slide-items')).toHaveCount(1);
+  await expect(projector.locator('.slide-items')).toHaveText('Довиждане');
+  await put(ref, '');
+  await put(other, '');
+});
 
 // On an output with a colour of its own the words go under Black, and the colour stays.
 for (const output of ['/display', '/display/green']) {

@@ -49,6 +49,11 @@ version is out.
 - Fixed the phone's drag hanging on when its list changed or the page was left
 - Fixed a picture that can't be loaded being asked for again and again
 - Fixed YouTube downloads naming the wrong reason when a video has no sound or no file to download
+- Fixed the program no longer answering when Previous Slide was pressed just after items were removed from the service on another device
+- Fixed overlays, alerts and the logo staying visible under Black and Desktop on a transparent output
+- Fixed text and pictures placed on a slide changing at once while the words fade: they now fade too
+- Fixed a song's audio stopping when its first file can't be played: the next one is heard
+- Fixed nothing happening when a theme that can't be read is opened for editing: the reason is shown
 
 ## 0.5.3 (2026-12-27)
 

@@ -799,7 +799,8 @@ impl MpvController {
             if !self.newest(request) {
                 return false;
             }
-            self.load(t, "append").await.ok();
+            // "-play": mpv may be through with the ones before already, when it can't play them.
+            self.load(t, "append-play").await.ok();
         }
         true
     }

@@ -1355,7 +1355,6 @@ struct ItemSlideReq {
     item: ServiceItem,
     #[serde(default)]
     slide_index: usize,
-    service_index: Option<usize>,
 }
 
 /// A service item sent by a console on another device may only name files OpenWorship already
@@ -1394,7 +1393,7 @@ async fn set_live(
     Json(req): Json<ItemSlideReq>,
 ) -> Result<Json<AppSnapshot>, (StatusCode, String)> {
     check_client_item(&state, &addr, &req.item).await?;
-    Ok(Json(state.go_live(req.item, req.slide_index, req.service_index)))
+    Ok(Json(state.go_live(req.item, req.slide_index)))
 }
 
 async fn preview_to_live(State(state): State<Arc<AppState>>) -> Json<AppSnapshot> {

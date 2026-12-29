@@ -486,19 +486,19 @@ mod tests {
         let task = tokio::spawn(run_scene_switcher(Arc::clone(&state), cfg, Arc::clone(&status)));
         tokio::task::yield_now().await;
 
-        state.go_live(item(ServiceItemKind::Song, "a"), 0, None);
+        state.go_live(item(ServiceItemKind::Song, "a"), 0);
         assert_eq!(next(&mut m).await.as_deref(), Some("Songs"));
         // The next slide, and another song: no switch.
         state.live_next();
-        state.go_live(item(ServiceItemKind::Song, "b"), 0, None);
-        state.go_live(item(ServiceItemKind::Bible, "c"), 0, None);
+        state.go_live(item(ServiceItemKind::Song, "b"), 0);
+        state.go_live(item(ServiceItemKind::Bible, "c"), 0);
         assert_eq!(next(&mut m).await.as_deref(), Some("Scripture"), "the song changes sent nothing");
         state.set_mask(MaskMode::Black);
         assert_eq!(next(&mut m).await.as_deref(), Some("Wide"));
         state.set_mask(MaskMode::Normal);
         assert_eq!(next(&mut m).await.as_deref(), Some("Scripture"));
         // A kind without a scene leaves OBS alone.
-        state.go_live(item(ServiceItemKind::Custom, "d"), 0, None);
+        state.go_live(item(ServiceItemKind::Custom, "d"), 0);
         assert_eq!(next(&mut m).await, None);
         {
             let st = status.lock().unwrap();
@@ -528,7 +528,7 @@ mod tests {
         let status = Arc::new(Mutex::new(Status::default()));
         let task = tokio::spawn(run_scene_switcher(Arc::clone(&state), cfg, Arc::clone(&status)));
         tokio::task::yield_now().await;
-        state.go_live(item(ServiceItemKind::Song, "a"), 0, None);
+        state.go_live(item(ServiceItemKind::Song, "a"), 0);
         for _ in 0..50 {
             if status.lock().unwrap().obs_error.is_some() {
                 break;

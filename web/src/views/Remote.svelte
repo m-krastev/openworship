@@ -76,8 +76,8 @@
       say(`${t('remote_failed')}: ${e.message}`);
     }
   }
-  async function goLive(item, serviceIndex = null) {
-    await api.setLive(item, 0, serviceIndex);
+  async function goLive(item) {
+    await api.setLive(item, 0);
     tab = 'live';
   }
 

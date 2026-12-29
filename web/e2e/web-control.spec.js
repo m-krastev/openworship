@@ -97,7 +97,18 @@ test('live and unused in Preview it rests there; one button brings it back', asy
   expect(await tall()).toBe(before);
   expect(await clippedIn(page, '.web-controls')).toEqual([]);
   await evidence(page, info, 'resting');
+  // Its browser takes long to start: it doesn't go to rest before there is anything to see.
+  let hold = true;
+  await page.route('**/api/web/picture?of=preview*', (r) => (hold ? r.fulfill({ status: 204 }) : r.continue()));
   await resume.click();
+  await expect(resume).toHaveCount(0);
+  for (let i = 0; i < 3; i++) {
+    await page.clock.fastForward(20_000);
+    await page.waitForTimeout(100);
+    await expect(resume).toHaveCount(0);
+  }
+  hold = false;
+  await page.clock.fastForward(1000);
   await expect(preview.getByRole('button', { name: t('web_down'), exact: true })).toBeEnabled({ timeout: 20_000 });
   await expect(resume).toHaveCount(0);
 });
