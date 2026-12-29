@@ -12,6 +12,7 @@ version is out.
 - Added "Large Text on Cards" for the Show layout (View menu): the words in large letters instead of the slide's picture
 - Added MIDI to every download: pads, keyboards and foot switches can change slides (Settings > Integrations); it is off until you switch it on
 - Added a button in the song editor that splits a slide in two at the cursor
+- Added the order on the screen to the song editor, with the verses that the verse order leaves out and a button to add them
 
 ## 0.5.4 (2026-12-29)
 
