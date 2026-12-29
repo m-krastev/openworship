@@ -296,7 +296,7 @@ mod tests {
         for undo in [false, true] {
             s.service_select(0, true);
             let was = on(&s.live_select_slide(1));
-            s.go_live(other(), 0, None);
+            s.go_live(other(), 0);
             let item = s.snapshot().service[0].clone();
             assert_ne!(item.slides[0].text, was);
             let moved = turned(&item);
@@ -304,7 +304,7 @@ mod tests {
             s.change_words(&item.id, &raw(&item), &moved).unwrap();
             assert_eq!(on(&if undo { s.live_undo() } else { s.live_return() }), was);
             // As in the library again: the same verse still.
-            s.go_live(other(), 0, None);
+            s.go_live(other(), 0);
             s.library_words(&item.id).unwrap();
             assert_eq!(on(&if undo { s.live_undo() } else { s.live_return() }), was);
         }

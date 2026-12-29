@@ -115,8 +115,7 @@
   $effect(() => {
     const url = backdrop;
     if (!url) return;
-    pictures.get(url).then((ok) => ok && url === backdrop && (loadedBackdrop = url));
-    return () => pictures.drop(url);
+    return pictures.want(url, (ok) => ok && (loadedBackdrop = url), {});
   });
 
   // One background for all text cards of the item, set once on the grid (not per card).

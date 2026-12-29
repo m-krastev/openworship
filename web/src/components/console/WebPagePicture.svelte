@@ -10,6 +10,8 @@
   let { of, item, rests = false } = $props();
   const { t, server, webPages } = useConsole();
   const REST_AFTER = 30_000;
+  /** Its browser starts anew after a rest: on an old computer that takes a while. */
+  const START_MOST = 120_000;
   let src = $state('');
   /** No new picture comes, so what is here may be long gone: nothing to click on. */
   let failing = $state(false);
@@ -20,6 +22,7 @@
     return () => (webPages.resting = false);
   });
   let used = Date.now();
+  let starting = false;
   let wake = null;
   function use() {
     used = Date.now();
@@ -47,8 +50,8 @@
           await new Promise((r) => document.addEventListener('visibilitychange', r, { once: true }));
           continue;
         }
-        if (rests && src && Date.now() - used > REST_AFTER) {
-          resting = true;
+        if (rests && src && Date.now() - used > (starting ? START_MOST : REST_AFTER)) {
+          resting = starting = true;
           await new Promise((r) => (wake = r));
           continue;
         }
@@ -68,6 +71,7 @@
           src = URL.createObjectURL(picture);
           failing = false;
           mark = null;
+          if (starting) [starting, used] = [false, Date.now()];
         } catch {
           if (over.signal.aborted) break;
           [after, failing] = [0, true];

@@ -148,6 +148,16 @@ test('theme: create, edit, duplicate, set as default', async ({ page, api, lang,
   await del.click();
   await answer(page);
   await expect.poll(() => alerts.length).toBe(1);
+  // One that can't be read is said, and leaves nothing open behind it.
+  const file = '**/api/themes/' + encodeURIComponent('Синя тема');
+  await page.route(file, (r) => r.fulfill({ status: 500, body: 'x' }));
+  await panel.locator('.theme-row', { hasText: 'Синя тема' }).dblclick();
+  await expect.poll(() => alerts.at(-1)).toContain(t('edit_theme'));
+  await page.unroute(file);
+  await panel.locator('.theme-row', { hasText: 'Синя тема' }).dblclick();
+  await expect(win).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(win).toBeHidden();
   expect(alerts[0]).toContain(t('theme_in_use_songs').replace('{n}', '1'));
   await expect(panel.locator('.theme-row', { hasText: 'Синя тема' })).toHaveCount(1);
   await api.put(`/api/songs/${song.id}`, { ...ed, theme_name: '' });

@@ -137,10 +137,10 @@ export const api = {
   setPreview: (item, slide_index = 0) =>
     previewed(req('/api/preview', { method: 'POST', body: JSON.stringify({ item, slide_index }) })),
   setPreviewSlide: (index) => req(`/api/preview/slide/${index}`, { method: 'POST' }),
-  setLive: (item, slide_index = 0, service_index = null) =>
+  setLive: (item, slide_index = 0) =>
     req('/api/live', {
       method: 'POST',
-      body: JSON.stringify({ item, slide_index, service_index })
+      body: JSON.stringify({ item, slide_index })
     }),
   previewToLive: () => req('/api/live/from-preview', { method: 'POST' }),
   liveSelectSlide: (index) => req(`/api/live/slide/${index}`, { method: 'POST' }),

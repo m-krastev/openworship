@@ -21,11 +21,12 @@ export class Pictures {
     return this.#kept.has(url);
   }
 
-  /** What is on the screen now: `done(loaded)` when it is here or can't be. Returns how to give up. */
-  want(url, done) {
+  /** `done(loaded)` when it is here or can't be. Returns how to give up. `how`: as for get(); what is
+   * on the screen now, unless told otherwise. */
+  want(url, done, how = { first: true, keep: true }) {
     let over = false;
     const ask = () =>
-      this.get(url, { first: true, keep: true }).then((ok) => {
+      this.get(url, how).then((ok) => {
         if (over) return;
         if (ok === null) ask(); // dropped by the same picture elsewhere
         else done(ok);

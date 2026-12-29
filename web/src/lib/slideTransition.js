@@ -158,6 +158,11 @@ function thin(parent, kind, most) {
   all[kind] = here;
 }
 
+/** Words that were hidden are over: what still goes of them isn't seen beside the ones that come. */
+export function clear(parent, className) {
+  for (const el of parent?.children ?? []) if (gone.has(el) && el.classList.contains(className)) el.style.visibility = 'hidden';
+}
+
 export function leave(node, { how, back, alone = false, picture = false }) {
   starts(node, how, true);
   if (!how) return { duration: 0 };

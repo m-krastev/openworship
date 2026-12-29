@@ -403,7 +403,7 @@ async fn speaker_notes_reach_only_the_stage_of_a_known_device() {
     std::fs::write(deck.join("notes.json"), r#"["For the speaker 1",""]"#).unwrap();
     let pages: Vec<_> = (1..=2).map(|n| deck.join(format!("page-00{n}.jpg"))).collect();
     let item = crate::presentations::service_item(std::path::Path::new("/talks/a.pptx"), &pages);
-    e.state.go_live(item.clone(), 0, None);
+    e.state.go_live(item.clone(), 0);
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(e.state.snapshot().team_notes.speaker, None, "off by default");
 
@@ -443,7 +443,7 @@ async fn speaker_notes_reach_only_the_stage_of_a_known_device() {
     assert!(!r.unwrap().to_string().contains("For the speaker"), "a screen that hasn't logged in");
 
     // A page without notes, and another item.
-    e.state.go_live(item, 1, None);
+    e.state.go_live(item, 1);
     assert_eq!(e.state.snapshot().team_notes.speaker, None);
 }
 

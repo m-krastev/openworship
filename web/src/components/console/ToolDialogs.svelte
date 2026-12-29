@@ -134,6 +134,7 @@
 <ThemeEditorModal
   open={themes.editorOpen}
   themeName={themes.editorName}
+  onScreen={shown ? server.liveTheme?.name : null}
   lang={server.lang}
   onClose={themes.closeEditor}
   onSaved={themes.onSaved}

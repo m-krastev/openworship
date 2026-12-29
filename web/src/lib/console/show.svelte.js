@@ -52,7 +52,7 @@ export class Show {
     const a = showClick(this.app.server.service, row, idx, this.liveRow, this.app.server.live?.item);
     if (!a) return;
     if (a.type === 'slide') api.liveSelectSlide(a.index);
-    else api.setLive(a.item, a.index, a.serviceIndex);
+    else api.setLive(a.item, a.index);
   };
 
   /** Service manager click in Show: bring that item's slides to the top of the grid. */

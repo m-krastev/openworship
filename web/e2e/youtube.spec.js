@@ -303,6 +303,17 @@ test('the quality, and yt-dlp’s own options', async ({ page, api, lang, t }, t
   expect(await clippedIn(page, '[data-youtube]')).toEqual([]);
   await evidence(page, ti, 'youtube-options');
 
+  // Two choices one after the other, the first one slow to arrive: the last one stays.
+  await page.route('**/api/youtube/settings', async (r) => {
+    if (r.request().postDataJSON().lines === 480) await new Promise((go) => setTimeout(go, 500));
+    await r.continue();
+  });
+  await quality.selectOption('480');
+  await quality.selectOption('1080');
+  await page.waitForTimeout(900);
+  expect((await settings()).lines).toBe(1080);
+  await page.unroute('**/api/youtube/settings');
+
   // What is refused is named at once, and the dialog doesn't close on it unasked.
   await options.fill('--limit-rate 2M --exec "rm x"');
   await options.press('Enter');

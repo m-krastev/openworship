@@ -249,7 +249,10 @@ impl AppState {
             let songs = last_service.iter_mut().chain(layers.slide.item.as_mut()).filter(|i| i.kind == ServiceItemKind::Song);
             songs.flat_map(|i| &mut i.slides).for_each(|s| s.text = crate::xml::strip_chords(if s.raw_text.is_empty() { &s.text } else { &s.raw_text }));
             let (service, active_service_index, service_modified) = if settings.auto_open_last_service {
-                (last_service, p.active_service_index, p.service_modified)
+                // (As it is kept true from here on, whatever the file has.)
+                let service = Self::own_ids(&[], last_service);
+                let active = p.active_service_index.filter(|i| *i < service.len());
+                (service, active, p.service_modified)
             } else {
                 (Vec::new(), None, false)
             };
@@ -642,12 +645,10 @@ impl AppState {
         &self,
         item: ServiceItem,
         slide_index: usize,
-        service_index: Option<usize>,
     ) -> AppSnapshot {
         let mut st = self.inner.lock().unwrap();
-        // Where it is now, whatever the page that asks thought. (A slide double-clicked in Preview
-        // says nothing about the service.)
-        let service_index = st.service.iter().position(|s| s.id == item.id).or(service_index);
+        // Where it is now. (Gone from the service, or never in it: what was next is still next.)
+        let service_index = st.service.iter().position(|s| s.id == item.id);
         let back = st.is_back(service_index);
         let step = self.step(&st);
         self.push_undo_item(&mut st, step, &item);
@@ -816,9 +817,8 @@ impl AppState {
                 stepped = true;
             } else if wrap_mode == SlideWrapMode::NextItem {
                 if let Some(si) = st.active_service_index {
-                    if si > 0 {
-                        switched_item = Some((si - 1, st.service[si - 1].clone()));
-                    }
+                    let before = si.checked_sub(1).and_then(|p| Some((p, st.service.get(p)?.clone())));
+                    switched_item = before;
                 }
             }
         }
@@ -1675,11 +1675,11 @@ impl AppState {
     pub fn service_select(&self, row: impl Into<Row>, live: bool) -> AppSnapshot {
         let found = {
             let st = self.inner.lock().unwrap();
-            row.into().find(&st.service).map(|at| (at, st.service[at].clone()))
+            row.into().find(&st.service).map(|at| st.service[at].clone())
         };
-        if let Some((index, item)) = found {
+        if let Some(item) = found {
             if live {
-                self.go_live(item, 0, Some(index))
+                self.go_live(item, 0)
             } else {
                 self.set_preview(item, 0)
             }

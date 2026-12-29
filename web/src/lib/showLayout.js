@@ -149,7 +149,7 @@ export function showClick(service, row, slideIndex, liveRow, liveItem) {
   const item = service?.[row];
   if (!item || slideIndex < 0 || slideIndex >= (item.slides?.length ?? 0)) return null;
   if (row === liveRow && sameSlide(item.slides[slideIndex], liveItem?.slides?.[slideIndex])) return { type: 'slide', index: slideIndex };
-  return { type: 'live', item, index: slideIndex, serviceIndex: row };
+  return { type: 'live', item, index: slideIndex };
 }
 
 /**

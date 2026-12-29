@@ -286,6 +286,9 @@ async fn a_file_that_does_not_play_is_named_until_something_else_is_started() {
         until("said", || !said().is_empty() && !e.mpv.status().playing).await;
         assert_eq!(said(), [(path.to_string(), missing)]);
     }
+    // A song's first track that can't be played: the second one is heard.
+    e.mpv.play_tracks(e.mpv.ask_to_play(true), &[there.clone(), "/m/2.mp3".into()], false, 1).await.unwrap();
+    until("the second", || e.mpv.status().playing).await;
     e.video().await;
     assert_eq!(said(), []);
     // A song goes live after one that failed: that was long ago.
@@ -528,6 +531,37 @@ async fn undo_goes_back_to_the_items_place_in_the_service() {
     assert_eq!(live(&state), (String::new(), None));
 }
 
+/// A session file changed by hand, or left by another version.
+#[tokio::test]
+async fn a_restored_service_has_no_two_same_ids_and_no_place_outside_it() {
+    let e = env();
+    let state = service(&e, "custom", json!({}));
+    let mut settings = state.snapshot().settings;
+    (settings.auto_open_last_service, settings.slide_wrap_mode) = (true, SlideWrapMode::NextItem);
+    state.update_settings(settings);
+    state.service_select(1, true);
+    state.flush_persisted();
+    let data = e._dir.path().join("Data");
+    let file = data.join("openworship_state.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    saved["service"][2]["id"] = json!("a");
+    let mut places = Vec::new();
+    for at in [1, 7] {
+        saved["active_service_index"] = json!(at);
+        std::fs::write(&file, saved.to_string()).unwrap();
+        let db = Arc::new(crate::db::Database::open(data.clone()).unwrap());
+        let state = AppState::new(db, crate::mpv::MpvController::new(), 0);
+        let s = state.snapshot();
+        assert_eq!((s.service.len(), &*s.service[0].id, &*s.service[1].id), (3, "a", "b"));
+        assert_ne!(s.service[2].id, "a");
+        places.push(s.active_service_index);
+        state.live_prev();
+        state.live_next();
+        state.flush_persisted();
+    }
+    assert_eq!(places, [Some(1), None]);
+}
+
 #[tokio::test]
 async fn undo_stops_a_video_started_by_mistake_and_brings_back_one_that_was_stopped() {
     let e = env();
@@ -671,17 +705,17 @@ async fn the_transition_knows_which_way_it_goes() {
     assert!(back());
     // Something from the library, whatever slide was on.
     state.live_select_slide(last);
-    state.go_live(three("x"), 0, None);
+    state.go_live(three("x"), 0);
     assert!(!back());
 
     // An item of the service without a word of its row (a slide double-clicked in Preview).
-    let snap = state.go_live(state.snapshot().service[2].clone(), 0, None);
+    let snap = state.go_live(state.snapshot().service[2].clone(), 0);
     assert_eq!(snap.active_service_index, Some(2));
     // One slide has nowhere to go: no step for Undo.
     let one = item("one", "custom", json!({}));
     let steps = |s: &AppState| std::iter::from_fn(|| s.snapshot().can_undo.then(|| s.live_undo())).count();
     steps(&state);
-    state.go_live(one, 0, None);
+    state.go_live(one, 0);
     state.live_next();
     state.live_prev();
     assert_eq!(steps(&state), 1);
@@ -747,7 +781,7 @@ async fn the_way_back_after_an_interruption() {
     let state = service(&e, "media", json!({ "media_path": "/m/film.mp4" }));
     let back = || state.snapshot().return_to.map(|r| r.title);
     let call = || ask(crate::api::router(Arc::clone(&state)), "POST", "/api/live/return", json!(null));
-    let passage = |id: &str| state.go_live(item(id, "bible", json!({})), 0, None);
+    let passage = |id: &str| state.go_live(item(id, "bible", json!({})), 0);
 
     // Going through the service is no interruption.
     state.service_select(0, true);

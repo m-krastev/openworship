@@ -120,6 +120,28 @@ test('alerts: F7, type, show on the projector, clear', async ({ page, api, lang,
   for (const a of await api.get('/api/alerts')) await api.del(`/api/alerts/${a.id}`);
 });
 
+test('a transparent output under Black and Desktop shows nothing at all', async ({ api, context }, ti) => {
+  behaviourOnly(ti);
+  const id = `o-clear-${ti.project.name}`;
+  await api.put(`/api/overlays/${id}`, { id, name: 'x', items: [{ ...newItem('text', 'Добре дошли!'), id: 'i1' }], obs: false, hide_when_done: false });
+  await api.put('/api/outputs/clear', { id: 'clear', name: 'Clear', background: 'transparent' });
+  await api.addSongs('Amazing Grace');
+  await api.goLive(0);
+  await api.post(`/api/overlays/${id}/active`, { on: true });
+  await api.post('/api/alerts/show', { text: 'Кола' });
+  const page = await context.newPage();
+  await page.goto('/display/clear');
+  const [text, alert] = [page.locator('.ow-items .ow-text'), page.locator('.prop-alert')];
+  for (const [mask, n] of [['normal', 1], ['black', 0], ['theme', 1], ['desktop', 0], ['normal', 1]]) {
+    await api.mask(mask);
+    await expect(text, mask).toHaveCount(n);
+    await expect(alert, mask).toHaveCount(n);
+  }
+  await api.post('/api/alerts/show', { text: null });
+  await api.del(`/api/overlays/${id}`);
+  await api.del('/api/outputs/clear');
+});
+
 test('overlays: switched on in the panel, shown over the slide on the projector', async ({ page, api, lang, context }, ti) => {
   behaviourOnly(ti);
   const id = `o-e2e-${lang}`;

@@ -131,14 +131,14 @@ fn going_live_it_opens_where_it_was_brought_in_preview() {
     assert_eq!(e.state.web.spot(), there(700.0));
     assert!(e.preview().wanted().is_some(), "it may be in both");
     // Another item doesn't get it, nor this one with another address.
-    e.state.go_live(page(true), 0, None);
+    e.state.go_live(page(true), 0);
     assert_eq!(e.state.web.spot(), None);
     let mut changed = one.clone();
     changed.web.as_mut().unwrap().url = "http://192.0.2.1/else".into();
-    e.state.go_live(changed, 0, None);
+    e.state.go_live(changed, 0);
     assert_eq!(e.state.web.spot(), None);
     // From the service, too.
-    e.state.go_live(one, 0, None);
+    e.state.go_live(one, 0);
     assert_eq!(e.state.web.spot(), there(700.0));
 }
 

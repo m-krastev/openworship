@@ -568,11 +568,13 @@ mod tests {
         assert_eq!((&now.notes[..], now.theme_name.as_deref()), ("бележка", Some("Син")));
         e.state.service_move(b(), 0);
         assert_eq!(ids(), "bac");
-        // What a page thought of the place counts for nothing when the item is here.
-        assert_eq!(e.state.go_live(item("c"), 0, Some(0)).active_service_index, Some(2));
+        // Its place is where it is now; one that was removed meanwhile has none.
+        assert_eq!(e.state.go_live(item("c"), 0).active_service_index, Some(2));
         e.state.service_remove(b());
         e.state.service_remove(b());
         assert_eq!(ids(), "ac", "it is gone: nothing else goes for it");
+        assert_eq!(e.state.go_live(item("b"), 0).active_service_index, Some(1), "as it was");
+        e.state.go_live(item("c"), 0);
         assert_eq!(e.state.service_select(b(), true).layers.slide.item.unwrap().id, "c");
         // The same item once more, and a file opened twice.
         e.state.service_add(item("a"));
