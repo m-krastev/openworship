@@ -143,3 +143,26 @@ test('pulling down loads the page again, with only an icon', async ({ page, api 
   await page.waitForFunction(() => !window.before);
   await page.waitForSelector('.slide');
 });
+
+test('right after a drag, the bin removes the item it is on', async ({ page, api, t }) => {
+  const before = (await api.addSongs('Amazing Grace', 'Велик е Бог')).service;
+  await page.goto('/remote');
+  await page.locator('.tabs button').nth(1).click();
+  await page.getByRole('button', { name: t('remote_edit'), exact: true }).click();
+  // The server hasn't answered the move yet.
+  let go;
+  const wait = new Promise((r) => (go = r));
+  await page.route('**/api/service/move', (route) => wait.then(() => route.continue()));
+  const handle = await page.locator('.handle').first().boundingBox();
+  const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 120, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('.row-title').first()).toHaveText(before[1].title);
+  await page.getByRole('button', { name: t('remote_remove') }).first().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: t('remote_remove') }).click();
+  const st = await api.waitState((s) => s.service.length === 1, 'one removed');
+  expect(st.service[0].id).toBe(before[0].id);
+  go();
+});

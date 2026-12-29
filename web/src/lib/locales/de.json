@@ -1670,6 +1670,7 @@
   "save_show": "Speichern und zeigen",
   "words_reload": "Neuen Text laden",
   "words_gone": "Dieser Eintrag ist nicht mehr im Ablauf.",
+  "words_slide_gone": "Eine Folie, die Sie geändert haben, wurde inzwischen entfernt. Kopieren Sie Ihren Text und laden Sie dann den neuen.",
   "words_no_library": "In der Bibliothek gibt es das nicht mehr.",
   "words_not_saved": "Der Text konnte nicht gespeichert werden.",
   "words_own": "Text nur für diesen Ablauf geändert",

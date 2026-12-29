@@ -43,6 +43,9 @@ version is out.
 - Added "Save & Show" on the save button when saving changes what is on the screen
 - Fixed old words or a second footer showing on transparent and coloured outputs after Black or Clear in the middle of a transition
 - Changed Classic's Theme and Desktop buttons to amber while they are on, as in the Show layout
+- Fixed the phone removing another item than the one tapped right after an item was dragged
+- Fixed a double click on a slide under a service item showing the item's first slide on the way
+- Fixed a clicker's keys changing a drop-down list that was used last instead of the slide
 - Fixed the phone's drag hanging on when its list changed or the page was left
 - Fixed a picture that can't be loaded being asked for again and again
 - Fixed YouTube downloads naming the wrong reason when a video has no sound or no file to download

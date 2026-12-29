@@ -215,6 +215,28 @@ async fn team_notes_follow_the_verse_and_reach_stage_but_need_a_login_to_change(
 }
 
 #[tokio::test]
+async fn a_note_goes_to_the_verse_it_was_typed_for() {
+    let e = env();
+    let s = &e.state;
+    s.service_add(s.db.songs.get_service_item(336).unwrap().unwrap());
+    s.service_select(0, true);
+    let item = s.snapshot().service[0].clone();
+    let had: Vec<String> = item.slides.iter().map(|s| s.raw_text.clone()).collect();
+    let turned = json!([{ "from": 1, "text": had[1] }, { "from": 0, "text": had[0] }]);
+    send(&e, LOCAL, "POST", "/api/words", None, Some(json!({ "id": item.id, "had": had, "slides": turned }))).await;
+    s.service_undo(false);
+    // The service has V1 first again; Live still has the chorus there.
+    let put = |place: &str, text: &str| json!({ "where": place, "item": item.id, "slide_index": 0, "note": place, "text": text });
+    for (place, text) in [("service", &had[0]), ("live", &had[1])] {
+        assert_eq!(send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(put(place, text))).await.status, StatusCode::OK);
+    }
+    let notes = s.db.slide_notes.item_notes(&item);
+    assert_eq!((notes[&0].as_str(), notes[&1].as_str()), ("service", "live"));
+    // Words that are nowhere any more: no other verse gets it.
+    assert_eq!(send(&e, LOCAL, "PUT", "/api/slide-notes", None, Some(put("service", "няма ги"))).await.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn custom_slide_and_item_notes() {
     let e = env();
     let custom = send(&e, LOCAL, "GET", "/api/custom/5", None, None).await.json();

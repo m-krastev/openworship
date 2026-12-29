@@ -1678,6 +1678,7 @@
   "save_show": "Zapisz i pokaż",
   "words_reload": "Wczytaj nowy tekst",
   "words_gone": "Tego elementu nie ma już w planie.",
+  "words_slide_gone": "Slajd, który zmieniasz, został w międzyczasie usunięty. Skopiuj swój tekst, a potem wczytaj nowy.",
   "words_no_library": "Nie ma tego już w bibliotece.",
   "words_not_saved": "Nie udało się zapisać tekstu.",
   "words_own": "Tekst zmieniony tylko w tym planie",

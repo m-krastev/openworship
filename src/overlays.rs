@@ -437,7 +437,7 @@ pub fn slide_ref(item: &ServiceItem, index: usize) -> Option<SlideRef> {
     let slide = item.slides.get(index)?;
     match item.kind {
         ServiceItemKind::Song => slide.openlp_key.as_deref().and_then(verse_key).map(|k| SlideRef::Song(id, k)),
-        ServiceItemKind::Custom => Some(SlideRef::Custom(id, crate::own_words::custom_slide(item, index))),
+        ServiceItemKind::Custom => Some(SlideRef::Custom(id, crate::own_words::first_place(item, index))),
         _ => None,
     }
 }

@@ -39,18 +39,18 @@
   >
     <p class="dialog-subject">{#if w.only != null}<Chip tone={sectionTone(w.rows[w.only].section)} class="tag-pill">{w.rows[w.only].tag}</Chip>{/if}<span>{w.title}</span></p>
     {#if w.only != null}
-      <textarea class="input" data-autofocus aria-label={t('words_edit_slide')} rows={Math.max(5, lines(w.texts[w.rows[w.only].same]))} bind:value={w.texts[w.rows[w.only].same]}></textarea>
+      <textarea class="input" data-autofocus aria-label={t('words_edit_slide')} readonly={w.saving} rows={Math.max(5, lines(w.texts[w.rows[w.only].same]))} bind:value={w.texts[w.rows[w.only].same]}></textarea>
     {:else}
       <div class="rows">
         {#each w.rows as row, i (row.key)}
           <div class="row">
             <Chip tone={sectionTone(row.section)} class="tag-pill">{row.tag}</Chip>
-            <textarea class="input" aria-label={row.tag} rows={lines(w.texts[row.same])} bind:value={w.texts[row.same]}></textarea>
+            <textarea class="input" aria-label={row.tag} readonly={w.saving} rows={lines(w.texts[row.same])} bind:value={w.texts[row.same]}></textarea>
             <div class="tools">
-              <Button variant="ghost" size="xs" icon={icons.mdiArrowUp} title={t('move_up')} disabled={i === 0} onclick={() => editors.moveWords(i, -1)} />
-              <Button variant="ghost" size="xs" icon={icons.mdiArrowDown} title={t('move_down')} disabled={i === w.rows.length - 1} onclick={() => editors.moveWords(i, 1)} />
-              <Button variant="ghost" size="xs" icon={icons.mdiContentCopy} title={t('words_copy')} onclick={() => editors.copyWords(i)} />
-              <Button variant="ghost" size="xs" icon={icons.mdiClose} title={t('words_leave_out')} disabled={w.rows.length < 2} onclick={() => editors.dropWords(i)} />
+              <Button variant="ghost" size="xs" icon={icons.mdiArrowUp} title={t('move_up')} disabled={w.saving || i === 0} onclick={() => editors.moveWords(i, -1)} />
+              <Button variant="ghost" size="xs" icon={icons.mdiArrowDown} title={t('move_down')} disabled={w.saving || i === w.rows.length - 1} onclick={() => editors.moveWords(i, 1)} />
+              <Button variant="ghost" size="xs" icon={icons.mdiContentCopy} title={t('words_copy')} disabled={w.saving} onclick={() => editors.copyWords(i)} />
+              <Button variant="ghost" size="xs" icon={icons.mdiClose} title={t('words_leave_out')} disabled={w.saving || w.rows.length < 2} onclick={() => editors.dropWords(i)} />
             </div>
           </div>
         {/each}

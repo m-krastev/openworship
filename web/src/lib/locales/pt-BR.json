@@ -1670,6 +1670,7 @@
   "save_show": "Salvar e mostrar",
   "words_reload": "Carregar o texto novo",
   "words_gone": "Este item não está mais no culto.",
+  "words_slide_gone": "Um slide que você mudou foi retirado nesse meio-tempo. Copie o seu texto e depois carregue o novo.",
   "words_no_library": "Não está mais na biblioteca.",
   "words_not_saved": "Não foi possível salvar o texto.",
   "words_own": "Texto alterado só para este culto",

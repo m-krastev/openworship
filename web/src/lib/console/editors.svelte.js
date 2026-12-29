@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { ask } from '../ask.js';
-import { intoOther, sameVerse } from '../ownWords.js';
+import { intoOther, whereNow } from '../ownWords.js';
 import { noteOf, noteScope, notesAt } from '../slideNotes.js';
 
 /** Songs and custom slides have words that can be changed for one service. */
@@ -8,7 +8,7 @@ export const canHaveWords = (item) => ['song', 'custom'].includes(item?.kind) &&
 
 /** The small text dialogs: an item's words for this service, a service item's note, a team note on a slide. */
 export class Editors {
-  // Words for this service only: { id, title, had, tags, only, rows: [{ key, from, tag, section, same }], texts, problem, changed, saving };
+  // Words for this service only: { id, title, was: the slides then, only, rows: [{ key, from, tag, section, same }], texts, problem, changed, saving };
   // `same`: which of `texts` the row shows (slides that are the same share one).
   words = $state(null);
   note = $state(null); // { id, title, notes, was }
@@ -21,7 +21,7 @@ export class Editors {
     if (!canHaveWords(item)) return;
     const same = (a, b) => a.tag === b.tag && a.raw_text === b.raw_text;
     const rows = item.slides.map((s, i) => ({ key: i, from: i, tag: s.tag, section: s.section_type, same: item.slides.findIndex((o) => same(o, s)) }));
-    this.words = { id: item.id, title: item.title, had: item.slides.map((s) => s.raw_text), tags: item.slides.map((s) => s.tag), only, rows, texts: item.slides.map((s) => s.raw_text), problem: '', changed: false, saving: false };
+    this.words = { id: item.id, title: item.title, was: item.slides, numbered: item.kind === 'custom', only, rows, texts: item.slides.map((s) => s.raw_text), problem: '', changed: false, saving: false };
     this.#wordsWere = this.#wordsNow();
   };
   #wordsWere = '';
@@ -60,9 +60,13 @@ export class Editors {
     try {
       const item = anyway ? this.#itemNow(w.id) : null;
       if (anyway && !item) throw Object.assign(new Error(), { status: 404 });
-      const slides = JSON.parse(now);
-      if (item) await api.changeWords(w.id, item.slides.map((s) => s.raw_text), intoOther(w, slides, item.slides));
-      else await api.changeWords(w.id, w.had, slides);
+      const had = item?.slides ?? w.was;
+      const slides = item ? intoOther($state.snapshot(w.was), JSON.parse(now), had, w.numbered) : JSON.parse(now);
+      if (!slides) {
+        w.problem = this.app.t('words_slide_gone');
+        return;
+      }
+      await api.changeWords(w.id, had.map((s) => s.raw_text), slides);
       if (this.words === w) this.words = null;
     } catch (e) {
       w.changed = e.status === 409;
@@ -74,9 +78,12 @@ export class Editors {
 
   /** The words as they are now, instead of what was typed here. */
   reloadWords = () => {
-    const { id, only, tags } = this.words;
+    const { id, only, was, numbered } = this.words;
     const item = this.#itemNow(id);
-    if (canHaveWords(item)) this.openWords(item, only == null ? null : sameVerse(only, tags, item.slides.map((s) => s.tag)));
+    if (!canHaveWords(item)) return;
+    // (The slide is gone: all of them.)
+    const at = only == null ? -1 : whereNow(only, was, item.slides, numbered);
+    this.openWords(item, at < 0 ? null : at);
   };
 
   /** The item as it is in the library again. */
@@ -91,15 +98,21 @@ export class Editors {
   };
 
   saveNote = async () => {
-    if (!this.note) return;
-    await api.serviceNotes(this.note.id, this.note.notes);
-    this.note = null;
+    const n = this.note;
+    if (!n || n.saving) return;
+    n.saving = true;
+    try {
+      await api.serviceNotes(n.id, n.notes);
+      if (this.note === n) this.note = null;
+    } finally {
+      n.saving = false;
+    }
   };
 
   openSlideNote = ({ where, item, sl, idx, serviceIndex = null }) => {
     if (!item) return;
     const notes = where === 'preview' ? this.app.server.previewNotes : where === 'live' ? this.app.server.liveNotes : notesAt(this.app.server.teamNotes, where, serviceIndex);
-    this.slideNote = { where, item: item.id, idx, tag: sl?.tag || String(idx + 1), title: item.title, note: noteOf(notes, idx), was: noteOf(notes, idx), had: !!noteOf(notes, idx), scope: noteScope(item, idx) };
+    this.slideNote = { where, item: item.id, idx, text: sl?.raw_text, tag: sl?.tag || String(idx + 1), title: item.title, note: noteOf(notes, idx), was: noteOf(notes, idx), had: !!noteOf(notes, idx), scope: noteScope(item, idx) };
   };
 
   closeSlideNote = async () => {
@@ -107,13 +120,16 @@ export class Editors {
   };
 
   saveSlideNote = async (note = this.slideNote?.note ?? '') => {
-    if (!this.slideNote) return;
     const m = this.slideNote;
+    if (!m || m.saving) return;
+    m.saving = true;
     try {
-      await api.setSlideNote(m.where, m.item, m.idx, note);
-      this.slideNote = null;
+      await api.setSlideNote(m.where, m.item, m.idx, note, m.text);
+      if (this.slideNote === m) this.slideNote = null;
     } catch (e) {
       alert(`${this.app.t('team_note_failed')}: ${e.message}`);
+    } finally {
+      m.saving = false;
     }
   };
 

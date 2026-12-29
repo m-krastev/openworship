@@ -103,9 +103,9 @@
           {#each item.slides as sl, si}
             <button
               class="svc-child"
-              class:active-service={server.activeServiceIdx === idx && server.live?.slide_index === si}
-              onclick={() => serviceList.openSlide(item.id, si, false)}
-              ondblclick={() => serviceList.openSlide(item.id, si, true)}
+              class:active-service={show.liveRow === idx && show.liveCard === si}
+              onclick={() => serviceList.openSlide(item, si, false)}
+              ondblclick={() => serviceList.openSlide(item, si, true)}
             >
               <Chip tone={sectionTone(sl.section_type)} class="tag-pill small">{sl.tag}</Chip>
               <span class="svc-child-text">{stripOpenLpTags(sl.text).split('\n')[0]}</span>

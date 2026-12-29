@@ -65,6 +65,10 @@ struct SlideNoteReq {
     #[serde(default)]
     service_index: Option<usize>,
     slide_index: usize,
+    /// The words of the slide it was typed for. Live and the service can have the same item with its
+    /// verses in another order (after Undo in the service).
+    #[serde(default)]
+    text: Option<String>,
     /// Empty removes the note.
     #[serde(default)]
     note: String,
@@ -75,9 +79,28 @@ struct SlideNoteReq {
 async fn set_slide_note(State(st): State<Arc<AppState>>, Json(req): Json<SlideNoteReq>) -> ApiResult<Value> {
     let snap = st.snapshot();
     let is_it = |i: &crate::model::ServiceItem| Some(&i.id) == req.item.as_ref();
-    let named = [&snap.preview.item, &snap.layers.slide.item].into_iter().flatten().chain(&snap.service).find(|i| is_it(i)).cloned();
+    let mut index = req.slide_index;
     let item = match req.place.as_str() {
-        "preview" | "live" | "service" if req.item.is_some() => named,
+        "preview" | "live" | "service" if req.item.is_some() => {
+            // Each copy of the item, the one it was typed at first.
+            let mut copies = vec![("preview", &snap.preview.item), ("live", &snap.layers.slide.item), ("service", &None)];
+            let in_service = snap.service.iter().find(|i| is_it(i)).cloned();
+            copies[2].1 = &in_service;
+            copies.sort_by_key(|(place, _)| *place != req.place);
+            let copies: Vec<_> = copies.into_iter().filter_map(|(_, i)| i.as_ref()).filter(|i| is_it(i)).collect();
+            if copies.is_empty() {
+                None
+            } else if let Some(text) = &req.text {
+                let has = |i: &crate::model::ServiceItem, at: usize| i.slides.get(at).is_some_and(|s| s.raw_text == *text);
+                let same = copies.iter().find(|i| has(i, index)).map(|i| (*i, index));
+                let moved = || copies.iter().find_map(|i| Some((*i, (0..i.slides.len()).find(|at| has(i, *at))?)));
+                let (found, at) = same.or_else(moved).ok_or((StatusCode::CONFLICT, "The slide has changed".to_string()))?;
+                index = at;
+                Some(found.clone())
+            } else {
+                Some(copies[0].clone())
+            }
+        }
         "preview" => snap.preview.item,
         "live" => snap.layers.slide.item,
         "service" => req.service_index.and_then(|i| snap.service.get(i).cloned()),
@@ -86,7 +109,7 @@ async fn set_slide_note(State(st): State<Arc<AppState>>, Json(req): Json<SlideNo
     let Some(item) = item else {
         return Err((StatusCode::NOT_FOUND, "No item there".into()));
     };
-    let Some(key) = crate::db::slide_notes::key_for(&item, req.slide_index) else {
+    let Some(key) = crate::db::slide_notes::key_for(&item, index) else {
         return Err((StatusCode::NOT_FOUND, "No such slide".into()));
     };
     let note = st

@@ -127,14 +127,28 @@ export function liveServiceIndex(service, activeIndex, liveItem) {
   return service.findIndex((it) => it?.id === liveItem.id);
 }
 
+// The same picture on the projector.
+const sameSlide = (a, b) => !!a && !!b && a.tag === b.tag && (a.raw_text ?? a.text) === (b.raw_text ?? b.text) && a.image === b.image;
+
+/**
+ * Which slide of `item`, the live item as the service has it, is on the projector; -1 when none is.
+ * The two can differ: Undo in the service leaves Live as it is.
+ */
+export function liveSlideIn(item, liveItem, slideIndex) {
+  const on = liveItem?.slides?.[slideIndex];
+  if (sameSlide(item?.slides?.[slideIndex], on)) return slideIndex;
+  return item?.slides?.findIndex((s) => s.id === on?.id && sameSlide(s, on)) ?? -1;
+}
+
 /**
  * What a click on slide `slideIndex` of service row `row` does in the Show grid: step the live
- * item when that row is already live, else put the row live at that slide.
+ * item when that row is already live and Live has the same slide there, else put the row live at
+ * that slide: what was clicked is what the hall sees.
  */
-export function showClick(service, row, slideIndex, liveRow) {
+export function showClick(service, row, slideIndex, liveRow, liveItem) {
   const item = service?.[row];
   if (!item || slideIndex < 0 || slideIndex >= (item.slides?.length ?? 0)) return null;
-  if (row === liveRow) return { type: 'slide', index: slideIndex };
+  if (row === liveRow && sameSlide(item.slides[slideIndex], liveItem?.slides?.[slideIndex])) return { type: 'slide', index: slideIndex };
   return { type: 'live', item, index: slideIndex, serviceIndex: row };
 }
 
