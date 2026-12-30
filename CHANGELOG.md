@@ -3,9 +3,11 @@
 The part about a version is also the text of its release on GitHub. The program shows its first three points when a new
 version is out.
 
-## 0.6.0 (not released)
+## 0.6.0 (2026-12-30)
 
 - Added a Text view in the song editor: the whole song as one text, with headings like `[Verse 1]`; a pasted song is divided into verses, chorus and verse order by itself
+- Added editing words for one service only: right-click a slide in Preview or Live, or a song in the service; the library stays as it is
+- Changed the look of the whole program: one set of spacings, text sizes, colours and icons everywhere, larger text in lists, and fewer lines
 - Added formatting buttons above the words of songs and custom slides, with Ctrl+B, Ctrl+I and Ctrl+U: bold, italic, underline, superscript, subscript, colours, your own tags, and Clear Formatting
 - Added printing the slides as they look on the screen, or saving them as a PDF: 1, 2 or 4 on a page, with the notes beside them if you like (File > Print Service)
 - Added "Print Slides…" to the right-click menus of songs, custom slides and service items, for one item only
@@ -14,17 +16,12 @@ version is out.
 - Added a button in the song editor that splits a slide in two at the cursor
 - Added the order on the screen to the song editor, with the verses that the verse order leaves out and a button to add them
 - Added columns of any width, in Classic and in Show: drag the bar between two panels, double-click it for the usual width
-- Changed the look of the whole program: one set of spacings, text sizes, colours and icons everywhere, larger text in lists, and fewer lines
 - Changed Preview and Live to say which is which, with Go Live as the one blue button in Preview
 - Changed the dots in the service to icons that show what each item is: a song, a Bible passage, a custom slide, media
 - Changed the song list: its Song Maintenance button is gone, it is in Tools > Songs
 - Changed Help > About to Settings > About and Updates, and the View menu to say just Classic and Show
 - Changed the green "OpenWorship" light in the menu bar to a broken link that appears only when the connection is lost
 - Changed the phone's current slide to red, as in the program: red is what is on the screen
-
-## 0.5.4 (2026-12-29)
-
-- Added editing words for one service only: right-click a slide in Preview or Live, or a song in the service; the library stays as it is
 - Fixed the slide cards breaking lines at other words and looking darker than the screen: they are now the real slide, only smaller
 - Added a text size and a font for the program itself, any font of the computer, for small screens (Settings > General); each computer has its own, and the slides stay as they are
 - Added a choice of video format for YouTube: H.264, VP9, AV1 or the largest picture, up to 2160p
