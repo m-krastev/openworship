@@ -77,7 +77,7 @@
     position: relative;
     cursor: row-resize;
     touch-action: none;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     outline: none;
   }
   .split-bar::after {
@@ -87,9 +87,9 @@
     top: 50%;
     width: 36px;
     height: 4px;
-    margin: -2px 0 0 -18px;
-    border-radius: 2px;
-    background: var(--border);
+    margin: calc(-1 * var(--sp-1)) 0 0 calc(-1 * var(--sp-4));
+    border-radius: var(--r-sm);
+    background: var(--line-strong);
   }
   .split-bar:hover::after,
   .split-bar:focus-visible::after {

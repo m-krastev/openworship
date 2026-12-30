@@ -68,7 +68,7 @@
     <NotPlayed {mpv} {item} {t} />
     {#if subject}
     <div class="pb-row">
-      <Icon path={subject.audio ? icons.mdiMusicNote : icons.mdiFilmstrip} size={15} />
+      <Icon path={subject.audio ? icons.mdiMusicNote : icons.mdiFilmstrip} size={16} />
       <span class="pb-name" title={subject.title}>{subject.name}{#if subject.more}<span class="pb-more">{` (+${subject.more})`}</span>{/if}</span>
       <span class="pb-time">{playing ? playerTime(position, duration) : ''}</span>
       {#if subject.song}{@render playStop()}{/if}
@@ -138,19 +138,19 @@
   .player-bar {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
     flex-shrink: 0;
-    margin: 6px;
-    padding: 6px 8px;
+    margin: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
     border: 1px solid var(--line);
     border-radius: var(--r-md);
     background: var(--surface-2);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .pb-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     min-width: 0;
   }
   .pb-name {

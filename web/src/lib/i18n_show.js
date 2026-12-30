@@ -13,7 +13,7 @@ export const SHOW_STRINGS = {
     show_split_library: 'Drag to share the column between the service and the library',
     show_split_preview: 'Drag to share the column between the service slides and the preview',
     show_slide_hint: 'Click to show this slide on the screen',
-    show_item_live: 'LIVE',
+    show_item_live: 'Live',
     show_item_go_live: 'Show this item from its first slide',
     show_next_end: 'End of the service',
     show_next_verse: 'Next verse of the Bible',
@@ -40,7 +40,7 @@ export const SHOW_STRINGS = {
     mask_clear_hint: 'Clear the text, keep the background'
   },
   bg: {
-    view_layout: 'Изглед',
+    view_layout: 'Подредба',
     layout_classic: 'Класически (OpenLP)',
     layout_show: 'Шоу (цялата служба като слайдове)',
     show_service_slides: 'Слайдове на службата',
@@ -51,7 +51,7 @@ export const SHOW_STRINGS = {
     show_split_library: 'Плъзнете, за да разделите колоната между службата и библиотеката',
     show_split_preview: 'Плъзнете, за да разделите колоната между слайдовете на службата и прегледа',
     show_slide_hint: 'Щракнете, за да покажете слайда на екрана',
-    show_item_live: 'НА ЕКРАНА',
+    show_item_live: 'На екрана',
     show_item_go_live: 'Покажи от първия слайд',
     show_next_end: 'Край на службата',
     show_next_verse: 'Следващият стих',

@@ -162,7 +162,7 @@
       {:else}
         <Button variant="secondary" size="sm" class="foot-left" onclick={() => { onClose(); onSettings(); }}>{t('bk_notice_settings')}</Button>
         {#if isLocal}<Button variant="secondary" size="sm" class="btn-sm" disabled={loading} onclick={load}>{t('bk_refresh')}</Button>{/if}
-        <Button variant="primary" size="sm" class="btn-sm primary" onclick={close}>{t('close')}</Button>
+        <Button size="sm" class="btn-sm" onclick={close}>{t('close')}</Button>
       {/if}
     {/snippet}
   </Dialog>
@@ -175,11 +175,11 @@
     padding: var(--sp-4);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--sp-2);
     min-height: 0;
     color: var(--text-1);
     font-size: var(--text-md);
-    line-height: 1.45;
+    line-height: var(--lh-md);
   }
   .bk-body p,
   .bk-body h4 {
@@ -190,45 +190,45 @@
   }
   .bk-note {
     color: var(--text-2);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .bk-folder code {
     word-break: break-all;
   }
   .bk-error {
-    color: #f87171;
+    color: var(--live-text);
   }
   .bk-warn {
-    color: #fde68a;
+    color: var(--warn-text);
     background: var(--warn-tint);
     border: 1px solid var(--warn-line);
     border-radius: var(--r-sm);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
   }
   .bk-warn-soft {
-    color: #fde68a;
+    color: var(--warn-text);
   }
   .bk-result {
     background: var(--ok-tint);
     border: 1px solid var(--ok-line);
     border-radius: var(--r-sm);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .bk-result ul {
     margin: 0;
-    padding-left: 18px;
+    padding-left: var(--sp-4);
   }
   .bk-groups {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .bk-groups label {
     display: flex;
-    gap: 8px;
+    gap: var(--sp-2);
     align-items: center;
   }
   .bk-table {
@@ -241,9 +241,9 @@
   .bk-tr {
     display: grid;
     grid-template-columns: 170px 80px minmax(0, 1fr) auto;
-    gap: 10px;
+    gap: var(--sp-2);
     align-items: center;
-    padding: 6px 10px;
+    padding: var(--sp-1) var(--sp-3);
     border-top: 1px solid var(--line);
   }
   .bk-tr:first-child {
@@ -264,7 +264,7 @@
     font-size: var(--text-xs);
   }
   .bk-contents {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-1);
   }
 </style>

@@ -118,19 +118,19 @@
   .tools {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--sp-1);
   }
   .bar {
     flex-wrap: wrap;
-    gap: 4px 12px;
+    gap: var(--sp-1) var(--sp-3);
   }
   .swatch {
     display: inline-block;
     width: 12px;
     height: 12px;
-    margin-right: 8px;
+    margin-right: var(--sp-2);
     border: 1px solid var(--line-strong);
-    border-radius: 2px;
+    border-radius: var(--r-sm);
     vertical-align: -1px;
   }
 </style>

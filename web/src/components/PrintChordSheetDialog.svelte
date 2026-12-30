@@ -248,26 +248,26 @@
   .cs-toolbar {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
     border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
   }
   .cs-transpose {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--sp-1);
     flex-wrap: wrap;
   }
   .cs-label {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
-    margin-right: 2px;
+    margin-right: var(--sp-1);
   }
   .cs-key-pill {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
-    margin-left: 6px;
+    margin-left: var(--sp-2);
   }
   .cs-key-pill strong {
     color: var(--text-1);
@@ -283,8 +283,8 @@
     margin-left: auto;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: var(--text-sm);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .cs-zoom select,
@@ -292,10 +292,10 @@
     background: var(--bg);
     border: 1px solid var(--line-strong);
     color: var(--text-1);
-    border-radius: var(--r-xs);
-    padding: 5px 7px;
+    border-radius: var(--r-sm);
+    padding: var(--sp-1) var(--sp-2);
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .cs-body {
     flex: 1;
@@ -304,38 +304,38 @@
     grid-template-columns: 260px 1fr;
   }
   .cs-options {
-    padding: 12px;
+    padding: var(--sp-3);
     border-right: 1px solid var(--line);
     background: var(--bg);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    font-size: var(--text-sm);
+    gap: var(--sp-3);
+    font-size: var(--text-md);
   }
   .cs-field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
     color: var(--text-2);
   }
   .cs-checks {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .cs-check {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--sp-2);
     cursor: pointer;
     color: var(--text-1);
   }
   .cs-exports {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-top: 6px;
+    gap: var(--sp-2);
+    padding-top: var(--sp-1);
     border-top: 1px solid var(--line);
   }
   .cs-dl {
@@ -349,27 +349,27 @@
     margin: 0;
     color: var(--text-2);
     font-size: var(--text-xs);
-    line-height: 1.4;
+    line-height: var(--lh-xs);
   }
   .cs-preview-wrap {
     position: relative;
     min-height: 0;
-    background: #5d6068;
+    background: var(--paper-desk);
     display: flex;
   }
   .cs-preview {
     width: 100%;
     height: 100%;
     border: 0;
-    background: #5d6068;
+    background: var(--paper-desk);
   }
   .cs-state {
     margin: auto;
-    color: #e5e7eb;
+    color: var(--text-1);
     font-size: var(--text-md);
   }
   .cs-state.err {
-    color: #fca5a5;
+    color: var(--live-text);
   }
   @media (max-width: 760px) {
     .cs-body {

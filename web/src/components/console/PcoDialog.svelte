@@ -13,7 +13,7 @@
     {#if !pco.status?.configured}
       <p class="hint">
         {t('pco_token_hint')}
-        <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" style="color: var(--accent-2);">
+        <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" style="color: var(--accent-hover);">
           api.planningcenteronline.com/oauth/applications
         </a>
         {t('pco_enter_creds')}
@@ -92,7 +92,7 @@
   .pco-plans {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
     max-height: 45vh;
     overflow-y: auto;
   }
@@ -100,20 +100,20 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--sp-2);
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
   }
   .pco-plan-info {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
     min-width: 0;
   }
   .pco-plan-info span {
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
 </style>

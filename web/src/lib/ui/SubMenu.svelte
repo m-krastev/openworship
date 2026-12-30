@@ -56,14 +56,14 @@
   .sub-trigger {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 30px;
-    padding: 0 6px 0 10px;
+    gap: var(--sp-2);
+    min-height: 32px;
+    padding: 0 var(--sp-2) 0 var(--sp-3);
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     text-align: left;
   }
   .sub-text {
@@ -71,7 +71,7 @@
   }
   .sub-icon {
     display: inline-flex;
-    margin-left: -2px;
+    margin-left: calc(-1 * var(--sp-1));
     color: var(--text-2);
   }
   .sub-trigger:hover,
@@ -90,13 +90,13 @@
     display: flex;
     flex-direction: column;
     min-width: 160px;
-    padding: 4px;
+    padding: var(--sp-1);
     background: var(--surface-1);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     box-shadow: var(--shadow-overlay);
   }
   .submenu:has(> :global(.ow-menu-item > .ow-menu-check)) > :global(.ow-menu-item:not(:has(> .ow-menu-check))) {
-    padding-left: 30px;
+    padding-left: var(--sp-8);
   }
 </style>

@@ -399,10 +399,10 @@
     flex-shrink: 0;
     background: var(--bg);
     border-right: 1px solid var(--line);
-    padding: 8px;
+    padding: var(--sp-2);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .sm-types button {
     display: flex;
@@ -411,7 +411,7 @@
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--r-sm);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     color: var(--text-1);
     font-size: var(--text-md);
     font-weight: 600;
@@ -425,7 +425,7 @@
   .sm-badge {
     font-size: var(--text-xs);
     color: var(--text-2);
-    font-weight: 500;
+    font-weight: 400;
   }
   .sm-main {
     flex: 1;
@@ -436,8 +436,8 @@
     flex: 1.2;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px;
+    gap: var(--sp-2);
+    padding: var(--sp-2);
     min-width: 0;
     border-right: 1px solid var(--line);
   }
@@ -457,17 +457,14 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     background: transparent;
     border: none;
     border-bottom: 1px solid var(--line);
-    padding: 6px 10px;
+    padding: var(--sp-1) var(--sp-3);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     text-align: left;
-  }
-  .sm-row:nth-child(even) {
-    background: var(--bg);
   }
   .sm-row.selected {
     background: var(--accent-tint);
@@ -498,52 +495,52 @@
   .sm-actions,
   .sm-btns {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .sm-btns {
     justify-content: flex-end;
   }
   .sm-detail {
     flex: 1;
-    padding: 12px;
+    padding: var(--sp-3);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--sp-3);
     min-width: 0;
   }
   .sm-detail h3 {
     margin: 0;
-    font-size: var(--text-lyric);
+    font-size: var(--text-lg);
     color: var(--text-1);
   }
   .sm-form,
   .sm-info {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--sp-2);
   }
   .sm-field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    font-size: var(--text-sm);
+    gap: var(--sp-1);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .sm-input {
     background: var(--bg);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   dl {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 4px 12px;
+    gap: var(--sp-1) var(--sp-3);
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   dt {
     color: var(--text-2);
@@ -553,27 +550,27 @@
     color: var(--text-1);
   }
   .sm-usedby-head {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
     font-weight: 600;
   }
   .sm-usedby {
     margin: 0;
-    padding: 0 0 0 18px;
-    font-size: var(--text-sm);
+    padding: 0 0 0 var(--sp-4);
+    font-size: var(--text-md);
     color: var(--text-1);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
   }
   .sm-prompt {
     background: var(--accent-tint);
     border: 1px solid var(--accent-line);
     border-radius: var(--r-sm);
-    padding: 10px 12px;
+    padding: var(--sp-2) var(--sp-3);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .sm-prompt.danger {
     background: var(--live-tint);
@@ -581,16 +578,16 @@
   }
   .sm-prompt p {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-1);
-    line-height: 1.4;
+    line-height: var(--lh-md);
   }
   .sm-msg {
     margin-right: auto;
-    font-size: var(--text-sm);
-    color: #86efac;
+    font-size: var(--text-md);
+    color: var(--ok-text);
   }
   .sm-msg.error {
-    color: #f87171;
+    color: var(--live-text);
   }
 </style>

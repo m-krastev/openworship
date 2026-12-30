@@ -82,7 +82,7 @@ test('a menu left open: the clicker still moves the slides, a press elsewhere cl
   // Another menu: one press switches to it.
   await openMenu(page, 2);
   await expect(page.locator('.menubar .dropdown')).toHaveCount(1);
-  await page.locator('.menu-right').click();
+  await page.locator('.menubar').click({ position: { x: 1200, y: 16 } }); // its empty end
   await expect(page.locator('.menubar .dropdown')).toHaveCount(0);
 });
 

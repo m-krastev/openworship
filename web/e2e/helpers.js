@@ -132,7 +132,7 @@ export async function openConsole(page, lang) {
   await page.goto('/control');
   await page.waitForSelector('.menubar .menu-trigger');
   await expect(page.locator('.menubar .menu-trigger').first()).toHaveText(tr(lang, 'menu_file'));
-  await expect(page.locator('.status-dot.online')).toHaveCount(1);
+  await expect(page.locator('.menubar[data-connected="true"]')).toHaveCount(1);
 }
 
 /**
@@ -199,6 +199,12 @@ export async function clippedIn(page, root = 'body', { tall = true } = {}) {
     },
     [root, tall]
   );
+}
+
+/** A song's right-click menu: `action` as in ContextMenu.svelte ('edit_song', 'delete_song'). */
+export async function songMenu(page, row, word) {
+  await row.click({ button: 'right' });
+  await page.locator('.ctx-menu').getByRole('menuitem', { name: word }).first().click();
 }
 
 /** Save a screenshot under the evidence folder (only when OW_E2E_EVIDENCE is set). */

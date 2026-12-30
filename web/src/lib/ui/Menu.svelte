@@ -159,27 +159,27 @@
     flex-direction: column;
     min-width: 190px;
     max-height: calc(100vh - 16px);
-    padding: 4px;
+    padding: var(--sp-1);
     background: var(--surface-1);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     box-shadow: var(--shadow-overlay);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     outline: none;
   }
   /* A menu with ticks: every entry lines up after the tick column. */
   .ow-menu:has(> :global(.ow-menu-item > .ow-menu-check:not(.end))) > :global(.ow-menu-item:not(:has(> .ow-menu-check))) {
-    padding-left: 30px;
+    padding-left: var(--sp-8);
   }
   .ow-menu :global(.ow-menu-sep) {
     height: 1px;
     flex-shrink: 0;
-    margin: 4px 2px;
+    margin: var(--sp-1) var(--sp-1);
     background: var(--line);
   }
   .ow-menu :global(.ow-menu-label) {
-    padding: 4px 10px;
+    padding: var(--sp-1) var(--sp-3);
     font-size: var(--text-xs);
     color: var(--text-2);
     white-space: nowrap;

@@ -71,9 +71,9 @@
   }
 
   .ow-field-label {
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
+    font-weight: 400;
     color: var(--text-2);
   }
 
@@ -146,6 +146,6 @@
   }
 
   .ow-field-msg.is-error {
-    color: #fca5a5;
+    color: var(--live-text);
   }
 </style>

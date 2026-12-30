@@ -41,7 +41,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .yt-form select {
     flex: 1;
@@ -50,9 +50,9 @@
   .yt-why {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .yt-form :global(.yt-link) {
     flex: 1 0 100%;

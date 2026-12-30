@@ -28,13 +28,13 @@
   .ow-chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--sp-1);
     height: 20px;
-    padding: 0 6px;
-    border-radius: var(--r-xs);
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-sm);
     font-size: var(--text-xs);
     line-height: 1;
-    font-weight: 500;
+    font-weight: 400;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     flex-shrink: 0;
@@ -62,7 +62,7 @@
   }
   .tone-live {
     background: var(--live-tint);
-    color: #fca5a5;
+    color: var(--live-text);
     border-color: var(--live-line);
   }
   .tone-live .ow-chip-dot {
@@ -75,7 +75,7 @@
   }
   .tone-warn {
     background: var(--warn-tint);
-    color: #fcd34d;
+    color: var(--warn-text);
     border-color: var(--warn-line);
   }
   .tone-warn .ow-chip-dot {
@@ -83,7 +83,7 @@
   }
   .tone-ok {
     background: var(--ok-tint);
-    color: #86efac;
+    color: var(--ok-text);
     border-color: var(--ok-line);
   }
   .tone-ok .ow-chip-dot {

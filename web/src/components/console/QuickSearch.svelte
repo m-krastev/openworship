@@ -37,30 +37,30 @@
 
   .omni-input {
     font-size: var(--text-lg);
-    padding: 10px 12px;
+    padding: var(--sp-2) var(--sp-3);
   }
   .omni-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
     max-height: 45vh;
     overflow-y: auto;
   }
   .omni-item {
     text-align: left;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
   }
   .omni-item:hover {
     border-color: var(--accent);
   }
   .omni-item span {
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
 </style>

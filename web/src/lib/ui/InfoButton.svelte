@@ -9,7 +9,7 @@
 
 <Popover {label} align="start" width="300px">
   {#snippet trigger(props)}
-    <button type="button" class="ow-info" aria-label={label} title={label} {...props}><Icon path={mdiInformationOutline} size={18} /></button>
+    <button type="button" class="ow-info" aria-label={label} title={label} {...props}><Icon path={mdiInformationOutline} size={20} /></button>
   {/snippet}
   <p class="ow-info-text">{text}</p>
 </Popover>

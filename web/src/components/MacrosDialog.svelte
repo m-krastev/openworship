@@ -179,11 +179,11 @@
       <aside class="mc-list-pane">
         <div class="mc-list-head">
           <Button variant="primary" size="sm" onclick={startNew} disabled={busy}>
-            <Icon path={mdiPlus} size={15} />
+            <Icon path={mdiPlus} size={16} />
             {t('macro_new')}
           </Button>
           <Button variant="ghost" size="sm" onclick={resetDefaults} disabled={busy} title={t('macro_reset_defaults')}>
-            <Icon path={mdiRestore} size={15} />
+            <Icon path={mdiRestore} size={16} />
           </Button>
         </div>
 
@@ -209,7 +209,7 @@
                 title={t('macro_test_run')}
                 onclick={(e) => runMacro(m.id, e)}
               >
-                <Icon path={mdiPlay} size={15} />
+                <Icon path={mdiPlay} size={16} />
               </button>
             </div>
           {/each}
@@ -330,7 +330,7 @@
                       onclick={() => reorderStep(idx, -1)}
                       aria-label="Move up"
                     >
-                      <Icon path={mdiArrowUp} size={15} />
+                      <Icon path={mdiArrowUp} size={16} />
                     </button>
                     <button
                       type="button"
@@ -339,7 +339,7 @@
                       onclick={() => reorderStep(idx, 1)}
                       aria-label="Move down"
                     >
-                      <Icon path={mdiArrowDown} size={15} />
+                      <Icon path={mdiArrowDown} size={16} />
                     </button>
                     <button
                       type="button"
@@ -347,7 +347,7 @@
                       onclick={() => removeStep(idx)}
                       aria-label={t('delete')}
                     >
-                      <Icon path={mdiDeleteOutline} size={15} />
+                      <Icon path={mdiDeleteOutline} size={16} />
                     </button>
                   </div>
                 </div>
@@ -362,7 +362,7 @@
               {/each}
             </select>
             <Button variant="secondary" size="sm" onclick={addStep}>
-              <Icon path={mdiPlus} size={15} />
+              <Icon path={mdiPlus} size={16} />
               {t('macro_add_step')}
             </Button>
           </div>
@@ -384,7 +384,7 @@
               {t('delete')}
             </Button>
             <Button variant="secondary" size="sm" onclick={(e) => runMacro(selectedId, e)} disabled={busy}>
-              <Icon path={mdiPlay} size={15} />
+              <Icon path={mdiPlay} size={16} />
               {t('macro_test_run')}
             </Button>
           {/if}
@@ -431,14 +431,14 @@
     padding: var(--sp-2);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
   }
 
   .mc-item {
     display: flex;
     align-items: center;
     gap: var(--sp-2);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     border-radius: var(--r-sm);
     cursor: pointer;
     color: var(--text-1);
@@ -455,9 +455,9 @@
   }
 
   .mc-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 999px;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--r-full);
     flex-shrink: 0;
   }
 
@@ -467,8 +467,8 @@
   }
 
   .mc-item-name {
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    font-weight: 400;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -483,10 +483,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
     cursor: pointer;
@@ -525,22 +525,22 @@
   }
 
   .mc-label {
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    font-weight: 400;
     color: var(--text-2);
   }
 
   .mc-swatches {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     height: var(--h-sm);
   }
 
   .mc-swatch {
     width: 20px;
     height: 20px;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     border: 2px solid transparent;
     cursor: pointer;
     padding: 0;
@@ -556,7 +556,7 @@
     height: 24px;
     padding: 0;
     border: 1px solid var(--line-strong);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: transparent;
     cursor: pointer;
   }
@@ -570,7 +570,7 @@
   .mc-steps {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
     flex: 1;
     min-height: 140px;
   }
@@ -579,7 +579,7 @@
     display: flex;
     align-items: center;
     gap: var(--sp-2);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     background: var(--surface-2);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
@@ -603,27 +603,27 @@
   }
 
   .mc-step-type {
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    font-weight: 400;
     color: var(--text-1);
   }
 
   .mc-step-chip {
     font-size: var(--text-xs);
-    padding: 2px 6px;
-    border-radius: var(--r-xs);
+    padding: var(--sp-1) var(--sp-2);
+    border-radius: var(--r-sm);
     background: var(--surface-3);
     color: var(--text-2);
   }
 
   .mc-select {
-    height: 28px;
-    padding: 0 8px;
-    border-radius: var(--r-xs);
+    height: 32px;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-sm);
     border: 1px solid var(--line-strong);
     background: var(--surface-1);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
 
   .mc-select.grow {
@@ -633,20 +633,20 @@
   .mc-inline-param {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     font-size: var(--text-xs);
     color: var(--text-2);
   }
 
   .mc-num {
     width: 78px;
-    height: 28px;
-    padding: 0 6px;
-    border-radius: var(--r-xs);
+    height: 32px;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-sm);
     border: 1px solid var(--line-strong);
     background: var(--surface-1);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
 
   .mc-num.sm {
@@ -656,7 +656,7 @@
   .mc-step-actions {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--sp-1);
     flex-shrink: 0;
   }
 
@@ -664,10 +664,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
     cursor: pointer;
@@ -698,7 +698,7 @@
   .mc-empty,
   .mc-empty-center {
     color: var(--text-3);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     padding: var(--sp-4);
     text-align: center;
   }
@@ -709,7 +709,7 @@
 
   .mc-err {
     color: var(--live);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     margin: 0;
   }
 

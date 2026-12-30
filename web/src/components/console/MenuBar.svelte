@@ -6,6 +6,7 @@
   import { connected } from '../../lib/ws.js';
   import { SONG_LIST_LIMIT } from '../../lib/console/songs.svelte.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
+  import Chip from '../../lib/ui/Chip.svelte';
   import Menu from '../../lib/ui/Menu.svelte';
   import MenuItem from '../../lib/ui/MenuItem.svelte';
   import SubMenu from '../../lib/ui/SubMenu.svelte';
@@ -24,7 +25,7 @@
   });
 </script>
 
-<header class="menubar">
+<header class="menubar" data-connected={$connected}>
   <div class="menu-left">
     <div class="menu-item">
       <button class="menu-trigger" class:open={dialogs.openMenu === 'file'} aria-haspopup="menu" aria-expanded={dialogs.openMenu === 'file'} onclick={(e) => dialogs.toggleMenu(e, 'file')}>{t('menu_file')}</button>
@@ -150,8 +151,7 @@
 
   <div class="menu-right">
     <UpdateNotice />
-    <span class="status-dot" class:online={$connected} title={$connected ? t('connected') : t('reconnecting')}></span>
-    <span class="menu-meta">OpenWorship</span>
+    {#if !$connected}<Chip tone="warn" dot>{t('reconnecting')}</Chip>{/if}
   </div>
 </header>
 
@@ -162,11 +162,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 8px;
-    height: 30px;
+    padding: 0 var(--sp-2);
+    height: 32px;
     background: var(--surface-1);
-    border-bottom: 1px solid var(--border);
-    font-size: var(--text-sm);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--text-md);
     user-select: none;
     z-index: 40;
   }
@@ -174,7 +174,7 @@
   .menu-right {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .menu-item {
     position: relative;
@@ -182,10 +182,10 @@
   .menu-trigger {
     background: transparent;
     border: none;
-    color: var(--text);
-    padding: 4px 10px;
-    border-radius: var(--r-xs);
-    font-size: var(--text-sm);
+    color: var(--text-1);
+    padding: var(--sp-1) var(--sp-3);
+    border-radius: var(--r-sm);
+    font-size: var(--text-md);
   }
   .menu-trigger:hover,
   .menu-trigger.open {
@@ -197,19 +197,5 @@
     max-width: 420px;
     max-height: 60vh;
     overflow: hidden auto;
-  }
-  .menu-meta {
-    font-size: var(--text-xs);
-    color: var(--muted);
-    margin-left: 4px;
-  }
-  .status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--live);
-  }
-  .status-dot.online {
-    background: var(--ok);
   }
 </style>

@@ -2,7 +2,7 @@
 // keyboard sends them. The keys are sent through the DevTools protocol with the exact `key` and
 // `code` each layout gives on Windows (Chrome reports the Cyrillic letter in `key` even with Ctrl
 // held), so these are real, trusted key events, not synthetic ones.
-import { test, expect, openConsole, chooseLayout } from './helpers.js';
+import { test, expect, openConsole, chooseLayout, songMenu } from './helpers.js';
 
 // What each physical key types. BDS is the Windows "Bulgarian (Typewriter)" / BDS layout:
 // "," on Q, "." on Equal, "л" on Period. Phonetic is "Bulgarian (Phonetic Traditional)".
@@ -75,10 +75,9 @@ for (const layout of Object.keys(LAYOUTS)) {
       await expect(page.locator('.omni-modal')).toBeHidden();
     });
 
-    test('Ctrl+S saves in the song editor', async ({ page, api, lang }) => {
+    test('Ctrl+S saves in the song editor', async ({ page, api, lang, t }) => {
       await openConsole(page, lang);
-      await page.locator('.library-panel .compact-row', { hasText: 'Amazing Grace' }).click();
-      await page.locator('.library-panel .lib-toolbar .icon-btn').nth(1).click(); // Edit song
+      await songMenu(page, page.locator('.library-panel .compact-row', { hasText: 'Amazing Grace' }), t('edit_song'));
       const title = page.locator('.ed-window .field input').first();
       await expect(title).toHaveValue('Amazing Grace');
       await title.fill(`Amazing Grace ${layout}`);

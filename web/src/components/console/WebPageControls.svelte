@@ -63,26 +63,26 @@
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 0 8px 8px;
+    gap: var(--sp-2);
+    padding: 0 var(--sp-2) var(--sp-2);
     background: var(--bg);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   /* (Under the Black row.) */
   :global(.show-side) .web-controls {
-    padding-top: 6px;
+    padding-top: var(--sp-1);
   }
   .web-caption {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     font-size: var(--text-xs);
     font-weight: 600;
     color: var(--text-2);
   }
   .preview-dot {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     flex-shrink: 0;
     border-radius: 50%;
     background: var(--accent);
@@ -90,16 +90,16 @@
   .web-words {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .web-words :global(.ow-btn) {
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
   }
   .web-tools,
   .web-zoom {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .web-zoom {
     margin-left: auto;

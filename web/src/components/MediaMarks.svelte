@@ -5,7 +5,7 @@
   import { soundOnly } from '../lib/player.js';
   import Icon from './Icon.svelte';
 
-  let { item, t, size = 14 } = $props();
+  let { item, t, size = 16 } = $props();
   const media = $derived(item?.kind === 'media');
   const marks = $derived(
     [

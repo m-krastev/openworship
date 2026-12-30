@@ -332,7 +332,7 @@
     flex: 1;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 16px;
+    gap: var(--sp-4);
     padding: var(--sp-4);
     min-height: 0;
     overflow-y: auto;
@@ -340,15 +340,15 @@
   .th-controls {
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: var(--sp-2);
     overflow-y: auto;
-    padding-right: 4px;
+    padding-right: var(--sp-1);
   }
   .th-preview-col {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .th-preview-box {
     width: 100%;
@@ -360,36 +360,36 @@
   .row-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .row-3 {
     display: grid;
     grid-template-columns: 1fr 1fr 1fr;
-    gap: 8px;
+    gap: var(--sp-2);
     align-items: end;
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--sp-1);
     font-size: var(--text-xs);
     color: var(--text-2);
   }
   .chk {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: var(--text-sm);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
     color: var(--text-1);
-    padding-bottom: 6px;
+    padding-bottom: var(--sp-1);
   }
   .th-input {
     background: var(--bg);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 5px 7px;
+    padding: var(--sp-1) var(--sp-2);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     width: 100%;
   }
   .hint {
@@ -400,11 +400,11 @@
   }
   .th-err {
     margin-right: auto;
-    font-size: var(--text-sm);
-    color: #f87171;
+    font-size: var(--text-md);
+    color: var(--live-text);
   }
   .th-btns {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
 </style>

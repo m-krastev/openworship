@@ -17,6 +17,7 @@
   import Icon from '../components/Icon.svelte';
   import { ask } from '../lib/ask.js';
   import Ask from '../lib/ui/Ask.svelte';
+  import { kindIcon } from '../lib/kindIcon.js';
   import * as icons from '../lib/icons.js';
   import { mdiDragHorizontalVariant, mdiRefresh, mdiStar, mdiStarOutline } from '@mdi/js';
   import { aside, landing, moved, within } from '../lib/reorder.js';
@@ -108,15 +109,6 @@
 
   // ---------- Service ----------
   let editing = $state(false);
-  const kindIcon = (k) =>
-    ({
-      song: icons.mdiMusicNote,
-      bible: icons.mdiBookOpenPageVariantOutline,
-      media: icons.mdiFilmstrip,
-      image: icons.mdiImageMultipleOutline,
-      presentation: icons.mdiPresentation,
-      web: icons.mdiWeb
-    })[k] || icons.mdiTextBoxOutline;
   // While editing, dragged by its handle: a thumb that scrolls the list moves nothing.
   const DRAG_FROM = 10; // pixels: a tap or a rest on the handle is no drag
   let mainEl = $state(null);
@@ -394,7 +386,7 @@
 
   {#if pull > 0}
     <div class="pull" class:ready={pull >= PULL} style="transform: translateY({pull}px) rotate({pull * 3}deg); opacity: {Math.min(1, pull / PULL)};">
-      <Icon path={mdiRefresh} size={30} />
+      <Icon path={mdiRefresh} size={32} />
     </div>
   {/if}
 
@@ -409,12 +401,12 @@
       {#if $snapshot?.web?.controls}
         <div class="web-controls" role="group" aria-label={t('web_title')}>
           {#each [['up', icons.mdiArrowUp], ['down', icons.mdiArrowDown], ['back', icons.mdiArrowLeft]] as [act, icon] (act)}
-            <button class="pill" title={t(`web_${act}_hint`)} onclick={() => api.actOnWebPage('live', $snapshot.web.item_id, { do: act }).catch(() => {})}><Icon path={icon} size={18} />{t(`web_${act}`)}</button>
+            <button class="pill" title={t(`web_${act}_hint`)} onclick={() => api.actOnWebPage('live', $snapshot.web.item_id, { do: act }).catch(() => {})}><Icon path={icon} size={20} />{t(`web_${act}`)}</button>
           {/each}
         </div>
       {/if}
       {#if liveItem}
-        <div class="slides" bind:this={slideListEl}>
+        <div class="slides" class:off-air={mask !== 'normal'} bind:this={slideListEl}>
           {#each liveItem.slides as sl, i (sl.id + i)}
             <button class="slide" class:current={i === liveIdx} onclick={() => run(() => api.liveSelectSlide(i))}>
               <span class="tag">{sl.tag}</span>
@@ -430,7 +422,7 @@
         <span class="muted">{t('remote_service_count').replace('{n}', String(service.length))}</span>
         {#if service.length > 0}
           <button class="pill" class:on={editing} onclick={() => (editing = !editing)}>
-            <Icon path={editing ? icons.mdiCheck : icons.mdiPlaylistEdit} size={18} />
+            <Icon path={editing ? icons.mdiCheck : icons.mdiPlaylistEdit} size={20} />
             {editing ? t('remote_done') : t('remote_edit')}
           </button>
         {/if}
@@ -438,7 +430,7 @@
       {#if service.length === 0}
         <p class="empty">{t('remote_service_empty')}</p>
       {/if}
-      <div class="list" bind:this={listEl}>
+      <div class="list" class:off-air={mask !== 'normal'} bind:this={listEl}>
         {#each rows as item, idx (item.id)}
           <div
             class="row"
@@ -485,7 +477,7 @@
         <div class="inline">
           <input class="search" type="search" placeholder={t('remote_search_songs')} bind:value={songQuery} oninput={onSongInput} enterkeyhint="search" />
           <button class="act fav-toggle" class:on={favOnly} aria-pressed={favOnly} aria-label={t('fav_filter')} title={t('fav_filter')} onclick={toggleFavOnly}>
-            <Icon path={favOnly ? mdiStar : mdiStarOutline} size={22} />
+            <Icon path={favOnly ? mdiStar : mdiStarOutline} size={24} />
           </button>
         </div>
         <div class="list">
@@ -501,7 +493,7 @@
                 <span class="row-title">{s.title}</span>
                 {#if s.snippet}<span class="row-sub">{s.snippet}</span>{/if}
               </span>
-              <button class="act" aria-label={t('remote_add')} onclick={() => songAdd(s)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act" aria-label={t('remote_add')} onclick={() => songAdd(s)}><Icon path={icons.mdiPlusCircleOutline} size={24} /></button>
               <button class="act live" onclick={() => songLive(s)}>{t('remote_live')}</button>
             </div>
           {/each}
@@ -523,7 +515,7 @@
           <div class="card">
             <div class="card-head">
               <strong>{passage.title}</strong>
-              <button class="act" aria-label={t('remote_add')} onclick={() => passageAdd(passage)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act" aria-label={t('remote_add')} onclick={() => passageAdd(passage)}><Icon path={icons.mdiPlusCircleOutline} size={24} /></button>
               <button class="act live" onclick={() => passageLive(passage)}>{t('remote_live')}</button>
             </div>
             {#each passage.slides as sl}<p class="verse">{plain(sl.text)}</p>{/each}
@@ -536,7 +528,7 @@
                 <span class="row-title">{h.verse_ref}</span>
                 <span class="row-sub">{plain(h.text)}</span>
               </span>
-              <button class="act" aria-label={t('remote_add')} onclick={() => hitAdd(h)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act" aria-label={t('remote_add')} onclick={() => hitAdd(h)}><Icon path={icons.mdiPlusCircleOutline} size={24} /></button>
               <button class="act live" onclick={() => hitLive(h)}>{t('remote_live')}</button>
             </div>
           {/each}
@@ -552,7 +544,7 @@
                 <span class="row-title">{m.name}</span>
                 <span class="row-sub">{m.exists ? (m.folder || '') : t('remote_media_missing')}</span>
               </span>
-              <button class="act" aria-label={t('remote_add')} disabled={!m.exists} onclick={() => mediaAdd(m)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act" aria-label={t('remote_add')} disabled={!m.exists} onclick={() => mediaAdd(m)}><Icon path={icons.mdiPlusCircleOutline} size={24} /></button>
               <button class="act live" disabled={!m.exists} onclick={() => mediaLive(m)}>{t('remote_live')}</button>
             </div>
           {/each}
@@ -564,17 +556,17 @@
           {#each imageRows as r (r.key)}
             <div class="row" class:missing={!r.exists}>
               {#if r.folder}
-                <Icon path={icons.mdiFolderOutline} size={22} />
+                <Icon path={icons.mdiFolderOutline} size={24} />
               {:else if r.exists}
                 <img class="pic-thumb" {@attach inTurn(`/api/images/${r.id}/thumb?w=160`)} alt="" />
               {:else}
-                <Icon path={icons.mdiImageOffOutline} size={22} />
+                <Icon path={icons.mdiImageOffOutline} size={24} />
               {/if}
               <span class="row-main">
                 <span class="row-title">{r.name}</span>
                 <span class="row-sub">{r.exists ? r.sub : t('remote_media_missing')}</span>
               </span>
-              <button class="act" aria-label={t('remote_add')} disabled={!r.exists} onclick={() => imageAdd(r)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act" aria-label={t('remote_add')} disabled={!r.exists} onclick={() => imageAdd(r)}><Icon path={icons.mdiPlusCircleOutline} size={24} /></button>
               <button class="act live" disabled={!r.exists} onclick={() => imageLive(r)}>{t('remote_live')}</button>
             </div>
           {/each}
@@ -586,7 +578,7 @@
           {#each customs as c (c.id)}
             <div class="row">
               <span class="row-main pad"><span class="row-title">{c.title}</span></span>
-              <button class="act" aria-label={t('remote_add')} onclick={() => customAdd(c)}><Icon path={icons.mdiPlusCircleOutline} size={22} /></button>
+              <button class="act" aria-label={t('remote_add')} onclick={() => customAdd(c)}><Icon path={icons.mdiPlusCircleOutline} size={24} /></button>
               <button class="act live" onclick={() => customLive(c)}>{t('remote_live')}</button>
             </div>
           {/each}
@@ -619,37 +611,37 @@
     <div class="controls">
       {#if mpv?.playing || songAudio.length}
         <div class="media-row">
-          <Icon path={songAudio.length ? icons.mdiMusicNote : icons.mdiFilmstrip} size={18} />
+          <Icon path={songAudio.length ? icons.mdiMusicNote : icons.mdiFilmstrip} size={20} />
           <span class="media-name">{((mpv?.playing && mpv?.file) || songAudio[0] || '').split(/[\\/]/).pop()}</span>
           {#if mpv?.playing}
-            <button class="ctl" aria-label={mpv.paused ? t('player_continue') : t('remote_pause')} onclick={() => run(() => api.mpvTogglePause())}><Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={22} /></button>
-            <button class="ctl" aria-label={t('remote_stop')} onclick={() => run(() => api.mpvStop())}><Icon path={icons.mdiStop} size={22} /></button>
+            <button class="ctl" aria-label={mpv.paused ? t('player_continue') : t('remote_pause')} onclick={() => run(() => api.mpvTogglePause())}><Icon path={mpv.paused ? icons.mdiPlay : icons.mdiPause} size={24} /></button>
+            <button class="ctl" aria-label={t('remote_stop')} onclick={() => run(() => api.mpvStop())}><Icon path={icons.mdiStop} size={24} /></button>
           {:else}
-            <button class="ctl" aria-label={t('remote_play')} onclick={() => run(() => api.replayLiveMedia())}><Icon path={icons.mdiPlay} size={22} /></button>
+            <button class="ctl" aria-label={t('remote_play')} onclick={() => run(() => api.replayLiveMedia())}><Icon path={icons.mdiPlay} size={24} /></button>
           {/if}
         </div>
       {/if}
       <div class="masks">
-        <button class:on={mask === 'normal'} onclick={() => setMask('normal')}><Icon path={icons.mdiMonitor} size={20} /><span>{t('remote_show')}</span></button>
-        <button class:on={mask === 'black'} class="warn" onclick={() => setMask('black')}><Icon path={icons.mdiMonitorOff} size={20} /><span>{t('remote_black')}</span></button>
+        <button class:on={mask === 'normal'} onclick={() => setMask('normal')}><Icon path={icons.mdiProjectorScreenOutline} size={20} /><span>{t('remote_show')}</span></button>
+        <button class:on={mask === 'black'} class="warn" onclick={() => setMask('black')}><Icon path={icons.mdiProjectorScreenOffOutline} size={20} /><span>{t('remote_black')}</span></button>
         <button class:on={mask === 'theme'} class="warn" onclick={() => setMask('theme')}><Icon path={icons.mdiPaletteOutline} size={20} /><span>{t('remote_theme')}</span></button>
         <button class:on={mask === 'desktop'} class="warn" onclick={() => setMask('desktop')}><Icon path={icons.mdiLaptop} size={20} /><span>{t('remote_desktop')}</span></button>
       </div>
       <div class="nav">
         <button class="ctl" aria-label={t('remote_prev_item')} title={t('remote_prev_item')} disabled={!canPrevItem} onclick={() => serviceStep(-1)}><Icon path={icons.mdiSkipPrevious} size={24} /></button>
         <button class="ctl" aria-label={t('remote_first')} title={t('remote_first')} disabled={!liveItem || liveIdx === 0} onclick={first}><Icon path={icons.mdiPageFirst} size={24} /></button>
-        <button class="ctl" aria-label={t('remote_prev')} title={t('remote_prev')} disabled={!liveItem} onclick={prev}><Icon path={icons.mdiChevronLeft} size={36} /></button>
-        <button class="ctl primary" aria-label={t('remote_next')} title={t('remote_next')} disabled={!liveItem} onclick={next}><Icon path={icons.mdiChevronRight} size={36} /></button>
+        <button class="ctl" aria-label={t('remote_prev')} title={t('remote_prev')} disabled={!liveItem} onclick={prev}><Icon path={icons.mdiChevronLeft} size={32} /></button>
+        <button class="ctl primary" aria-label={t('remote_next')} title={t('remote_next')} disabled={!liveItem} onclick={next}><Icon path={icons.mdiChevronRight} size={32} /></button>
         <button class="ctl" aria-label={t('remote_last')} title={t('remote_last')} disabled={!liveItem || liveIdx >= slideCount - 1} onclick={last}><Icon path={icons.mdiPageLast} size={24} /></button>
         <button class="ctl" aria-label={t('remote_next_item')} title={t('remote_next_item')} disabled={!canNextItem} onclick={() => serviceStep(1)}><Icon path={icons.mdiSkipNext} size={24} /></button>
       </div>
     </div>
 
   <nav class="tabs" aria-label={t('remote_tabs')}>
-    <button class:on={tab === 'live'} aria-current={tab === 'live' ? 'page' : undefined} onclick={() => (tab = 'live')}><Icon path={icons.mdiMonitor} size={22} /><span>{t('remote_tab_live')}</span></button>
-    <button class:on={tab === 'service'} aria-current={tab === 'service' ? 'page' : undefined} onclick={() => (tab = 'service')}><Icon path={icons.mdiPlaylistPlay} size={22} /><span>{t('remote_tab_service')}</span></button>
-    <button class:on={tab === 'search'} aria-current={tab === 'search' ? 'page' : undefined} onclick={() => (tab = 'search')}><Icon path={icons.mdiMagnify} size={22} /><span>{t('remote_tab_search')}</span></button>
-    <button class:on={tab === 'alerts'} aria-current={tab === 'alerts' ? 'page' : undefined} onclick={() => (tab = 'alerts')}><Icon path={icons.mdiBullhornOutline} size={22} /><span>{t('remote_tab_alerts')}</span></button>
+    <button class:on={tab === 'live'} aria-current={tab === 'live' ? 'page' : undefined} onclick={() => (tab = 'live')}><Icon path={icons.mdiMonitor} size={24} /><span>{t('remote_tab_live')}</span></button>
+    <button class:on={tab === 'service'} aria-current={tab === 'service' ? 'page' : undefined} onclick={() => (tab = 'service')}><Icon path={icons.mdiPlaylistPlay} size={24} /><span>{t('remote_tab_service')}</span></button>
+    <button class:on={tab === 'search'} aria-current={tab === 'search' ? 'page' : undefined} onclick={() => (tab = 'search')}><Icon path={icons.mdiMagnify} size={24} /><span>{t('remote_tab_search')}</span></button>
+    <button class:on={tab === 'alerts'} aria-current={tab === 'alerts' ? 'page' : undefined} onclick={() => (tab = 'alerts')}><Icon path={icons.mdiBullhornOutline} size={24} /><span>{t('remote_tab_alerts')}</span></button>
   </nav>
   {/if}
 
@@ -665,7 +657,7 @@
     display: flex;
     flex-direction: column;
     background: var(--bg);
-    color: var(--text);
+    color: var(--text-1);
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
@@ -679,10 +671,10 @@
   header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 14px;
-    padding-top: max(10px, env(safe-area-inset-top));
-    border-bottom: 1px solid var(--border);
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-4);
+    padding-top: max(var(--sp-2), env(safe-area-inset-top));
+    border-bottom: 1px solid var(--line);
   }
   .title {
     flex: 1;
@@ -691,8 +683,8 @@
     white-space: nowrap;
   }
   .dot {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--live);
     flex-shrink: 0;
@@ -701,14 +693,14 @@
     background: var(--ok);
   }
   .badge {
-    font-size: 12px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: #b45309;
+    font-size: var(--text-xs);
+    padding: var(--sp-1) var(--sp-2);
+    border-radius: var(--r-full);
+    background: var(--warn-solid);
     color: var(--text-1);
   }
   .badge.alert {
-    background: #7c3aed;
+    background: var(--accent-tint);
   }
   :global(html:has(.remote)),
   :global(body:has(.remote)) {
@@ -724,7 +716,7 @@
     top: env(safe-area-inset-top, 0px);
     left: calc(50% - 15px);
     z-index: 5;
-    height: 30px;
+    height: 32px;
     color: var(--text-2);
     pointer-events: none;
   }
@@ -735,10 +727,10 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: none;
-    padding: 10px 12px;
+    padding: var(--sp-2) var(--sp-3);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--sp-2);
     min-height: 0;
   }
   .preview {
@@ -748,36 +740,42 @@
     border-radius: var(--r-md);
     overflow: hidden;
     flex-shrink: 0;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
   }
   .slides,
   .list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .slide {
     display: flex;
-    gap: 10px;
+    gap: var(--sp-2);
     align-items: flex-start;
     text-align: left;
-    padding: 12px;
+    padding: var(--sp-3);
     min-height: 52px;
-    background: var(--panel);
-    border: 1px solid var(--border);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
   }
+  /* On the projector: red, as in the console; amber while the hall doesn't see it. */
   .slide.current {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+    border-color: var(--live);
+    background: var(--live-tint);
+  }
+  .off-air .slide.current,
+  .off-air .row.current {
+    border-color: var(--warn);
+    background: var(--warn-tint);
   }
   .tag {
     flex-shrink: 0;
     min-width: 34px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--muted);
-    padding-top: 2px;
+    color: var(--text-2);
+    padding-top: var(--sp-1);
   }
   .text {
     white-space: pre-line;
@@ -790,23 +788,23 @@
     justify-content: space-between;
   }
   .muted {
-    color: var(--muted);
+    color: var(--text-2);
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   h4.muted {
-    margin-top: 6px;
+    margin-top: var(--sp-2);
     font-weight: 600;
   }
   .pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 12px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 999px;
+    gap: var(--sp-2);
+    height: 40px;
+    padding: 0 var(--sp-3);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-full);
   }
   .pill.on {
     border-color: var(--accent);
@@ -815,31 +813,31 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 8px 6px 12px;
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
     min-height: 58px;
     text-align: left;
-    background: var(--panel);
-    border: 1px solid var(--border);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
   }
   .row.current {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    border-color: var(--live);
+    background: var(--live-tint);
   }
   .row.dragged {
     position: relative;
     z-index: 2;
     border-color: var(--accent);
-    background: var(--panel-2);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+    background: var(--surface-3);
+    box-shadow: var(--shadow-overlay);
   }
   .row.moving {
     transition: transform 0.15s;
   }
   .act.handle {
     border-color: transparent;
-    color: var(--muted);
+    color: var(--text-2);
     touch-action: none;
     cursor: grab;
     user-select: none;
@@ -854,29 +852,29 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-2);
     background: transparent;
     border: none;
-    padding: 6px 0;
+    padding: var(--sp-1) 0;
     text-align: left;
   }
   .row-hit:disabled {
     opacity: 1;
   }
   button.row.row-hit {
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    background: var(--panel);
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--line-strong);
+    background: var(--surface-1);
   }
   .row-main {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
   }
   .row-main.pad {
-    padding: 4px 0;
+    padding: var(--sp-1) 0;
   }
   .row-title {
     font-weight: 600;
@@ -885,8 +883,8 @@
     white-space: nowrap;
   }
   .row-sub {
-    font-size: 13px;
-    color: var(--muted);
+    font-size: var(--text-md);
+    color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -898,9 +896,9 @@
     display: grid;
     place-items: center;
     background: transparent;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
-    padding: 0 10px;
+    padding: 0 var(--sp-3);
   }
   .act.live {
     background: var(--accent);
@@ -911,50 +909,50 @@
   /* Song favourites: amber when starred. */
   .act.star {
     min-width: 40px;
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
     border-color: transparent;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .act.star.on,
   .act.fav-toggle.on {
-    color: #fbbf24;
+    color: var(--warn-text);
   }
   .act.fav-toggle {
-    height: 46px;
+    height: 48px;
   }
   .inline .search {
     flex: 1;
     min-width: 0;
   }
   .act.danger {
-    color: #f87171;
-    border-color: color-mix(in srgb, var(--live) 50%, var(--border));
+    color: var(--live-text);
+    border-color: color-mix(in srgb, var(--live) 50%, var(--line-strong));
   }
   .pic-thumb {
     width: 64px;
-    height: 36px;
+    height: 40px;
     object-fit: contain;
     background: #000;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     flex-shrink: 0;
   }
   .seg {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    background: var(--panel);
-    border: 1px solid var(--border);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
-    padding: 3px;
-    gap: 3px;
+    padding: var(--sp-1);
+    gap: var(--sp-1);
     flex-shrink: 0;
   }
   .seg button {
-    height: 38px;
+    height: 40px;
     border: none;
     border-radius: var(--r-md);
     background: transparent;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   .seg button.on {
     background: var(--accent);
@@ -964,12 +962,12 @@
   .search,
   select {
     width: 100%;
-    height: 46px;
-    padding: 0 12px;
-    font-size: 16px; /* 16px stops iOS zooming into the field */
-    background: var(--panel);
-    color: var(--text);
-    border: 1px solid var(--border);
+    height: 48px;
+    padding: 0 var(--sp-3);
+    font-size: var(--text-lg); /* 16px stops iOS zooming into the field */
+    background: var(--surface-1);
+    color: var(--text-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     flex-shrink: 0;
   }
@@ -977,11 +975,11 @@
   .alert-form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .inline {
     display: flex;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .wide {
     flex: 1;
@@ -989,9 +987,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    background: var(--panel);
-    border: 1px solid var(--border);
+    gap: var(--sp-2);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     font-weight: 600;
   }
@@ -1001,60 +999,60 @@
     color: var(--on-accent);
   }
   .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
-    padding: 10px 12px;
+    padding: var(--sp-2) var(--sp-3);
   }
   .card-head {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-2);
   }
   .card-head strong {
     flex: 1;
   }
   .verse {
-    margin: 6px 0;
+    margin: var(--sp-2) 0;
     line-height: 1.4;
   }
   .web-controls {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .web-controls .pill {
     justify-content: center;
     height: 44px;
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
   }
   .web-failed {
     margin: 0;
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     border: 1px solid var(--warn-line);
     border-radius: var(--r-sm);
     background: var(--warn-tint);
   }
   .empty {
-    color: var(--muted);
+    color: var(--text-2);
     text-align: center;
-    padding: 24px 8px;
+    padding: var(--sp-6) var(--sp-2);
     margin: 0;
   }
   .controls {
-    padding: 8px 10px;
-    border-top: 1px solid var(--border);
+    padding: var(--sp-2) var(--sp-3);
+    border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--sp-2);
     background: var(--bg);
   }
   .media-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 2px;
+    gap: var(--sp-2);
+    padding: 0 var(--sp-1);
   }
   .media-name {
     flex: 1;
@@ -1062,46 +1060,46 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   .masks {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .masks button {
-    height: 46px;
+    height: 48px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1px;
-    font-size: 12px;
-    background: var(--panel);
-    border: 1px solid var(--border);
+    gap: 0;
+    font-size: var(--text-xs);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
   }
   .masks button.on {
-    background: color-mix(in srgb, var(--accent) 28%, var(--panel));
-    border-color: var(--accent);
+    background: var(--surface-3);
+    border-color: var(--text-3);
   }
   .masks button.warn.on {
-    background: #b45309;
+    background: var(--warn-solid);
     border-color: var(--warn-line);
     color: var(--text-1);
   }
   .nav {
     display: grid;
     grid-template-columns: 1fr 1fr 1.7fr 1.7fr 1fr 1fr;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .ctl {
     height: 56px;
     min-width: 44px;
     display: grid;
     place-items: center;
-    background: var(--panel);
-    border: 1px solid var(--border);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-lg);
   }
   .media-row .ctl {
@@ -1114,21 +1112,21 @@
   }
   .position {
     flex-shrink: 0;
-    font-size: 13px;
-    color: var(--muted);
+    font-size: var(--text-md);
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
   .hdr-btn {
     flex-shrink: 0;
     width: 36px;
     height: 32px;
-    margin: -4px -6px -4px 0;
+    margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)) calc(-1 * var(--sp-1)) 0;
     display: grid;
     place-items: center;
     background: transparent;
     border: none;
     border-radius: var(--r-md);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .hdr-btn[aria-pressed='false'] {
     color: var(--accent);
@@ -1138,20 +1136,20 @@
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     padding-bottom: env(safe-area-inset-bottom);
-    border-top: 1px solid var(--border);
-    background: var(--panel);
+    border-top: 1px solid var(--line);
+    background: var(--surface-1);
   }
   .tabs button {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: var(--sp-1);
     height: 52px;
     background: transparent;
     border: none;
-    color: var(--muted);
-    font-size: 11px;
+    color: var(--text-2);
+    font-size: var(--text-xs);
   }
   .tabs button.on {
     color: var(--accent);
@@ -1162,8 +1160,8 @@
     top: calc(100px + env(safe-area-inset-top));
     transform: translateX(-50%);
     background: var(--bg);
-    border: 1px solid var(--border);
-    padding: 10px 14px;
+    border: 1px solid var(--line-strong);
+    padding: var(--sp-2) var(--sp-4);
     border-radius: var(--r-md);
     max-width: 90vw;
     z-index: 10;

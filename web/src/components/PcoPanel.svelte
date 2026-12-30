@@ -25,7 +25,7 @@
   import Button from '../lib/ui/Button.svelte';
   import PcoLinkBox from './PcoLinkBox.svelte';
   import {
-    mdiMagnify,
+    mdiEyeOutline,
     mdiMonitor,
     mdiPlaylistPlay,
     mdiRefresh,
@@ -785,13 +785,13 @@
 <div class="pco-panel" bind:this={panelEl}>
   <div class="lib-toolbar">
     <button class="icon-btn" title={t('preview')} disabled={!canAct} onclick={() => actSelected('preview')}>
-      <Icon path={mdiMagnify} size={16} />
+      <Icon path={mdiEyeOutline} size={16} />
     </button>
     <button class="icon-btn" title={t('send_live')} disabled={!canAct} onclick={() => actSelected('live')}>
       <Icon path={mdiMonitor} size={16} />
     </button>
     <button class="icon-btn" title={inPlanList ? t('pcob_add_selected') : t('add_to_service')} disabled={!canAdd} onclick={() => actSelected('service')}>
-      <Icon path={mdiPlaylistPlay} size={17} />
+      <Icon path={mdiPlaylistPlay} size={16} />
     </button>
     {#if mode === 'songs'}
       <span class="tb-sep"></span>
@@ -854,9 +854,9 @@
     </div>
     {#if browse === 'month'}
       <div class="monthbar">
-        <button class="icon-btn" title={t('pcob_prev_month')} onclick={() => goMonth(shiftMonth(month, -1))}><Icon path={mdiChevronLeft} size={18} /></button>
+        <button class="icon-btn" title={t('pcob_prev_month')} onclick={() => goMonth(shiftMonth(month, -1))}><Icon path={mdiChevronLeft} size={20} /></button>
         <span class="mname">{monthLabel(month, locale)}</span>
-        <button class="icon-btn" title={t('pcob_next_month')} onclick={() => goMonth(shiftMonth(month, 1))}><Icon path={mdiChevronRight} size={18} /></button>
+        <button class="icon-btn" title={t('pcob_next_month')} onclick={() => goMonth(shiftMonth(month, 1))}><Icon path={mdiChevronRight} size={20} /></button>
       </div>
     {/if}
 
@@ -905,7 +905,7 @@
           oncontextmenu={(e) => openMenu(e, p)}
           title={`${planFullLabel(p)}\n${p.dates} · ${itemsLabel(p.items_count)}`}
         >
-          <span class="ico"><Icon path={p.past ? mdiCalendarCheckOutline : mdiCalendarClock} size={14} /></span>
+          <span class="ico"><Icon path={p.past ? mdiCalendarCheckOutline : mdiCalendarClock} size={16} /></span>
           <span class="txt">
             <span class="line1">
               <span class="ttl">{planDateLabel(p, locale)}</span>
@@ -924,7 +924,7 @@
             onclick={(e) => {
               e.stopPropagation();
               addPlan(p, false);
-            }}><Icon path={mdiPlaylistPlus} size={17} /></button>
+            }}><Icon path={mdiPlaylistPlus} size={16} /></button>
           <button
             class="row-act more"
             title={t('pcob_more')}
@@ -989,18 +989,18 @@
             ondblclick={() => act('preview', 'item', it)}
             title={[it.title, ...it.notes.map((n) => `${n.category ? n.category + ': ' : ''}${n.content}`)].join('\n')}
           >
-            <span class="ico"><Icon path={itemIcon(it)} size={14} /></span>
+            <span class="ico"><Icon path={itemIcon(it)} size={16} /></span>
             <span class="txt">
               <span class="line1">
                 <span class="ttl">{it.title}</span>
-                {#if it.song?.local_match && !it.song?.link}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={12} /></span>{/if}
+                {#if it.song?.local_match && !it.song?.link}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={16} /></span>{/if}
                 {#if it.length}<span class="len">{fmtLength(it.length)}</span>{/if}
               </span>
               {#if itemMeta(it) || it.notes.length}
                 <span class="line2">{itemMeta(it)}{#if it.notes.length}{itemMeta(it) ? ' · ' : ''}✎ {it.notes.length}{/if}</span>
               {/if}
               {#if it.song && linkLine(it.song)}
-                <span class="line2 linkline st-{linkState(it.song)}"><Icon path={linkIcon(it.song)} size={11} />{linkLine(it.song)}</span>
+                <span class="line2 linkline st-{linkState(it.song)}"><Icon path={linkIcon(it.song)} size={16} />{linkLine(it.song)}</span>
               {/if}
             </span>
           </button>
@@ -1099,17 +1099,17 @@
           ondblclick={() => act('preview', 'song', s)}
           title={s.author ? `${s.title} (${s.author})` : s.title}
         >
-          <span class="ico"><Icon path={mdiMusicNote} size={14} /></span>
+          <span class="ico"><Icon path={mdiMusicNote} size={16} /></span>
           <span class="txt">
             <span class="line1">
               <span class="ttl">{s.title}</span>
-              {#if s.local_match && !s.link}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={12} /></span>{/if}
+              {#if s.local_match && !s.link}<span class="lib" title={t('pco_in_library')}><Icon path={mdiCheckCircleOutline} size={16} /></span>{/if}
             </span>
             {#if s.author || s.ccli_number}
               <span class="line2">{s.author}{s.author && s.ccli_number ? ' · ' : ''}{s.ccli_number ? `CCLI ${s.ccli_number}` : ''}</span>
             {/if}
             {#if linkLine(s)}
-              <span class="line2 linkline st-{linkState(s)}"><Icon path={linkIcon(s)} size={11} />{linkLine(s)}</span>
+              <span class="line2 linkline st-{linkState(s)}"><Icon path={linkIcon(s)} size={16} />{linkLine(s)}</span>
             {/if}
           </span>
         </button>
@@ -1190,16 +1190,15 @@
   .lib-toolbar {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px 6px;
-    background: var(--panel-2);
-    border-bottom: 1px solid var(--border);
+    gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-2);
+    border-bottom: 1px solid var(--line);
   }
   .tb-sep {
     width: 1px;
     height: 16px;
-    background: var(--border);
-    margin: 0 4px;
+    background: var(--line-strong);
+    margin: 0 var(--sp-1);
   }
   .tb-grow {
     flex: 1;
@@ -1208,9 +1207,9 @@
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--r-sm);
-    width: 28px;
-    height: 28px;
-    color: var(--muted);
+    width: 32px;
+    height: 32px;
+    color: var(--text-2);
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
@@ -1219,7 +1218,7 @@
   }
   .icon-btn:hover:not(:disabled) {
     background: var(--bg);
-    border-color: var(--border);
+    border-color: var(--line-strong);
     color: var(--text-1);
   }
   .icon-btn:disabled {
@@ -1228,8 +1227,8 @@
   }
   .seg {
     display: flex;
-    margin: 6px 8px 0;
-    border: 1px solid var(--border);
+    margin: var(--sp-2) var(--sp-2) 0;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     overflow: hidden;
   }
@@ -1237,35 +1236,35 @@
     flex: 1;
     background: transparent;
     border: none;
-    padding: 4px 6px;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    padding: var(--sp-1) var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .seg button.on {
     background: var(--surface-3);
     color: var(--text-1);
   }
   .pad {
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
   }
   .col {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: var(--sp-1);
   }
   .row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .input {
     width: 100%;
     min-width: 0;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 6px 8px;
-    font-size: var(--text-sm);
+    padding: var(--sp-1) var(--sp-2);
+    font-size: var(--text-md);
     outline: none;
   }
   .input:focus {
@@ -1277,14 +1276,14 @@
     flex-shrink: 0;
   }
   .pco-panel :global(.btn.more) {
-    margin: 6px 10px;
+    margin: var(--sp-2) var(--sp-3);
     width: calc(100% - 20px);
   }
   .rows {
     flex: 1;
     min-height: 60px;
     overflow-y: auto;
-    padding: 2px 0;
+    padding: var(--sp-1) 0;
     outline: none;
   }
   .rows:focus-visible {
@@ -1293,31 +1292,28 @@
   .rows > .row {
     width: 100%;
     align-items: flex-start;
-    gap: 7px;
+    gap: var(--sp-2);
     background: transparent;
     border: none;
     border-bottom: 1px solid var(--line);
-    padding: 4px 10px;
+    padding: var(--sp-1) var(--sp-3);
     text-align: left;
-    font-size: var(--text-sm);
-    color: var(--text);
-  }
-  .rows > .row:where(:nth-of-type(even)) {
-    background: rgba(255, 255, 255, 0.035);
+    font-size: var(--text-md);
+    color: var(--text-1);
   }
   .rows > .row:hover {
-    background: rgba(255, 255, 255, 0.07);
+    background: var(--hover);
   }
   .rows > .row.selected {
     background: var(--accent-tint);
-    box-shadow: inset 0 0 0 1px var(--accent-line);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .rows > .row.dim:not(.selected) .ttl {
-    color: var(--muted);
+    color: var(--text-2);
   }
   .ico {
-    color: var(--muted);
-    padding-top: 2px;
+    color: var(--text-2);
+    padding-top: var(--sp-1);
   }
   .row.selected .ico,
   .row.selected .line2,
@@ -1333,7 +1329,7 @@
   .line1 {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--sp-1);
     min-width: 0;
   }
   .ttl {
@@ -1350,63 +1346,63 @@
     display: inline-flex;
   }
   .row.selected .lib {
-    color: #a7f3d0;
+    color: var(--ok-text);
   }
   .len {
-    color: var(--muted);
+    color: var(--text-2);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
   .line2 {
-    color: var(--muted);
+    color: var(--text-2);
     font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .hdr {
-    padding: 7px 10px 3px;
+    padding: var(--sp-2) var(--sp-3) var(--sp-1);
     font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--muted);
-    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
+    border-bottom: 1px solid var(--line);
   }
   .empty {
-    padding: 18px;
+    padding: var(--sp-4);
     text-align: center;
-    color: var(--muted);
-    font-size: var(--text-sm);
+    color: var(--text-2);
+    font-size: var(--text-md);
   }
   .loading-bar {
-    padding: 4px 10px;
+    padding: var(--sp-1) var(--sp-3);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .err {
-    margin: 10px;
-    padding: 8px 10px;
+    margin: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
     border: 1px solid var(--live-line);
     background: var(--live-tint);
     border-radius: var(--r-sm);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--sp-2);
     align-items: flex-start;
   }
   .details {
-    border-top: 1px solid var(--border);
-    padding: 6px 10px;
+    border-top: 1px solid var(--line);
+    padding: var(--sp-1) var(--sp-3);
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    font-size: var(--text-sm);
+    gap: var(--sp-1);
+    font-size: var(--text-md);
     max-height: 40%;
     overflow-y: auto;
   }
   .dline {
     display: flex;
-    gap: 8px;
+    gap: var(--sp-2);
     flex-wrap: wrap;
   }
   .seqline {
@@ -1416,14 +1412,14 @@
     display: block;
   }
   .muted {
-    color: var(--muted);
+    color: var(--text-2);
   }
   .match {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: var(--sp-2);
     cursor: pointer;
-    padding: 5px 7px;
+    padding: var(--sp-1) var(--sp-2);
     border: 1px solid var(--ok-line);
     background: var(--ok-tint);
     border-radius: var(--r-sm);
@@ -1432,74 +1428,74 @@
     display: grid;
     grid-template-columns: auto 1fr;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .check {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    gap: var(--sp-1);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .foot {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
     flex-wrap: wrap;
   }
   .statusbar {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--sp-1);
   }
   .hint {
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .hint.error {
-    color: #fca5a5;
+    color: var(--live-text);
   }
   .linkline {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--sp-1);
   }
   .linkline :global(svg) {
     flex-shrink: 0;
   }
   .linkline.st-linked {
-    color: #6ee7b7;
+    color: var(--ok-text);
   }
   .linkline.st-broken {
-    color: #fcd34d;
+    color: var(--warn-text);
   }
   .row.selected .linkline.st-linked {
-    color: #a7f3d0;
+    color: var(--ok-text);
   }
   /* --- List of services --- */
   .input.date {
     flex: 1;
-    padding: 4px 6px;
+    padding: var(--sp-1) var(--sp-2);
     color-scheme: dark;
   }
   .pco-panel :global(.btn.latest) {
     flex-shrink: 0;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .monthbar {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 0 6px 4px;
+    gap: var(--sp-1);
+    padding: 0 var(--sp-2) var(--sp-1);
   }
   .mname {
     flex: 1;
     text-align: center;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
   }
   .notice {
-    margin: 6px 8px;
-    padding: 6px 8px;
+    margin: var(--sp-2) var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
     border: 1px solid var(--line-strong);
     background: var(--accent-tint);
     border-radius: var(--r-sm);
@@ -1508,7 +1504,7 @@
   .rows > .prow {
     cursor: pointer;
     align-items: center;
-    padding-right: 4px;
+    padding-right: var(--sp-1);
   }
   .prow .ico {
     align-self: flex-start;
@@ -1519,9 +1515,9 @@
   .tag {
     flex-shrink: 0;
     font-size: var(--text-xs);
-    line-height: 1.3;
-    margin-right: 5px;
-    padding: 0 5px;
+    line-height: var(--lh-xs);
+    margin-right: var(--sp-1);
+    padding: 0 var(--sp-1);
     border-radius: var(--r-md);
     border: 1px solid var(--line-strong);
     color: var(--accent-hover);
@@ -1532,10 +1528,10 @@
   }
   .pline {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .pline {
-    gap: 4px;
+    gap: var(--sp-1);
   }
   /* The title keeps its room; the series gives way first. */
   .pline .pname,
@@ -1544,7 +1540,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: var(--text);
+    color: var(--text-1);
   }
   .pline .pser {
     flex-shrink: 100;
@@ -1553,7 +1549,7 @@
   .pline .cnt {
     flex-shrink: 0;
     margin-left: auto;
-    padding-left: 4px;
+    padding-left: var(--sp-1);
     display: inline-flex;
     align-items: center;
   }
@@ -1565,25 +1561,25 @@
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--r-sm);
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .row-act:hover:not(:disabled) {
     background: var(--bg);
-    border-color: var(--border);
+    border-color: var(--line-strong);
     color: var(--text-1);
   }
   .row.selected .row-act {
     color: var(--text-1);
   }
   .row.selected .row-act:hover:not(:disabled) {
-    background: rgba(0, 0, 0, 0.25);
-    border-color: rgba(255, 255, 255, 0.35);
+    background: var(--pressed);
+    border-color: var(--line-strong);
   }
   .row-act:disabled {
     opacity: 0.35;
@@ -1593,16 +1589,16 @@
   .planbar {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--border);
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
+    border-bottom: 1px solid var(--line);
   }
   .pco-panel :global(.btn.back) {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--sp-1);
     flex-shrink: 0;
-    padding: 4px 8px 4px 6px;
+    padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-2);
   }
   .ptitle {
     display: flex;
@@ -1616,11 +1612,11 @@
     text-overflow: ellipsis;
   }
   .pdate {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
   }
   .ptitle .pname {
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
 </style>

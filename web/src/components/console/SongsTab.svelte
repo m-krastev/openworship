@@ -1,5 +1,5 @@
 <script>
-  import { mdiMenuDown, mdiStar, mdiStarOutline, mdiWrenchOutline } from '@mdi/js';
+  import { mdiMenuDown, mdiStar, mdiStarOutline } from '@mdi/js';
   import { saveFavouritesOnly } from '../../lib/favourites.js';
   import * as icons from '../../lib/icons.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
@@ -15,35 +15,6 @@
 </script>
 
 <div class="lib-toolbar">
-  <button class="icon-btn" title={t('new_song')} onclick={() => dialogs.openSongEditor(null)}>
-    <Icon path={icons.mdiPlusCircleOutline} size={16} />
-  </button>
-  <button class="icon-btn" title={t('edit_song')} disabled={songs.selectedId == null} onclick={() => dialogs.openSongEditor(songs.selectedId)}>
-    <Icon path={icons.mdiPencilOutline} size={16} />
-  </button>
-  <button
-    class="icon-btn"
-    title={t('delete_song')}
-    disabled={songs.selectedId == null}
-    onclick={() => { const s = songs.list.find((x) => x.id === songs.selectedId); if (s) songs.remove(s); }}
-  >
-    <Icon path={icons.mdiDeleteOutline} size={16} />
-  </button>
-  <button class="icon-btn" title={t('sm_title')} onclick={() => (dialogs.songMaintOpen = true)}>
-    <Icon path={mdiWrenchOutline} size={16} />
-  </button>
-  <span class="tb-sep"></span>
-  <button class="icon-btn" title={t('preview')} disabled={songs.selectedId == null} onclick={() => songs.open(songs.selectedId, false)}>
-    <Icon path={icons.mdiMagnify} size={16} />
-  </button>
-  <button class="icon-btn" title={t('send_live')} disabled={songs.selectedId == null} onclick={() => songs.open(songs.selectedId, true)}>
-    <Icon path={icons.mdiMonitor} size={16} />
-  </button>
-  <button class="icon-btn" title={t('add_to_service')} disabled={songs.selectedId == null} onclick={() => songs.addToService(songs.selectedId)}>
-    <Icon path={icons.mdiPlaylistPlay} size={17} />
-  </button>
-</div>
-<div class="panel-pad row-gap" style="padding: 6px 8px;">
   <!-- What the search looks in: the field says so while it is empty, the button is lit
        while it isn't the whole song. -->
   <button
@@ -56,7 +27,7 @@
     aria-expanded={!!searchModeBtn}
     onclick={(e) => (searchModeBtn = searchModeBtn ? null : e.currentTarget)}
   >
-    <Icon path={icons.mdiMagnify} size={16} /><Icon path={mdiMenuDown} size={14} />
+    <Icon path={icons.mdiMagnify} size={16} /><Icon path={mdiMenuDown} size={16} />
   </button>
   {#if searchModeBtn}
     <Menu class="search-mode-menu" label={t('search_type')} anchor={searchModeBtn} onClose={() => (searchModeBtn = null)}>
@@ -98,6 +69,9 @@
   >
     <Icon path={songs.favouritesOnly ? mdiStar : mdiStarOutline} size={16} />
   </button>
+  <button class="icon-btn new-song" title={t('new_song')} onclick={() => dialogs.openSongEditor(null)}>
+    <Icon path={icons.mdiPlus} size={20} />
+  </button>
 </div>
 <div class="list compact-list songs-list">
   {#if songs.favouritesOnly && songs.shown.length === 0}
@@ -116,6 +90,7 @@
       oncontextmenu={(e) => { songs.selectedId = s.id; dialogs.openContextMenu(e, 'song', s); }}
       title={s.authors ? `${s.title} (${s.authors})` : s.title}
     >
+      <span class="song-text">{#if songs.searchMode === 'songbook' && s.songbooks}<span class="row-muted">{s.songbooks} ·</span>{' '}{/if}{s.title}{#if s.authors}<span class="row-muted song-authors">({s.authors})</span>{/if}</span>
       <!-- The star: a click stars / unstars the song (also in the context menu). Not a
            nested button (invalid inside the row's button); the row stays one control. -->
       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
@@ -124,8 +99,7 @@
         title={songs.favourites.has(s.id) ? t('fav_remove') : t('fav_add')}
         onclick={(e) => { e.stopPropagation(); songs.toggleFavourite(s); }}
         ondblclick={(e) => e.stopPropagation()}
-      ><Icon path={songs.favourites.has(s.id) ? mdiStar : mdiStarOutline} size={13} /></span>
-      <span class="song-text">{#if songs.searchMode === 'songbook' && s.songbooks}<span class="row-muted">{s.songbooks} ·</span>{' '}{/if}{s.title}{#if s.authors}<span class="row-muted song-authors">({s.authors})</span>{/if}</span>
+      ><Icon path={songs.favourites.has(s.id) ? mdiStar : mdiStarOutline} size={16} /></span>
     </button>
   {/each}
 </div>
@@ -135,14 +109,8 @@
 
   .search-mode {
     width: auto;
-    padding: 0 3px 0 6px;
+    padding: 0 var(--sp-1);
     flex-shrink: 0;
-  }
-  .tb-sep {
-    width: 1px;
-    height: 16px;
-    background: var(--border);
-    margin: 0 4px;
   }
   .song-text {
     flex: 1;
@@ -151,7 +119,7 @@
     text-overflow: ellipsis;
   }
   .song-authors {
-    margin-left: 7px;
+    margin-left: var(--sp-2);
   }
 
   /* Song favourites: a filled amber star; the outline shows on hover / selection only. */
@@ -159,10 +127,9 @@
     flex-shrink: 0;
     display: inline-grid;
     place-items: center;
-    width: 15px;
-    height: 15px;
-    margin-left: -3px;
-    color: var(--muted);
+    width: 16px;
+    height: 16px;
+    color: var(--text-2);
     opacity: 0;
     cursor: pointer;
   }
@@ -172,11 +139,11 @@
   }
   .fav-star:hover {
     opacity: 1 !important;
-    color: #fbbf24;
+    color: var(--warn-text);
   }
   .compact-row.fav .fav-star {
     opacity: 1;
-    color: #fbbf24;
+    color: var(--warn-text);
   }
   .fav-filter {
     flex-shrink: 0;

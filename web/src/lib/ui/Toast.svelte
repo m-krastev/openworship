@@ -33,13 +33,13 @@
     align-items: center;
     gap: var(--sp-3);
     min-height: 40px;
-    padding: 4px var(--sp-3);
+    padding: var(--sp-1) var(--sp-3);
     background: var(--surface-2);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     box-shadow: var(--shadow-overlay);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
 
   .ow-toast.is-floating {
@@ -69,6 +69,6 @@
   }
 
   .ow-toast-msg {
-    line-height: var(--lh-sm);
+    line-height: var(--lh-md);
   }
 </style>

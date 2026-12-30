@@ -400,13 +400,13 @@
   {#if !isMedia}
   <span class="tb-sep"></span>
   <button class="icon-btn" title={t('preview')} disabled={!selected.length || busy} onclick={() => act('preview', selItems, selFolders)}>
-    <Icon path={icons.mdiMagnify} size={16} />
+    <Icon path={icons.mdiEyeOutline} size={16} />
   </button>
   <button class="icon-btn" title={t('send_live')} disabled={!selected.length || busy} onclick={() => act('live', selItems, selFolders)}>
     <Icon path={icons.mdiMonitor} size={16} />
   </button>
   <button class="icon-btn" title={t('add_to_service')} disabled={!selected.length || busy} onclick={() => act('service', selItems, selFolders)}>
-    <Icon path={icons.mdiPlaylistPlay} size={17} />
+    <Icon path={icons.mdiPlaylistPlay} size={16} />
   </button>
   {/if}
   {#if tools}
@@ -503,7 +503,7 @@
 {#if menu}
   {#key menu}
   <Menu class="lib-menu" at={menu} onClose={() => (menu = null)}>
-    <MenuItem icon={icons.mdiMagnify} disabled={!canShow} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
+    <MenuItem icon={icons.mdiEyeOutline} disabled={!canShow} onclick={() => { menu = null; act('preview', selItems, selFolders); }}>{t('preview')}</MenuItem>
     <MenuItem icon={icons.mdiMonitor} disabled={!canShow} onclick={() => { menu = null; act('live', selItems, selFolders); }}>{t('send_live')}</MenuItem>
     <MenuItem icon={icons.mdiPlaylistPlay} disabled={!selected.length} onclick={() => { menu = null; act('service', selItems, selFolders); }}>{t('add_to_service')}</MenuItem>
     {#if backgroundPicture}
@@ -533,24 +533,23 @@
   .lib-toolbar {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px 6px;
-    background: var(--panel-2);
-    border-bottom: 1px solid var(--border);
+    gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-2);
+    border-bottom: 1px solid var(--line);
   }
   .tb-sep {
     width: 1px;
     height: 16px;
-    background: var(--border);
-    margin: 0 4px;
+    background: var(--line-strong);
+    margin: 0 var(--sp-1);
   }
   .icon-btn {
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--r-sm);
-    width: 28px;
-    height: 28px;
-    color: var(--muted);
+    width: 32px;
+    height: 32px;
+    color: var(--text-2);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -559,7 +558,7 @@
   }
   .icon-btn:hover:not(:disabled) {
     background: var(--bg);
-    border-color: var(--border);
+    border-color: var(--line-strong);
     color: var(--text-1);
   }
   .icon-btn:disabled {
@@ -567,14 +566,14 @@
     cursor: not-allowed;
   }
   .lib-search {
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
   }
   .lib-input {
     width: 100%;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 7px 9px;
+    padding: var(--sp-2) var(--sp-2);
     font-size: var(--text-md);
     outline: none;
   }
@@ -584,7 +583,7 @@
   .lib-list {
     flex: 1;
     overflow-y: auto;
-    padding: 2px 0;
+    padding: var(--sp-1) 0;
     outline: none;
     min-height: 60px;
   }
@@ -595,27 +594,24 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--sp-2);
     background: transparent;
     border: none;
     border-bottom: 1px solid var(--line);
-    padding: 3px 10px;
+    padding: var(--sp-1) var(--sp-3);
     text-align: left;
-    font-size: var(--text-sm);
-    color: var(--text);
+    font-size: var(--text-md);
+    color: var(--text-1);
     white-space: nowrap;
     overflow: hidden;
-    min-height: 34px;
-  }
-  .lib-row:where(:nth-of-type(even)) {
-    background: rgba(255, 255, 255, 0.035);
+    min-height: 32px;
   }
   .lib-row:hover {
-    background: rgba(255, 255, 255, 0.07);
+    background: var(--hover);
   }
   .lib-row.selected {
     background: var(--accent-tint);
-    box-shadow: inset 0 0 0 1px var(--accent-line);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .lib-row.drop-into {
     box-shadow: inset 0 0 0 2px var(--accent);
@@ -628,20 +624,20 @@
   }
   .caret {
     width: 12px;
-    color: var(--muted);
+    color: var(--text-2);
     flex-shrink: 0;
   }
   .thumb {
     width: 48px;
-    height: 27px;
+    height: 28px;
     flex-shrink: 0;
     background: #000;
-    border-radius: 2px;
+    border-radius: var(--r-sm);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .thumb img {
     width: 100%;
@@ -654,29 +650,29 @@
     text-overflow: ellipsis;
   }
   .muted {
-    color: var(--muted);
+    color: var(--text-2);
     font-weight: 400;
   }
   .count {
     font-size: var(--text-xs);
-    color: var(--muted);
-    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-2);
+    background: var(--hover);
     border-radius: var(--r-md);
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
   }
   .lib-row.selected .count {
     color: var(--text-1);
   }
   .empty {
-    padding: 14px;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    line-height: 1.4;
+    padding: var(--sp-3);
+    color: var(--text-2);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
   }
   .lib-status {
-    padding: 6px 10px;
+    padding: var(--sp-1) var(--sp-3);
     font-size: var(--text-xs);
-    color: var(--muted);
-    border-top: 1px solid var(--border);
+    color: var(--text-2);
+    border-top: 1px solid var(--line);
   }
 </style>

@@ -37,7 +37,7 @@
       disabled={item.disabled}
       onclick={() => pick(item.value)}
     >
-      {#if item.icon}<Icon path={item.icon} size={15} />{/if}
+      {#if item.icon}<Icon path={item.icon} size={16} />{/if}
       {#if item.label}<span>{item.label}</span>{/if}
     </button>
   {/each}
@@ -47,8 +47,8 @@
   .ow-seg {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 2px;
+    gap: var(--sp-1);
+    padding: var(--sp-1);
     border-radius: var(--r-sm);
     background: var(--bg);
     border: 1px solid var(--line);
@@ -65,14 +65,14 @@
     align-items: center;
     justify-content: center;
     min-width: 0;
-    height: 26px;
+    height: 24px;
     padding: 0 var(--sp-2);
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    font-weight: 400;
     white-space: nowrap;
     transition: background var(--t-fast), color var(--t-fast);
   }
@@ -82,7 +82,7 @@
   }
   .ow-seg.sz-xs .ow-seg-btn {
     height: 20px;
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
     font-size: var(--text-xs);
   }
   /* Long words in a narrow panel: two rows with a larger text (Settings > General). */
@@ -90,7 +90,7 @@
     flex-wrap: wrap;
   }
   .ow-seg.tight .ow-seg-btn {
-    padding: 0 3px;
+    padding: 0 var(--sp-1);
     font-size: var(--text-xs);
   }
   .ow-seg.sz-md .ow-seg-btn {

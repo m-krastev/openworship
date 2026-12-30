@@ -14,10 +14,10 @@
 </script>
 
 {#if server.webPage?.state === 'checking'}
-  <div class="web-notice" role="status"><Icon path={icons.mdiWeb} size={15} /><span>{t('web_checking')}</span></div>
+  <div class="web-notice" role="status"><Icon path={icons.mdiWeb} size={16} /><span>{t('web_checking')}</span></div>
 {:else if failed}
   <div class="web-notice failed" role="status">
-    <Icon path={icons.mdiWeb} size={15} />
+    <Icon path={icons.mdiWeb} size={16} />
     <span><strong>{t('web_failed')}</strong> {t(`web_why_${failed}`)}</span>
     <div class="web-notice-buttons">
       {#if failed === 'refuses'}
@@ -37,11 +37,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 8px;
+    gap: var(--sp-2) var(--sp-2);
     flex-shrink: 0;
-    padding: 6px 8px;
-    border-top: 1px solid var(--border);
-    font-size: var(--text-sm);
+    padding: var(--sp-1) var(--sp-2);
+    border-top: 1px solid var(--line);
+    font-size: var(--text-md);
     color: var(--text-1);
   }
   .web-notice.failed {
@@ -57,7 +57,7 @@
   .web-notice-buttons {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--sp-2);
     width: 100%;
   }
 </style>

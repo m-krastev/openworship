@@ -28,12 +28,12 @@
 
 <style>
   .update-notice {
-    height: 22px;
+    height: 24px;
     margin-right: var(--sp-2);
     padding: 0 var(--sp-2);
     background: transparent;
     border: 1px solid var(--line-strong);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     color: var(--text-2);
     font-size: var(--text-xs);
     line-height: 1;
@@ -50,7 +50,7 @@
     gap: var(--sp-3);
   }
   .installed {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .update-buttons {

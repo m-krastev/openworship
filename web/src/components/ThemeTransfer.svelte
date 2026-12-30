@@ -240,21 +240,21 @@
   .otz-form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .otz-form p {
-    margin: 0 0 4px;
+    margin: 0 0 var(--sp-1);
   }
   .otz-label {
-    font-size: var(--text-sm);
-    color: var(--muted);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .otz-input {
     width: 100%;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 7px 9px;
+    padding: var(--sp-2) var(--sp-2);
     font-size: var(--text-md);
     outline: none;
   }
@@ -262,8 +262,8 @@
     border-color: var(--accent);
   }
   .otz-err {
-    color: #fca5a5;
-    font-size: var(--text-sm);
+    color: var(--live-text);
+    font-size: var(--text-md);
   }
   .otz-toasts {
     position: fixed;
@@ -272,37 +272,37 @@
     z-index: var(--z-toast);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
     max-width: min(560px, calc(100vw - 32px));
   }
   .otz-toast {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    padding: 10px 12px;
-    background: color-mix(in srgb, var(--ok) 10%, var(--panel));
-    border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--border));
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+    background: color-mix(in srgb, var(--ok) 10%, var(--surface-1));
+    border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--line-strong));
     border-radius: var(--r-md);
     box-shadow: var(--shadow-overlay);
-    font-size: var(--text-sm);
-    line-height: 1.35;
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
   }
   .otz-toast.error {
-    background: color-mix(in srgb, var(--live) 10%, var(--panel));
-    border-color: color-mix(in srgb, var(--live) 55%, var(--border));
+    background: color-mix(in srgb, var(--live) 10%, var(--surface-1));
+    border-color: color-mix(in srgb, var(--live) 55%, var(--line-strong));
   }
   .otz-lines {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
     overflow-wrap: anywhere;
   }
   .otz-x {
     background: none;
     border: none;
-    color: var(--muted);
-    font-size: 1.1rem;
+    color: var(--text-2);
+    font-size: var(--text-lg);
     line-height: 1;
-    padding: 0 2px;
+    padding: 0 var(--sp-1);
   }
 </style>

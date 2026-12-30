@@ -99,7 +99,7 @@
           {@render head?.()}
           {#if !hideClose}
             <button type="button" class="ow-dialog-close" aria-label={closeLabel} title={closeLabel} disabled={closeDisabled} onclick={close}>
-              <Icon path={mdiClose} size={18} />
+              <Icon path={mdiClose} size={20} />
             </button>
           {/if}
         </header>
@@ -127,7 +127,7 @@
     align-items: center;
     justify-content: center;
     padding: var(--sp-4);
-    background: rgba(0, 0, 0, 0.68);
+    background: var(--scrim);
   }
   .ow-dialog-backdrop.top {
     align-items: flex-start;
@@ -155,19 +155,19 @@
     justify-content: space-between;
     gap: var(--sp-3);
     flex-shrink: 0;
-    padding: 9px var(--sp-3) 9px var(--sp-4);
+    padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4);
     border-bottom: 1px solid var(--line);
   }
   .ow-dialog-titles {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
     min-width: 0;
   }
   .ow-dialog-title-row {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--sp-1);
     min-width: 0;
   }
   .ow-dialog-title {
@@ -181,8 +181,8 @@
   }
   .ow-dialog-desc {
     margin: 0;
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
     color: var(--text-2);
   }
   .ow-dialog-close {
@@ -204,7 +204,7 @@
     color: var(--text-1);
   }
   .ow-dialog-close:disabled {
-    opacity: 0.4;
+    opacity: var(--disabled);
     cursor: not-allowed;
   }
 
@@ -233,7 +233,7 @@
     justify-content: flex-end;
     gap: var(--sp-2);
     flex-shrink: 0;
-    padding: 10px var(--sp-4);
+    padding: var(--sp-2) var(--sp-4);
     border-top: 1px solid var(--line);
   }
   /* What stands at the left of the buttons: a message, or an action apart from them. */

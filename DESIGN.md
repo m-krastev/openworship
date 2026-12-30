@@ -15,10 +15,14 @@
 A calm, dark-room broadcast desk where the live slide is the unmistakable focal point and the chrome recedes.
 
 - **No decoration:** zero `backdrop-filter: blur`, zero colored glows, zero gradients in the chrome, zero web fonts to download.
-- **Tally-red discipline:** `--live` (`#ef4444`) is reserved strictly for "currently on the projector" (live monitor frame, live slide outline, live service row, `НА ЕКРАНА` chip) and destructive confirmation buttons inside dialogs.
+- **Tally-red discipline:** `--live` (`#ef4444`) is reserved strictly for "currently on the projector" (live slide outline, live service row, dot by "Live"), on the phone too, and for destructive actions. Black, Theme and Desktop turn it amber. The normal state, "Show", has no colour.
 - **No one-sided accent bars on rounded boxes:** use full borders, subtle tints, and leading tally dots or chips instead.
 - **No layout shift on state change:** selecting or going live never changes font weight (no bolding lyrics on active rows).
-- **Words before icons:** service-time controls carry visible text labels. Icon-only buttons are limited to universal glyphs (`×`, search, `⋯`) and always include `aria-label` and `title`.
+- **Words before icons:** service-time controls carry words: Show / Black / Theme / Desktop, Go Live, the library's tabs. Icon-only buttons are for what is universal (`×`, `+`, search, up/down) and always have a `title`. Where words don't fit (a longer language, larger text), `fitToolbar` shows icons.
+- **One separation, not three:** a list has hairlines between rows of several lines and nothing between rows of one line. Never stripes, never filled bars as headers. A panel is an outline; its header is told apart by one hairline.
+- **Each panel says its name first**, small and grey, then what is in it: `Preview · Amazing Grace`, `● Live · …`.
+- **Quiet when all is well:** nothing says "connected" or "saved". A chip appears when something is wrong.
+- **Not twice:** what the right-click menu or the menu bar has gets no button too, unless it is needed in the middle of a service.
 
 ## Tokens (`web/src/lib/tokens.css`)
 
@@ -42,7 +46,7 @@ A calm, dark-room broadcast desk where the live slide is the unmistakable focal 
 | `--live-tint` | `rgba(239, 68, 68, 0.13)` | Live row / live thumbnail wash |
 | `--warn` | `#f59e0b` | Non-normal output (Black / Theme only / Desktop) and team notes |
 | `--warn-tint` | `rgba(245, 158, 11, 0.14)` | Warning banner / active blank button wash |
-| `--ok` | `#22c55e` | Connected status (projector, stage, phones) |
+| `--ok` | `#22c55e` | Done; the phone's connection |
 | `--ok-tint` | `rgba(34, 197, 94, 0.14)` | Positive confirmation wash |
 
 ### Song Section Tints
@@ -55,38 +59,60 @@ Used as a `16%` tint fill behind section chips (`V1`, `C1`, `B1`, `P1`) with ful
 - `--sec-pre`: `#3cc6b4` (`--sec-pre-tint`: `rgba(60, 198, 180, 0.16)`)
 - `--sec-other`: `#a1a1aa` (`--sec-other-tint`: `rgba(161, 161, 170, 0.16)`)
 
+### Interaction
+
+Laid over whatever surface is under them, so that a state looks the same everywhere: `--hover` (white 7%), `--pressed` (white 12%), `--disabled` (opacity 0.45), `--scrim` (behind dialogs). Words in a state's colour: `--live-text`, `--warn-text`, `--ok-text`, never the pure hue. On a filled accent: `--on-accent`.
+
 ### Typography
 
 - **Family:** `system-ui, -apple-system, "Segoe UI", sans-serif` with `font-feature-settings: "locl" 0` (keeps standard Cyrillic shapes matching Windows/OpenLP).
-- **Fixed scale** (never fluid `clamp()`):
-  - `--text-xs`: `12px / 16px` (`500`) — keycaps, slide numbers, status/section chips
-  - `--text-sm`: `13px / 18px` (`400`) — secondary metadata, menu items, compact labels
-  - `--text-md`: `14px / 20px` (`400`) — default UI text, buttons, inputs, list titles
-  - `--text-lyric`: `15px / 21px` (`400`) — lyrics in slide lists (never bolded for state)
-  - `--text-lg`: `16px / 22px` (`600`) — region titles (sentence case, never uppercase)
-  - `--text-xl`: `20px / 26px` (`600`) — dialog titles
+- **Four sizes**, every line height on the 4 px grid (never fluid `clamp()`):
+
+| Token | Size / line | For |
+|---|---|---|
+| `--text-xs` | 12 / 16 | Panel names, chips, keycaps, slide numbers, words under an icon |
+| `--text-md` | 14 / 20 | Everything else: lists, buttons, fields, menus, slides in lists |
+| `--text-lg` | 16 / 24 | Lyrics being written or read: the song editor, large-text cards, the phone |
+| `--text-xl` | 20 / 28 | Dialog titles |
+
+  `--text-2xl` (24 / 32) is the phone's, for a clock.
+- **Two weights:** 400 to read, 600 for a name, a title and what must be found fast. Not 500: Segoe UI has none, so Windows draws it as 400. Sentence case, never capitals.
 - **Chosen by the operator:** Settings > General takes a text size from 10 to 24 px (that of `--text-md`; the others follow by `--ui-scale`) and any font of the computer (`--font-ui`), per browser and in the console only (`lib/uiText.js`). So use the tokens, never a size in px, and leave room: `e2e/ui-text.spec.js` looks for cut-off text at 1280x800.
 - **Numerals:** `font-variant-numeric: tabular-nums` on slide counts, timers, clocks, and shortcuts.
 
+### Icons
+
+Material Design Icons, outline, one colour (`currentColor`), at **16** (in a row or a button), **20** (alone, or over a word), **24** (the phone) or 32 (an empty list). Filled only when something is on (a starred song). One picture has one meaning:
+
+| Icon | Means | Not |
+|---|---|---|
+| Monitor | Go Live | "Show" (that is a projector screen) |
+| Eye | Preview | |
+| Magnifying glass | Search | Preview |
+| Projector screen / crossed out | Show / Black | |
+| List with an arrow | Add to Service | |
+| Chevron up / down | Previous / next slide, in both layouts | Moving an item (arrow up / down) |
+| Note, book, text box, film… | The kind of an item (`lib/kindIcon.js`): the same in the service, Show and the phone | Coloured dots |
+
 ### Spacing, Shape, Elevation, Motion
 
-- **Spacing scale:** `--sp-1: 4px`, `--sp-2: 8px`, `--sp-3: 12px`, `--sp-4: 16px`, `--sp-6: 24px`, `--sp-8: 32px`.
-- **Control heights:** `--h-sm: 32px` (compact toolbars/service rows), `--h-md: 38px` (default inputs/buttons), `--h-lg: 44px` (primary transport / touch targets).
-- **Radii:** `--r-xs: 4px` (keycaps, chips), `--r-sm: 6px` (buttons, inputs, rows), `--r-md: 8px` (thumbnails, menus, popovers), `--r-lg: 12px` (dialogs).
-- **Shadow:** `--shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.55)` — used **only** on floating menus, popovers, dialogs, and toasts.
+- **Spacing:** 4, 8, 12, 16, 24, 32, 48 (`--sp-1 -2 -3 -4 -6 -8 -12`) and nothing in between. 4 inside a control, 8 between controls and between panels, 12 at the side of a row, 16 inside a dialog, 24 between groups.
+- **Heights:** 24 (`--h-xs`, small controls), 32 (`--h-sm`, controls), 40 (`--h-md`, headers and toolbars, so that they line up across the panels), 44 (`--h-lg`, under a finger). A one-line row is its text and 8.
+- **Radii:** 4 (`--r-sm`, controls and marks), 8 (`--r-md`, panels, menus, the phone's cards), 12 (`--r-lg`, dialogs), round (`--r-full`, switches and dots).
+- **Shadow:** `--shadow-overlay`, **only** on what floats: menus, popovers, dialogs, toasts.
+- **Checked:** `web/src/lib/designSystem.test.js` fails on a spacing, text size, weight, corner, colour or icon size that isn't from here. What is drawn as a slide (the projector, OBS, the stage page) is outside of it.
 - **Motion:** `--t-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1)` for hover/state transitions. Zero motion on slide transitions inside the console. Disabled under `prefers-reduced-motion: reduce`.
 
 ## State Language
 
 | State | Visual treatment |
 |---|---|
-| Hover | `--surface-2` background |
+| Hover / pressed | `--hover` / `--pressed` over the surface |
 | Focus (keyboard) | `2px solid var(--accent)`, `2px` offset |
-| Selected / Preview | `--accent-tint` background + `1px solid rgba(79, 140, 255, 0.45)` border |
-| **Live (on projector)** | `--live-tint` background + `2px solid var(--live)` outline (thumbnails) or `1px solid rgba(239, 68, 68, 0.55)` border + leading live dot / `НА ЕКРАНА` chip (rows). Font weight stays `400`. |
-| Next | `1px dashed var(--text-3)` border + `СЛЕДВА` chip |
-| Output blank / theme / desktop | `--warn` frame on output monitor + `--warn-tint` active button + explicit status label |
-| Disabled | `opacity: 0.48`, `--text-3`, `cursor: not-allowed` |
+| Selected / Preview | `--accent-tint` + a 1 px `--accent` outline, on all sides |
+| **Live (on projector)** | `--live-tint` + a `--live` outline, on all sides; in Show also the "On screen" chip by the item. Font weight stays the same. |
+| Output black / theme / desktop | The same marks in `--warn`, and the button that did it |
+| Disabled | `opacity: var(--disabled)`, `cursor: not-allowed` |
 
 ## Controls & Escape Hatches (Progressive Disclosure)
 

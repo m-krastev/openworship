@@ -54,16 +54,16 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    min-height: 26px;
+    min-width: 32px;
+    min-height: 32px;
     padding: 0;
     background: transparent;
     border: 0;
     border-radius: var(--r-sm);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .loop:not(.on) .loop-btn:hover {
-    background: var(--bg);
+    background: var(--hover);
     color: var(--text-1);
   }
   .loop.on .loop-btn {
@@ -71,7 +71,7 @@
   }
   select {
     height: 24px;
-    padding: 0 0 0 4px;
+    padding: 0 0 0 var(--sp-1);
     background: transparent;
     border: 0;
     border-right: 1px solid var(--accent);

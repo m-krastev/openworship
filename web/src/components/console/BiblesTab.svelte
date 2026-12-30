@@ -9,8 +9,8 @@
 </script>
 
 {#if bibles.list.length === 0}
-  <div class="panel-pad col-gap" style="align-items: flex-start; padding-top: 16px;">
-    <div style="font-weight: 600; color: var(--text-1);">{t('bibles_empty_title')}</div>
+  <div class="panel-pad col-gap" style="align-items: flex-start;">
+    <strong>{t('bibles_empty_title')}</strong>
     <div class="hint">{t('bibles_empty_hint')}</div>
     <Button variant="primary" size="sm" class="btn primary" onclick={() => (dialogs.bibleImportOpen = true)}>
       {t('bibles_empty_btn')}
@@ -51,22 +51,19 @@
     <label class="check" title={t('bible_keep_hint')}>
       <input type="checkbox" bind:checked={bibles.keepResults} /> {t('bible_keep')}
     </label>
-    {#if bibles.results.length > 0}
-      <Button variant="ghost" size="sm" class="btn subtle" style="margin-left: auto;" onclick={bibles.clear}>{t('clear')}</Button>
-    {/if}
   </div>
   {#if bibles.results.length > 0}
-    <div class="lib-toolbar" style="padding: 2px 0; border: none; background: transparent;">
+    <div class="row-gap verse-tools">
       <button
         class="icon-btn"
         title={t('preview')}
         onclick={() => bibles.send('preview')}
-      ><Icon path={icons.mdiMagnify} size={15} /></button>
+      ><Icon path={icons.mdiEyeOutline} size={16} /></button>
       <button
         class="icon-btn"
         title={t('send_live')}
         onclick={() => bibles.send('live')}
-      ><Icon path={icons.mdiMonitor} size={15} /></button>
+      ><Icon path={icons.mdiMonitor} size={16} /></button>
       <button
         class="icon-btn"
         title={t('add_to_service')}
@@ -77,6 +74,7 @@
           ? `${bibles.picked.length} / ${bibles.results.length}`
           : bibles.status}
       </span>
+      <button class="icon-btn" title={t('clear')} onclick={bibles.clear}><Icon path={icons.mdiClose} size={16} /></button>
     </div>
   {:else if bibles.status}
     <div class="hint">{bibles.status}</div>
@@ -135,35 +133,32 @@
     display: grid;
     grid-template-columns: 64px 1fr;
     align-items: center;
-    gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .bible-verse-list {
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    padding: 2px 4px 8px;
+    gap: 0;
+    padding: var(--sp-1) var(--sp-1) var(--sp-2);
   }
   .verse-list-row {
     width: 100%;
     text-align: left;
     background: transparent;
     border: 1px solid transparent;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    border-radius: var(--r-xs);
-    padding: 6px 8px;
-    color: var(--text);
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    padding: var(--sp-1) var(--sp-2);
+    color: var(--text-1);
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-  }
-  .verse-list-row:where(:nth-of-type(even)) {
-    background: rgba(255, 255, 255, 0.035);
+    gap: var(--sp-1);
   }
   .verse-list-row:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--hover);
   }
   .verse-list-row.selected {
     background: var(--accent-tint);
@@ -171,20 +166,20 @@
     color: var(--text-1);
   }
   .verse-ref-line {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
-    line-height: 1.25;
+    line-height: var(--lh-md);
   }
   .verse-preview-line {
     font-size: var(--text-xs);
-    color: var(--muted);
-    line-height: 1.3;
+    color: var(--text-2);
+    line-height: var(--lh-xs);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
   .verse-list-row.selected .verse-preview-line {
-    color: rgba(255, 255, 255, 0.88);
+    color: var(--text-1);
   }
 </style>

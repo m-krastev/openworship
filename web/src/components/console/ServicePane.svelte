@@ -3,6 +3,7 @@
   import { mdiNoteTextOutline } from '@mdi/js';
   import { api } from '../../lib/api.js';
   import { sectionTone } from '../../lib/chords.js';
+  import { kindIcon } from '../../lib/kindIcon.js';
   import { stripOpenLpTags } from '../../lib/formatTags.js';
   import * as icons from '../../lib/icons.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
@@ -24,38 +25,38 @@
   ondragleave={() => { if (drag.target === 'service') drag.target = null; }}
   ondrop={(e) => drag.dropOnService(e, null)}
 >
-  <div class="deck-head service-head">
+  <div class="deck-toolbar service-head">
     <div class="row-gap">
       <button
         class="icon-btn"
         title={t('move_up')}
         disabled={serviceList.selected == null || serviceList.selected <= 0}
         onclick={() => serviceList.move(serviceList.selectedId, -1)}
-      ><Icon path={icons.mdiArrowUp} size={15} /></button>
+      ><Icon path={icons.mdiArrowUp} size={16} /></button>
       <button
         class="icon-btn"
         title={t('move_down')}
         disabled={serviceList.selected == null || serviceList.selected >= server.service.length - 1}
         onclick={() => serviceList.move(serviceList.selectedId, 1)}
-      ><Icon path={icons.mdiArrowDown} size={15} /></button>
+      ><Icon path={icons.mdiArrowDown} size={16} /></button>
       <button
         class="icon-btn"
         title={`${t('remove_from_service')} (Delete)`}
         disabled={serviceList.selected == null}
         onclick={() => serviceList.remove(serviceList.selectedId)}
-      ><Icon path={icons.mdiDeleteOutline} size={15} /></button>
+      ><Icon path={icons.mdiDeleteOutline} size={16} /></button>
       <button
         class="icon-btn"
         title={t('send_live')}
         disabled={serviceList.selected == null}
         onclick={() => api.serviceSelect(serviceList.selectedId, true)}
-      ><Icon path={icons.mdiMonitor} size={15} /></button>
+      ><Icon path={icons.mdiMonitor} size={16} /></button>
       <button
         class="icon-btn"
         title={Object.values(serviceList.expanded).some(Boolean) ? t('collapse_all') : t('expand_all')}
         disabled={server.service.length === 0}
         onclick={() => { serviceList.expanded = Object.values(serviceList.expanded).some(Boolean) ? {} : Object.fromEntries(server.service.map((it) => [it.id, true])); }}
-      ><Icon path={Object.values(serviceList.expanded).some(Boolean) ? icons.mdiUnfoldLessHorizontal : icons.mdiUnfoldMoreHorizontal} size={15} /></button>
+      ><Icon path={Object.values(serviceList.expanded).some(Boolean) ? icons.mdiUnfoldLessHorizontal : icons.mdiUnfoldMoreHorizontal} size={16} /></button>
       {#if pco.status?.linked_plan}
         <button
           class="icon-btn"
@@ -63,7 +64,7 @@
           onclick={pco.resync}
           title="{t('resync_pco')}: {pco.status.linked_plan.title}"
         >
-          <Icon path={icons.mdiRefresh} size={15} />
+          <Icon path={icons.mdiRefresh} size={16} />
         </button>
       {/if}
     </div>
@@ -87,15 +88,15 @@
         title={item.theme_name ? `${t('theme')}: ${item.theme_name}` : ''}
       >
         <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-        <span class="svc-caret" title={serviceList.expanded[item.id] ? t('collapse') : t('expand')} onclick={(e) => serviceList.toggleExpand(item, e)}>{serviceList.expanded[item.id] ? '▾' : '▸'}</span>
-        <span class="kind-dot {item.kind}"></span>
+        <span class="svc-caret" title={serviceList.expanded[item.id] ? t('collapse') : t('expand')} onclick={(e) => serviceList.toggleExpand(item, e)}><Icon path={serviceList.expanded[item.id] ? icons.mdiMenuDown : icons.mdiMenuRight} /></span>
+        <span class="kind"><Icon path={kindIcon(item.kind)} /></span>
         <span class="svc-title">{item.title}</span>
         <MediaMarks {item} {t} />
         {#if item.theme_name}
           <span class="row-muted svc-theme">{item.theme_name}</span>
         {/if}
         {#if item.notes}
-          <span class="note-badge" title={item.notes}><Icon path={mdiNoteTextOutline} size={14} /></span>
+          <span class="note-badge" title={item.notes}><Icon path={mdiNoteTextOutline} size={16} /></span>
         {/if}
       </button>
       {#if serviceList.expanded[item.id]}
@@ -123,21 +124,19 @@
 <style>
   @import './console.css';
 
-  .service-head {
-    padding-left: 8px;
-  }
   /* The service has changes that aren't saved. */
   .svc-star {
-    padding: 0 2px;
-    font-size: 20px;
+    padding: 0 var(--sp-1);
+    font-size: var(--text-xl);
     line-height: 1;
     transform: translateY(3px);
     cursor: default;
   }
   .svc-caret {
-    width: 14px;
+    display: inline-flex;
+    margin: 0 calc(-1 * var(--sp-1));
     flex-shrink: 0;
-    color: var(--muted);
+    color: var(--text-2);
     cursor: pointer;
   }
   .svc-theme {
@@ -150,22 +149,22 @@
   .svc-children {
     display: flex;
     flex-direction: column;
-    padding: 0 0 4px 26px;
+    padding: 0 0 var(--sp-1) var(--sp-6);
   }
   .svc-child {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
     align-items: center;
     background: transparent;
     border: none;
-    padding: 2px 6px;
+    padding: var(--sp-1) var(--sp-2);
     text-align: left;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    border-radius: var(--r-xs);
+    color: var(--text-2);
+    font-size: var(--text-md);
+    border-radius: var(--r-sm);
   }
   .svc-child:hover {
-    background: var(--panel-2);
+    background: var(--hover);
   }
   .svc-child.active-service {
     color: var(--text-1);

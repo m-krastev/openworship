@@ -25,8 +25,8 @@
     flex-shrink: 0;
     overflow: hidden;
     overflow-wrap: anywhere;
-    color: #f87171;
-    font-size: var(--text-sm);
+    color: var(--live-text);
+    font-size: var(--text-md);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     line-clamp: 3;

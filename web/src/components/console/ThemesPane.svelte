@@ -14,14 +14,14 @@
     <strong>{t('themes')} ({themes.list.length})</strong>
     <div class="row-gap">
       <button class="icon-btn" title={t('new_theme')} onclick={() => themes.openEditor(null)}>
-        <Icon path={icons.mdiPlusCircleOutline} size={15} />
+        <Icon path={icons.mdiPlusCircleOutline} size={16} />
       </button>
       {#if themes.selected || server.defaultTheme}
         <button class="icon-btn" title={t('edit_theme')} onclick={() => themes.openEditor(themes.selected || server.defaultTheme)}>
-          <Icon path={icons.mdiPencilOutline} size={15} />
+          <Icon path={icons.mdiPencilOutline} size={16} />
         </button>
         <button class="icon-btn" title={t('duplicate_theme')} onclick={() => themes.duplicate(themes.selected || server.defaultTheme)}>
-          <Icon path={icons.mdiContentCopy} size={15} />
+          <Icon path={icons.mdiContentCopy} size={16} />
         </button>
       {/if}
       <button
@@ -30,7 +30,7 @@
         disabled={!themes.selected || themes.selected === server.defaultTheme}
         onclick={() => themes.remove(themes.selected)}
       >
-        <Icon path={icons.mdiDeleteOutline} size={15} />
+        <Icon path={icons.mdiDeleteOutline} size={16} />
       </button>
       <button
         class="icon-btn"
@@ -38,11 +38,11 @@
         disabled={!themes.selected || themes.selected === server.defaultTheme}
         onclick={() => api.setDefaultTheme(themes.selected)}
       >
-        <Icon path={icons.mdiStarOutline} size={15} />
+        <Icon path={icons.mdiStarOutline} size={16} />
       </button>
       <span class="tool-sep" aria-hidden="true"></span>
       <button class="icon-btn" title={t('import_theme_tip')} onclick={themes.importFiles}>
-        <Icon path={icons.mdiImport} size={15} />
+        <Icon path={icons.mdiImport} size={16} />
       </button>
       <button
         class="icon-btn"
@@ -50,11 +50,11 @@
         disabled={!themes.selected && !themes.multi.length}
         onclick={() => themes.exportSelected()}
       >
-        <Icon path={icons.mdiExport} size={15} />
+        <Icon path={icons.mdiExport} size={16} />
       </button>
     </div>
   </div>
-  <div class="panel-pad" style="padding-bottom: 4px;">
+  <div class="panel-pad">
     <Field
       size="sm"
       icon={icons.mdiMagnify}
@@ -94,14 +94,14 @@
   .tool-sep {
     width: 1px;
     height: 16px;
-    margin: 0 2px;
-    background: var(--border);
+    margin: 0 var(--sp-1);
+    background: var(--line-strong);
   }
 
   /* Six tools (OpenLP's Theme Manager toolbar) fit beside the title in the 300px column. */
   .deck-head.themes-head {
-    padding-inline: 8px;
-    gap: 4px;
+    padding-inline: var(--sp-2);
+    gap: var(--sp-1);
   }
   .themes-head strong {
     white-space: nowrap;
@@ -109,7 +109,7 @@
     text-overflow: ellipsis;
   }
   .themes-head .row-gap {
-    gap: 2px;
+    gap: var(--sp-1);
   }
   .themes-head .icon-btn {
     width: 24px;
@@ -119,15 +119,15 @@
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--r-sm);
-    padding: 4px 6px;
+    padding: var(--sp-1) var(--sp-2);
     text-align: left;
   }
   .theme-row:hover {
-    background: var(--panel-2);
+    background: var(--surface-3);
   }
   .theme-row.selected {
     background: var(--accent-tint);
@@ -140,18 +140,18 @@
     margin-left: 0.3em;
     font-style: normal;
     font-weight: 400;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .theme-thumb {
     width: 56px;
-    height: 36px;
+    height: 40px;
     object-fit: cover;
-    border-radius: 3px;
-    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line-strong);
     flex-shrink: 0;
   }
   .theme-name {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;

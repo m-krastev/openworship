@@ -13,7 +13,7 @@
 
 {#if server.liveBackground}
   <div class="live-bg" role="status">
-    <Icon path={icons.mdiImageOutline} size={15} />
+    <Icon path={icons.mdiImageOutline} size={16} />
     <span>{t('live_bg_on')}</span>
     <Button variant="secondary" size="sm" title={t('live_bg_reset_hint')} onclick={() => api.resetLiveBackground()}>{t('live_bg_reset')}</Button>
   </div>
@@ -23,11 +23,11 @@
   .live-bg {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     flex-shrink: 0;
-    padding: 5px 8px;
-    border-top: 1px solid var(--border);
-    font-size: var(--text-sm);
+    padding: var(--sp-1) var(--sp-2);
+    border-top: 1px solid var(--line);
+    font-size: var(--text-md);
     color: var(--text-1);
   }
   .live-bg span {

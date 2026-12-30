@@ -40,8 +40,6 @@
     /** Team notes, slide index -> note (lib/slideNotes.js); shown under the card. */
     notes = null,
     emptyText = '',
-    /** Show layout: a coloured strip of the slide's section under each picture. */
-    strip = false,
     /** Show layout: follow the selected card by bringing it a third of the way down the
         scrolling area when it nears an edge, so the slides after it stay in sight. */
     comfortable = false,
@@ -217,7 +215,6 @@
   <div
     class="sg size-{size}"
     class:live
-    class:strip
     class:flow
     class:large
     role="group"
@@ -243,7 +240,7 @@
           {#if c.picture}
             <img {@attach inTurn(c.picture)} alt="" decoding="async" draggable="false" />
           {:else if c.media}
-            <Icon path={c.media} size={22} />
+            <Icon path={c.media} size={24} />
           {:else if large}
             <span class="sg-words">{c.text}{#if c.sl.second_text}<span class="sg-second">{stripOpenLpTags(c.sl.second_text, customFormatTags)}</span>{/if}</span>
           {:else}
@@ -259,12 +256,11 @@
             </span>
           {/if}
         </span>
-        {#if strip}<span class="sg-strip" style="background: {c.color};"></span>{/if}
         <span class="sg-cap">
           <span class="sg-chip" style="--chip: {c.color};">{c.sl.tag}</span>
           {#if c.name && !(large && c.text)}<span class="sg-name">{c.name}</span>{/if}
           {#if c.num}<span class="sg-num">{c.num}</span>{/if}
-          {#if marked?.(idx)}<span class="sg-mark" title={markHint}><Icon path={mdiViewDashboardEditOutline} size={11} /></span>{/if}
+          {#if marked?.(idx)}<span class="sg-mark" title={markHint}><Icon path={mdiViewDashboardEditOutline} size={16} /></span>{/if}
         </span>
         {#if notes?.[idx]}<span class="sg-note" title={notes[idx]}>{notes[idx]}</span>{/if}
       </button>
@@ -290,8 +286,8 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--sg-min), 1fr));
     align-content: start;
-    gap: 8px;
-    padding: 8px;
+    gap: var(--sp-2);
+    padding: var(--sp-2);
     background: var(--bg);
   }
   /* Show layout: one block of the page; the page scrolls, not the grid. */
@@ -299,12 +295,6 @@
     flex: none;
     overflow: visible;
     background: transparent;
-  }
-  .sg-strip {
-    display: block;
-    height: 4px;
-    margin-top: -3px;
-    border-radius: 0 0 2px 2px;
   }
   .sg.size-s {
     --sg-min: 92px;
@@ -316,13 +306,13 @@
   .sg-card {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--sp-1);
     min-width: 0;
-    padding: 3px;
+    padding: var(--sp-1);
     background: var(--surface-1);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    color: var(--text);
+    color: var(--text-1);
     text-align: left;
     /* A change inside one card (the selection moving) never re-lays-out the others.
        Deliberately NOT content-visibility: auto. Measured with the CPU throttled 6x, it made
@@ -347,7 +337,7 @@
     box-shadow: 0 0 0 1px var(--live);
   }
   .sg-card:focus-visible {
-    outline: 2px solid var(--text);
+    outline: 2px solid var(--text-1);
     outline-offset: 2px;
   }
 
@@ -364,7 +354,7 @@
   }
   .sg-face.media {
     background: #000;
-    color: var(--muted);
+    color: var(--text-2);
   }
   /* Large text: the card is as high as its words, a row as high as its longest; wider than a slide's
      picture, so that few lines wrap. */
@@ -387,17 +377,17 @@
     background: var(--bg);
   }
   .sg-words {
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
     font-size: var(--text-lg);
-    font-weight: 500;
-    line-height: 1.35;
+    font-weight: 400;
+    line-height: var(--lh-lg);
     white-space: pre-line;
     overflow-wrap: anywhere;
     color: var(--text-1);
   }
   .sg-second {
     display: block;
-    margin-top: 6px;
+    margin-top: var(--sp-2);
     color: var(--text-2);
   }
   .sg-face img {
@@ -445,20 +435,19 @@
   .sg-cap {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--sp-1);
     min-width: 0;
-    height: 18px;
-    padding: 0 1px;
+    height: 20px;
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .sg-chip {
     flex-shrink: 0;
     font-size: var(--text-xs);
-    font-weight: 500;
-    line-height: 1;
-    padding: 2px 6px;
-    border-radius: var(--r-xs);
+    font-weight: 600;
+    line-height: 20px;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-sm);
     color: var(--chip);
     background: color-mix(in srgb, var(--chip) 16%, transparent);
   }
@@ -476,31 +465,28 @@
   .sg-card.selected .sg-cap {
     color: var(--text-1);
   }
-  .live .sg-card.selected .sg-cap {
-    color: var(--text-1);
-  }
 
   /* Team note (operator / band only): one line, the whole note in the tooltip. */
   .sg-note {
     display: block;
     min-width: 0;
-    padding: 0 4px;
+    padding: 0 var(--sp-1);
     font-size: var(--text-xs);
     font-weight: 600;
-    line-height: 1.4;
+    line-height: var(--lh-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #fcd34d;
+    color: var(--warn-text);
     background: var(--warn-tint);
     border: 1px solid var(--warn-line);
-    border-radius: 3px;
+    border-radius: var(--r-sm);
   }
   .sg-empty {
     flex: 1;
-    padding: 18px;
+    padding: var(--sp-4);
     text-align: center;
-    color: var(--muted);
-    font-size: var(--text-sm);
+    color: var(--text-2);
+    font-size: var(--text-md);
   }
 </style>

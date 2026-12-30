@@ -37,10 +37,10 @@
     onclick={() => serviceList.add(server.preview.item)}
   >
     {#if labelled}
-      <span class="tb-icon"><Icon path={icons.mdiPlusCircleOutline} size={16} /></span>
+      <span class="tb-icon"><Icon path={icons.mdiPlaylistPlay} size={16} /></span>
       <span class="tb-label">{t('show_pv_add')}</span>
     {:else}
-      <Icon path={icons.mdiPlusCircleOutline} size={16} />
+      <Icon path={icons.mdiPlaylistPlay} size={16} />
     {/if}
   </button>
   {#if server.preview.item.kind === 'web'}
@@ -55,36 +55,35 @@
 
   .icon-btn.text-btn {
     width: auto;
-    padding: 0 8px;
+    padding: 0 var(--sp-2);
     white-space: nowrap;
     font-size: var(--text-xs);
   }
-  .text-btn .tb-icon {
-    display: none;
+  .icon-btn.text-btn {
+    gap: var(--sp-1);
+  }
+  .tb-icon {
+    display: inline-flex;
   }
   :global(.deck-toolbar.tight) .icon-btn.text-btn {
     width: auto;
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
   }
   :global(.deck-toolbar.icons-only) .icon-btn.text-btn {
-    width: 26px;
+    width: 32px;
     padding: 0;
-  }
-  :global(.deck-toolbar.icons-only) .tb-icon {
-    display: inline-flex;
   }
   :global(.deck-toolbar.icons-only) .tb-label {
     display: none;
   }
-  :global(.show-preview-bar) .text-btn {
-    gap: 5px;
+  /* What Preview is for. */
+  .icon-btn.pv-live {
+    background: var(--accent);
+    color: var(--on-accent);
   }
-  :global(.show-preview-bar) .tb-icon {
-    display: inline-flex;
-  }
-  :global(.show-preview-bar) .pv-live {
-    color: var(--text);
-    background: var(--accent-tint);
-    border-color: var(--accent);
+  .icon-btn.pv-live:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: transparent;
+    color: var(--on-accent);
   }
 </style>

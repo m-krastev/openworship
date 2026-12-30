@@ -5,7 +5,6 @@
   import { stripOpenLpTags } from '../../lib/formatTags.js';
   import * as icons from '../../lib/icons.js';
   import { fitToolbar } from '../../lib/console/fitToolbar.js';
-  import { MASKS } from '../../lib/console/masks.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Chip from '../../lib/ui/Chip.svelte';
   import Icon from '../Icon.svelte';
@@ -14,6 +13,7 @@
   import SlideGrid from '../SlideGrid.svelte';
   import SlideViewToggle from '../SlideViewToggle.svelte';
   import SectionBar from './SectionBar.svelte';
+  import MaskRow from './MaskRow.svelte';
   import LoopButton from './LoopButton.svelte';
   import ReturnButton from './ReturnButton.svelte';
   import LiveBackgroundNotice from './LiveBackgroundNotice.svelte';
@@ -34,9 +34,9 @@
 >
   <div class="deck-head live-head">
     <div class="row-gap deck-title">
-      <Icon path={icons.mdiMonitor} size={15} />
       {#if server.live?.item}<span class="live-dot" title={t(server.offAir ? server.offAirKey : 'live')}></span>{/if}
-      <strong title={server.live?.item?.title || ''}>{server.live?.item?.title || t('live')}</strong>
+      <span class="pane-name">{t('live')}</span>
+      {#if server.live?.item}<strong title={server.live.item.title}>{server.live.item.title}</strong>{/if}
       <MediaMarks item={server.live?.item} {t} />
     </div>
     <SlideViewToggle panel="live" bind:view={layout.liveView} bind:size={layout.liveCardSize} lang={server.lang} />
@@ -83,7 +83,7 @@
           oncontextmenu={(e) => dialogs.liveSlideMenu(e, sl, idx)}
         >
           <Chip tone={sectionTone(sl.section_type)} class="tag-pill">{sl.tag}</Chip>
-          {#if server.slideHasLayout(server.live.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
+          {#if server.slideHasLayout(server.live.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={16} /></span>{/if}
           {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
           <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if server.liveNotes[idx]}<span class="team-note" title={t('team_note')}>{server.liveNotes[idx]}</span>{/if}</span>
         </button>
@@ -97,34 +97,21 @@
   <!-- Section jump bar at the bottom, next to the slide keys (under the slides). -->
   <SectionBar atBottom />
   <ReturnButton />
+  <MaskRow />
 
   <div class="deck-toolbar" {@attach fitToolbar}>
     <div class="row-gap">
       <button class="icon-btn" title={keys.tip(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
-        <Icon path={icons.mdiArrowUp} size={16} />
+        <Icon path={icons.mdiChevronUp} size={16} />
       </button>
       <button class="icon-btn" title={keys.tip(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
-        <Icon path={icons.mdiArrowDown} size={16} />
+        <Icon path={icons.mdiChevronDown} size={16} />
       </button>
       <button class="icon-btn" title={keys.tip(t('live_undo'), 'undo_live')} disabled={!server.canUndo} onclick={() => api.liveUndo()}>
         <Icon path={icons.mdiUndo} size={16} />
       </button>
     </div>
-    <div class="row-gap">
-      <LoopButton />
-      {#each MASKS as m (m.mode)}
-        {@const on = server.mask === m.mode}
-        <button
-          class="icon-btn"
-          class:active-ico={on && m.mode === 'normal'}
-          class:warn-ico={on && !['normal', 'black'].includes(m.mode)}
-          class:danger-ico={on && m.mode === 'black'}
-          title={m.key ? keys.tip(t(m.says), m.key) : t(m.says)}
-          aria-pressed={on}
-          onclick={() => api.setMask(on ? 'normal' : m.mode)}
-        ><Icon path={m.icon} size={16} /></button>
-      {/each}
-    </div>
+    <LoopButton />
   </div>
 
   <LiveMonitor />
@@ -135,33 +122,17 @@
 <style>
   @import './console.css';
 
-  /* The hall doesn't see the slide: the colours of the same buttons in Show. */
-  .icon-btn.warn-ico {
-    background: var(--warn-tint);
-    border-color: var(--preview);
-    color: var(--text-1);
-  }
-
-  .icon-btn.danger-ico {
-    background: var(--warn-tint);
-    border-color: var(--warn);
-    color: #fde68a;
-  }
+  /* The hall doesn't see the slide. */
   :global(.control-shell.off-air) .slide-card.live-slide-btn.selected {
     background: var(--warn-tint);
-  }
-  :global(.control-shell.off-air) .slide-card.live-slide-btn.selected {
-    box-shadow: inset 0 0 0 1px var(--warn-line);
-  }
-  :global(.control-shell.off-air) .slide-card.live-slide-btn.selected {
-    border-left-color: var(--warn);
+    box-shadow: inset 0 0 0 1px var(--warn);
   }
   .pills-bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--border);
+    gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-2);
+    border-bottom: 1px solid var(--line);
     background: var(--surface-1);
   }
   .hotkey-pill {
@@ -170,7 +141,7 @@
     color: var(--pc);
     font-size: var(--text-xs);
     font-weight: 600;
-    padding: 3px 9px;
+    padding: var(--sp-1) var(--sp-2);
     border-radius: var(--r-sm);
   }
   .hotkey-pill.active {
@@ -180,7 +151,6 @@
   }
   .slide-card.live-slide-btn.selected {
     background: var(--live-tint);
-    border-left-color: var(--live);
-    box-shadow: inset 0 0 0 1px var(--live-line);
+    box-shadow: inset 0 0 0 1px var(--live);
   }
 </style>

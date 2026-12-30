@@ -58,7 +58,7 @@ test.describe('OpenLP parity settings', () => {
     await openSettings(page);
     await page.locator(`${DLG} label.ow-row`).filter({ hasText: t('settings_slide_num_footer') }).locator('input').check();
     await page.locator(`${DLG} input[placeholder="123456"]`).fill('765432');
-    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).click();
     await expect(page.locator(DLG)).toBeHidden();
     const s = await api.settings();
     expect(s.include_slide_number_in_footer).toBe(true);
@@ -80,7 +80,7 @@ test.describe('OpenLP parity settings', () => {
     await sw('settings_unblank_on_live').check();
     await sw('settings_auto_preview_next').check();
     await page.locator(`${DLG} .ow-row`).filter({ hasText: t('settings_slide_wrap') }).locator('select').selectOption('wrap');
-    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).click();
     await expect(page.locator(DLG)).toBeHidden();
     const s = await api.settings();
     expect([s.unblank_on_live, s.auto_preview_next, s.slide_wrap_mode]).toEqual([true, true, 'wrap']);
@@ -115,7 +115,7 @@ test.describe('OpenLP parity settings', () => {
         flipped++;
       }
     }
-    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).click();
     await expect(page.locator(DLG)).toBeHidden();
     const after = await api.settings();
     const changed = Object.keys(after).filter((k) => typeof after[k] === 'boolean' && after[k] !== before[k]);
@@ -175,12 +175,12 @@ test.describe('OpenLP parity settings', () => {
     await page.route('**/api/settings', (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 500, body: 'disk full' }) : r.continue()));
     await page.locator(`${DLG} label.ow-row`).filter({ hasText: t('settings_all_caps') }).locator('input').check();
     await expect(page.locator(`${DLG} .dlg-msg`)).toContainText('disk full');
-    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).click();
     await answer(page, false);
     await expect(page.locator(DLG)).toBeVisible();
     // It works again: closing saves it.
     await page.unroute('**/api/settings');
-    await page.locator(`${DLG} .ow-dialog-foot .ow-btn.primary`).click();
+    await page.locator(`${DLG} .ow-dialog-foot .ow-btn`).click();
     await expect(page.locator(DLG)).toHaveCount(0);
     expect((await api.settings()).all_caps).toBe(true);
   });
@@ -222,7 +222,7 @@ test('network password: set and removed in Settings; this computer is never aske
   const st = await api.get('/api/auth/status');
   expect([st.local, st.logged_in]).toEqual([true, true]);
   await page.reload();
-  await expect(page.locator('.status-dot.online')).toHaveCount(1);
+  await expect(page.locator('.menubar[data-connected="true"]')).toHaveCount(1);
   await openSettings(page);
   await page.locator(`${DLG} .dlg-nav button[data-tab="network"]`).click();
   await page.locator(`${DLG} .pw-form .ow-btn`, { hasText: t('net_remove_password') }).click();

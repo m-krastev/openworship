@@ -34,7 +34,7 @@
     justify-content: center;
     flex-shrink: 0;
     width: 32px;
-    height: 28px;
+    height: 32px;
     padding: 0;
     background: transparent;
     border: 1px solid transparent;
@@ -42,8 +42,7 @@
     color: var(--text-2);
   }
   .card-size:hover {
-    background: var(--bg);
-    border-color: var(--border);
+    background: var(--hover);
     color: var(--text-1);
   }
 </style>

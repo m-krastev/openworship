@@ -33,7 +33,7 @@
       </div>
     {/if}
     {#snippet footer()}
-      <Button variant="primary" size="sm" class="btn primary" onclick={close}>{t('ok')}</Button>
+      <Button size="sm" class="btn" onclick={close}>{t('close')}</Button>
     {/snippet}
   </Dialog>
 {/if}
@@ -52,8 +52,8 @@
     display: none;
   }
   .result {
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
     color: var(--text-2);
   }
   .newer {

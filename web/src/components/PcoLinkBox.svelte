@@ -118,7 +118,7 @@
 <div class="linkbox" bind:this={boxEl}>
   {#if st === 'linked'}
     <div class="state linked" title={t('pcol_linked_hint')}>
-      <Icon path={mdiLink} size={14} />
+      <Icon path={mdiLink} size={16} />
       <span class="what">{t('pcol_linked_to')} <strong>{songLabel(song.link)}</strong></span>
     </div>
     <div class="acts">
@@ -128,13 +128,13 @@
   {:else}
     {#if st === 'broken'}
       <div class="state broken">
-        <Icon path={mdiLinkOff} size={14} />
+        <Icon path={mdiLinkOff} size={16} />
         <span class="what">{t('pcol_broken').replace('{title}', song.link.title)}</span>
       </div>
     {/if}
     {#each suggestions.slice(0, 3) as c, i (c.song_id)}
       <div class="sugg" class:first={i === 0}>
-        {#if i === 0}<Icon path={mdiLinkPlus} size={14} />{:else}<span class="ind"></span>{/if}
+        {#if i === 0}<Icon path={mdiLinkPlus} size={16} />{:else}<span class="ind"></span>{/if}
         <span class="what">
           {i === 0 ? t(c.strong ? 'pcol_suggested' : 'pcol_possible') : t('pcol_or')}
           <strong>{songLabel(c)}</strong>
@@ -154,7 +154,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="picker" onkeydown={pickerKey}>
       <div class="pick-search">
-        <Icon path={mdiMagnify} size={14} />
+        <Icon path={mdiMagnify} size={16} />
         <input
           class="input"
           type="search"
@@ -187,22 +187,22 @@
   .linkbox {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .state,
   .sugg {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 7px;
-    border: 1px solid var(--border);
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    background: var(--panel-2);
+    background: var(--surface-3);
   }
   .state.linked {
     border-color: var(--ok-line);
     background: var(--ok-tint);
-    color: var(--text);
+    color: var(--text-1);
   }
   .state.linked :global(svg) {
     color: var(--ok);
@@ -213,14 +213,14 @@
     background: var(--warn-tint);
   }
   .state.broken :global(svg) {
-    color: var(--preview);
+    color: var(--warn);
     flex-shrink: 0;
   }
   .sugg:not(.first) {
     background: transparent;
   }
   .sugg :global(svg) {
-    color: var(--accent-2);
+    color: var(--accent-hover);
     flex-shrink: 0;
   }
   .ind {
@@ -233,31 +233,31 @@
     overflow-wrap: anywhere;
   }
   .why {
-    color: var(--muted);
+    color: var(--text-2);
     font-size: var(--text-xs);
   }
   .acts {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
     flex-wrap: wrap;
   }
   .muted {
-    color: var(--muted);
+    color: var(--text-2);
   }
   .pad {
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
   }
   .btn {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    padding: 5px 10px;
+    background: var(--surface-3);
+    border: 1px solid var(--line-strong);
+    padding: var(--sp-1) var(--sp-3);
     border-radius: var(--r-sm);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
     flex-shrink: 0;
   }
   .btn.small {
-    padding: 3px 9px;
+    padding: var(--sp-1) var(--sp-2);
     font-size: var(--text-xs);
   }
   .btn:hover:not(:disabled) {
@@ -269,32 +269,32 @@
     cursor: not-allowed;
   }
   .btn.subtle {
-    color: var(--muted);
+    color: var(--text-2);
   }
   .picker {
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     overflow: hidden;
   }
   .pick-search {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 6px;
-    background: var(--panel-2);
-    border-bottom: 1px solid var(--border);
-    color: var(--muted);
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
+    background: var(--surface-3);
+    border-bottom: 1px solid var(--line);
+    color: var(--text-2);
   }
   .input {
     flex: 1;
     min-width: 0;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 4px 7px;
-    font-size: var(--text-sm);
+    padding: var(--sp-1) var(--sp-2);
+    font-size: var(--text-md);
     outline: none;
-    color: var(--text);
+    color: var(--text-1);
   }
   .input:focus {
     border-color: var(--accent);
@@ -306,18 +306,18 @@
   .pick-row {
     display: flex;
     width: 100%;
-    gap: 8px;
+    gap: var(--sp-2);
     align-items: baseline;
     background: transparent;
     border: none;
     border-bottom: 1px solid var(--line);
-    padding: 4px 8px;
+    padding: var(--sp-1) var(--sp-2);
     text-align: left;
-    font-size: var(--text-sm);
-    color: var(--text);
+    font-size: var(--text-md);
+    color: var(--text-1);
   }
   .pick-row:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.07);
+    background: var(--hover);
   }
   .pick-row.current {
     background: var(--ok-tint);
@@ -330,7 +330,7 @@
     text-overflow: ellipsis;
   }
   .pb {
-    color: var(--muted);
+    color: var(--text-2);
     font-size: var(--text-xs);
     white-space: nowrap;
   }

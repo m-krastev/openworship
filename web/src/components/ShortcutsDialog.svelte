@@ -218,7 +218,7 @@
             <span class="sc-reset-cell" role="cell">
               {#if !isDefault(a)}
                 <button class="sc-reset" title={`${t('sc_restore_one')} (${defaultText(a)})`} aria-label={t('sc_restore_one')} onclick={() => resetAction(a)}>
-                  <Icon path={icons.mdiUndo} size={15} />
+                  <Icon path={icons.mdiUndo} size={16} />
                 </button>
               {/if}
             </span>
@@ -252,23 +252,20 @@
     flex: 1;
     overflow-y: auto;
     min-height: 0;
-    padding: 0 8px 8px;
-    font-size: var(--text-sm);
+    padding: 0 var(--sp-2) var(--sp-2);
+    font-size: var(--text-md);
   }
 
   .sc-row {
     display: grid;
     grid-template-columns: 1fr 150px 150px 30px;
-    gap: 6px;
+    gap: var(--sp-2);
     align-items: center;
-    padding: 3px 6px;
-    border-radius: var(--r-xs);
-  }
-  .sc-row:nth-child(even):not(.sc-head) {
-    background: var(--bg);
+    padding: var(--sp-1) var(--sp-2);
+    border-radius: var(--r-sm);
   }
   .sc-row.custom .sc-name {
-    color: #fde68a;
+    color: var(--warn-text);
   }
 
   .sc-head {
@@ -279,15 +276,15 @@
     color: var(--text-2);
     font-size: var(--text-xs);
     font-weight: 600;
-    padding-top: 8px;
-    padding-bottom: 6px;
+    padding-top: var(--sp-2);
+    padding-bottom: var(--sp-1);
     border-bottom: 1px solid var(--line);
   }
 
   .sc-cat {
-    margin: 10px 0 2px;
-    padding: 0 6px 3px;
-    font-size: var(--text-sm);
+    margin: var(--sp-2) 0 var(--sp-1);
+    padding: 0 var(--sp-2) var(--sp-1);
+    font-size: var(--text-md);
     font-weight: 600;
     color: var(--text-1);
     border-bottom: 1px solid var(--line);
@@ -307,7 +304,7 @@
   .sc-cell {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--sp-1);
   }
 
   .sc-key {
@@ -316,8 +313,8 @@
     background: var(--bg);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 4px 8px;
-    font-size: var(--text-sm);
+    padding: var(--sp-1) var(--sp-2);
+    font-size: var(--text-md);
     color: var(--text-1);
     text-align: left;
     white-space: nowrap;
@@ -341,8 +338,8 @@
     background: transparent;
     border: none;
     color: var(--text-2);
-    padding: 2px 4px;
-    font-size: var(--text-lyric);
+    padding: var(--sp-1) var(--sp-1);
+    font-size: var(--text-lg);
     line-height: 1;
     display: inline-flex;
     align-items: center;
@@ -358,12 +355,12 @@
   .sc-warning {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px var(--sp-4);
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-4);
     background: var(--warn-tint);
     border-top: 1px solid var(--warn-line);
-    color: #fde68a;
-    font-size: var(--text-sm);
+    color: var(--warn-text);
+    font-size: var(--text-md);
   }
   .sc-warning span {
     flex: 1;
@@ -371,7 +368,7 @@
 
   .dlg-btns {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
 
 </style>

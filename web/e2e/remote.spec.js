@@ -84,7 +84,7 @@ test('a rest on the handle moves nothing, and a drag ends with its item', async 
     const i = boxes.findLastIndex((b) => b.y + b.height / 2 < y - 4);
     return { i, x: boxes[i].x + 15, y: boxes[i].y + boxes[i].height / 2 };
   }, bottom);
-  expect(at.y).toBeGreaterThan(bottom - 60);
+  expect(at.y).toBeGreaterThan(bottom - 72);
 
   // Held near the lower edge without moving.
   const before = await titles();

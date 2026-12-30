@@ -355,21 +355,21 @@
   .su-controls {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px 16px;
+    gap: var(--sp-2);
+    padding: var(--sp-3) var(--sp-4);
     border-bottom: 1px solid var(--line);
     background: var(--bg);
   }
   .su-row {
     display: flex;
     align-items: flex-end;
-    gap: 10px;
+    gap: var(--sp-2);
     flex-wrap: wrap;
   }
   .su-dates {
     display: flex;
     align-items: flex-end;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .su-dates :global(.su-date-field) {
     width: 148px;
@@ -382,14 +382,14 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px;
-    font-size: var(--text-sm);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .su-meta-item {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .su-meta-item strong {
     color: var(--text-1);
@@ -401,15 +401,15 @@
   .su-meta-stats {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     color: var(--text-1);
-    font-weight: 500;
+    font-weight: 400;
   }
   .su-prune-box {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
     background: var(--surface-2);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
@@ -417,56 +417,56 @@
   .su-prune-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     flex-wrap: wrap;
   }
   .su-prune-label {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-size: var(--text-sm);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
     color: var(--text-1);
   }
   .su-input {
     background: var(--bg);
     border: 1px solid var(--line-strong);
-    border-radius: var(--r-xs);
-    padding: 4px 8px;
+    border-radius: var(--r-sm);
+    padding: var(--sp-1) var(--sp-2);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .su-prune-confirm {
-    padding: 10px 12px;
-    background: rgba(239, 68, 68, 0.12);
-    border: 1px solid rgba(239, 68, 68, 0.45);
+    padding: var(--sp-2) var(--sp-3);
+    background: var(--live-tint);
+    border: 1px solid var(--live-line);
     border-radius: var(--r-sm);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .su-prune-confirm-title {
     font-weight: 600;
-    font-size: var(--text-sm);
-    color: #fca5a5;
+    font-size: var(--text-md);
+    color: var(--live-text);
   }
   .su-prune-confirm-body {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-1);
-    line-height: 1.4;
+    line-height: var(--lh-md);
   }
   .su-prune-confirm-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .su-body {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 0 16px 12px;
+    padding: 0 var(--sp-4) var(--sp-3);
   }
   .su-empty {
-    padding: 48px 16px;
+    padding: var(--sp-12) var(--sp-4);
     text-align: center;
     color: var(--text-2);
     font-size: var(--text-md);
@@ -474,20 +474,20 @@
   .su-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .su-table thead th {
     position: sticky;
     top: 0;
     background: var(--surface-1);
     text-align: left;
-    padding: 10px 8px 8px;
+    padding: var(--sp-2) var(--sp-2) var(--sp-2);
     border-bottom: 1px solid var(--line-strong);
     font-size: var(--text-xs);
     color: var(--text-2);
   }
   .su-table tbody td {
-    padding: 7px 8px;
+    padding: var(--sp-2) var(--sp-2);
     border-bottom: 1px solid var(--line);
     color: var(--text-1);
     vertical-align: top;
@@ -503,7 +503,7 @@
     white-space: nowrap;
   }
   .su-table .title-col {
-    font-weight: 500;
+    font-weight: 400;
   }
   .su-table .muted-col {
     color: var(--text-2);
@@ -516,24 +516,24 @@
   .su-footer-left {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-2);
     margin-right: auto;
     min-width: 0;
   }
   .su-footer-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .su-csv-link {
     text-decoration: none;
   }
   .su-err {
-    font-size: var(--text-sm);
-    color: #f87171;
+    font-size: var(--text-md);
+    color: var(--live-text);
   }
   .su-ok {
-    font-size: var(--text-sm);
-    color: #86efac;
+    font-size: var(--text-md);
+    color: var(--ok-text);
   }
 </style>

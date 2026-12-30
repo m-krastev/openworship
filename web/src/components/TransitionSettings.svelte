@@ -119,7 +119,7 @@
     place-items: center;
     text-align: center;
     font-size: 170px;
-    font-weight: 700;
-    color: #fff;
+    font-weight: 600;
+    color: var(--text-1);
   }
 </style>

@@ -130,12 +130,12 @@
 
 <style>
   .ow-card .ow-row-hint.warn {
-    color: #fbbf24;
+    color: var(--warn-text);
   }
   .yt-state:not(:empty) {
-    padding: 0 14px;
+    padding: 0 var(--sp-4);
   }
   .yt-state :global(.yt-job) {
-    padding-bottom: 10px;
+    padding-bottom: var(--sp-2);
   }
 </style>

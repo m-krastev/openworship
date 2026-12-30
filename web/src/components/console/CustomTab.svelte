@@ -60,8 +60,8 @@
         <div class="row-title">{c.title}</div>
         <div class="row-sub">{c.slide_count} {count(c.slide_count, 'slide_one', 'slide_many')}</div>
       </button>
-      <button class="icon-btn" title={t('edit_custom')} onclick={() => custom.edit(c.id)}><Icon path={icons.mdiPencilOutline} size={14} /></button>
-      <button class="icon-btn" title={t('add_to_service')} onclick={() => custom.addToService(c.id)}><Icon path={icons.mdiPlusCircleOutline} size={14} /></button>
+      <button class="icon-btn" title={t('edit_custom')} onclick={() => custom.edit(c.id)}><Icon path={icons.mdiPencilOutline} size={16} /></button>
+      <button class="icon-btn" title={t('add_to_service')} onclick={() => custom.addToService(c.id)}><Icon path={icons.mdiPlaylistPlay} size={16} /></button>
     </div>
   {/each}
 </div>
@@ -83,16 +83,16 @@
   }
   .draft-foot {
     flex: none;
-    padding-top: 6px;
-    padding-bottom: 6px;
-    border-top: 1px solid var(--border);
+    padding-top: var(--sp-1);
+    padding-bottom: var(--sp-1);
+    border-top: 1px solid var(--line);
   }
   .row-sub {
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    margin-top: 2px;
+    margin-top: var(--sp-1);
   }
 </style>

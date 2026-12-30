@@ -71,7 +71,7 @@
         onclick={() => (playlists.track = tr.id)}
         ondblclick={() => tr.exists && playlists.play(p.id, tr.id)}
       >
-        <span class="pl-mark" class:heard><Icon path={heard ? icons.mdiVolumeHigh : icons.mdiMusicNote} size={14} /></span>
+        <span class="pl-mark" class:heard><Icon path={heard ? icons.mdiVolumeHigh : icons.mdiMusicNote} size={16} /></span>
         <span class="pl-file">{tr.name}</span>
       </button>
     {:else}
@@ -138,10 +138,10 @@
     flex: 0 1 auto;
     max-height: 32%;
     overflow-y: auto;
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
   }
   .pl-row {
-    padding-right: 2px;
+    padding-right: var(--sp-1);
   }
   .pl-row.selected {
     background: var(--accent-tint);
@@ -150,7 +150,7 @@
     flex: 1;
     min-width: 0;
     height: 32px;
-    padding: 0 4px;
+    padding: 0 var(--sp-1);
     border: 0;
     background: transparent;
     color: var(--text-1);
@@ -163,9 +163,9 @@
   .pl-tools {
     display: flex;
     align-items: center;
-    gap: 2px;
-    margin-top: 8px;
-    padding: 6px 8px;
+    gap: var(--sp-1);
+    margin-top: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
     border-top: 1px solid var(--line);
   }
   .pl-gap {
@@ -174,7 +174,7 @@
   .pl-options {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--sp-3);
     border-top: 1px solid var(--line);
   }
   .pl-file {
@@ -194,7 +194,7 @@
     opacity: 0.5;
   }
   .pl-pick-status {
-    margin-top: 6px;
+    margin-top: var(--sp-2);
   }
   .pl-tracks,
   .pl-pick {

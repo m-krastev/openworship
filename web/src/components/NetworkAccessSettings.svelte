@@ -352,7 +352,7 @@
   .qr-row {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: var(--sp-4);
   }
   .lyrics-qr {
     justify-content: flex-start;
@@ -367,26 +367,26 @@
   .qr-text {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
     min-width: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .pw-form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .pw-inputs {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .pw-logout-check {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    font-size: var(--text-sm);
-    color: var(--text);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-1);
     cursor: pointer;
   }
   .net-port-block {
@@ -394,7 +394,7 @@
   }
   .port-form {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
     align-items: center;
     flex-shrink: 0;
   }
@@ -403,12 +403,12 @@
   }
   .dev-btns {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
     flex-shrink: 0;
   }
   .rename {
     flex: 1;
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
 </style>

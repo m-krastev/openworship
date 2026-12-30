@@ -25,19 +25,19 @@
 <style>
   .return-bar {
     flex-shrink: 0;
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
   }
   .return-btn {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     width: 100%;
-    min-height: 36px;
-    padding: 0 10px;
+    min-height: 40px;
+    padding: 0 var(--sp-3);
     background: var(--accent-tint);
     border: 1px solid var(--accent);
     border-radius: var(--r-sm);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
     color: var(--text-1);
     touch-action: manipulation;

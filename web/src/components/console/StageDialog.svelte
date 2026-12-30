@@ -62,8 +62,8 @@
 
 {#if dialogs.stageOpen}
   <Dialog open title={t('stage_modal_title')} width="560px" closeLabel={t('close')} closeOnOutsideClick onClose={() => (dialogs.stageOpen = false)}>
-    <div class="row-gap" style="justify-content: space-between; align-items: center;">
-      <div class="sub-label" style="margin: 0;">{t('macros_label')}</div>
+    <div class="row-gap spread">
+      <div class="sub-label">{t('macros_label')}</div>
       <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { dialogs.stageOpen = false; dialogs.macrosOpen = true; }}>{t('manage_macros')}</Button>
     </div>
     <div class="row-gap wrap">
@@ -135,17 +135,20 @@
 <style>
   @import './console.css';
 
+  .spread {
+    justify-content: space-between;
+  }
   .macro-btn {
-    background: color-mix(in srgb, var(--mc) 20%, var(--panel-2));
-    border: 1px solid color-mix(in srgb, var(--mc) 55%, var(--border));
+    background: color-mix(in srgb, var(--mc) 20%, var(--surface-3));
+    border: 1px solid color-mix(in srgb, var(--mc) 55%, var(--line-strong));
     color: var(--text-1);
-    padding: 4px 11px;
-    border-radius: 999px;
-    font-size: var(--text-sm);
+    padding: var(--sp-1) var(--sp-3);
+    border-radius: var(--r-full);
+    font-size: var(--text-md);
     font-weight: 600;
     white-space: nowrap;
   }
   .macro-btn:hover {
-    background: color-mix(in srgb, var(--mc) 38%, var(--panel-2));
+    background: color-mix(in srgb, var(--mc) 38%, var(--surface-3));
   }
 </style>

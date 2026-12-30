@@ -63,20 +63,20 @@
     display: flex;
     flex-wrap: nowrap;
     flex-shrink: 0;
-    gap: 6px;
-    padding: 6px 8px;
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
     background: var(--surface-1);
   }
   .section-btn {
     flex: 0 0 auto;
     min-width: 46px;
-    min-height: 36px;
-    padding: 4px 12px;
+    min-height: 40px;
+    padding: var(--sp-1) var(--sp-3);
     border-radius: var(--r-sm);
     font-size: var(--text-md);
     font-weight: 600;
@@ -87,7 +87,7 @@
   }
   .section-bar.at-bottom {
     border-bottom: 0;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
   }
 
   /* The key that jumps here (1 for V1, C for the chorus): a small keycap after the tag, drawn
@@ -95,14 +95,14 @@
   .section-btn[data-key]::after {
     content: attr(data-key);
     display: inline-block;
-    margin-left: 7px;
-    padding: 0 4px;
+    margin-left: var(--sp-2);
+    padding: 0 var(--sp-1);
     border: 1px solid currentColor;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     font: inherit;
     font-size: var(--text-xs);
     font-weight: 600;
-    line-height: 1.35;
+    line-height: var(--lh-xs);
     opacity: 0.8;
     vertical-align: 1px;
   }

@@ -1115,7 +1115,7 @@
         {/if}
       </div>
       <div class="dlg-btns">
-        <Button variant="primary" size="sm" class="primary" onclick={close}>{t('settings_close')}</Button>
+        <Button size="sm" onclick={close}>{t('settings_close')}</Button>
       </div>
     {/snippet}
   </Dialog>
@@ -1125,7 +1125,7 @@
   .themes-box {
     display: grid;
     height: 300px;
-    margin-bottom: 14px;
+    margin-bottom: var(--sp-4);
   }
 
   .dlg-body {
@@ -1137,56 +1137,56 @@
 
   .dlg-nav {
     background: var(--bg);
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
-    padding: 10px 8px;
+    border-right: 1px solid var(--line);
+    padding: var(--sp-2) var(--sp-2);
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--sp-1);
     overflow-y: auto;
   }
 
   .dlg-nav button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-2);
     text-align: left;
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--r-sm);
-    padding: 9px 11px;
-    font-size: var(--text-sm);
-    font-weight: 500;
-    color: var(--muted);
+    padding: var(--sp-2) var(--sp-3);
+    font-size: var(--text-md);
+    font-weight: 400;
+    color: var(--text-2);
     transition: background 100ms ease, color 100ms ease;
   }
   .dlg-nav button:hover {
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--text);
+    background: var(--hover);
+    color: var(--text-1);
   }
   .dlg-nav button.active {
     background: var(--accent-tint);
     border-color: var(--accent-line);
-    color: var(--text);
+    color: var(--text-1);
   }
   .nav-ico {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
     fill: currentColor;
     flex-shrink: 0;
     opacity: 0.82;
   }
   .dlg-nav button.active .nav-ico {
-    color: var(--accent-2);
+    color: var(--accent-hover);
     opacity: 1;
   }
 
   .dlg-pane {
-    padding: 18px 22px 24px;
+    padding: var(--sp-4) var(--sp-6) var(--sp-6);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    background: var(--panel);
+    gap: var(--sp-2);
+    background: var(--surface-1);
   }
   .dlg-pane > :global(*) {
     flex-shrink: 0;
@@ -1194,7 +1194,7 @@
 
   /* Shared Settings Design System (inherited by sub-components inside .dlg-pane) */
   .dlg-pane :global(.ow-sec) {
-    margin: 16px 0 2px;
+    margin: var(--sp-4) 0 var(--sp-1);
     font-size: var(--text-md);
     line-height: var(--lh-md);
     font-weight: 600;
@@ -1206,26 +1206,26 @@
 
   .dlg-pane :global(.ow-card) {
     background: var(--bg);
-    border: 1px solid rgba(255, 255, 255, 0.09);
+    border: 1px solid var(--line);
     border-radius: var(--r-md);
     overflow: hidden;
   }
   .dlg-pane :global(.ow-card-pad) {
-    padding: 12px 14px;
+    padding: var(--sp-3) var(--sp-4);
   }
 
   .dlg-pane :global(.ow-row) {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    padding: 10px 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    gap: var(--sp-4);
+    padding: var(--sp-2) var(--sp-4);
+    border-bottom: 1px solid var(--line);
   }
   .dlg-pane :global(.ow-row.ow-stack) {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: var(--sp-2);
   }
   .dlg-pane :global(.ow-row:last-child) {
     border-bottom: none;
@@ -1234,7 +1234,7 @@
     cursor: pointer;
   }
   .dlg-pane :global(.ow-row-click:hover) {
-    background: rgba(255, 255, 255, 0.025);
+    background: var(--hover);
   }
   .dlg-pane :global(.ow-selected) {
     background: var(--accent-tint);
@@ -1243,40 +1243,40 @@
   .dlg-pane :global(.ow-row-text) {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
     min-width: 0;
     flex: 1;
   }
   .dlg-pane :global(.ow-row-title) {
-    font-size: var(--text-sm);
-    color: var(--text);
-    line-height: 1.35;
+    font-size: var(--text-md);
+    color: var(--text-1);
+    line-height: var(--lh-md);
   }
   .dlg-pane :global(.ow-row-title code) {
     font-size: var(--text-xs);
-    color: var(--accent-2);
-    background: rgba(255, 255, 255, 0.06);
-    padding: 1px 5px;
-    border-radius: var(--r-xs);
+    color: var(--accent-hover);
+    background: var(--hover);
+    padding: 0 var(--sp-1);
+    border-radius: var(--r-sm);
   }
   .dlg-pane :global(.ow-row-hint) {
     font-size: var(--text-xs);
-    color: var(--muted);
-    line-height: 1.4;
+    color: var(--text-2);
+    line-height: var(--lh-xs);
   }
 
   .dlg-pane :global(.ow-note) {
     font-size: var(--text-xs);
-    color: var(--muted);
-    margin: 2px 2px 0;
-    line-height: 1.45;
+    color: var(--text-2);
+    margin: var(--sp-1) var(--sp-1) 0;
+    line-height: var(--lh-xs);
   }
   .dlg-pane :global(.ow-note a) {
-    color: var(--accent-2);
+    color: var(--accent-hover);
     text-underline-offset: 2px;
   }
   .dlg-pane :global(.ow-note code) {
-    color: var(--accent-2);
+    color: var(--accent-hover);
     word-break: break-all;
   }
 
@@ -1286,9 +1286,9 @@
     -webkit-appearance: none;
     width: 36px;
     height: 20px;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     background: var(--surface-3);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid var(--line-strong);
     position: relative;
     flex-shrink: 0;
     cursor: pointer;
@@ -1300,10 +1300,10 @@
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
-    background: #e4e4e7;
+    background: var(--text-1);
     transition: transform 120ms ease, background 120ms ease;
   }
   .dlg-pane :global(.ow-switch:checked) {
@@ -1312,10 +1312,10 @@
   }
   .dlg-pane :global(.ow-switch:checked::after) {
     transform: translateX(16px);
-    background: #fff;
+    background: var(--text-1);
   }
   .dlg-pane :global(.ow-switch:focus-visible) {
-    outline: 2px solid var(--accent-2);
+    outline: 2px solid var(--accent-hover);
     outline-offset: 2px;
   }
   .dlg-pane :global(.ow-switch:disabled) {
@@ -1327,8 +1327,8 @@
   .dlg-pane :global(.ow-radio) {
     appearance: none;
     -webkit-appearance: none;
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     border: 1.5px solid var(--text-3);
     background: transparent;
@@ -1348,7 +1348,7 @@
     background: var(--accent);
   }
   .dlg-pane :global(.ow-radio:focus-visible) {
-    outline: 2px solid var(--accent-2);
+    outline: 2px solid var(--accent-hover);
     outline-offset: 2px;
   }
 
@@ -1357,9 +1357,9 @@
     background: var(--bg);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 6px 9px;
-    font-size: var(--text-sm);
-    color: var(--text);
+    padding: var(--sp-1) var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-1);
   }
   .dlg-pane :global(.ow-input:focus) {
     outline: none;
@@ -1371,7 +1371,7 @@
   .dlg-pane :global(.ow-select) {
     width: auto;
     min-width: 210px;
-    max-width: calc(280px * var(--ui-scale));
+    max-width: calc(320px * var(--ui-scale));
     flex-shrink: 0;
   }
   /* (Some fonts have long names.) */
@@ -1381,7 +1381,7 @@
   .ow-ui-size {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     flex-shrink: 0;
     color: var(--text-2);
   }
@@ -1391,49 +1391,48 @@
   .dlg-pane :global(.ow-select-sm) {
     width: auto;
     min-width: 170px;
-    max-width: 220px;
+    max-width: calc(260px * var(--ui-scale));
   }
-
 
   .dlg-pane :global(.ow-banner) {
     margin: 0;
-    padding: 9px 12px;
+    padding: var(--sp-2) var(--sp-3);
     border-radius: var(--r-md);
-    font-size: var(--text-sm);
-    line-height: 1.4;
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
   }
   .dlg-pane :global(.ow-banner.warn) {
     background: var(--warn-tint);
     border: 1px solid var(--warn-line);
-    color: #fcd34d;
+    color: var(--warn-text);
   }
   .dlg-pane :global(.ow-banner.ok) {
     background: var(--ok-tint);
     border: 1px solid var(--ok-line);
-    color: #6ee7b7;
+    color: var(--ok-text);
   }
   .dlg-pane :global(.ow-banner.err) {
     background: var(--live-tint);
     border: 1px solid var(--live-line);
-    color: #fca5a5;
+    color: var(--live-text);
   }
 
   .dlg-pane :global(.ow-kv) {
     display: grid;
     grid-template-columns: 118px minmax(0, 1fr) auto;
-    gap: 8px 10px;
+    gap: var(--sp-2) var(--sp-2);
     align-items: center;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .dlg-pane :global(.ow-kv-label) {
-    color: var(--muted);
+    color: var(--text-2);
   }
   .dlg-pane :global(.ow-kv-val) {
-    color: var(--text);
+    color: var(--text-1);
     min-width: 0;
   }
   .dlg-pane :global(.ow-kv-code) {
-    color: var(--accent-2);
+    color: var(--accent-hover);
     font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1448,14 +1447,14 @@
   .dlg-pane :global(.ow-actions) {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--sp-2);
     align-items: center;
   }
 
   .dlg-pane :global(.ow-details) {
     font-size: var(--text-xs);
-    color: var(--muted);
-    margin-top: 2px;
+    color: var(--text-2);
+    margin-top: var(--sp-1);
   }
   .dlg-pane :global(.ow-details summary) {
     cursor: pointer;
@@ -1464,12 +1463,12 @@
   }
   .dlg-pane :global(.ow-details code) {
     display: block;
-    margin-top: 4px;
-    padding: 6px 8px;
+    margin-top: var(--sp-1);
+    padding: var(--sp-1) var(--sp-2);
     background: var(--bg);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    color: var(--accent-2);
+    color: var(--accent-hover);
     word-break: break-all;
     user-select: all;
   }
@@ -1478,29 +1477,29 @@
   .panel-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 16px;
-    padding: 12px 14px;
+    gap: var(--sp-2) var(--sp-4);
+    padding: var(--sp-3) var(--sp-4);
   }
   .panel-toggle {
     display: flex;
     align-items: center;
-    gap: 10px;
-    font-size: var(--text-sm);
-    color: var(--text);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-1);
     cursor: pointer;
   }
 
   .row-right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-2);
     flex-shrink: 0;
   }
 
   .ow-color {
     width: 32px;
     height: 24px;
-    padding: 1px;
+    padding: 0;
     background: var(--bg);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
@@ -1514,54 +1513,54 @@
   .sub-label {
     font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--muted);
-    margin-bottom: 6px;
+    color: var(--text-2);
+    margin-bottom: var(--sp-2);
   }
 
   .tags-table {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 5px 10px;
+    gap: var(--sp-1) var(--sp-2);
     font-size: var(--text-xs);
   }
   .tag-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 8px;
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
     background: var(--surface-1);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--line);
     border-radius: var(--r-sm);
   }
   .tag-row.custom {
     grid-column: 1 / -1;
   }
   .tag-row code {
-    color: var(--accent-2);
+    color: var(--accent-hover);
   }
   .tag-row code.small {
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
     margin-left: auto;
   }
 
   .tag-form {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px;
-    margin-top: 6px;
+    gap: var(--sp-2);
+    margin-top: var(--sp-2);
   }
 
   .pco-connected {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-2);
   }
 
   .col-fields {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
     max-width: 380px;
   }
 
@@ -1572,20 +1571,20 @@
     min-width: 0;
   }
   .dlg-msg {
-    font-size: var(--text-sm);
-    color: var(--accent-2);
+    font-size: var(--text-md);
+    color: var(--accent-hover);
   }
   .dlg-auto {
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .dlg-msg.bad {
-    color: #fca5a5;
+    color: var(--live-text);
   }
 
   .dlg-btns {
     display: flex;
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
   .dlg-pane :global(.ow-input.ow-num) {
@@ -1599,28 +1598,28 @@
   .screen-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .geo-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--sp-2);
     width: 100%;
   }
   .geo-grid label {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .logo-thumb {
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
     object-fit: contain;
     background: var(--bg);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 2px;
+    padding: var(--sp-1);
   }
 </style>

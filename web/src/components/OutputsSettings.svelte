@@ -321,19 +321,19 @@
 
 <style>
   .out-intro {
-    margin: 0 2px 10px;
+    margin: 0 var(--sp-1) var(--sp-2);
   }
   .out-url {
     font-size: var(--text-xs);
-    color: var(--accent-2);
+    color: var(--accent-hover);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .out-obs {
-    padding: 0 14px 12px;
+    padding: 0 var(--sp-4) var(--sp-3);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .out-obs summary {
     cursor: pointer;
@@ -341,62 +341,62 @@
   .out-obs-local {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 8px 0;
+    gap: var(--sp-2);
+    margin: var(--sp-2) 0;
   }
   .out-obs-opts {
-    margin: 6px 0;
+    margin: var(--sp-2) 0;
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 4px 12px;
+    gap: var(--sp-1) var(--sp-3);
   }
   .out-obs-opts code {
-    color: var(--accent-2);
+    color: var(--accent-hover);
   }
   .out-tag {
-    margin-left: 6px;
+    margin-left: var(--sp-2);
     font-size: var(--text-xs);
-    color: var(--muted);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--r-xs);
-    padding: 0 5px;
+    color: var(--text-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    padding: 0 var(--sp-1);
   }
   .out-actions,
   .out-inline {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     flex-shrink: 0;
   }
   .out-add {
-    margin: 8px 0 4px;
+    margin: var(--sp-2) 0 var(--sp-1);
   }
   .out-layers {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 18px;
+    gap: var(--sp-2) var(--sp-4);
   }
   .out-layers label {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-size: var(--text-sm);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
     cursor: pointer;
   }
   .out-color {
     width: 36px;
-    height: 26px;
+    height: 24px;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     background: transparent;
   }
   .out-main-note {
     margin: 0;
-    padding: 10px 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: var(--sp-2) var(--sp-4);
+    border-bottom: 1px solid var(--line);
   }
   .out-err {
-    color: #f87171;
+    color: var(--live-text);
   }
 </style>

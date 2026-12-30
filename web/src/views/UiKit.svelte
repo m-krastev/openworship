@@ -422,8 +422,8 @@
   }
 
   .kit-subhead {
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    font-weight: 400;
     color: var(--text-2);
   }
 
@@ -454,7 +454,7 @@
   .kit-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
   }
 
   .demo-row {
@@ -492,7 +492,7 @@
     height: 8px;
     border-radius: 50%;
     background: var(--live);
-    margin: 0 4px;
+    margin: 0 var(--sp-1);
     flex-shrink: 0;
   }
 
@@ -545,8 +545,8 @@
 
   .slide-lyric {
     margin: 0;
-    font-size: var(--text-lyric);
-    line-height: var(--lh-lyric);
+    font-size: var(--text-lg);
+    line-height: var(--lh-lg);
     font-weight: 400;
     color: var(--text-1);
   }
@@ -559,7 +559,7 @@
 
   .pop-demo p {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
 

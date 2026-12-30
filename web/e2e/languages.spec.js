@@ -27,7 +27,7 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       }).observe(document, { childList: true, subtree: true });
     });
     await page.goto('/control');
-    await expect(page.locator('.status-dot.online')).toHaveCount(1);
+    await expect(page.locator('.menubar[data-connected="true"]')).toHaveCount(1);
     expect(await page.evaluate(() => window.firstMenu)).toBe(t.menu_file);
     await expect(page.locator('html')).toHaveAttribute('lang', id);
     const PANELS = '.menubar, .panel, .show-side, .show-mid, .show-left, .section-bar, .deck-toolbar, .lib-toolbar';
@@ -55,7 +55,7 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
     await page.keyboard.press('Escape');
     await expect(page.locator('.dlg-window')).toHaveCount(0);
 
-    await page.locator('.library-panel .lib-toolbar .icon-btn').first().click(); // New song
+    await page.locator('.library-panel .new-song').click(); // New song
     for (const tab of await page.locator('.ed-window .ed-tabs button').all()) {
       await tab.click();
       await check(`editor-${await tab.evaluate((el) => [...el.parentElement.children].indexOf(el))}`, '.ed-window');

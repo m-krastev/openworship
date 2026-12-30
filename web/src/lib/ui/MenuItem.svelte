@@ -25,7 +25,7 @@
   const cls = $derived(`ow-menu-item ${danger ? 'danger' : ''} ${className}`);
 </script>
 
-{#snippet tick(cls)}<span class={cls}>{#if checked}<Icon path={mdiCheck} size={15} />{/if}</span>{/snippet}
+{#snippet tick(cls)}<span class={cls}>{#if checked}<Icon path={mdiCheck} size={16} />{/if}</span>{/snippet}
 
 {#snippet inner()}
   {#if toggles && !icon}{@render tick('ow-menu-check')}{/if}
@@ -52,16 +52,16 @@
   .ow-menu-item {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     flex-shrink: 0;
-    min-height: 30px;
-    padding: 0 10px;
+    min-height: 32px;
+    padding: 0 var(--sp-3);
     border: 0;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-1);
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
     text-align: left;
     text-decoration: none;
     cursor: pointer;
@@ -75,12 +75,12 @@
     outline-offset: -2px;
   }
   .ow-menu-item.danger {
-    color: #fca5a5;
+    color: var(--live-text);
   }
   .ow-menu-item.danger:hover:not(:disabled),
   .ow-menu-item.danger:focus-visible {
     background: var(--live-tint);
-    color: #fecaca;
+    color: var(--live-text);
   }
   .ow-menu-item:disabled {
     opacity: 0.4;
@@ -91,24 +91,24 @@
     white-space: nowrap;
   }
   .ow-menu-item :global(.ow-keycap) {
-    margin-left: 12px;
-    margin-right: -4px;
+    margin-left: var(--sp-3);
+    margin-right: calc(-1 * var(--sp-1));
   }
   .ow-menu-check {
     display: inline-flex;
-    width: 15px;
-    height: 15px;
-    margin-left: -3px;
+    width: 16px;
+    height: 16px;
+    margin-left: calc(-1 * var(--sp-1));
     flex-shrink: 0;
     color: var(--accent-hover);
   }
   .ow-menu-check.end {
-    margin: 0 -3px 0 4px;
+    margin: 0 calc(-1 * var(--sp-1)) 0 var(--sp-1);
   }
   .ow-menu-icon {
     display: inline-flex;
     flex-shrink: 0;
-    margin-left: -2px;
+    margin-left: calc(-1 * var(--sp-1));
     color: var(--text-2);
   }
   .danger .ow-menu-icon {

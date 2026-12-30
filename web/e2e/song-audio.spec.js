@@ -1,6 +1,6 @@
 // The song editor's Audio tab (OpenLP's "Linked Audio"): files are copied into OpenLP's folder
 // only when the song is saved, and OpenLP finds them there.
-import { test, expect, answer, openConsole, clippedIn, evidence, dataDir, pickFile } from './helpers.js';
+import { test, expect, answer, openConsole, clippedIn, evidence, dataDir, pickFile, songMenu } from './helpers.js';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,9 +35,8 @@ async function newSong(api, title) {
   const { id } = await api.post('/api/songs', { title, authors: [], verse_order: '', verses: [{ verse_type: 'v', label: '1', raw_text: 'Ред' }] });
   return id;
 }
-async function edit(page, title) {
-  await page.locator('.library-panel .compact-row', { hasText: title }).click();
-  await page.locator('.library-panel .lib-toolbar .icon-btn').nth(1).click();
+async function edit(page, title, t) {
+  await songMenu(page, page.locator('.library-panel .compact-row', { hasText: title }), t('edit_song'));
   await openTab(page);
 }
 async function openTab(page) {
@@ -49,7 +48,7 @@ test('song audio: added, ordered and removed when the song is saved, not before'
   const title = `Песен с аудио ${lang}`;
   const id = await newSong(api, title);
   await openConsole(page, lang);
-  await edit(page, title);
+  await edit(page, title, t);
   const ed = page.locator('.ed-window');
   const names = ed.locator('.file .name');
   await expect(ed.getByText(t('sa_empty'))).toBeVisible();
@@ -68,7 +67,7 @@ test('song audio: added, ordered and removed when the song is saved, not before'
   expect(rows(id)).toEqual([]);
   expect(here(id)).toEqual([]);
 
-  await edit(page, title);
+  await edit(page, title, t);
   await expect(names).toHaveCount(0);
   await ed.locator('.sa-pick').click();
   await ed.locator('.file').nth(1).getByTitle(t('move_up')).click();
@@ -84,7 +83,7 @@ test('song audio: added, ordered and removed when the song is saved, not before'
   const st = await api.waitState((s) => s.preview.item?.source_id === id && s.preview.item.background_audio.length === 2, 'audio in the preview');
   expect(st.preview.item.background_audio.map((p) => path.basename(p))).toEqual(['Втори.mp3', long]);
 
-  await edit(page, title);
+  await edit(page, title, t);
   await ed.locator('.file').first().getByTitle(t('sa_remove')).click();
   await expect(ed.locator('.sa-removed')).toBeVisible();
   expect(here(id)).toHaveLength(2);
@@ -97,7 +96,7 @@ test('song audio: added, ordered and removed when the song is saved, not before'
 
 test('song audio: a new song is saved, and added once, when a file is gone', async ({ page, api, lang, t }, ti) => {
   await openConsole(page, lang);
-  await page.locator('.library-panel .lib-toolbar .icon-btn').first().click();
+  await page.locator('.library-panel .new-song').click();
   const ed = page.locator('.ed-window');
   const title = `Нова с аудио ${lang}`;
   await ed.locator('.field input').first().fill(title);
@@ -132,7 +131,7 @@ test('song audio: a file missing on disk is marked; one from the Media tab is ad
   db((d) => d.prepare("INSERT INTO media_files (song_id, file_path, type, weight, file_hash) VALUES (?, ?, 'audio', 0, 'NONE')").run(id, JSON.stringify(lost)));
   await api.post('/api/media/add', { paths: [file(`От медия ${lang}.mp3`), file('Видео.mp4')] });
   await openConsole(page, lang);
-  await edit(page, title);
+  await edit(page, title, t);
   const ed = page.locator('.ed-window');
   await expect(ed.locator('.file')).toHaveCount(1);
   await expect(ed.locator('.file')).toContainText(t('sa_missing'));
@@ -148,7 +147,7 @@ test('song audio: a file missing on disk is marked; one from the Media tab is ad
   await api.del(`/api/songs/${id}`);
 });
 
-test('song audio: a console on another device sees the list, but cannot browse this computer', async ({ page, api, lang, baseURL }) => {
+test('song audio: a console on another device sees the list, but cannot browse this computer', async ({ page, api, lang, t, baseURL }) => {
   const title = `Аудио отдалече ${lang}`;
   const id = await newSong(api, title);
   await api.put(`/api/songs/${id}/audio`, { items: [{ path: file('Тук.mp3') }] });
@@ -159,7 +158,7 @@ test('song audio: a console on another device sees the list, but cannot browse t
     await route.fulfill({ response: await route.fetch({ url, headers: { ...route.request().headers(), host: new URL(baseURL).host, origin: baseURL } }) });
   });
   await page.goto(`${away}/control`);
-  await edit(page, title);
+  await edit(page, title, t);
   const ed = page.locator('.ed-window');
   await expect(ed.locator('.file .name')).toHaveText(['Тук.mp3']);
   await expect(ed.locator('.sa-library')).toBeVisible();

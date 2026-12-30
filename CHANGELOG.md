@@ -13,6 +13,11 @@ version is out.
 - Added MIDI to every download: pads, keyboards and foot switches can change slides (Settings > Integrations); it is off until you switch it on
 - Added a button in the song editor that splits a slide in two at the cursor
 - Added the order on the screen to the song editor, with the verses that the verse order leaves out and a button to add them
+- Changed the look of the whole program: one set of spacings, text sizes, colours and icons everywhere, larger text in lists, and fewer lines and stripes
+- Changed Show, Black, Theme and Desktop in Classic to large buttons with words, as in the Show layout
+- Changed the library's tabs from pictures to words, and Preview and Live to say which is which
+- Changed the song list to one row of buttons: editing, deleting, previewing and Add to Service are in the right-click menu, Song Maintenance in Tools > Songs
+- Changed the phone's current slide to red, as in the program: red is what is on the screen
 
 ## 0.5.4 (2026-12-29)
 

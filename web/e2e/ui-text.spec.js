@@ -24,7 +24,7 @@ test('chosen in Settings it is there at once and next time, here and nowhere els
   await expect.poll(() => px(page, '.menubar .menu-trigger')).toBeCloseTo(small * 18 / 14, 1);
   await evidence(page, ti, 'ui-text-settings');
   await page.reload();
-  await expect(page.locator('.status-dot.online')).toHaveCount(1);
+  await expect(page.locator('.menubar[data-connected="true"]')).toHaveCount(1);
   expect(await px(page, '.menubar .menu-trigger')).toBeCloseTo(small * 18 / 14, 1);
   expect(await page.locator('.menubar .menu-trigger').first().evaluate((el) => getComputedStyle(el).fontFamily)).toContain('Verdana');
 
@@ -85,7 +85,7 @@ for (const [size, font] of [['16', ''], ['18', ''], ['18', 'Verdana']]) {
     }
     await page.keyboard.press('Escape');
     await expect(page.locator('.dlg-window')).toHaveCount(0);
-    await page.locator('.library-panel .lib-toolbar .icon-btn').first().click();
+    await page.locator('.library-panel .new-song').click();
     for (const [n, tab] of (await page.locator('.ed-window .ed-tabs button').all()).entries()) {
       await tab.click();
       await check(`editor-${n}`, '.ed-window');

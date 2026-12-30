@@ -32,11 +32,11 @@
     z-index: 900;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-2);
     max-width: 560px;
-    padding: 10px 12px;
-    background: var(--panel);
-    border: 1px solid var(--border);
+    padding: var(--sp-2) var(--sp-3);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     box-shadow: var(--shadow-overlay);
   }

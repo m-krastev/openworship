@@ -2,7 +2,6 @@
   // Show layout, right: the live output, its controls, what comes next, and the overlays.
   import { api } from '../../lib/api.js';
   import * as icons from '../../lib/icons.js';
-  import { MASKS } from '../../lib/console/masks.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Button from '../../lib/ui/Button.svelte';
   import Keycap from '../../lib/ui/Keycap.svelte';
@@ -15,6 +14,7 @@
   import WebPageControls from './WebPageControls.svelte';
   import WebPageNotice from './WebPageNotice.svelte';
   import LiveMonitor from './LiveMonitor.svelte';
+  import MaskRow from './MaskRow.svelte';
   import LoopButton from './LoopButton.svelte';
   import ReturnButton from './ReturnButton.svelte';
   import SectionBar from './SectionBar.svelte';
@@ -40,37 +40,29 @@
 >
   <div class="deck-head live-head">
     <div class="row-gap deck-title">
-      <Icon path={icons.mdiMonitor} size={15} />
       {#if server.live?.item}<span class="live-dot" title={t(server.offAir ? server.offAirKey : 'live')}></span>{/if}
-      <strong title={server.live?.item?.title || ''}>{server.live?.item?.title || t('live')}</strong>
+      <span class="pane-name">{t('live')}</span>
+      {#if server.live?.item}<strong title={server.live.item.title}>{server.live.item.title}</strong>{/if}
       <MediaMarks item={server.live?.item} {t} />
     </div>
   </div>
   <LiveMonitor />
   <PlayerBar mpv={server.mpv} item={server.live?.item} clockOffset={server.clockOffset} lang={server.lang} />
 
-  <!-- Blank / Black / Theme / Clear: always on screen in this layout. -->
-  <div class="mask-row" role="group" aria-label={t('live')}>
-    {#each MASKS as m (m.mode)}
-      {@const on = server.mask === m.mode}
-      <button type="button" class="mask-btn mask-{m.mode}" class:on aria-pressed={on} title={m.key ? keys.tip(t(m.says), m.key) : t(m.says)} onclick={() => api.setMask(on ? 'normal' : m.mode)}>
-        <span class="mask-top"><Icon path={m.icon} size={20} />{#if keys.of(m.key)}<Keycap key={keys.of(m.key)} />{/if}</span><span>{t(m.word)}</span>
-      </button>
-    {/each}
-  </div>
+  <MaskRow />
   <WebPageControls of="live" />
 
   <div class="deck-toolbar">
     <div class="row-gap">
-      <button class="icon-btn big" title={keys.tip(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
-        <Icon path={icons.mdiChevronLeft} size={24} />
+      <button class="icon-btn" title={keys.tip(t('prev_slide'), 'prev_slide_more')} onclick={() => api.livePrev()}>
+        <Icon path={icons.mdiChevronUp} size={20} />
       </button>
-      <button class="icon-btn big" title={keys.tip(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
-        <Icon path={icons.mdiChevronRight} size={24} />
+      <button class="icon-btn" title={keys.tip(t('next_slide'), 'next_slide_more')} onclick={() => api.liveNext()}>
+        <Icon path={icons.mdiChevronDown} size={20} />
       </button>
       <Button size="sm" class="show-undo" icon={icons.mdiUndo} title={t('live_undo')} disabled={!server.canUndo} keycap={keys.of('undo_live')} onclick={() => api.liveUndo()}>{t('show_undo')}</Button>
     </div>
-    <LoopButton size={18} />
+    <LoopButton />
   </div>
 
   <ReturnButton />
@@ -100,7 +92,6 @@
             size="s"
             large={show.textCards}
             flow
-            strip
             hint={t('show_slide_hint')}
             onselect={openCard}
           />
@@ -143,91 +134,30 @@
   .show-side {
     min-width: 0;
   }
-  .mask-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 3px;
-    flex-shrink: 0;
-    padding: 6px;
-    border-top: 1px solid var(--border);
-  }
-  .mask-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    min-height: 46px;
-    /* Narrow sides and gaps: "Изчисти" (Bulgarian Clear) fits whole at 1280x800, with a few px
-       to spare for other fonts. */
-    padding: 4px 1px;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--muted);
-    touch-action: manipulation;
-  }
-  .mask-top {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .mask-btn > span {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .mask-btn:hover {
-    color: var(--text-1);
-    border-color: var(--text-3);
-  }
-  .mask-btn.on {
-    color: var(--text-1);
-    background: var(--accent-tint);
-    border-color: var(--accent);
-  }
-  .mask-btn.mask-black.on {
-    background: var(--warn-tint);
-    border-color: var(--warn);
-  }
-  .mask-btn.mask-theme.on,
-  .mask-btn.mask-desktop.on {
-    background: var(--warn-tint);
-    border-color: var(--preview);
-  }
-  .icon-btn.big {
-    width: 38px;
-    height: 34px;
-  }
 
   /* Never shrinks: when the column is short (overlays, a background-audio bar), the overlay
      list below gives way and scrolls instead of the Next card being cut off. */
   .show-next {
     flex: 1 0 auto;
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
   }
   .show-next-label {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 20px;
-    margin-bottom: 4px;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-1);
     font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .show-next-body {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .show-next-card {
     flex-shrink: 0;
-    width: 170px;
+    width: 176px;
   }
   .show-next-card :global(.sg) {
     padding: 0;
@@ -235,29 +165,29 @@
   .show-next-meta {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--sp-1);
     min-width: 0;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .show-next-meta strong {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text);
+    color: var(--text-1);
   }
   .show-then {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 3px;
+    gap: var(--sp-1);
     max-width: 100%;
-    padding: 4px 6px;
+    padding: var(--sp-1) var(--sp-2);
     background: transparent;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
     text-align: left;
   }
   .show-then:hover {
@@ -266,11 +196,11 @@
   }
   .show-then strong {
     max-width: 100%;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .show-next-end {
-    font-size: var(--text-sm);
-    color: var(--muted);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   @media (max-width: 1120px) {
     .show-side {

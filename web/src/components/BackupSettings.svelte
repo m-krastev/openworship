@@ -228,23 +228,23 @@
   .bk-stack {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--sp-2);
   }
   .bk-keep {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     flex-shrink: 0;
   }
   .bk-num {
     width: 76px;
   }
   .bk-unit {
-    font-size: var(--text-sm);
-    color: var(--muted);
+    font-size: var(--text-md);
+    color: var(--text-2);
     white-space: nowrap;
   }
   .bk-err-text {
-    color: #fca5a5;
+    color: var(--live-text);
   }
 </style>

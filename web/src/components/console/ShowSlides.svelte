@@ -2,6 +2,7 @@
   // Show layout, middle: the whole service as one scrolling grid of slides.
   import { api } from '../../lib/api.js';
   import * as icons from '../../lib/icons.js';
+  import { kindIcon } from '../../lib/kindIcon.js';
   import { notesAt } from '../../lib/slideNotes.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Button from '../../lib/ui/Button.svelte';
@@ -18,16 +19,13 @@
 <section class="panel show-panel">
   <div class="deck-head">
     <div class="row-gap deck-title">
-      <Icon path={icons.mdiPlaylistPlay} size={16} />
       <strong>{t('show_service_slides')}</strong>
     </div>
     <div class="row-gap">
       <CardSize size={show.cardSize} onchange={show.setCardSize} />
       {#if server.preview?.item}
-        <Button variant="secondary" size="sm" icon={icons.mdiMagnify} active={show.previewOpen} aria-pressed={undefined}
-         
+        <Button variant="secondary" size="sm" icon={icons.mdiEyeOutline} active={show.previewOpen} aria-pressed={undefined}
           class="btn show-preview-btn"
-         
           aria-expanded={show.previewOpen}
           title={show.previewOpen ? t('show_preview_close') : t('show_preview_open')}
           onclick={() => (show.previewOpen ? show.closePreview() : (show.previewOpen = true))}
@@ -41,7 +39,7 @@
     {#if server.live?.item && show.liveRow < 0}
       <div class="show-block live-block">
         <div class="show-item-head">
-          <span class="kind-dot {server.live.item.kind}"></span>
+          <span class="kind"><Icon path={kindIcon(server.live.item.kind)} /></span>
           <span class="show-item-title" title={server.live.item.title}>{server.live.item.title}</span>
           <MediaMarks item={server.live.item} {t} />
           <span class="show-item-meta">{t('show_not_in_service')}</span>
@@ -55,7 +53,6 @@
           large={show.textCards}
           live
           flow
-          strip
           comfortable
           hint={t('show_slide_hint')}
           notes={server.liveNotes}
@@ -73,7 +70,7 @@
         data-row={row}
       >
         <div class="show-item-head">
-          <span class="kind-dot {item.kind}"></span>
+          <span class="kind"><Icon path={kindIcon(item.kind)} /></span>
           <span class="show-item-title" title={item.title}>{item.title}</span>
           <MediaMarks {item} {t} />
           <span class="show-item-meta">
@@ -91,7 +88,7 @@
               // doesn't press this button and restart the item.
               e.currentTarget.blur();
             }}
-          ><Icon path={icons.mdiPlay} size={15} /></button>
+          ><Icon path={icons.mdiMonitor} size={16} /></button>
         </div>
         <SlideGrid
           {item}
@@ -101,7 +98,6 @@
           large={show.textCards}
           live
           flow
-          strip
           comfortable
           hint={t('show_slide_hint')}
           emptyText="—"
@@ -124,10 +120,6 @@
 <style>
   @import './console.css';
 
-  /* Black, theme only or desktop: nothing is marked as on the projector (red means it is). */
-  :global(.off-air) .show-scroll :global(.sg-card.selected)::after {
-    background: var(--warn);
-  }
   :global(.control-shell.off-air) .show-block.live-block .show-item-head {
     background: var(--warn-tint);
   }
@@ -146,22 +138,21 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-bottom: 24px;
+    padding-bottom: var(--sp-6);
   }
 
   /* No content-visibility: measured with ~250 cards at 4x CPU throttle it made scrolling and
      Live steps slower (scroll 229 vs 75 ms main thread, step 32 vs 25 ms), not faster. */
   .show-block {
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
   }
   .show-item-head {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 6px 0 12px;
-    background: var(--panel-2);
-    border-bottom: 1px solid var(--border);
+    gap: var(--sp-2);
+    height: 40px;
+    padding: 0 var(--sp-2) 0 var(--sp-3);
+    background: var(--surface-2);
     font-size: var(--text-md);
   }
 
@@ -180,28 +171,11 @@
     margin-right: auto;
     white-space: nowrap;
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
 
   /* The grid follows the live slide with a little of what comes before and after in sight. */
   .show-scroll :global(.sg-card) {
     scroll-margin-block: 48px;
-  }
-
-  /* The live slide: the grid's own red outline plus a red live dot in its corner. */
-  .show-scroll :global(.sg-card.selected) {
-    position: relative;
-  }
-  .show-scroll :global(.sg-card.selected)::after {
-    content: '';
-    position: absolute;
-    top: 7px;
-    right: 7px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--live);
-    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
-    pointer-events: none;
   }
 </style>

@@ -53,20 +53,20 @@
     height: 210px;
     border-radius: var(--r-md);
     background: #fff;
-    padding: 6px;
+    padding: var(--sp-2);
   }
   .qr-warn {
     margin: 0;
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     border-radius: var(--r-sm);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     background: var(--warn-tint);
     border: 1px solid var(--warn-line);
-    color: #fcd34d;
+    color: var(--warn-text);
   }
   .qr-url {
-    font-size: var(--text-sm);
-    color: var(--accent-2);
+    font-size: var(--text-md);
+    color: var(--accent-hover);
     word-break: break-all;
   }
 </style>

@@ -30,7 +30,7 @@
   {#key dialogs.ctxMenu}
   <Menu class="ctx-menu" at={dialogs.ctxMenu} focusFirst={dialogs.ctxMenu.byKey} onClose={() => (dialogs.ctxMenu = null)}>
     {#if dialogs.ctxMenu.kind === 'song'}
-      <MenuItem icon={icons.mdiMagnify} onclick={() => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; songs.open(s.id, false); }}>{t('preview')}</MenuItem>
+      <MenuItem icon={icons.mdiEyeOutline} onclick={() => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; songs.open(s.id, false); }}>{t('preview')}</MenuItem>
       <MenuItem icon={icons.mdiMonitor} onclick={() => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; songs.open(s.id, true); }}>{t('send_live')}</MenuItem>
       <MenuItem icon={icons.mdiPlaylistPlay} onclick={() => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; songs.addToService(s.id); }}>{t('add_to_service')}</MenuItem>
       <MenuItem icon={songs.favourites.has(dialogs.ctxMenu.target.id) ? icons.mdiStar : icons.mdiStarOutline} onclick={() => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; songs.toggleFavourite(s); }}>{songs.favourites.has(dialogs.ctxMenu.target.id) ? t('fav_remove') : t('fav_add')}</MenuItem>
@@ -47,7 +47,7 @@
       <div class="ow-menu-sep"></div>
       <MenuItem icon={icons.mdiDeleteOutline} danger class="danger-item" onclick={() => { const s = dialogs.ctxMenu.target; dialogs.ctxMenu = null; songs.remove(s); }}>{t('delete_song')}</MenuItem>
     {:else if row}
-      <MenuItem icon={icons.mdiMagnify} onclick={() => withRow((i) => api.serviceSelect(i.id, false))}>{t('preview')}</MenuItem>
+      <MenuItem icon={icons.mdiEyeOutline} onclick={() => withRow((i) => api.serviceSelect(i.id, false))}>{t('preview')}</MenuItem>
       <MenuItem icon={icons.mdiMonitor} onclick={() => withRow((i) => api.serviceSelect(i.id, true))}>{t('send_live')}</MenuItem>
       <div class="ow-menu-sep"></div>
       <MenuItem icon={icons.mdiNoteTextOutline} onclick={() => withRow(editors.openNote)}>{t('edit_note')}</MenuItem>
@@ -83,13 +83,13 @@
       <div class="ow-menu-sep"></div>
       <MenuItem icon={icons.mdiDeleteOutline} danger class="danger-item" onclick={() => withRow((i) => serviceList.remove(i.id))}>{t('remove_from_service')}</MenuItem>
     {:else if dialogs.ctxMenu.kind === 'bible_verse'}
-      <MenuItem icon={icons.mdiMagnify} onclick={() => { const { idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; bibles.send('preview', idx); }}>{t('preview')}</MenuItem>
+      <MenuItem icon={icons.mdiEyeOutline} onclick={() => { const { idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; bibles.send('preview', idx); }}>{t('preview')}</MenuItem>
       <MenuItem icon={icons.mdiMonitor} onclick={() => { const { idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; bibles.send('live', idx); }}>{t('send_live')}</MenuItem>
       <MenuItem icon={icons.mdiPlaylistPlay} onclick={() => { const { idx } = dialogs.ctxMenu.target; dialogs.ctxMenu = null; bibles.send('service', idx); }}>{t('add_to_service')}</MenuItem>
       <div class="ow-menu-sep"></div>
       <MenuItem icon={icons.mdiSelectAll} onclick={() => { dialogs.ctxMenu = null; bibles.picked = bibles.results.map((_, i) => i); }}>{t('select_all')} ({bibles.results.length})</MenuItem>
     {:else if dialogs.ctxMenu.kind === 'custom'}
-      <MenuItem icon={icons.mdiMagnify} onclick={() => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.open(c.id, false); }}>{t('preview')}</MenuItem>
+      <MenuItem icon={icons.mdiEyeOutline} onclick={() => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.open(c.id, false); }}>{t('preview')}</MenuItem>
       <MenuItem icon={icons.mdiMonitor} onclick={() => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.open(c.id, true); }}>{t('send_live')}</MenuItem>
       <MenuItem icon={icons.mdiPlaylistPlay} onclick={() => { const c = dialogs.ctxMenu.target; dialogs.ctxMenu = null; custom.addToService(c.id); }}>{t('add_to_service')}</MenuItem>
       <div class="ow-menu-sep"></div>
@@ -110,7 +110,7 @@
       <MenuItem icon={icons.mdiNoteTextOutline} onclick={() => { const target = dialogs.ctxMenu.target; dialogs.ctxMenu = null; editors.openSlideNote(target); }}>{t('team_note_menu')}</MenuItem>
     {:else if dialogs.ctxMenu.kind === 'theme'}
       <MenuItem icon={icons.mdiCheckCircleOutline} onclick={() => { const th = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.setDefaultTheme(th.name); }}>{t('set_default_theme')}</MenuItem>
-      <MenuItem icon={icons.mdiMagnify} onclick={() => { const th = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</MenuItem>
+      <MenuItem icon={icons.mdiEyeOutline} onclick={() => { const th = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.applyItemTheme('preview', th.name); }}>{t('apply_preview')}</MenuItem>
       <MenuItem icon={icons.mdiMonitor} onclick={() => { const th = dialogs.ctxMenu.target; dialogs.ctxMenu = null; api.applyItemTheme('live', th.name); }}>{t('apply_live')}</MenuItem>
       <div class="ow-menu-sep"></div>
       <MenuItem icon={icons.mdiPencilOutline} onclick={() => { const th = dialogs.ctxMenu.target; dialogs.ctxMenu = null; themes.openEditor(th.name); }}>{t('edit_theme')}…</MenuItem>

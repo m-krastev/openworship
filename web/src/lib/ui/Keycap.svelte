@@ -22,29 +22,29 @@
     justify-content: center;
     min-width: 20px;
     height: 20px;
-    padding: 0 5px;
-    border-radius: var(--r-xs);
+    padding: 0 var(--sp-1);
+    border-radius: var(--r-sm);
     border: 1px solid var(--line-strong);
     background: var(--surface-1);
     color: var(--text-2);
     font-family: var(--font-ui);
     font-size: var(--text-xs);
     line-height: 1;
-    font-weight: 500;
+    font-weight: 400;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     flex-shrink: 0;
   }
 
   .ow-keycap.subtle {
-    border-color: rgba(255, 255, 255, 0.22);
-    background: rgba(0, 0, 0, 0.22);
+    border-color: var(--line-strong);
+    background: transparent;
     color: inherit;
   }
 
   .ow-keycap.on-accent {
-    border-color: rgba(11, 18, 32, 0.28);
-    background: rgba(11, 18, 32, 0.12);
-    color: #0b1220;
+    border-color: currentColor;
+    background: transparent;
+    color: var(--on-accent);
   }
 </style>

@@ -79,13 +79,13 @@
   .rows {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .row {
     display: grid;
     grid-template-columns: 40px 1fr auto;
     align-items: start;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .row textarea {
     min-width: 0;
@@ -93,11 +93,11 @@
   .tools {
     display: grid;
     grid-template-columns: auto auto;
-    gap: 2px;
+    gap: var(--sp-1);
   }
   .problem {
-    margin: 8px 0 0;
-    font-size: var(--text-sm);
-    color: #fbbf24;
+    margin: var(--sp-2) 0 0;
+    font-size: var(--text-md);
+    color: var(--warn-text);
   }
 </style>

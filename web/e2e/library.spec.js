@@ -1,7 +1,7 @@
 // The library through the console, as an operator does it: songs, custom slides and themes
 // created, edited and deleted; a Bible passage looked up and shown. The editors are checked for
 // cut-off text in both languages and sizes.
-import { test, expect, answer, openConsole, clippedIn, evidence, openMenu } from './helpers.js';
+import { test, expect, answer, openConsole, clippedIn, evidence, openMenu, songMenu } from './helpers.js';
 
 const behaviourOnly = (ti) => test.skip(!ti.project.name.endsWith('1280'), 'behaviour: once per language');
 
@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 
 test('song: create, edit, delete', async ({ page, api, lang, t }, ti) => {
   await openConsole(page, lang);
-  await page.locator('.library-panel .lib-toolbar .icon-btn').first().click(); // New song
+  await page.locator('.library-panel .new-song').click(); // New song
   const ed = page.locator('.ed-window');
   await expect(ed).toBeVisible();
   expect(await clippedIn(page, '.ed-window')).toEqual([]);
@@ -35,9 +35,8 @@ test('song: create, edit, delete', async ({ page, api, lang, t }, ti) => {
   const item = await api.song(created.id);
   expect(item.slides.map((s) => s.tag)).toEqual(['V1', 'C1', 'V1']);
 
-  // Edit: a double-click... no: select, then the Edit button.
-  await row.click();
-  await page.locator('.library-panel .lib-toolbar .icon-btn').nth(1).click();
+  // Edit, in the right-click menu.
+  await songMenu(page, row, t('edit_song'));
   await expect(ed.locator('.field input').first()).toHaveValue(title);
   await ed.locator('.verse-box textarea').first().fill('Първи ред, нов\nВтори ред');
   await ed.locator('.btn-sm.primary').click();
@@ -45,15 +44,14 @@ test('song: create, edit, delete', async ({ page, api, lang, t }, ti) => {
   expect((await api.song(created.id)).slides[0].text).toContain('Първи ред, нов');
 
   // Delete: "Cancel" keeps it and has the focus, so a stray Enter or Space deletes nothing.
-  await row.click();
-  await page.locator('.library-panel .lib-toolbar .icon-btn').nth(2).click();
+  await songMenu(page, row, t('delete_song'));
   await expect(page.locator('.ow-ask')).toContainText(title);
   await expect(page.locator('.ow-ask [data-answer="yes"]')).toHaveText(t('delete_song'));
   await expect(page.locator('.ow-ask [data-answer="no"]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('.ow-ask')).toHaveCount(0);
   await expect(row).toHaveCount(1);
-  await page.locator('.library-panel .lib-toolbar .icon-btn').nth(2).click();
+  await songMenu(page, row, t('delete_song'));
   await answer(page);
   await expect(row).toHaveCount(0);
   expect((await api.get('/api/songs?q=&limit=500')).some((s) => s.title === title)).toBe(false);
@@ -175,7 +173,7 @@ test('Bible: look up a passage, preview, live, add to the service', async ({ pag
   expect(await clippedIn(page, '.library-panel')).toEqual([]);
   await page.locator('.library-panel .verse-list-row').first().click();
   await page.locator('.library-panel .verse-list-row').nth(1).click({ modifiers: ['Shift'] });
-  const tb = page.locator('.library-panel .lib-toolbar').last();
+  const tb = page.locator('.library-panel .verse-tools');
   await tb.locator('.icon-btn').nth(0).click(); // Preview
   await api.waitState((s) => s.preview?.item?.slides?.length >= 1 && /16/.test(JSON.stringify(s.preview.item.slides)), 'passage previewed');
   await tb.locator('.icon-btn').nth(1).click(); // Live
@@ -209,8 +207,7 @@ test('song editor: a song that cannot be read says so, and the shortcuts work af
   behaviourOnly(ti);
   await page.route('**/api/songs/*/edit', (route) => route.fulfill({ status: 500, body: 'database is locked' }));
   await openConsole(page, lang);
-  await page.locator('.library-panel .compact-row').first().click();
-  await page.locator('.library-panel .lib-toolbar .icon-btn').nth(1).click();
+  await songMenu(page, page.locator('.library-panel .compact-row').first(), t('edit_song'));
   const dialog = page.locator('.ow-dialog');
   await expect(dialog.getByRole('alert')).toContainText('database is locked');
   expect(await clippedIn(page, '.ow-dialog')).toEqual([]);

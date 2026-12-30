@@ -58,7 +58,7 @@
   .ow-switch-copy {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
     min-width: 0;
   }
 
@@ -84,9 +84,9 @@
     display: inline-flex;
     align-items: center;
     width: 38px;
-    height: 22px;
-    padding: 2px;
-    border-radius: 999px;
+    height: 24px;
+    padding: var(--sp-1);
+    border-radius: var(--r-full);
     border: 1px solid var(--line-strong);
     background: var(--surface-3);
     cursor: pointer;
@@ -115,6 +115,6 @@
 
   .ow-switch-track[aria-checked='true'] .ow-switch-thumb {
     transform: translateX(16px);
-    background: #0b1220;
+    background: var(--on-accent);
   }
 </style>

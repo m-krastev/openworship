@@ -26,8 +26,7 @@
 >
   <div class="deck-toolbar show-preview-bar" {@attach fitToolbar}>
     <div class="row-gap deck-title">
-      <Icon path={icons.mdiMagnify} size={15} />
-      <span class="show-preview-label">{t('preview')}</span>
+      <span class="pane-name">{t('preview')}</span>
       {#if server.preview?.item}<strong title={server.preview.item.title}>{server.preview.item.title}</strong>{/if}
       <MediaMarks item={server.preview?.item} {t} />
     </div>
@@ -52,7 +51,6 @@
     size={show.cardSize}
     large={show.textCards}
     navigate
-    strip
     hint={t('slide_row_hint_layout')}
     emptyText={t('empty_preview')}
     onselect={(idx) => api.setPreviewSlide(idx)}
@@ -84,7 +82,7 @@
   .show-web > :global(.monitor-wrap) {
     flex: 1;
     min-width: 0;
-    margin: 8px 0 8px 8px;
+    margin: var(--sp-2) 0 var(--sp-2) var(--sp-2);
     padding: 0;
     container-type: size;
   }
@@ -93,7 +91,7 @@
   }
   .show-web > :global(.web-controls) {
     width: 176px;
-    padding: 8px;
+    padding: var(--sp-2);
     overflow-y: auto;
   }
   .show-web :global(.web-words) {
@@ -102,22 +100,12 @@
   .show-web :global(.web-tools) {
     flex-wrap: wrap;
   }
-  .show-preview-bar {
-    background: var(--accent-tint);
-    border-top: 2px solid var(--accent);
-  }
   /* The same cards as above, where one click is enough: here it takes two. */
   .show-private {
     flex-shrink: 0;
-    padding: 6px 10px 0;
+    padding: var(--sp-1) var(--sp-3) 0;
     background: var(--bg);
     font-size: var(--text-xs);
-    color: var(--accent-hover);
-  }
-  .show-preview-label {
-    flex-shrink: 0;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--muted);
+    color: var(--text-2);
   }
 </style>

@@ -39,9 +39,9 @@
   .svt {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     flex-shrink: 0;
     /* Keep the panel header as tall as it was with just the title. */
-    margin: -3px 0;
+    margin: calc(-1 * var(--sp-1)) 0;
   }
 </style>

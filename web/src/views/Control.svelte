@@ -129,7 +129,7 @@
     z-index: 2000;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.85);
+    background: var(--scrim);
     text-align: center;
   }
   @media (max-width: 1120px) {
@@ -142,7 +142,7 @@
   .right-col {
     display: grid;
     grid-template-rows: 1fr 1fr;
-    gap: 8px;
+    gap: var(--sp-2);
     min-height: 0;
   }
 

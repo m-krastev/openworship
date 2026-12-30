@@ -57,15 +57,15 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 0 6px;
+    gap: 0 var(--sp-2);
     width: max-content;
     max-width: calc(100% - 16px);
-    padding: 3px 8px;
-    background: rgba(0, 0, 0, 0.8);
+    padding: var(--sp-1) var(--sp-2);
+    background: var(--scrim);
     border: 1px solid var(--warn);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-sm);
     font-size: var(--text-xs);
-    color: #fde68a;
+    color: var(--warn-text);
     text-align: center;
     pointer-events: none;
   }

@@ -19,7 +19,7 @@
             <button class="row-main" onclick={() => (alerts.draft = { id: a.id, text: a.text })} ondblclick={() => { alerts.draft = { id: a.id, text: a.text }; alerts.display(); }}>
               <div class="row-title">{a.text}</div>
             </button>
-            <button class="icon-btn" title={t('delete')} onclick={() => alerts.remove(a)}><Icon path={icons.mdiDeleteOutline} size={14} /></button>
+            <button class="icon-btn" title={t('delete')} onclick={() => alerts.remove(a)}><Icon path={icons.mdiDeleteOutline} size={16} /></button>
           </div>
         {/each}
         {#if alerts.saved.length === 0}
@@ -80,12 +80,12 @@
   .alerts-body {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .alerts-list {
     max-height: 200px;
     overflow-y: auto;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
   }
   .list-row.selected {
@@ -94,14 +94,14 @@
   .alert-settings {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px 12px;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    gap: var(--sp-2) var(--sp-3);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .alert-settings label {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--sp-2);
   }
 </style>

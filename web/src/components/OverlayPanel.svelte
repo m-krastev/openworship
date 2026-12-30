@@ -157,7 +157,7 @@
 <div class="ov-panel" class:compact class:none={!overlays.length}>
   <div class="ov-head">
     <strong class="ov-title" title={t('ov_hint')}>
-      <Icon path={mdiLayersOutline} size={15} />
+      <Icon path={mdiLayersOutline} size={16} />
       {t('ov_title')}
       {#if activeSet.size}<span class="ov-count">{activeSet.size}</span>{/if}
     </strong>
@@ -214,15 +214,15 @@
               {#if outputs.length > 1 && targetNames(targets[o.id], outputs)}
                 {@const names = targetNames(targets[o.id], outputs).join(', ')}
                 <span class="ov-tag ov-out-tag" title={t('ov_outputs_some').replace('{names}', names)}>
-                  <Icon path={mdiMonitorMultiple} size={11} />{names}
+                  <Icon path={mdiMonitorMultiple} size={16} />{names}
                 </span>
               {/if}
-              {#if o.hide_when_done}<span class="ov-tag" title={t('le_overlay_hide_done')}><Icon path={mdiTimerSandComplete} size={11} /></span>{/if}
+              {#if o.hide_when_done}<span class="ov-tag" title={t('le_overlay_hide_done')}><Icon path={mdiTimerSandComplete} size={16} /></span>{/if}
             </span>
           {/if}
         </span>
         <button type="button" class="ov-icon" title={t('ov_edit')} aria-label={t('ov_edit')} onclick={() => onEdit(o)}>
-          <Icon path={mdiPencilOutline} size={15} />
+          <Icon path={mdiPencilOutline} size={16} />
         </button>
         <div class="ov-more">
           <button
@@ -233,7 +233,7 @@
             aria-haspopup="menu"
             aria-expanded={menuFor === o.id}
             onclick={(e) => openMenu(e, o)}
-          ><Icon path={mdiDotsVertical} size={15} /></button>
+          ><Icon path={mdiDotsVertical} size={16} /></button>
           {#if menuFor === o.id}
             <Menu class="ov-menu" data-menu-for={o.id} anchor={menuBtn} align="end" onClose={closeMenu}>
               <MenuItem icon={mdiPencilOutline} onclick={(e) => { e.stopPropagation(); menuFor = null; onEdit(o); }}>{t('ov_edit')}</MenuItem>
@@ -270,8 +270,8 @@
 
 <style>
   .ov-panel {
-    background: var(--panel);
-    border: 1px solid var(--border);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
     display: flex;
     flex-direction: column;
@@ -284,11 +284,11 @@
   .ov-panel.compact {
     border-radius: 0;
     border: none;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
     background: transparent;
     max-height: none;
     flex: 0 1 auto;
-    min-height: 68px;
+    min-height: 72px;
   }
   /* No overlays yet: only the header, with its + button. */
   .ov-panel.none {
@@ -297,64 +297,63 @@
   }
   .ov-panel.none .ov-head {
     border-bottom: none;
-    padding-bottom: 6px;
+    padding-bottom: var(--sp-1);
   }
   .ov-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    padding: 6px 8px 6px 12px;
-    background: var(--panel-2);
-    border-bottom: 1px solid var(--border);
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+    min-height: 40px;
+    border-bottom: 1px solid var(--line);
     font-size: var(--text-md);
   }
   .compact .ov-head {
-    background: transparent;
     border-bottom: none;
-    padding: 6px 8px 2px;
+    padding: 0 var(--sp-2) 0 var(--sp-3);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .ov-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
     white-space: nowrap;
   }
   .ov-count {
     background: var(--live);
-    color: #fff;
+    color: var(--text-1);
     border-radius: var(--r-md);
-    padding: 0 6px;
+    padding: 0 var(--sp-2);
     font-size: var(--text-xs);
-    line-height: 1.4;
+    line-height: var(--lh-xs);
   }
   .ov-tools {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .ov-list {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 4px 6px 6px;
+    padding: var(--sp-1) var(--sp-2) var(--sp-1);
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--sp-1);
   }
   .ov-row {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 4px 3px 6px;
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2);
     border: 1px solid transparent;
     border-radius: var(--r-sm);
   }
   .ov-row:hover {
-    background: var(--panel-2);
+    background: var(--hover);
   }
   .ov-row.on {
     background: var(--live-tint);
@@ -362,10 +361,10 @@
   }
   .ov-switch {
     flex-shrink: 0;
-    width: 30px;
-    height: 17px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
+    width: 32px;
+    height: 16px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line-strong);
     background: var(--bg);
     padding: 0;
     position: relative;
@@ -374,10 +373,10 @@
     position: absolute;
     top: 2px;
     left: 2px;
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
-    background: var(--muted);
+    background: var(--text-2);
     transition: transform 120ms ease;
   }
   .ov-switch.on {
@@ -385,8 +384,8 @@
     border-color: var(--live);
   }
   .ov-switch.on .knob {
-    background: #fff;
-    transform: translateX(13px);
+    background: var(--text-1);
+    transform: translateX(16px);
   }
   .ov-switch:disabled {
     opacity: 0.6;
@@ -394,12 +393,12 @@
   .ov-name {
     flex: 1;
     min-width: 0;
-    padding: 3px 2px;
+    padding: var(--sp-1) var(--sp-1);
     cursor: default;
     user-select: none;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 0;
   }
   .ov-label {
     font-size: var(--text-md);
@@ -411,48 +410,45 @@
   .ov-sub {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--sp-1);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .ov-tag {
     display: inline-flex;
     align-items: center;
-    border: 1px solid var(--border);
-    border-radius: var(--r-xs);
-    padding: 0 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    padding: 0 var(--sp-1);
     font-size: var(--text-xs);
     font-weight: 600;
-    line-height: 1.4;
+    line-height: var(--lh-xs);
   }
   .ov-icon {
     flex-shrink: 0;
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--r-sm);
-    width: 26px;
-    height: 26px;
-    color: var(--muted);
+    width: 24px;
+    height: 24px;
+    color: var(--text-2);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     padding: 0;
   }
   .ov-icon:hover {
-    background: var(--bg);
-    border-color: var(--border);
+    background: var(--hover);
     color: var(--text-1);
   }
   .ov-btn {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+    background: var(--surface-3);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 2px 8px;
+    padding: var(--sp-1) var(--sp-2);
     font-size: var(--text-xs);
     font-weight: 600;
-    text-transform: none;
-    letter-spacing: 0;
-    color: var(--text);
+    color: var(--text-1);
   }
   .ov-btn:hover:not(:disabled) {
     background: var(--surface-3);
@@ -460,17 +456,17 @@
   .ov-check {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 5px 10px;
-    font-size: var(--text-sm);
-    border-radius: var(--r-xs);
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-3);
+    font-size: var(--text-md);
+    border-radius: var(--r-sm);
     cursor: pointer;
   }
   .ov-check:hover {
-    background: var(--surface-3);
+    background: var(--hover);
   }
   .ov-out-tag {
-    gap: 3px;
+    gap: var(--sp-1);
     font-weight: 600;
     max-width: 140px;
     overflow: hidden;
@@ -478,8 +474,8 @@
     white-space: nowrap;
   }
   .ov-err {
-    padding: 4px 10px 6px;
+    padding: var(--sp-1) var(--sp-3) var(--sp-1);
     font-size: var(--text-xs);
-    color: #f87171;
+    color: var(--live-text);
   }
 </style>

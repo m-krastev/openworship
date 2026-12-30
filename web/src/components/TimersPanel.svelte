@@ -7,6 +7,7 @@
   import { tr } from '../lib/i18n.js';
   import { formatSecs, parseTimeOfDay, startTimer, stopTimer, timeOfDayTarget, timerRunning, timerView } from '../lib/timers.js';
   import Button from '../lib/ui/Button.svelte';
+  import Segmented from '../lib/ui/Segmented.svelte';
 
   let { stage = null, props = null, lang = 'en' } = $props();
   const t = (k) => tr(lang, k);
@@ -92,10 +93,12 @@
       </span>
     {/if}
   </div>
-  <div class="tm-kinds" role="radiogroup" aria-label={t('tm_stage_title')}>
-    {#each [['minutes', 'tm_kind_minutes'], ['until', 'tm_kind_until'], ['elapsed', 'tm_kind_elapsed']] as [k, key] (k)}
-      <button type="button" role="radio" class="tm-kind" class:active={kind === k} aria-checked={kind === k} onclick={() => (kind = k)}>{t(key)}</button>
-    {/each}
+  <div class="tm-kinds">
+    <Segmented
+      ariaLabel={t('tm_stage_title')}
+      bind:value={kind}
+      items={[['minutes', 'tm_kind_minutes'], ['until', 'tm_kind_until'], ['elapsed', 'tm_kind_elapsed']].map(([value, key]) => ({ value, label: t(key) }))}
+    />
   </div>
   <div class="tm-row">
     {#if kind === 'minutes'}
@@ -136,83 +139,61 @@
   .tm {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .tm-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-top: 4px;
+    gap: var(--sp-2);
+    margin-top: var(--sp-1);
   }
   .tm-read {
     display: inline-flex;
     align-items: baseline;
-    gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--muted);
-    border: 1px solid var(--border);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-2);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 1px 8px;
+    padding: 0 var(--sp-2);
   }
   .tm-read strong {
     font-size: var(--text-lg);
-    color: var(--text);
+    color: var(--text-1);
     font-variant-numeric: tabular-nums;
   }
   .tm-read.warn {
     border-color: var(--warn);
   }
   .tm-read.warn strong {
-    color: #fbbf24;
+    color: var(--warn-text);
   }
   .tm-read.over {
     border-color: var(--live);
     background: var(--live-tint);
   }
   .tm-read.over strong {
-    color: #fca5a5;
-  }
-  .tm-kinds {
-    display: inline-flex;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    overflow: hidden;
-    align-self: flex-start;
-  }
-  .tm-kind {
-    background: transparent;
-    border: none;
-    border-right: 1px solid var(--border);
-    color: var(--muted);
-    padding: 4px 12px;
-    font-size: var(--text-sm);
-  }
-  .tm-kind:last-child {
-    border-right: none;
-  }
-  .tm-kind.active {
-    background: var(--accent);
-    color: var(--on-accent);
+    color: var(--live-text);
   }
   .tm-sub {
     font-size: var(--text-xs);
     font-weight: 600;
-    color: var(--muted);
+    color: var(--text-2);
   }
   .tm-row {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .tm-input {
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 6px 9px;
+    padding: var(--sp-1) var(--sp-2);
     font-size: var(--text-md);
-    color: var(--text);
+    color: var(--text-1);
     outline: none;
   }
   .tm-input:focus {
@@ -224,9 +205,9 @@
   .tm-field {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .tm-label input {
     width: 150px;
@@ -240,11 +221,11 @@
   .tm-hint {
     margin: 0;
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .tm-err {
     margin: 0;
-    font-size: var(--text-sm);
-    color: #f87171;
+    font-size: var(--text-md);
+    color: var(--live-text);
   }
 </style>

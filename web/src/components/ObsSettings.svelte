@@ -104,12 +104,12 @@
 
 <style>
   .obs-files {
-    margin: 6px 0 2px;
+    margin: var(--sp-2) 0 var(--sp-1);
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 4px 12px;
+    gap: var(--sp-1) var(--sp-3);
     font-size: var(--text-xs);
-    color: var(--text);
+    color: var(--text-1);
   }
   .obs-files code {
     display: inline;
@@ -117,6 +117,6 @@
     padding: 0;
     background: none;
     border: none;
-    color: var(--accent-2);
+    color: var(--accent-hover);
   }
 </style>

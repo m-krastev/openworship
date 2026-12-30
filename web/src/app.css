@@ -34,6 +34,7 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+  accent-color: var(--accent);
 }
 
 button {
@@ -54,13 +55,13 @@ input[type='number']::-webkit-inner-spin-button {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #33333c;
-  border-radius: 4px;
+  background: var(--surface-3);
+  border-radius: var(--r-sm);
   border: 2px solid transparent;
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #494956;
+  background: var(--line-strong);
   border: 2px solid transparent;
   background-clip: content-box;
 }
@@ -98,7 +99,7 @@ html.ow-low-power .cd-time {
 .dialog-subject {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   min-width: 0;
   color: var(--text-2);
 }

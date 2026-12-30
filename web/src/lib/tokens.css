@@ -52,43 +52,63 @@
   --sec-other: #a1a1aa;
   --sec-other-tint: rgba(161, 161, 170, 0.16);
 
-  /* ── Typography (px scale, zero web fonts) ────────────────────────── */
-  /* Settings > General: the console's text size (as --text-md) and font (lib/uiText.js). */
+  /* The same hues as words: readable (≥ 4.5:1) on every surface and on their own tint. */
+  --live-text: #fca5a5;
+  --warn-text: #fcd34d;
+  --ok-text: #86efac;
+  /* Filled amber, under white words (the phone's Black button). */
+  --warn-solid: #b45309;
+
+  /* ── Interaction: laid over any surface, so a state looks the same everywhere ── */
+  --accent-press: #3d7cf0;
+  --live-press: rgba(239, 68, 68, 0.24);
+  --hover: rgba(255, 255, 255, 0.07);
+  --pressed: rgba(255, 255, 255, 0.12);
+  --scrim: rgba(0, 0, 0, 0.7);
+  --disabled: 0.45;
+  /* Behind white paper in the print previews. */
+  --paper-desk: #5d6068;
+
+  /* ── Typography: four sizes on a 4px line grid, two weights ────────── */
+  /* 400 to read, 600 for a name or what is pressed. Not 500: Segoe UI has none, so Windows draws
+     it as 400. Settings > General: the console's text size (as --text-md) and font (lib/uiText.js). */
   --ui-scale: 1;
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
   --text-xs: calc(12px * var(--ui-scale));
   --lh-xs: calc(16px * var(--ui-scale));
-  --text-sm: calc(13px * var(--ui-scale));
-  --lh-sm: calc(18px * var(--ui-scale));
   --text-md: calc(14px * var(--ui-scale));
   --lh-md: calc(20px * var(--ui-scale));
-  --text-lyric: calc(15px * var(--ui-scale));
-  --lh-lyric: calc(21px * var(--ui-scale));
   --text-lg: calc(16px * var(--ui-scale));
-  --lh-lg: calc(22px * var(--ui-scale));
+  --lh-lg: calc(24px * var(--ui-scale));
   --text-xl: calc(20px * var(--ui-scale));
-  --lh-xl: calc(26px * var(--ui-scale));
+  --lh-xl: calc(28px * var(--ui-scale));
+  /* The phone only: a clock, a count. */
+  --text-2xl: calc(24px * var(--ui-scale));
+  --lh-2xl: calc(32px * var(--ui-scale));
 
-  /* ── Spacing ──────────────────────────────────────────────────────── */
+  /* ── Spacing: nothing in between (lib/designSystem.test.js) ────────── */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
   --sp-6: 24px;
   --sp-8: 32px;
+  --sp-12: 48px;
 
-  /* ── Control heights ──────────────────────────────────────────────── */
+  /* ── Control heights: in a row, everywhere, in a form, under a finger ─ */
+  --h-xs: 24px;
   --h-sm: 32px;
-  --h-md: 38px;
+  --h-md: 40px;
   --h-lg: 44px;
 
-  /* ── Radii ────────────────────────────────────────────────────────── */
-  --r-xs: 4px;
-  --r-sm: 6px;
+  /* ── Radii: controls and marks, panels, windows ───────────────────────── */
+  --r-sm: 4px;
   --r-md: 8px;
   --r-lg: 12px;
+  --r-full: 999px;
 
   /* ── Elevation & motion ───────────────────────────────────────────── */
+  /* Only what floats has a shadow. Panels lie flat: an outline, and hairlines inside. */
   --shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.55);
   --t-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 
@@ -97,19 +117,6 @@
   --z-dialog: 1100;
   --z-popover: 1200;
   --z-toast: 1300;
-
-  /* ── Legacy aliases (keep existing views working until migrated) ──── */
-  --panel: var(--surface-1);
-  --panel-2: var(--surface-3);
-  --border: var(--line-strong);
-  --text: var(--text-1);
-  --muted: var(--text-2);
-  --accent-2: var(--accent-hover);
-  --preview: var(--warn);
-  --verse: var(--sec-verse);
-  --chorus: var(--sec-chorus);
-  --bridge: var(--sec-bridge);
-  --other: var(--sec-other);
 
   color-scheme: dark;
   /* No font-size or line-height here: :root's size is what every rem on every page is counted

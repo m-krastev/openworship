@@ -52,7 +52,7 @@
   .es-body {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--sp-3);
   }
   .es-intro {
     margin: 0;
@@ -62,11 +62,11 @@
   .es-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .es-label {
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    font-weight: 400;
     color: var(--text-2);
   }
   .es-dl {

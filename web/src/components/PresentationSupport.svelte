@@ -43,19 +43,19 @@
 
 <style>
   .pres-support {
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--border);
+    padding: var(--sp-1) var(--sp-3);
+    border-bottom: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: var(--sp-1);
     font-size: var(--text-xs);
-    color: var(--muted);
-    line-height: 1.35;
+    color: var(--text-2);
+    line-height: var(--lh-xs);
   }
   .warn {
-    color: #fbbf24;
+    color: var(--warn-text);
   }
   .err {
-    color: #f87171;
+    color: var(--live-text);
   }
 </style>

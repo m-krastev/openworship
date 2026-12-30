@@ -159,74 +159,74 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px 16px;
+    padding: var(--sp-4) var(--sp-4);
   }
   .card {
     width: min(380px, 100%);
-    background: var(--panel);
-    border: 1px solid var(--border);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-md);
-    padding: 22px 20px 16px;
+    padding: var(--sp-6) var(--sp-6) var(--sp-4);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--sp-3);
   }
   .brand {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
-    color: var(--accent-2);
+    color: var(--accent-hover);
   }
   h1 {
     margin: 0;
-    font-size: 1.25rem;
+    font-size: var(--text-xl);
   }
   .intro,
   .hint {
     margin: 0;
-    color: var(--muted);
+    color: var(--text-2);
     font-size: var(--text-md);
-    line-height: 1.4;
+    line-height: var(--lh-md);
   }
   .hint {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .pw {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .pw input {
     flex: 1;
     min-width: 0;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 11px 12px;
+    padding: var(--sp-3) var(--sp-3);
     font-size: var(--text-lg); /* 16px: phones don't zoom in on focus */
-    color: var(--text);
+    color: var(--text-1);
   }
   .pw input:focus {
     outline: 2px solid var(--accent);
     outline-offset: -1px;
   }
   .toggle {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+    background: var(--surface-3);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 0 12px;
-    font-size: var(--text-sm);
+    padding: 0 var(--sp-3);
+    font-size: var(--text-md);
   }
   .primary {
     background: var(--accent);
     border: none;
     border-radius: var(--r-sm);
-    padding: 12px;
+    padding: var(--sp-3);
     font-size: var(--text-lg);
     font-weight: 600;
     color: var(--on-accent);
@@ -237,11 +237,11 @@
   }
   .error {
     margin: 0;
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     border-radius: var(--r-sm);
     background: var(--live-tint);
     border: 1px solid var(--live-line);
-    color: #fca5a5;
+    color: var(--live-text);
     font-size: var(--text-md);
   }
   .langs {
@@ -249,11 +249,11 @@
     justify-content: center;
   }
   .langs select {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+    background: var(--surface-3);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     font-size: var(--text-lg);
-    color: var(--text);
+    color: var(--text-1);
   }
 </style>

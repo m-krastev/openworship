@@ -27,25 +27,25 @@
 
 <style>
   .advanced summary {
-    padding: 10px 14px;
+    padding: var(--sp-2) var(--sp-4);
     color: var(--text-2);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     cursor: pointer;
     user-select: none;
   }
   .advanced summary:hover {
-    background: rgba(255, 255, 255, 0.025);
+    background: var(--hover);
   }
   .advanced summary:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
   .options .ow-row-hint.warn {
-    color: #fbbf24;
+    color: var(--warn-text);
   }
   .options {
     flex-wrap: wrap;
-    row-gap: 6px;
+    row-gap: var(--sp-2);
   }
   .options .ow-row-text {
     flex: 1 1 0;

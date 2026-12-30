@@ -28,8 +28,8 @@
 >
   <div class="deck-head preview-head">
     <div class="row-gap deck-title">
-      <Icon path={icons.mdiMagnify} size={15} />
-      <strong title={server.preview?.item?.title || ''}>{server.preview?.item?.title || t('preview')}</strong>
+      <span class="pane-name">{t('preview')}</span>
+      {#if server.preview?.item}<strong title={server.preview.item.title}>{server.preview.item.title}</strong>{/if}
       <MediaMarks item={server.preview?.item} {t} />
     </div>
     <SlideViewToggle panel="preview" bind:view={layout.previewView} bind:size={layout.previewCardSize} lang={server.lang} />
@@ -64,7 +64,7 @@
           title={t('slide_row_hint_layout')}
         >
           <Chip tone={sectionTone(sl.section_type)} class="tag-pill">{sl.tag}</Chip>
-          {#if server.slideHasLayout(server.preview.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={12} /></span>{/if}
+          {#if server.slideHasLayout(server.preview.item, idx)}<span class="layout-mark" title={t('le_has_layout')}><Icon path={icons.mdiViewDashboardEditOutline} size={16} /></span>{/if}
           {#if sl.image}<img class="slide-thumb" src={pictureUrl(sl.image, 320)} alt="" loading="lazy" decoding="async" />{/if}
           <span class="slide-preview-text">{stripOpenLpTags(sl.text)}{#if server.previewNotes[idx]}<span class="team-note" title={t('team_note')}>{server.previewNotes[idx]}</span>{/if}</span>
         </button>
@@ -82,14 +82,16 @@
         title={t('prev_slide')}
         disabled={!server.preview?.item || (server.preview?.slide_index ?? 0) <= 0}
         onclick={() => api.setPreviewSlide((server.preview?.slide_index ?? 0) - 1)}
-      ><Icon path={icons.mdiArrowUp} size={16} /></button>
+      ><Icon path={icons.mdiChevronUp} size={16} /></button>
       <button
         class="icon-btn"
         title={t('next_slide')}
         disabled={!server.preview?.item || (server.preview?.slide_index ?? 0) >= (server.preview?.item?.slides?.length ?? 1) - 1}
         onclick={() => api.setPreviewSlide((server.preview?.slide_index ?? 0) + 1)}
-      ><Icon path={icons.mdiArrowDown} size={16} /></button>
-      <PreviewActions />
+      ><Icon path={icons.mdiChevronDown} size={16} /></button>
+      </div>
+    <div class="row-gap">
+      <PreviewActions labelled />
     </div>
   </div>
 

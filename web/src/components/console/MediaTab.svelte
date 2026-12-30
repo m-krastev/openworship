@@ -139,15 +139,15 @@
   @import './console.css';
 
   .error-text {
-    color: #f87171;
+    color: var(--live-text);
   }
   .mpv-trouble:has(> :global(*)) {
-    padding: 8px;
+    padding: var(--sp-2);
   }
   .yt-box {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .yt-box:not(:has(> :global(*))) {
     display: none;
@@ -155,7 +155,7 @@
 
   /* The Media tab's switch: videos and audio | images | presentations. */
   .media-kinds {
-    margin: 8px 8px 0;
+    margin: var(--sp-2) var(--sp-2) 0;
     flex-shrink: 0;
   }
 </style>

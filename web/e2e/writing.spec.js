@@ -11,7 +11,7 @@ const textarea = (page) => page.locator('.ed-window .text-view textarea');
 const only1280 = (ti) => test.skip(!ti.project.name.endsWith('1280'), 'one size is enough');
 
 async function newSong(page, t, title) {
-  await page.locator('.library-panel .lib-toolbar .icon-btn').first().click();
+  await page.locator('.library-panel .new-song').click();
   const ed = page.locator('.ed-window');
   await ed.locator('.field input').first().fill(title);
   return ed;

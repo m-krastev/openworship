@@ -17,7 +17,7 @@
         </label>
       {/each}
       {#if display.picker.note}<div class="hint">{display.picker.note}</div>{/if}
-      {#if display.picker.error}<div class="hint" style="color: #f87171;">{display.picker.error}</div>{/if}
+      {#if display.picker.error}<div class="hint" style="color: var(--live-text);">{display.picker.error}</div>{/if}
     </div>
     {#snippet footer()}
       <Button variant="ghost" size="sm" class="btn subtle" onclick={() => (display.picker = null)}>{t('cancel')}</Button>

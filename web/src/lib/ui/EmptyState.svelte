@@ -16,7 +16,7 @@
 <div class="ow-empty {className}">
   {#if icon}
     <div class="ow-empty-icon" aria-hidden="true">
-      <Icon path={icon} size={22} />
+      <Icon path={icon} size={24} />
     </div>
   {/if}
   {#if title}
@@ -48,8 +48,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     border-radius: var(--r-md);
     background: var(--surface-2);
     color: var(--text-3);
@@ -67,8 +67,8 @@
   .ow-empty-msg {
     margin: 0;
     max-width: 34ch;
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
     color: var(--text-2);
   }
 

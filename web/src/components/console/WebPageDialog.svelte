@@ -84,9 +84,9 @@
   }
   .web-says {
     /* Two lines, so nothing below moves when the answer comes. */
-    min-height: calc(2 * var(--lh-sm));
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
+    min-height: calc(2 * var(--lh-md));
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
   }
   .web-says .ok {
     color: var(--ok);
@@ -101,15 +101,15 @@
   .web-way {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .web-way .ow-field-label {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .hint {
-    min-height: calc(2 * var(--lh-sm));
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
+    min-height: calc(2 * var(--lh-md));
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
   }
 </style>

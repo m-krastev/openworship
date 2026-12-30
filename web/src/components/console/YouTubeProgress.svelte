@@ -60,18 +60,18 @@
   .yt-job {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    font-size: var(--text-sm);
+    gap: var(--sp-1);
+    font-size: var(--text-md);
   }
   .yt-line {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .yt-buttons {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .yt-buttons:empty {
     display: none;
@@ -85,10 +85,10 @@
     overflow-wrap: anywhere;
   }
   .bad .yt-said {
-    color: #f87171;
+    color: var(--live-text);
   }
   .row-muted {
-    color: var(--muted);
+    color: var(--text-2);
     font-size: var(--text-xs);
     flex-shrink: 0;
   }

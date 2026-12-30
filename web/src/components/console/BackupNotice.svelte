@@ -43,11 +43,11 @@
     z-index: 890;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
     max-width: 520px;
-    padding: 8px 10px;
-    font-size: var(--text-sm);
-    background: linear-gradient(var(--warn-tint), var(--warn-tint)), var(--panel);
+    padding: var(--sp-2) var(--sp-3);
+    font-size: var(--text-md);
+    background: linear-gradient(var(--warn-tint), var(--warn-tint)), var(--surface-1);
     border: 1px solid var(--warn-line);
     border-radius: var(--r-md);
     box-shadow: var(--shadow-overlay);

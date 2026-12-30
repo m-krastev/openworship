@@ -62,7 +62,7 @@
     gap: var(--sp-2);
     border-radius: var(--r-sm);
     border: 1px solid transparent;
-    font-weight: 500;
+    font-weight: 400;
     line-height: 1;
     white-space: nowrap;
     user-select: none;
@@ -78,14 +78,14 @@
   }
 
   .ow-btn.sz-xs {
-    height: 26px;
+    height: var(--h-xs);
     padding: 0 var(--sp-2);
     font-size: var(--text-xs);
   }
   .ow-btn.sz-sm {
     height: var(--h-sm);
     padding: 0 var(--sp-3);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .ow-btn.sz-md {
     height: var(--h-md);
@@ -119,14 +119,14 @@
   /* Primary: one per region */
   .ow-btn.var-primary {
     background: var(--accent);
-    color: #0b1220;
+    color: var(--on-accent);
     font-weight: 600;
   }
   .ow-btn.var-primary:hover:not(:disabled) {
     background: var(--accent-hover);
   }
   .ow-btn.var-primary:active:not(:disabled) {
-    background: #3d7cf0;
+    background: var(--accent-press);
   }
 
   /* Secondary */
@@ -137,10 +137,10 @@
   }
   .ow-btn.var-secondary:hover:not(:disabled) {
     background: var(--surface-3);
-    border-color: #52525f;
+    border-color: var(--text-3);
   }
   .ow-btn.var-secondary:active:not(:disabled) {
-    background: #32323a;
+    background: var(--surface-2);
   }
 
   /* Ghost: toolbars and headers */
@@ -149,26 +149,26 @@
     color: var(--text-2);
   }
   .ow-btn.var-ghost:hover:not(:disabled) {
-    background: var(--surface-2);
+    background: var(--hover);
     color: var(--text-1);
   }
   .ow-btn.var-ghost:active:not(:disabled) {
-    background: var(--surface-3);
+    background: var(--pressed);
   }
 
   /* Danger: destructive actions in dialogs */
   .ow-btn.var-danger {
     background: transparent;
     border-color: var(--live-line);
-    color: #fca5a5;
+    color: var(--live-text);
   }
   .ow-btn.var-danger:hover:not(:disabled) {
     background: var(--live-tint);
     border-color: var(--live);
-    color: #fecaca;
+    color: var(--live-text);
   }
   .ow-btn.var-danger:active:not(:disabled) {
-    background: rgba(239, 68, 68, 0.24);
+    background: var(--live-press);
   }
 
   /* Pressed / toggled state (e.g. output modes) */
@@ -180,16 +180,16 @@
   .ow-btn.is-active.tone-live {
     background: var(--live-tint);
     border-color: var(--live);
-    color: #fecaca;
+    color: var(--live-text);
   }
   .ow-btn.is-active.tone-warn {
     background: var(--warn-tint);
     border-color: var(--warn);
-    color: #fde68a;
+    color: var(--warn-text);
   }
 
   .ow-btn:disabled {
-    opacity: 0.54;
+    opacity: var(--disabled);
     cursor: not-allowed;
   }
 
@@ -199,8 +199,8 @@
   }
 
   .ow-spinner {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     border: 2px solid currentColor;
     border-right-color: transparent;
     border-radius: 50%;

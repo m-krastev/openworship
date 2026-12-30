@@ -528,8 +528,8 @@
 <style>
   .ed-tabs {
     display: flex;
-    gap: 4px;
-    padding: 6px 12px 0;
+    gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-3) 0;
     background: var(--bg);
     border-bottom: 1px solid var(--line);
   }
@@ -537,9 +537,9 @@
     background: transparent;
     border: none;
     border-bottom: 2px solid transparent;
-    padding: 7px 12px;
+    padding: var(--sp-2) var(--sp-3);
     color: var(--text-2);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     font-weight: 600;
   }
   .ed-tabs button.active {
@@ -552,23 +552,23 @@
     padding: var(--sp-4);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--sp-2);
   }
   .row-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    gap: var(--sp-2);
   }
   .meta-grid {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--sp-2);
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    font-size: var(--text-sm);
+    gap: var(--sp-1);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .ed-input,
@@ -577,9 +577,9 @@
     background: var(--bg);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .small-num {
     width: 52px;
@@ -587,7 +587,7 @@
   .verses-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   /* The buttons stay in sight over a long song. */
   .ed-body :global(.ow-format > .bar) {
@@ -595,42 +595,42 @@
     top: calc(-1 * var(--sp-4));
     z-index: 1;
     margin: 0 calc(-1 * var(--sp-4));
-    padding: 4px var(--sp-4);
+    padding: var(--sp-1) var(--sp-4);
     background: var(--surface-1);
   }
   .ed-order {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .ed-order-label {
-    margin-right: 4px;
+    margin-right: var(--sp-1);
     font-size: var(--text-xs);
-    color: var(--muted);
+    color: var(--text-2);
   }
   .ed-order .ed-warn {
-    margin-left: 8px;
+    margin-left: var(--sp-2);
   }
   .text-view {
     flex: 1;
     min-height: 180px;
     display: flex;
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .text-view textarea {
     flex: 1;
     min-width: 0;
     resize: none;
     font-family: inherit;
-    font-size: var(--text-lyric);
-    line-height: 1.5;
+    font-size: var(--text-lg);
+    line-height: var(--lh-lg);
   }
   /* What the text was read as; a press goes there. */
   .parts {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
     width: 52px;
     overflow-y: auto;
   }
@@ -648,15 +648,15 @@
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    padding: 8px;
+    padding: var(--sp-2);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .verse-head {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .hint-key {
     font-size: var(--text-xs);
@@ -668,48 +668,48 @@
   }
   .add-row {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .arr-row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 8px;
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .arr-row code {
     color: var(--accent-hover);
     margin-right: auto;
   }
   .hint {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
     margin: 0;
   }
   .ed-err {
     margin-right: auto;
-    font-size: var(--text-sm);
-    color: #f87171;
+    font-size: var(--text-md);
+    color: var(--live-text);
   }
   .ed-btns {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .ed-export-btns {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
     align-items: center;
-    margin-right: 8px;
+    margin-right: var(--sp-2);
   }
   .ed-export-link {
     text-decoration: none;
   }
   .pair-row {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
     align-items: center;
   }
   .grow {
@@ -724,24 +724,24 @@
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: var(--sp-1);
   }
   .chip {
     background: var(--surface-2);
     border: 1px solid var(--line-strong);
     border-radius: var(--r-lg);
-    padding: 2px 4px 2px 10px;
+    padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .chip-x {
     background: transparent;
     border: none;
     color: var(--text-2);
-    padding: 0 4px;
+    padding: 0 var(--sp-1);
   }
   .ed-warn {
-    color: #fbbf24;
+    color: var(--warn-text);
     font-size: var(--text-xs);
   }
 </style>

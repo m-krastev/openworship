@@ -106,7 +106,7 @@
 <style>
   .ao-controls {
     display: flex;
-    gap: 6px;
+    gap: var(--sp-2);
     align-items: center;
     flex-shrink: 0;
   }

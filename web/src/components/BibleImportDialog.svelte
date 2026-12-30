@@ -318,9 +318,9 @@
 <style>
   .bi-hint {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
-    line-height: 1.45;
+    line-height: var(--lh-md);
   }
   .bi-drop {
     display: flex;
@@ -342,7 +342,7 @@
     background: var(--accent-tint);
   }
   .bi-drop-text {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .bi-file-name {
@@ -359,8 +359,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-1);
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: var(--text-md);
+    font-weight: 400;
     color: var(--text-2);
   }
   .bi-select {
@@ -379,22 +379,22 @@
   }
   .bi-presets-label {
     font-size: var(--text-xs);
-    font-weight: 500;
+    font-weight: 400;
     color: var(--text-2);
   }
   .bi-preset-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--sp-2);
   }
   .bi-chip {
-    padding: 4px 10px;
+    padding: var(--sp-1) var(--sp-3);
     border-radius: var(--r-sm);
     border: 1px solid var(--line-strong);
     background: var(--surface-2);
     color: var(--text-1);
     font-size: var(--text-xs);
-    font-weight: 500;
+    font-weight: 400;
     cursor: pointer;
     transition: border-color var(--t-fast), background var(--t-fast);
   }
@@ -407,20 +407,20 @@
   }
   .bi-ok {
     margin: 0;
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     border-radius: var(--r-sm);
-    background: rgba(34, 197, 94, 0.14);
-    border: 1px solid rgba(34, 197, 94, 0.4);
-    color: #86efac;
-    font-size: var(--text-sm);
+    background: var(--ok-tint);
+    border: 1px solid var(--ok-line);
+    color: var(--ok-text);
+    font-size: var(--text-md);
   }
   .bi-err {
     margin: 0;
-    padding: 8px 10px;
+    padding: var(--sp-2) var(--sp-3);
     border-radius: var(--r-sm);
-    background: rgba(239, 68, 68, 0.14);
-    border: 1px solid rgba(239, 68, 68, 0.4);
-    color: #fca5a5;
-    font-size: var(--text-sm);
+    background: var(--live-tint);
+    border: 1px solid var(--live-line);
+    color: var(--live-text);
+    font-size: var(--text-md);
   }
 </style>

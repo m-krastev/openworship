@@ -58,11 +58,11 @@
   .hint,
   .wrong {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     color: var(--text-2);
   }
   .wrong {
-    color: #f87171;
+    color: var(--live-text);
   }
   .empty {
     padding: var(--sp-4) 0;
@@ -80,18 +80,18 @@
     overflow-y: auto;
     border: 1px solid var(--line-strong);
     border-radius: var(--r-sm);
-    padding: 4px;
+    padding: var(--sp-1);
   }
   .library button {
     display: flex;
     gap: var(--sp-2);
     width: 100%;
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
     background: transparent;
     border: 0;
     border-radius: var(--r-sm);
     color: var(--text-1);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     text-align: left;
   }
   .library button:hover:not(:disabled) {
@@ -101,12 +101,12 @@
     opacity: 0.5;
   }
   .library .hint {
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
   }
   .files {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -115,11 +115,11 @@
     display: flex;
     align-items: center;
     gap: var(--sp-2);
-    padding: 6px 8px;
+    padding: var(--sp-1) var(--sp-2);
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .name {
     flex: 1;

@@ -22,8 +22,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-2);
-    font-size: var(--text-sm);
-    line-height: var(--lh-sm);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
   }
   strong {
     font-size: var(--text-md);

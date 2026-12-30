@@ -379,18 +379,18 @@
   .grid {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 6px 12px;
+    gap: var(--sp-2) var(--sp-3);
     align-items: center;
     width: 100%;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .lbl {
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .map {
     width: 100%;
     font-family: ui-monospace, Consolas, monospace;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .key {
     font-size: var(--text-xs);
@@ -399,9 +399,9 @@
   }
   .inline {
     display: inline-flex;
-    gap: 4px;
+    gap: var(--sp-1);
     align-items: center;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     white-space: nowrap;
   }
   .ok {

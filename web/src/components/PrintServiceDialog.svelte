@@ -437,33 +437,33 @@
   .pd-toolbar {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
     border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
   }
   .pd-msg {
-    color: #86efac;
-    font-size: var(--text-sm);
+    color: var(--ok-text);
+    font-size: var(--text-md);
     min-width: 0;
   }
   .pd-zoom {
     margin-left: auto;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--muted);
+    gap: var(--sp-2);
+    font-size: var(--text-md);
+    color: var(--text-2);
   }
   .pd-zoom select,
   .pd-input {
     background: var(--bg);
     border: 1px solid var(--line-strong);
-    color: var(--text);
-    border-radius: var(--r-xs);
-    padding: 5px 7px;
+    color: var(--text-1);
+    border-radius: var(--r-sm);
+    padding: var(--sp-1) var(--sp-2);
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
   }
   .pd-body {
     flex: 1;
@@ -474,21 +474,21 @@
   .pd-options {
     min-width: 0;
     margin: 0;
-    padding: 12px;
+    padding: var(--sp-3);
     border: 0;
     border-right: 1px solid var(--line);
     background: var(--bg);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    font-size: var(--text-sm);
+    gap: var(--sp-3);
+    font-size: var(--text-md);
   }
   .pd-field {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    color: var(--muted);
+    gap: var(--sp-1);
+    color: var(--text-2);
   }
   .pd-field .pd-input {
     width: 100%;
@@ -497,30 +497,30 @@
   .pd-group {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: var(--sp-2);
   }
   .pd-group-title {
-    color: var(--muted);
+    color: var(--text-2);
     font-size: var(--text-xs);
   }
   .pd-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 7px;
+    gap: var(--sp-2);
   }
   .pd-check {
     display: flex;
     align-items: flex-start;
-    gap: 7px;
+    gap: var(--sp-2);
     line-height: 1.3;
     cursor: pointer;
   }
   .pd-check input {
-    margin-top: 2px;
+    margin-top: var(--sp-1);
   }
   .pd-check.sub {
-    padding-left: 20px;
+    padding-left: var(--sp-6);
   }
   .pd-check.disabled {
     opacity: 0.45;
@@ -530,7 +530,7 @@
     width: 100%;
     height: 100%;
     border: 0;
-    background: #5d6068;
+    background: var(--paper-desk);
   }
   @media (max-width: 760px) {
     .pd-body {
