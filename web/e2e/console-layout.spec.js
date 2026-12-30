@@ -72,7 +72,7 @@ test.describe('console layout', () => {
 
   test('menus: every entry inside the window and not cut off', async ({ page, lang }, ti) => {
     await openConsole(page, lang);
-    for (let n = 0; n < 5; n++) {
+    for (let n = 0; n < 4; n++) {
       const dd = await openMenu(page, n);
       await expect(dd).toBeVisible();
       expect(await clippedIn(page, '.menubar .dropdown')).toEqual([]);

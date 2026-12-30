@@ -66,7 +66,7 @@ for (const [size, font] of [['16', ''], ['18', ''], ['18', 'Verdana']]) {
       await check(`library-${n}`, '.library-panel');
     }
     await page.locator('.library-panel .tabs button').first().click();
-    for (let n = 0; n < 5; n++) {
+    for (let n = 0; n < 4; n++) {
       await openMenu(page, n);
       await check(`menu-${n}`, '.dropdown');
       await page.keyboard.press('Escape');

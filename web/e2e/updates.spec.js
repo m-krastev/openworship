@@ -27,7 +27,7 @@ const popover = (page) => page.locator('.ow-popover');
 const lookedAt = (page) => page.waitForResponse((r) => r.url().endsWith('/api/updates/check'), { timeout: 10_000 });
 
 async function openAbout(page, t) {
-  const dd = await openMenu(page, 4);
+  const dd = await openMenu(page, 3);
   await dd.locator('button', { hasText: t('about_app') }).click();
   return page.locator('[role="dialog"]');
 }

@@ -10,7 +10,7 @@ const ENTRIES = [
   [2, 'find_duplicates', 'duplicates', 'songs'],
   [2, 'bk_menu', 'backups'],
   [3, 'sc_menu', 'shortcuts'],
-  [4, 'about_app', 'about'],
+  [3, 'about_app', 'about'],
   [0, 'print_service', 'print']
 ];
 

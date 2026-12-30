@@ -61,6 +61,47 @@ export function saveSplit(which, value, storage = globalThis.localStorage) {
   }
 }
 
+// Column widths, per device: px for the outer columns, a share (0-1) for Classic's Preview beside
+// Live. Not chosen: the usual width, which is in the layout's own grid, as is the narrowest.
+export const COLUMNS = ['classic_library', 'classic_preview', 'classic_service', 'show_left', 'show_live'];
+const COLUMN_KEY = 'ow_console_columns';
+
+/** A width as it is kept; null for what isn't one. */
+export function cleanWidth(column, value) {
+  if (!COLUMNS.includes(column) || typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (column === 'classic_preview') return Math.round(Math.min(0.9, Math.max(0.1, value)) * 1000) / 1000;
+  return Math.round(Math.min(1200, Math.max(100, value)));
+}
+
+export function loadWidths(storage = globalThis.localStorage) {
+  try {
+    const kept = JSON.parse(storage?.getItem(COLUMN_KEY) || '{}');
+    return Object.fromEntries(COLUMNS.map((c) => [c, cleanWidth(c, kept?.[c])]).filter(([, v]) => v != null));
+  } catch {
+    return {};
+  }
+}
+
+export function saveWidths(widths, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(COLUMN_KEY, JSON.stringify(widths));
+  } catch {
+    /* private mode or storage full: the widths just aren't remembered */
+  }
+}
+
+/** Classic's columns, with a bar between two of them. The sides give way first, so that every
+    toolbar stays whole on a small screen. */
+export function classicColumns({ library, preview, live, service }, widths = {}) {
+  const share = widths.classic_preview ?? 0.5;
+  const cols = [];
+  if (library) cols.push(`minmax(240px, ${widths.classic_library ?? 275}px)`);
+  if (preview) cols.push(`minmax(min(280px, 22vw), ${live ? share : 1}fr)`);
+  if (live) cols.push(`minmax(min(328px, 26vw), ${preview ? Math.round((1 - share) * 1000) / 1000 : 1}fr)`);
+  if (service) cols.push(`minmax(220px, ${widths.classic_service ?? 300}px)`);
+  return cols.join(' 8px ');
+}
+
 /**
  * The section buttons of an item, as ProPresenter's group buttons: one per section tag in order
  * of first appearance (V1, C1, V2, B1 ...), each with the first slide that has it. Tags are

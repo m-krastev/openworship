@@ -1,15 +1,16 @@
 <script>
-  // Classic OpenLP menu bar: File | View | Tools | Settings | Help
+  // Classic OpenLP menu bar: File | View | Tools | Settings
+  import { mdiLinkVariantOff } from '@mdi/js';
   import { api } from '../../lib/api.js';
   import { recentServiceDir, recentServiceLabel } from '../../lib/macros.js';
   import { isLocalConsole } from '../../lib/screens.js';
   import { connected } from '../../lib/ws.js';
   import { SONG_LIST_LIMIT } from '../../lib/console/songs.svelte.js';
   import { useConsole } from '../../lib/console/console.svelte.js';
-  import Chip from '../../lib/ui/Chip.svelte';
   import Menu from '../../lib/ui/Menu.svelte';
   import MenuItem from '../../lib/ui/MenuItem.svelte';
   import SubMenu from '../../lib/ui/SubMenu.svelte';
+  import Icon from '../Icon.svelte';
   import UpdateNotice from './UpdateNotice.svelte';
 
   const { t, layout, show, songs, serviceFile, server, templates, dialogs, search, alerts, display, pco, keys } = useConsole();
@@ -88,7 +89,6 @@
       <button class="menu-trigger" class:open={dialogs.openMenu === 'view'} aria-haspopup="menu" aria-expanded={dialogs.openMenu === 'view'} onclick={(e) => dialogs.toggleMenu(e, 'view')}>{t('menu_view')}</button>
       {#if dialogs.openMenu === 'view'}
         <Menu class="dropdown" anchor={dialogs.menuAnchor} gap={2} onClose={() => (dialogs.openMenu = null)}>
-          <div class="ow-menu-label">{t('view_layout')}</div>
           <MenuItem radio checked={layout.mode === 'classic'} class="layout-classic" onclick={() => layout.set('classic')}>{t('layout_classic')}</MenuItem>
           <MenuItem radio checked={layout.mode === 'show'} class="layout-show" onclick={() => layout.set('show')}>{t('layout_show')}</MenuItem>
           <div class="ow-menu-sep"></div>
@@ -135,14 +135,7 @@
           <MenuItem keycap={keys.of('configure')} onclick={() => dialogs.openSettings('general')}>{t('configure_app')}</MenuItem>
           <MenuItem onclick={() => dialogs.openSettings('themes')}>{t('theme_settings')}</MenuItem>
           <MenuItem onclick={() => { dialogs.openMenu = null; dialogs.shortcutsOpen = true; }}>{t('sc_menu')}</MenuItem>
-        </Menu>
-      {/if}
-    </div>
-
-    <div class="menu-item">
-      <button class="menu-trigger" class:open={dialogs.openMenu === 'help'} aria-haspopup="menu" aria-expanded={dialogs.openMenu === 'help'} onclick={(e) => dialogs.toggleMenu(e, 'help')}>{t('menu_help')}</button>
-      {#if dialogs.openMenu === 'help'}
-        <Menu class="dropdown" anchor={dialogs.menuAnchor} gap={2} onClose={() => (dialogs.openMenu = null)}>
+          <div class="ow-menu-sep"></div>
           <MenuItem onclick={() => { dialogs.openMenu = null; dialogs.aboutOpen = true; }}>{t('about_app')}</MenuItem>
         </Menu>
       {/if}
@@ -151,10 +144,8 @@
 
   <div class="menu-right">
     <UpdateNotice />
-    {#if $connected}
-      <span class="link-ok" title={t('connected')}>OpenWorship</span>
-    {:else}
-      <Chip tone="warn" dot>{t('reconnecting')}</Chip>
+    {#if !$connected}
+      <span class="link-lost" role="img" aria-label={t('reconnecting')} title={t('reconnecting')}><Icon path={mdiLinkVariantOff} size={20} /></span>
     {/if}
   </div>
 </header>
@@ -180,19 +171,10 @@
     align-items: center;
     gap: var(--sp-1);
   }
-  .link-ok {
+  .link-lost {
     display: inline-flex;
-    align-items: center;
-    gap: var(--sp-2);
-    font-size: var(--text-xs);
-    color: var(--text-2);
-  }
-  .link-ok::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--ok);
+    padding: 0 var(--sp-1);
+    color: var(--warn);
   }
   .menu-item {
     position: relative;

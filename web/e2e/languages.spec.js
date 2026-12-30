@@ -37,7 +37,7 @@ for (const id of ['de', 'es', 'fr', 'pl', 'pt-BR', 'ro', 'ru']) {
       await check(`library-${n}`, '.library-panel');
     }
     await page.locator('.library-panel .tabs button').first().click();
-    for (let n = 0; n < 5; n++) {
+    for (let n = 0; n < 4; n++) {
       await openMenu(page, n);
       await check(`menu-${n}`, '.dropdown');
       await page.keyboard.press('Escape');

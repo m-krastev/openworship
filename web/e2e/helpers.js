@@ -231,7 +231,7 @@ export async function chooseLayout(page, which) {
   await page.waitForSelector(which === 'show' ? '.show-workspace' : '.workspace');
 }
 
-/** Open a top menu by its position (0 File, 1 View, 2 Tools, 3 Settings, 4 Help). */
+/** Open a top menu by its position (0 File, 1 View, 2 Tools, 3 Settings). */
 export async function openMenu(page, n) {
   await page.locator('.menu-left .menu-item').nth(n).locator('.menu-trigger').click();
   return page.locator('.menu-left .menu-item').nth(n).locator('.dropdown').first();

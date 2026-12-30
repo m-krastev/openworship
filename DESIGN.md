@@ -22,7 +22,8 @@ A calm, dark-room broadcast desk where the live slide is the unmistakable focal 
 - **Lists are read across:** every second row has `--row-alt`, the only stripe there is (songs, service, slides, verses, media, tables in dialogs). Hairlines only between rows of several lines. Never filled bars as panel headers: a panel is an outline, its header is told apart by one hairline.
 - **A section is found by its colour:** the cards in Show have a 4 px strip under the picture in the colour of the verse, chorus or bridge, as well as the chip: one looks for the chorus, not for "C1". It is not a state: what is live is marked by the red outline alone.
 - **Each panel says its name first**, small and grey, then what is in it: `Preview · Amazing Grace`, `● Live · …`.
-- **Quiet when all is well:** the menu bar's end has a small green dot by "OpenWorship" while the console is connected, and an amber chip in words when it is not. Nothing else reports that all is well.
+- **Quiet when all is well:** nothing says "connected" or "saved". Without a connection the menu bar's end has an amber broken link, and only then.
+- **Columns are the operator's:** in both layouts the gap between two columns is a bar to drag (`ColumnBar.svelte`; arrow keys, a double click for the usual width), remembered per device. The narrowest widths are in the grid (`classicColumns` in `lib/showLayout.js`, `ShowWorkspace.svelte`), so that no toolbar is ever cut: a toolbar with a new button may need them larger (`e2e/columns.spec.js`).
 - **Not twice:** what the menu bar has gets no button too. The right-click menu may repeat a button that is needed in the middle of a service (the song bar: new, edit, delete, preview, Go Live, Add to Service).
 
 ## Tokens (`web/src/lib/tokens.css`)

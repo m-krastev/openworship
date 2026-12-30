@@ -59,6 +59,9 @@
     padding: 0;
     border-top: 0;
   }
+  :global(.deck-toolbar.tight) .compact {
+    gap: 0;
+  }
   .compact .mask-btn {
     width: 32px;
     min-height: 32px;

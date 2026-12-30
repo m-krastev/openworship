@@ -13,10 +13,13 @@ version is out.
 - Added MIDI to every download: pads, keyboards and foot switches can change slides (Settings > Integrations); it is off until you switch it on
 - Added a button in the song editor that splits a slide in two at the cursor
 - Added the order on the screen to the song editor, with the verses that the verse order leaves out and a button to add them
+- Added columns of any width, in Classic and in Show: drag the bar between two panels, double-click it for the usual width
 - Changed the look of the whole program: one set of spacings, text sizes, colours and icons everywhere, larger text in lists, and fewer lines
 - Changed Preview and Live to say which is which, with Go Live as the one blue button in Preview
 - Changed the dots in the service to icons that show what each item is: a song, a Bible passage, a custom slide, media
 - Changed the song list: its Song Maintenance button is gone, it is in Tools > Songs
+- Changed Help > About to Settings > About and Updates, and the View menu to say just Classic and Show
+- Changed the green "OpenWorship" light in the menu bar to a broken link that appears only when the connection is lost
 - Changed the phone's current slide to red, as in the program: red is what is on the screen
 
 ## 0.5.4 (2026-12-29)

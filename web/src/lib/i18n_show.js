@@ -2,14 +2,14 @@
 // dictionaries by i18n.js.
 export const SHOW_STRINGS = {
   en: {
-    view_layout: 'Layout',
-    layout_classic: 'Classic (OpenLP)',
-    layout_show: 'Show (whole service as slides)',
+    layout_classic: 'Classic',
+    layout_show: 'Show',
     show_service_slides: 'Service slides',
     show_preview_open: 'Show the previewed item under the service slides',
     show_preview_close: 'Hide the preview (Esc)',
     show_pv_live: 'Go Live',
     show_pv_add: 'Add to service',
+    column_width: 'Drag to change the width; double-click for the usual one',
     show_split_library: 'Drag to share the column between the service and the library',
     show_split_preview: 'Drag to share the column between the service slides and the preview',
     show_slide_hint: 'Click to show this slide on the screen',
@@ -40,14 +40,14 @@ export const SHOW_STRINGS = {
     mask_clear_hint: 'Clear the text, keep the background'
   },
   bg: {
-    view_layout: 'Подредба',
-    layout_classic: 'Класически (OpenLP)',
-    layout_show: 'Шоу (цялата служба като слайдове)',
+    layout_classic: 'Класически',
+    layout_show: 'Шоу',
     show_service_slides: 'Слайдове на службата',
     show_preview_open: 'Покажи прегледа под слайдовете на службата',
     show_preview_close: 'Скрий прегледа (Esc)',
     show_pv_live: 'Прожектирай',
     show_pv_add: 'Към службата',
+    column_width: 'Плъзнете, за да смените ширината; два пъти щракнете за обичайната',
     show_split_library: 'Плъзнете, за да разделите колоната между службата и библиотеката',
     show_split_preview: 'Плъзнете, за да разделите колоната между слайдовете на службата и прегледа',
     show_slide_hint: 'Щракнете, за да покажете слайда на екрана',

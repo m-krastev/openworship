@@ -1,4 +1,4 @@
-// A new version of OpenWorship: the notice, Help > About and the switch in Settings > General,
+// A new version of OpenWorship: the notice, Settings > About and Updates and the switch in Settings > General,
 // merged into the main dictionaries by i18n.js.
 export const UPDATE_STRINGS = {
   en: {

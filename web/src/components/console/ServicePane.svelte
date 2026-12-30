@@ -3,6 +3,7 @@
   import { mdiNoteTextOutline } from '@mdi/js';
   import { api } from '../../lib/api.js';
   import { sectionTone } from '../../lib/chords.js';
+  import { fitToolbar } from '../../lib/console/fitToolbar.js';
   import { kindIcon } from '../../lib/kindIcon.js';
   import { stripOpenLpTags } from '../../lib/formatTags.js';
   import * as icons from '../../lib/icons.js';
@@ -25,7 +26,7 @@
   ondragleave={() => { if (drag.target === 'service') drag.target = null; }}
   ondrop={(e) => drag.dropOnService(e, null)}
 >
-  <div class="deck-toolbar service-head">
+  <div class="deck-toolbar service-head" {@attach fitToolbar}>
     <div class="row-gap">
       <button
         class="icon-btn"

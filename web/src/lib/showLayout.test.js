@@ -4,6 +4,9 @@ import {
   LAYOUTS,
   SPLITS,
   clampSplit,
+  classicColumns,
+  loadWidths,
+  saveWidths,
   itemThemeName,
   keepEqual,
   liveServiceIndex,
@@ -62,6 +65,27 @@ test('section buttons: one per tag, in order of first appearance, with the first
   assert.deepEqual(b.map((x) => x.count), [2, 3, 1, 1]);
   assert.equal(b[1].color, sectionColor('chorus'));
   assert.equal(b[3].color, sectionColor('bridge'));
+});
+
+test('column widths: remembered per device, nonsense left out, usual ones when none is chosen', () => {
+  const s = memoryStorage();
+  assert.deepEqual(loadWidths(s), {});
+  saveWidths({ classic_library: 320, classic_preview: 0.4 }, s);
+  assert.deepEqual(loadWidths(s), { classic_library: 320, classic_preview: 0.4 });
+  s.setItem('ow_console_columns', '{"classic_library":"wide","show_left":5,"other":3,"classic_preview":7}');
+  assert.deepEqual(loadWidths(s), { classic_preview: 0.9, show_left: 100 });
+  s.setItem('ow_console_columns', 'null');
+  assert.deepEqual(loadWidths(s), {});
+  s.setItem('ow_console_columns', '{oops');
+  assert.deepEqual(loadWidths(s), {});
+});
+
+test('Classic has a bar between every two columns, whichever are shown', () => {
+  const all = { library: true, preview: true, live: true, service: true };
+  assert.equal(classicColumns(all).split(' 8px ').length, 4);
+  assert.match(classicColumns(all, { classic_library: 320, classic_preview: 0.4 }), /^minmax\(240px, 320px\) 8px .*0\.4fr\) 8px .*0\.6fr\) 8px minmax\(220px, 300px\)$/);
+  // Alone in the middle, a panel has the whole of it.
+  assert.match(classicColumns({ ...all, live: false }, { classic_preview: 0.4 }), / 1fr\) 8px minmax\(220px, 300px\)$/);
 });
 
 test('section buttons only for songs with two or more sections', () => {

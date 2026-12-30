@@ -27,6 +27,8 @@
   import ServicePane from '../components/console/ServicePane.svelte';
   import ShowWorkspace from '../components/console/ShowWorkspace.svelte';
   import StageDialog from '../components/console/StageDialog.svelte';
+  import ColumnBar from '../components/console/ColumnBar.svelte';
+  import { classicColumns } from '../lib/showLayout.js';
   import TemplateDialogs from '../components/console/TemplateDialogs.svelte';
   import WebPageDialog from '../components/console/WebPageDialog.svelte';
   import ToolDialogs from '../components/console/ToolDialogs.svelte';
@@ -60,11 +62,24 @@
     <!-- Main OpenLP-Style 4-Pane Studio Workspace: Library | Preview | Live | Service, Themes, overlays -->
     <div
       class="workspace"
-      style="grid-template-columns: {layout.showLibrary ? '275px ' : ''}{layout.showPreview ? '1fr ' : ''}{layout.showLive ? '1fr ' : ''}300px;"
+      style="grid-template-columns: {classicColumns({ library: layout.showLibrary, preview: layout.showPreview, live: layout.showLive, service: true }, layout.widths)};"
     >
-      {#if layout.showLibrary}<LibraryPane />{/if}
-      {#if layout.showPreview}<PreviewPane />{/if}
-      {#if layout.showLive}<LivePane />{/if}
+      {#if layout.showLibrary}
+        <LibraryPane />
+        <ColumnBar column="classic_library" sizes="before" />
+      {/if}
+      {#if layout.showPreview}
+        <PreviewPane />
+        {#if layout.showLive}
+          <ColumnBar column="classic_preview" sizes="share" />
+        {:else}
+          <ColumnBar column="classic_service" sizes="after" />
+        {/if}
+      {/if}
+      {#if layout.showLive}
+        <LivePane />
+        <ColumnBar column="classic_service" sizes="after" />
+      {/if}
 
       <!-- The overlays always show (they have no View toggle), so hiding Service leaves the
            column to them. -->

@@ -79,7 +79,7 @@ Settings → General → Start OpenWorship with Windows), and an uninstaller und
 installer closes the running OpenWorship first (`openworship.exe --quit`) and keeps every setting.
 
 While its console is open on this computer, OpenWorship asks GitHub once a day whether there is a newer release and says
-so in the console's menu bar; Help → About has a button to ask at once. It sends only its name and version, and never
+so in the console's menu bar; Settings → About and Updates has a button to ask at once. It sends only its name and version, and never
 downloads or installs anything: the notice opens the download page. Settings → General → Tell me when there is a new
 version turns it off.
 

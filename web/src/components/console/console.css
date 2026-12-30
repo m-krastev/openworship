@@ -4,8 +4,8 @@
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 280px 1fr 1fr 310px;
-  gap: var(--sp-2);
+  /* Between the columns: the bars that change their width (ColumnBar.svelte). */
+  gap: var(--sp-2) 0;
   padding: var(--sp-2);
   min-height: 0;
 }
@@ -91,11 +91,11 @@
    icons (the label stays in the tooltip). */
 .deck-toolbar:global(.tight) {
   gap: var(--sp-1);
-  padding-left: var(--sp-2);
-  padding-right: var(--sp-2);
+  padding-left: var(--sp-1);
+  padding-right: var(--sp-1);
 }
-:global(.deck-toolbar.tight) .row-gap {
-  gap: var(--sp-1);
+:global(.deck-toolbar.tight) .row-gap:not(.deck-title) {
+  gap: 0;
 }
 .icon-btn {
   background: transparent;
@@ -284,7 +284,8 @@
   background: var(--accent-tint);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-.panel-pad :global(.lib-search) {
+.panel-pad :global(.lib-search),
+.lib-toolbar :global(.lib-search) {
   flex: 1;
 }
 .layout-mark {

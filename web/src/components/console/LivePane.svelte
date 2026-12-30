@@ -109,11 +109,9 @@
       <button class="icon-btn" title={keys.tip(t('live_undo'), 'undo_live')} disabled={!server.canUndo} onclick={() => api.liveUndo()}>
         <Icon path={icons.mdiUndo} size={16} />
       </button>
+      <LoopButton secondsAfter />
     </div>
-    <div class="row-gap">
-      <LoopButton />
-      <MaskRow compact />
-    </div>
+    <MaskRow compact />
   </div>
 
   <LiveMonitor />

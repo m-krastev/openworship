@@ -32,7 +32,6 @@ const STRINGS = {
     menu_view: 'View',
     menu_tools: 'Tools',
     menu_settings: 'Settings',
-    menu_help: 'Help',
     new_service: 'New Service',
     open_service: 'Open Service…',
     save_service: 'Save Service…',
@@ -242,7 +241,7 @@ const STRINGS = {
     settings_ui_hint: 'Only on this computer. The slides stay as they are.',
     settings_ui_font: 'Program font',
     settings_ui_font_system: 'The system’s',
-    about_app: 'About OpenWorship…',
+    about_app: 'About and Updates…',
 
     // Panels & Tabs
     songs: 'Songs',
@@ -883,7 +882,6 @@ const STRINGS = {
     menu_view: 'Изглед',
     menu_tools: 'Инструменти',
     menu_settings: 'Настройки',
-    menu_help: 'Помощ',
     new_service: 'Нова служба',
     open_service: 'Отвори служба…',
     save_service: 'Запази служба…',
@@ -1093,7 +1091,7 @@ const STRINGS = {
     settings_ui_hint: 'Само на този компютър. Слайдовете остават същите.',
     settings_ui_font: 'Шрифт на програмата',
     settings_ui_font_system: 'Системният',
-    about_app: 'Относно OpenWorship…',
+    about_app: 'Относно и нови версии…',
 
     // Panels & Tabs
     songs: 'Песни',

@@ -6,7 +6,8 @@
   import { useConsole } from '../../lib/console/console.svelte.js';
   import Icon from '../Icon.svelte';
 
-  let { size = 16 } = $props();
+  /** `secondsAfter`: the button is at the left of a toolbar, and stays where it is when pressed. */
+  let { size = 16, secondsAfter = false } = $props();
   const { t, server } = useConsole();
   const loop = $derived(server.autoLoop);
   const SECONDS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180];
@@ -28,7 +29,7 @@
   }
 </script>
 
-<span class="loop" class:on={loop.enabled}>
+<span class="loop" class:on={loop.enabled} class:after={secondsAfter}>
   {#if loop.enabled}
     <select class="loop-sel" title={t('slide_delay')} aria-label={t('slide_delay')} value={loop.interval_secs} {onchange} {onkeydown} onpointerdown={() => (byMouse = true)} onblur={() => (byMouse = false)}>
       {#each choices as s (s)}<option value={s}>{t('loop_secs').replace('{n}', s)}</option>{/each}
@@ -78,6 +79,17 @@
     font-size: var(--text-xs);
     font-weight: 600;
     color: var(--accent-hover);
+  }
+  /* Only as wide as the seconds chosen, without the arrow. */
+  :global(.deck-toolbar.tight) select {
+    appearance: none;
+    field-sizing: content;
+    padding: 0 var(--sp-1);
+  }
+  .after select {
+    order: 1;
+    border-right: 0;
+    border-left: 1px solid var(--accent);
   }
   option {
     background: var(--bg);

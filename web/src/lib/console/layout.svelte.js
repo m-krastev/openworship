@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { loadLayout, saveLayout } from '../showLayout.js';
+import { cleanWidth, loadLayout, loadWidths, saveLayout, saveWidths } from '../showLayout.js';
 import { GRID_SIZES, SLIDE_VIEWS, loadSlidePref } from '../slideGrid.js';
 
 /** How the console is laid out: Classic or Show, which panels, list or cards. The panels are
@@ -32,6 +32,16 @@ export class Layout {
   liveView = $state(loadSlidePref('live', 'view', SLIDE_VIEWS, 'list'));
   previewCardSize = $state(loadSlidePref('preview', 'size', GRID_SIZES, 'm'));
   liveCardSize = $state(loadSlidePref('live', 'size', GRID_SIZES, 'm'));
+
+  // Column widths chosen by dragging (ColumnBar.svelte), per device; none: the usual ones.
+  widths = $state.raw(loadWidths());
+
+  setWidth = (column, value, save = false) => {
+    const { [column]: _, ...rest } = this.widths;
+    const width = cleanWidth(column, value);
+    this.widths = width == null ? rest : { ...rest, [column]: width };
+    if (save) saveWidths(this.widths);
+  };
 
   constructor(app) {
     this.app = app;
