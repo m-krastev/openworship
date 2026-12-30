@@ -97,7 +97,6 @@
   <!-- Section jump bar at the bottom, next to the slide keys (under the slides). -->
   <SectionBar atBottom />
   <ReturnButton />
-  <MaskRow />
 
   <div class="deck-toolbar" {@attach fitToolbar}>
     <div class="row-gap">
@@ -111,7 +110,10 @@
         <Icon path={icons.mdiUndo} size={16} />
       </button>
     </div>
-    <LoopButton />
+    <div class="row-gap">
+      <LoopButton />
+      <MaskRow compact />
+    </div>
   </div>
 
   <LiveMonitor />

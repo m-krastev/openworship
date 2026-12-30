@@ -606,6 +606,9 @@
     overflow: hidden;
     min-height: 32px;
   }
+  .lib-row:where(:nth-of-type(even)) {
+    background: var(--row-alt);
+  }
   .lib-row:hover {
     background: var(--hover);
   }

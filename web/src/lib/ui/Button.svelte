@@ -27,7 +27,7 @@
     ...rest
   } = $props();
 
-  const iconSize = $derived(size === 'lg' ? 18 : 16);
+  const iconSize = $derived(size === 'lg' ? 20 : 16);
 </script>
 
 <button
@@ -78,22 +78,22 @@
   }
 
   .ow-btn.sz-xs {
-    height: var(--h-xs);
+    min-height: var(--h-xs);
     padding: 0 var(--sp-2);
     font-size: var(--text-xs);
   }
   .ow-btn.sz-sm {
-    height: var(--h-sm);
+    min-height: var(--h-sm);
     padding: 0 var(--sp-3);
     font-size: var(--text-md);
   }
   .ow-btn.sz-md {
-    height: var(--h-md);
+    min-height: var(--h-md);
     padding: 0 var(--sp-3);
     font-size: var(--text-md);
   }
   .ow-btn.sz-lg {
-    height: var(--h-lg);
+    min-height: var(--h-lg);
     padding: 0 var(--sp-4);
     font-size: var(--text-md);
   }

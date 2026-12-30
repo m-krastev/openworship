@@ -11,9 +11,19 @@
   const { t, server, songs, drag, dialogs } = useConsole();
 
   const SONG_SEARCH_MODES = ['all', 'title', 'lyrics', 'author', 'songbook', 'topic', 'ccli', 'copyright', 'theme'];
+  const selected = $derived(songs.list.find((s) => s.id === songs.selectedId));
   let searchModeBtn = $state.raw(null); // the button, while its menu is open
 </script>
 
+<div class="lib-toolbar song-actions">
+  <button class="icon-btn new-song" title={t('new_song')} onclick={() => dialogs.openSongEditor(null)}><Icon path={icons.mdiPlus} size={20} /></button>
+  <button class="icon-btn" title={t('edit_song')} disabled={!selected} onclick={() => dialogs.openSongEditor(selected.id)}><Icon path={icons.mdiPencilOutline} size={16} /></button>
+  <button class="icon-btn" title={t('delete_song')} disabled={!selected} onclick={() => songs.remove(selected)}><Icon path={icons.mdiDeleteOutline} size={16} /></button>
+  <span class="grow"></span>
+  <button class="icon-btn" title={t('preview')} disabled={!selected} onclick={() => songs.open(selected.id, false)}><Icon path={icons.mdiEyeOutline} size={16} /></button>
+  <button class="icon-btn" title={t('send_live')} disabled={!selected} onclick={() => songs.open(selected.id, true)}><Icon path={icons.mdiMonitor} size={16} /></button>
+  <button class="icon-btn" title={t('add_to_service')} disabled={!selected} onclick={() => songs.addToService(selected.id)}><Icon path={icons.mdiPlaylistPlay} size={16} /></button>
+</div>
 <div class="lib-toolbar">
   <!-- What the search looks in: the field says so while it is empty, the button is lit
        while it isn't the whole song. -->
@@ -69,9 +79,6 @@
   >
     <Icon path={songs.favouritesOnly ? mdiStar : mdiStarOutline} size={16} />
   </button>
-  <button class="icon-btn new-song" title={t('new_song')} onclick={() => dialogs.openSongEditor(null)}>
-    <Icon path={icons.mdiPlus} size={20} />
-  </button>
 </div>
 <div class="list compact-list songs-list">
   {#if songs.favouritesOnly && songs.shown.length === 0}
@@ -107,6 +114,13 @@
 <style>
   @import './console.css';
 
+  .song-actions {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .grow {
+    flex: 1;
+  }
   .search-mode {
     width: auto;
     padding: 0 var(--sp-1);

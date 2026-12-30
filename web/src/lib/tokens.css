@@ -62,6 +62,8 @@
   /* ── Interaction: laid over any surface, so a state looks the same everywhere ── */
   --accent-press: #3d7cf0;
   --live-press: rgba(239, 68, 68, 0.24);
+  /* Every second row of a list: the eye keeps its line across a dim panel. */
+  --row-alt: rgba(255, 255, 255, 0.035);
   --hover: rgba(255, 255, 255, 0.07);
   --pressed: rgba(255, 255, 255, 0.12);
   --scrim: rgba(0, 0, 0, 0.7);

@@ -46,6 +46,7 @@
           <Chip tone={server.offAir ? 'warn' : 'live'} dot class="deck-badge {server.offAir ? 'amber' : 'red'}">{t(server.offAir ? server.offAirKey : 'show_item_live')}</Chip>
         </div>
         <SlideGrid
+          strip
           item={server.live.item}
           index={server.live.slide_index ?? 0}
           theme={server.liveTheme}
@@ -91,6 +92,7 @@
           ><Icon path={icons.mdiMonitor} size={16} /></button>
         </div>
         <SlideGrid
+          strip
           {item}
           index={row === show.liveRow ? show.liveCard : -1}
           theme={show.themeFor(row)}
@@ -150,7 +152,7 @@
     display: flex;
     align-items: center;
     gap: var(--sp-2);
-    height: 40px;
+    min-height: 40px;
     padding: 0 var(--sp-2) 0 var(--sp-3);
     background: var(--surface-2);
     font-size: var(--text-md);

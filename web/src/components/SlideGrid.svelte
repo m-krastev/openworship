@@ -23,6 +23,8 @@
   import { inTurn, pictures } from '../lib/pictures.js';
 
   let {
+    /** Show layout: a strip in the colour of the slide's section under each picture. */
+    strip = false,
     item = null,
     index = 0,
     theme = null,
@@ -256,6 +258,7 @@
             </span>
           {/if}
         </span>
+        {#if strip}<span class="sg-strip" style="background: {c.color};"></span>{/if}
         <span class="sg-cap">
           <span class="sg-chip" style="--chip: {c.color};">{c.sl.tag}</span>
           {#if c.name && !(large && c.text)}<span class="sg-name">{c.name}</span>{/if}
@@ -432,12 +435,19 @@
     vertical-align: baseline;
   }
 
+  /* The section's colour right under the picture: the chorus is found without reading. */
+  .sg-strip {
+    flex-shrink: 0;
+    height: 4px;
+    margin-top: calc(-1 * var(--sp-1));
+    border-radius: 0 0 var(--r-sm) var(--r-sm);
+  }
   .sg-cap {
     display: flex;
     align-items: center;
     gap: var(--sp-1);
     min-width: 0;
-    height: 20px;
+    min-height: 20px;
     font-size: var(--text-xs);
     color: var(--text-2);
   }
@@ -445,7 +455,7 @@
     flex-shrink: 0;
     font-size: var(--text-xs);
     font-weight: 600;
-    line-height: 20px;
+    line-height: max(20px, var(--lh-xs));
     padding: 0 var(--sp-2);
     border-radius: var(--r-sm);
     color: var(--chip);

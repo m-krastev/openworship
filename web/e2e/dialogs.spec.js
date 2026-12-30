@@ -32,6 +32,10 @@ for (const [menu, key, name, sub] of ENTRIES) {
     expect(box.y >= 0 && box.x >= 0 && box.y + box.height <= vp.height + 1 && box.x + box.width <= vp.width + 1, 'inside the window').toBe(true);
     await evidence(page, ti, `dialog-${name}`);
     // The built-in macros are named in the console's language.
+    if (name === 'stage-timers') {
+      // Everything in reach at 1280x800: Dim, the last of them, without scrolling.
+      expect(await dlg.locator('input[type=range]').evaluate((el) => { const b = el.closest('[class*=body]'); return b.scrollHeight - b.clientHeight; })).toBeLessThanOrEqual(1);
+    }
     if (name === 'stage-timers') await expect(dlg.locator('.macro-btn').first()).toHaveText(t('macro_start-worship'));
     // Escape or its close/cancel button closes it.
     await page.keyboard.press('Escape');

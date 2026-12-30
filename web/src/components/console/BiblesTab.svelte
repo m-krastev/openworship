@@ -157,6 +157,9 @@
     flex-direction: column;
     gap: var(--sp-1);
   }
+  .verse-list-row:where(:nth-of-type(even)) {
+    background: var(--row-alt);
+  }
   .verse-list-row:hover {
     background: var(--hover);
   }

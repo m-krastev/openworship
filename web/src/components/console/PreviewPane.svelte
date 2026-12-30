@@ -91,7 +91,7 @@
       ><Icon path={icons.mdiChevronDown} size={16} /></button>
       </div>
     <div class="row-gap">
-      <PreviewActions labelled />
+      <PreviewActions />
     </div>
   </div>
 

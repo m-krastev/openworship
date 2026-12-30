@@ -466,6 +466,9 @@
     font-size: var(--text-md);
     text-align: left;
   }
+  .sm-row:nth-child(even) {
+    background: var(--row-alt);
+  }
   .sm-row.selected {
     background: var(--accent-tint);
     color: var(--text-1);

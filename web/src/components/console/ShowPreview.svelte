@@ -45,6 +45,7 @@
   {:else}
   {#if server.preview?.item}<div class="show-private">{t('show_preview_private')}</div>{/if}
   <SlideGrid
+    strip
     item={server.preview?.item}
     index={server.preview?.slide_index ?? 0}
     theme={server.previewTheme}

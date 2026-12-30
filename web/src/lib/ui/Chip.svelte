@@ -29,7 +29,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--sp-1);
-    height: 20px;
+    min-height: 20px;
     padding: 0 var(--sp-2);
     border-radius: var(--r-sm);
     font-size: var(--text-xs);

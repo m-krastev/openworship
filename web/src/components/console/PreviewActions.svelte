@@ -14,9 +14,8 @@
      (Send live and Add to service with their labels). -->
 {#if server.preview?.item}
   <button
-    class="icon-btn"
+    class="icon-btn pv-live"
     class:text-btn={labelled}
-    class:pv-live={labelled}
     title={`${t('send_live')} (Enter)`}
     aria-label={labelled ? t('send_live') : undefined}
     onclick={() => api.previewToLive()}

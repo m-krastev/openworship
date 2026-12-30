@@ -65,7 +65,7 @@
     align-items: center;
     justify-content: center;
     min-width: 0;
-    height: 24px;
+    min-height: 24px;
     padding: 0 var(--sp-2);
     border: 0;
     border-radius: var(--r-sm);
@@ -81,7 +81,7 @@
     text-overflow: ellipsis;
   }
   .ow-seg.sz-xs .ow-seg-btn {
-    height: 20px;
+    min-height: 20px;
     padding: 0 var(--sp-2);
     font-size: var(--text-xs);
   }
@@ -94,7 +94,7 @@
     font-size: var(--text-xs);
   }
   .ow-seg.sz-md .ow-seg-btn {
-    height: 32px;
+    min-height: 32px;
     font-size: var(--text-md);
   }
   .ow-seg-btn:hover:not(:disabled):not(.on) {

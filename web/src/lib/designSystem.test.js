@@ -52,12 +52,15 @@ test('colours are tokens', () => {
   assert.deepEqual(offenders((p, v) => (v.match(/#[0-9a-f]{3,8}\b/gi) ?? []).some((c) => !PURE.test(c)) || (/rgba?\(/.test(v) && !/^(text|box)-shadow$/.test(p))), []);
 });
 
-test('nothing says it twice: no stripes in lists, no coloured bar down one side', () => {
-  assert.deepEqual(offenders((p, v, s) => /nth-(of-type|child)\(even\)/.test(s) || (/^border-(left|right)$/.test(p) && /^([2-9]|\d\d)px/.test(v))), []);
+test('every second row has the one tint, and no row a coloured bar down one side', () => {
+  assert.deepEqual(offenders((p, v, s) => (/nth-(of-type|child)\(even\)/.test(s) && v !== 'var(--row-alt)') || (/^border-(left|right)$/.test(p) && /^([2-9]|\d\d)px/.test(v))), []);
 });
 
 test('icons are 16, 20, 24 or 32', () => {
-  const bad = files.flatMap((f) => [...f.text.matchAll(/<Icon\b[^>]*?size=\{(\d+)\}/g)].filter((m) => ![16, 20, 24, 32].includes(+m[1])).map((m) => `${f.name} ${m[0]}`));
+  // Also a size chosen by a condition, in the tag or in a variable called …iconSize.
+  const sizes = (f) => [...f.text.matchAll(/<Icon\b[^>]*?\bsize=\{([^}]*)\}/g), ...f.text.matchAll(/\biconSize = (.*);/g)];
+  const numbers = (code) => (code.replace(/'[^']*'/g, '').match(/\b\d+\b/g) ?? []).map(Number);
+  const bad = files.flatMap((f) => sizes(f).filter((m) => numbers(m[1]).some((n) => ![16, 20, 24, 32].includes(n))).map((m) => `${f.name} ${m[0]}`));
   assert.deepEqual(bad, []);
 });
 

@@ -18,11 +18,12 @@ A calm, dark-room broadcast desk where the live slide is the unmistakable focal 
 - **Tally-red discipline:** `--live` (`#ef4444`) is reserved strictly for "currently on the projector" (live slide outline, live service row, dot by "Live"), on the phone too, and for destructive actions. Black, Theme and Desktop turn it amber. The normal state, "Show", has no colour.
 - **No one-sided accent bars on rounded boxes:** use full borders, subtle tints, and leading tally dots or chips instead.
 - **No layout shift on state change:** selecting or going live never changes font weight (no bolding lyrics on active rows).
-- **Words before icons:** service-time controls carry words: Show / Black / Theme / Desktop, Go Live, the library's tabs. Icon-only buttons are for what is universal (`×`, `+`, search, up/down) and always have a `title`. Where words don't fit (a longer language, larger text), `fitToolbar` shows icons.
-- **One separation, not three:** a list has hairlines between rows of several lines and nothing between rows of one line. Never stripes, never filled bars as headers. A panel is an outline; its header is told apart by one hairline.
+- **The words on the screen are the lyrics':** the chrome is icons first, each with a `title`, so that the songs stay the text one reads: the library's tabs, the song bar, Classic's toolbars. Words where there is room and hurry: Show's Show / Black / Theme / Desktop and Go Live, and which panel is Preview and which is Live. Go Live is the one filled blue button of Preview in both layouts.
+- **Lists are read across:** every second row has `--row-alt`, the only stripe there is (songs, service, slides, verses, media, tables in dialogs). Hairlines only between rows of several lines. Never filled bars as panel headers: a panel is an outline, its header is told apart by one hairline.
+- **A section is found by its colour:** the cards in Show have a 4 px strip under the picture in the colour of the verse, chorus or bridge, as well as the chip: one looks for the chorus, not for "C1". It is not a state: what is live is marked by the red outline alone.
 - **Each panel says its name first**, small and grey, then what is in it: `Preview · Amazing Grace`, `● Live · …`.
-- **Quiet when all is well:** nothing says "connected" or "saved". A chip appears when something is wrong.
-- **Not twice:** what the right-click menu or the menu bar has gets no button too, unless it is needed in the middle of a service.
+- **Quiet when all is well:** the menu bar's end has a small green dot by "OpenWorship" while the console is connected, and an amber chip in words when it is not. Nothing else reports that all is well.
+- **Not twice:** what the menu bar has gets no button too. The right-click menu may repeat a button that is needed in the middle of a service (the song bar: new, edit, delete, preview, Go Live, Add to Service).
 
 ## Tokens (`web/src/lib/tokens.css`)
 
@@ -61,7 +62,7 @@ Used as a `16%` tint fill behind section chips (`V1`, `C1`, `B1`, `P1`) with ful
 
 ### Interaction
 
-Laid over whatever surface is under them, so that a state looks the same everywhere: `--hover` (white 7%), `--pressed` (white 12%), `--disabled` (opacity 0.45), `--scrim` (behind dialogs). Words in a state's colour: `--live-text`, `--warn-text`, `--ok-text`, never the pure hue. On a filled accent: `--on-accent`.
+Laid over whatever surface is under them, so that a state looks the same everywhere: `--row-alt` (white 3.5%, every second row), `--hover` (white 7%), `--pressed` (white 12%), `--disabled` (opacity 0.45), `--scrim` (behind dialogs). Words in a state's colour: `--live-text`, `--warn-text`, `--ok-text`, never the pure hue. On a filled accent: `--on-accent`.
 
 ### Typography
 
@@ -97,7 +98,7 @@ Material Design Icons, outline, one colour (`currentColor`), at **16** (in a row
 ### Spacing, Shape, Elevation, Motion
 
 - **Spacing:** 4, 8, 12, 16, 24, 32, 48 (`--sp-1 -2 -3 -4 -6 -8 -12`) and nothing in between. 4 inside a control, 8 between controls and between panels, 12 at the side of a row, 16 inside a dialog, 24 between groups.
-- **Heights:** 24 (`--h-xs`, small controls), 32 (`--h-sm`, controls), 40 (`--h-md`, headers and toolbars, so that they line up across the panels), 44 (`--h-lg`, under a finger). A one-line row is its text and 8.
+- **Heights:** 24 (`--h-xs`, small controls), 32 (`--h-sm`, controls), 40 (`--h-md`, headers and toolbars, so that they line up across the panels), 44 (`--h-lg`, under a finger). A one-line row is its text and 8. Around text they are `min-height`: a larger text makes the control grow instead of cutting it.
 - **Radii:** 4 (`--r-sm`, controls and marks), 8 (`--r-md`, panels, menus, the phone's cards), 12 (`--r-lg`, dialogs), round (`--r-full`, switches and dots).
 - **Shadow:** `--shadow-overlay`, **only** on what floats: menus, popovers, dialogs, toasts.
 - **Checked:** `web/src/lib/designSystem.test.js` fails on a spacing, text size, weight, corner, colour or icon size that isn't from here. What is drawn as a slide (the projector, OBS, the stage page) is outside of it.

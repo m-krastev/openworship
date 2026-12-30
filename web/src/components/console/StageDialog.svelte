@@ -64,7 +64,7 @@
   <Dialog open title={t('stage_modal_title')} width="560px" closeLabel={t('close')} closeOnOutsideClick onClose={() => (dialogs.stageOpen = false)}>
     <div class="row-gap spread">
       <div class="sub-label">{t('macros_label')}</div>
-      <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { dialogs.stageOpen = false; dialogs.macrosOpen = true; }}>{t('manage_macros')}</Button>
+      <Button variant="ghost" size="xs" class="btn subtle" onclick={() => { dialogs.stageOpen = false; dialogs.macrosOpen = true; }}>{t('manage_macros')}</Button>
     </div>
     <div class="row-gap wrap">
       {#each server.macros as m}
@@ -81,7 +81,10 @@
       <Button variant="danger" size="sm" class="btn danger" onclick={() => api.clearLayer('all')}>{t('clear_all')}</Button>
     </div>
 
-    <div class="sub-label">{t('stage_label')} (/stage)</div>
+    <div class="row-gap spread">
+      <div class="sub-label">{t('stage_label')} (/stage)</div>
+      <Button variant="secondary" size="xs" active={server.stage?.show_chords} class="btn" onclick={toggleStageChords}>{t('chords')}</Button>
+    </div>
     <div class="row-gap">
       <input
         class="input"
@@ -91,10 +94,6 @@
       />
       <Button variant="secondary" size="sm" class="btn" onclick={sendStageMessage}>{t('send')}</Button>
       <Button variant="ghost" size="sm" class="btn subtle" onclick={() => { stageMsg = ''; sendStageMessage(); }}>×</Button>
-    </div>
-
-    <div class="row-gap wrap">
-      <Button variant="secondary" size="sm" active={server.stage?.show_chords} class="btn" onclick={toggleStageChords}>{t('chords')}</Button>
     </div>
 
     <!-- Stage timer (countdown, until a time, elapsed) and the projector's countdown -->

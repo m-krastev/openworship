@@ -371,8 +371,8 @@
   }
   .ov-switch .knob {
     position: absolute;
-    top: 2px;
-    left: 2px;
+    top: 1px;
+    left: 1px;
     width: 12px;
     height: 12px;
     border-radius: 50%;

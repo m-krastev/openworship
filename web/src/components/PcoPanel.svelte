@@ -1301,6 +1301,9 @@
     font-size: var(--text-md);
     color: var(--text-1);
   }
+  .rows > .row:where(:nth-of-type(even)) {
+    background: var(--row-alt);
+  }
   .rows > .row:hover {
     background: var(--hover);
   }

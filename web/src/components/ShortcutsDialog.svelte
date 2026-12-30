@@ -264,6 +264,9 @@
     padding: var(--sp-1) var(--sp-2);
     border-radius: var(--r-sm);
   }
+  .sc-row:nth-child(even):not(.sc-head) {
+    background: var(--row-alt);
+  }
   .sc-row.custom .sc-name {
     color: var(--warn-text);
   }

@@ -615,6 +615,9 @@
     border-bottom: 1px solid var(--line);
     cursor: pointer;
   }
+  .pv-row:nth-child(even) {
+    background: var(--row-alt);
+  }
   .pv-row.sel {
     background: var(--accent-tint);
   }

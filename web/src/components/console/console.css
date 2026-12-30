@@ -62,6 +62,9 @@
   gap: var(--sp-1);
   border-radius: var(--r-sm);
 }
+.list-row:where(:nth-of-type(even)) {
+  background: var(--row-alt);
+}
 .list-row:hover {
   background: var(--hover);
 }
@@ -233,6 +236,9 @@
   border-radius: var(--r-sm);
   flex-shrink: 0;
 }
+.slide-card:where(:nth-of-type(even)) {
+  background: var(--row-alt);
+}
 .slide-card:hover {
   background: var(--hover);
 }
@@ -267,6 +273,9 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.compact-row:where(:nth-of-type(even)) {
+  background: var(--row-alt);
 }
 .compact-row:hover {
   background: var(--hover);

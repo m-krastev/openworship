@@ -151,7 +151,11 @@
 
   <div class="menu-right">
     <UpdateNotice />
-    {#if !$connected}<Chip tone="warn" dot>{t('reconnecting')}</Chip>{/if}
+    {#if $connected}
+      <span class="link-ok" title={t('connected')}>OpenWorship</span>
+    {:else}
+      <Chip tone="warn" dot>{t('reconnecting')}</Chip>
+    {/if}
   </div>
 </header>
 
@@ -163,7 +167,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 var(--sp-2);
-    height: 32px;
+    min-height: 32px;
     background: var(--surface-1);
     border-bottom: 1px solid var(--line);
     font-size: var(--text-md);
@@ -175,6 +179,20 @@
     display: flex;
     align-items: center;
     gap: var(--sp-1);
+  }
+  .link-ok {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    font-size: var(--text-xs);
+    color: var(--text-2);
+  }
+  .link-ok::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ok);
   }
   .menu-item {
     position: relative;

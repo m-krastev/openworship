@@ -29,7 +29,7 @@ test('Preview → Live → projector, and the Live toolbar masks (Classic)', asy
   await page.keyboard.press('ArrowDown');
   await expect(text).toContainText('Пея аз');
 
-  const tb = page.locator('.live-panel .mask-row');
+  const tb = page.locator('.live-panel .deck-toolbar .mask-row');
   const btn = (key) => tb.locator(`button[title^="${t(key)}"]`);
   await btn('blank_screen').click();
   await expect(black).toHaveCount(1);

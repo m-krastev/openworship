@@ -86,6 +86,7 @@
       <div class="show-next-body">
         <div class="show-next-card">
           <SlideGrid
+            strip
             item={show.upNextItem}
             index={-1}
             theme={cardIsItem ? show.themeFor(show.upNext.row) : server.liveTheme}
